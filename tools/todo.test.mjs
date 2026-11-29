@@ -73,6 +73,7 @@ before(async () => {
         held = todo();
         return send(200, { todo: held });
       }
+      if (body.action === 'yes') return send(200, { todo: (held = { ...held, agreedBy: 'You' }) });
       if (body.action === 'done') return send(200, { todo: { ...held, state: 'done', result: body.result } });
       if (body.action === 'post') return send(200, { todo: todo({ id: 'td-new234', title: body.title, needs: body.needs.map(need => ({ need })), places: [] }) });
       send(400, { error: 'unexpected' });
@@ -132,6 +133,12 @@ test('the brief says what to do, what to check first and how to finish', () => {
   assert.match(text, /waits for a person's yes: ask the user, here, before doing it\. When they agree: mm todo yes td-abc234/);
   assert.match(text, /mm todo done td-abc234 --result=/);
   assert.doesNotMatch(brief(todo({ repeat: true }), 'Studio Mac'), /must not happen twice|person's yes/);
+  // the yes given with the pick-up (mm todo pick --yes): it goes ahead, nothing more to ask
+  const agreed = brief(todo({ needsYes: true, agreedBy: 'You' }), 'Studio Mac');
+  assert.match(agreed, /It has the person's yes: go ahead\./);
+  assert.doesNotMatch(agreed, /mm todo yes/);
+  // a step of a run: finishing it carries the run on
+  assert.match(brief(todo({ run: 'doomcat-0412' }), 'Studio Mac'), /mm todo done td-abc234 --result="[^"]*" {3}\(the run then goes on here\)/);
 });
 
 test('a post from the command line keeps its needs as words, and refuses one that is not', () => {
@@ -178,6 +185,8 @@ test('picking up claims it once, refuses where the computer lacks what it needs,
   assert.equal(picked.code, 0, picked.out);
   assert.match(picked.out, /✔ td-abc234 is yours, on Studio Mac/);
   assert.deepEqual(calls.findLast(call => call.body?.action === 'claim').body, { action: 'claim', id: 'td-abc234', place: 'Studio Mac' });
+  // without --yes, no yes is sent
+  assert.ok(!calls.some(call => call.body?.action === 'yes'));
   assert.ok(calls.every(call => call.key === 'Bearer test-key'));
 
   // a second pick-up is told who has it

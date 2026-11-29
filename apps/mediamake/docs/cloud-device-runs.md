@@ -210,7 +210,8 @@ The rules, each with one answer:
 - **The same step of the same work and version is posted once**: posting it again gives back the one
   that waits. A newer version cancels the older one that still waits, and posts its own.
 - **A step that waits for a person's yes** is not finished before it has one, recorded with their name
-  (`mm todo yes <id>`, or Say yes on the page). A session says yes only when the user said so in it.
+  (`mm todo yes <id>`, `mm todo pick <id> --yes`, or Say yes on the page). A session says yes only when
+  the user said so in it.
 - **A choice only a person can make** (which thumbnail) uses the same queue, with its options. It is
   answered on the page, or by a session with the user's answer; it is never picked up.
 - **Owners and editors** post and work a project's to-dos; viewers read them.
@@ -246,6 +247,11 @@ person's yes), `--repeat` (doing it twice does no harm) and `--options="A|B|C"` 
    step that must not happen twice, the yes it waits for, and the lines that finish it
    (`mm todo done <id> --result="<link>"`, `mm todo fail <id> --reason="…"`, `mm todo release <id>`).
 
+`mm todo pick <id> --yes` also records the person's yes, when they gave it in the session before the
+pick-up. `mm todo done <id>` on a step of a run saves the step with the to-do's result and carries the
+run on from the same command: when this place can do the next step it takes the run (as
+`mm run resume`) and prints that step; when it can't, it says which place can. `--stop` lets go instead.
+
 | Call | What |
 | --- | --- |
 | `GET /api/space/todos?project=<id>` | That project's to-dos, each with the places that can do it. `?id=<td-…>` is one; with neither, what waits in every project the account works on |
@@ -269,7 +275,7 @@ A session runs a production like this:
 | When | Line | What it does |
 | --- | --- | --- |
 | It begins | `mm run start <project> <slug> --skill=<name>` | Makes the record from the skill's run sheet and takes the run for this place. It shows each step and whether this place has what it needs |
-| A step starts | `mm run step <slug> <n>` | Marks it started here (`--hours=<n>` when it takes more than 2). Refused when this place lacks what the step needs |
+| A step starts (optional) | `mm run step <slug> <n>` | Marks it started here: only for a step that takes more than 2 hours (`--hours=<n>`), since saving needs no start. Refused when this place lacks what the step needs |
 | This place lacks what a step needs, and the sheet says what to do instead | `mm run step <slug> <n> --without` | Marks it started here, done the sheet's other way. The record keeps what the place lacked. Refused when the sheet's "Without it" is "a to-do …" |
 | A step's work is done | `mm run save <slug> <n>` | Marks it saved. `--production` sends `projects/<slug>` and `out/<slug>` to the project's Productions, `--release[=<folder>]` sends the release kit (`out/youtube/<slug>` unless named) to its Releases, `--output="<a link>"` records what it made. Only changed files go up, and nothing changed makes no new version |
 | The next step can't run here, and the sheet says it waits | `mm run wait <slug> [<n>]` | Posts the step as a to-do (its needs, its yes, the production or release and its version) and lets go of the run. A release kit here (`out/youtube/<slug>`) that the run never saved goes to the project's Releases first. The session ends: it never waits |

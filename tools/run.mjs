@@ -14,7 +14,8 @@
  *                                       sheet. A production runs once at a time: a second start is told
  *                                       who has it and where. --again runs a finished one from step 1.
  *   mm run step <slug> <n> [--hours=<n>] [--without]
- *                                       step n starts here (--hours when it takes more than 2).
+ *                                       step n starts here. Optional: saving a step needs no start. Only
+ *                                       for a step that takes more than 2 hours (--hours), or one done
  *                                       --without: this place lacks something the step needs and does
  *                                       what the run sheet's "Without it" says instead (web search for
  *                                       Browse Hack, say). Refused when the sheet says the step waits
@@ -175,7 +176,7 @@ export function brief(run, can, place, fetched = []) {
   if (step.state === 'unsaved' && !step.repeat) lines.push("It was started before and never saved, and it must not happen twice: check first that it didn't already (a link on the release, the video on the channel). If it did, only save the step with its result.");
   if (step.needsYes) lines.push("It waits for a person's yes: ask the user, here, before doing it.");
   lines.push(
-    `  When it starts:           mm run step ${run.slug} ${next.n}${lacks.length ? ' --without' : ''}`,
+    ...(lacks.length ? [`  When it starts:           mm run step ${run.slug} ${next.n} --without`] : []),
     `  When its work is saved:   mm run save ${run.slug} ${next.n} --production   (--release for a release kit, --output="<a link>" for what it made)`,
     `  A step this place can't do:  mm run wait ${run.slug} <n>     Not now after all:  mm run stop ${run.slug}`,
   );
@@ -344,7 +345,7 @@ async function save(env, slug, raw, wanted, flags, flag) {
   if (now.state === 'done') return console.log(`✔ ${slug} ran to the end.`), 0;
   const next = now.next;
   const lacks = missing(can, next.needs);
-  console.log(!lacks.length ? `  Next: step ${next.n} (${next.step}). mm run step ${slug} ${next.n}` : next.without ? `  Next: step ${next.n} (${next.step}). This place has no ${lacks.join(', ')}; the run sheet says what to do without: "${next.without}". mm run step ${slug} ${next.n} --without` : `  Next, step ${next.n} (${next.step}), needs ${lacks.join(', ')}, which this place doesn't have: mm run wait ${slug} ${next.n} posts it for a place that can.`);
+  console.log(!lacks.length ? `  Next: step ${next.n} (${next.step}): do it, then mm run save ${slug} ${next.n}` : next.without ? `  Next: step ${next.n} (${next.step}). This place has no ${lacks.join(', ')}; the run sheet says what to do without: "${next.without}". mm run step ${slug} ${next.n} --without` : `  Next, step ${next.n} (${next.step}), needs ${lacks.join(', ')}, which this place doesn't have: mm run wait ${slug} ${next.n} posts it for a place that can.`);
   return 0;
 }
 
@@ -408,6 +409,26 @@ export async function fetchSaved(env, run, takeSaved, again = `mm run resume ${r
     lines.push(`${job.kind} ${job.slug} v${job.version}${job.loose ? " (the project's: the run saved none)" : ''} → ${job.into} (${count(result.saved, 'file')} fetched, ${result.unchanged} already here${result.differ.length ? `, ${result.differ.length} of yours kept in .before-resume/` : ''})`);
   }
   return lines;
+}
+
+/**
+ * After a to-do of a run is done (mm todo done): the run goes on here when this place can do its next
+ * step, or says who can. The server already saved the step with the to-do.
+ */
+export async function goOn(env, slug, project, then) {
+  const found = await api(env, 'GET', `?project=${project}&slug=${slug}`).catch(() => null);
+  const run = found?.run;
+  if (!run) return then && console.log(`  Next: ${then}`), 0;
+  if (run.state === 'done') return console.log(`✔ ${slug} ran to the end.`), 0;
+  if (run.state === 'cancelled') return console.log(`${slug} was cancelled.`), 0;
+  const { can } = here(env);
+  const next = run.next;
+  if (next && missing(can, next.needs).length && !next.without) {
+    console.log(`  Next, step ${next.n} (${next.step}), needs ${missing(can, next.needs).join(', ')}, which this place doesn't have. ${run.line ?? ''}`.trimEnd());
+    return 0;
+  }
+  console.log('');
+  return resume(env, slug, project, []);
 }
 
 async function resume(env, slug, wanted, flags) {

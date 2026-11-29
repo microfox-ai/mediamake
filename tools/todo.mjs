@@ -13,11 +13,14 @@
  *                                  posts one. --yes: it must wait for a person's yes. --repeat: doing it
  *                                  twice does no harm. --options: a choice for a person, not a step.
  *                                  The same step of the same work and version is posted once.
- *   mm todo pick <id> [--take-saved]
+ *   mm todo pick <id> [--take-saved] [--yes]
  *                                  picks it up: claims it (only one claim succeeds), brings the project's
  *                                  space up to date, fetches what its run saved (a file here that differs
- *                                  is replaced only with --take-saved), and says what to do and how to finish
- *   mm todo done <id> [--result="<the link, or what came of it>"]
+ *                                  is replaced only with --take-saved), and says what to do and how to finish.
+ *                                  --yes: the person already said yes to it, in this session (as mm todo yes)
+ *   mm todo done <id> [--result="<the link, or what came of it>"] [--stop]
+ *                                  a step of a run is saved with it, and the run goes on here when this
+ *                                  place can do its next step (it says what is next). --stop: let go instead
  *   mm todo fail <id> --reason="<why>"     back to the queue; the third failure stops it for a person
  *   mm todo release <id>           gives it back, not as a failure
  *   mm todo yes <id>               a person's yes, for a step that waits for one
@@ -91,9 +94,10 @@ export function brief(todo, place, fetched = []) {
   if (todo.then) lines.push(`  Then      ${todo.then}`);
   lines.push('');
   if (!todo.repeat) lines.push("Before you start: this step must not happen twice. Check that it didn't already (a link on the release, the video on the channel). If it did, only record the result.");
-  if (todo.needsYes) lines.push(`It waits for a person's yes: ask the user, here, before doing it. When they agree: mm todo yes ${todo.id}`);
+  if (todo.needsYes && !todo.agreedBy) lines.push(`It waits for a person's yes: ask the user, here, before doing it. When they agree: mm todo yes ${todo.id}`);
+  else if (todo.needsYes) lines.push("It has the person's yes: go ahead.");
   lines.push(
-    `When it is done:    mm todo done ${todo.id} --result="<the link, or what came of it>"`,
+    `When it is done:    mm todo done ${todo.id} --result="<the link, or what came of it>"${todo.run ? '   (the run then goes on here)' : ''}`,
     `If it fails:        mm todo fail ${todo.id} --reason="<why>"   (it goes back to the queue)`,
     `Not now after all:  mm todo release ${todo.id}`,
   );
@@ -206,7 +210,7 @@ async function list(env, project) {
   return 0;
 }
 
-async function pick(env, id, takeSaved = false) {
+async function pick(env, id, takeSaved = false, yes = false) {
   const { todo } = await api(env, 'GET', `?id=${id}`);
   if (todo.options) throw new Error(`It is a choice for a person (${todo.options.join(' | ')}): ask the user, then mm todo done ${id} --result="<their choice>"`);
   const { can, name } = here(env);
@@ -214,9 +218,11 @@ async function pick(env, id, takeSaved = false) {
   if (lacks.length) {
     throw new Error(`This computer doesn't have what it needs: ${lacks.join(', ')}.${todo.places.length ? ` ${todo.places.join(', ')} can do it.` : ''} If this computer does have it, say so (mm access add <need>) and pick it up again.`);
   }
-  const claimed = (await ask(env, { action: 'claim', id, place: name })).todo;
+  let claimed = (await ask(env, { action: 'claim', id, place: name })).todo;
   let fetched = [];
   try {
+    // the person's yes, given in this session before the pick: one call instead of two
+    if (yes && claimed.needsYes) claimed = (await ask(env, { action: 'yes', id })).todo;
     syncSpace(claimed, env);
     // a step of a run: what the run saved (its production, its release kit) comes here with it
     if (claimed.run) {
@@ -279,11 +285,17 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`  The line for whoever picks it up: ${todo.line}`);
     return 0;
   }
-  if (cmd === 'pick' || cmd === 'run') return pick(env, idOf(args[0]), flags.includes('--take-saved'));
+  if (cmd === 'pick' || cmd === 'run') return pick(env, idOf(args[0]), flags.includes('--take-saved'), flags.includes('--yes'));
   if (cmd === 'done') {
     const { todo } = await ask(env, { action: 'done', id: idOf(args[0]), ...(flag('result') && { result: flag('result') }) });
-    console.log(`✔ ${todo.id} is done${todo.result ? `: ${todo.result}` : ''}.${todo.then ? ` Next: ${todo.then}` : ''}`);
-    return 0;
+    console.log(`✔ ${todo.id} is done${todo.result ? `: ${todo.result}` : ''}.`);
+    if (!todo.run || flags.includes('--stop')) {
+      if (todo.then) console.log(`  Next: ${todo.then}`);
+      return 0;
+    }
+    // a step of a run: the server saved it with the to-do; the run goes on here when this place can
+    const { goOn } = await import('./run.mjs');
+    return goOn(env, todo.run, todo.project, todo.then);
   }
   if (cmd === 'fail') {
     if (!flag('reason')) throw new Error('mm todo fail <id> --reason="<why>"');
