@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { LevelIcon } from '@/components/ui/badge-icons';
 import { MadeGallery } from '@/components/catalog/made-members';
 import { galleryTiles } from '@/lib/catalog/gallery';
 import type { MadeShown } from '@/lib/catalog/made';
@@ -37,6 +38,7 @@ export function MadeWithThis({
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold">Made with this</h2>
         <Badge variant={level === 'ready' ? 'default' : 'secondary'} title={levelInfo(level).about}>
+          <LevelIcon level={level} />
           {levelInfo(level).label}
         </Badge>
         <p className="ml-auto text-xs font-medium text-muted-foreground">{RULE}</p>

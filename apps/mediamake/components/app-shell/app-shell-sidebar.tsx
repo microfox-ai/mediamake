@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/sidebar';
 import { APP_HOME, isActive, navFor, type AppNavIcon } from '@/lib/app-shell/nav';
 import { tierLabel, tierOpens, type MemberTier } from '@/lib/memberships/tiers';
+import { TierIcon } from '@/components/ui/badge-icons';
 
 const ICONS: Record<AppNavIcon, LucideIcon> = {
   home: HomeIcon,
@@ -117,7 +118,8 @@ export function AppShellSidebar({
                         </Link>
                       </SidebarMenuButton>
                       {locked && (
-                        <SidebarMenuBadge className="text-[10px] font-normal text-muted-foreground">
+                        <SidebarMenuBadge className="gap-1 text-[10px] font-normal text-muted-foreground">
+                          <TierIcon tier={item.needs!} className="size-2.5" />
                           {tierLabel(item.needs!)}
                         </SidebarMenuBadge>
                       )}
@@ -140,7 +142,10 @@ export function AppShellSidebar({
               title="Your membership"
             >
               <span className="min-w-0 truncate text-muted-foreground">{clientId}</span>
-              <span className="shrink-0 rounded-md border px-1.5 py-0.5 font-medium">{tierLabel(tier)}</span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-medium">
+                <TierIcon tier={tier} />
+                {tierLabel(tier)}
+              </span>
             </Link>
           </SidebarMenuItem>
           <SidebarMenuItem>
