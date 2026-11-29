@@ -156,9 +156,11 @@ space's page › Runs, the Spaces MCP's `post_todo` / `claim_todo` / `finish_tod
   --step="<step>" --release=<slug> --version=<v>`, with `--yes` when the run sheet or the routine says
   the step waits for a person's yes. Then end: a session never waits for a to-do. Tell the user its id
   and which place can do it.
-- "Pick up to-do td-… in <project>" is `mm todo pick <id>`: do what it prints, with that skill, that
-  step only. Finish with `mm todo done <id> --result="<the link>"`; when it can't be done,
-  `mm todo fail <id> --reason="…"` (or `release` when nothing was tried). Never leave one claimed.
+- "Pick up to-do td-… in <project>" is `mm todo pick <id>` (`--yes` when the user already said yes to
+  it in this session): do what it prints, with that skill, that step only. Finish with
+  `mm todo done <id> --result="<the link>"`: a run's step is saved with it and the run goes on here,
+  so do the next step it prints. When it can't be done, `mm todo fail <id> --reason="…"` (or
+  `release` when nothing was tried). Never leave one claimed.
 - The session-start line says when this computer can do something that waits, in a project it is open
   to (`mm access open`); a closed or busy computer gets none. Tell the user; pick one up only when they
   say so.
@@ -176,10 +178,10 @@ in another. `apps/mediamake/docs/cloud-device-runs.md` › The run record has th
 
 - Start it where the work begins: `mm run start <project> <slug> --skill=<skill>`. A production runs
   once at a time: when it says who has it and where, stop and tell the user; never work around it.
-- Each step: `mm run step <slug> <n>` when it starts, and when its work is done
-  `mm run save <slug> <n> --production` (its code and renders go to the project's Productions),
+- Each step: when its work is done, `mm run save <slug> <n> --production` (its code and renders go to the project's Productions),
   `--release` for a release kit, `--output="<the link>"` for what it made. A step isn't done until it
-  is saved, and a saved step is never done again.
+  is saved, and a saved step is never done again. Starting one (`mm run step <slug> <n>`) is only for a
+  step that takes more than 2 hours (`--hours`) or one done `--without`.
 - A step this place lacks something for: when the run sheet says what to do without it, do that here
   (`mm run step <slug> <n> --without`), so the run stays in one place. When it says "a to-do …",
   `mm run wait <slug> <n>` posts it as a to-do and lets go of the run. Then end; don't post the to-do

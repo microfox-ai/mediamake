@@ -240,7 +240,8 @@ test('the brief says what is next, what to check first and how to save', () => {
   assert.match(text, /^✔ doomcat-0412 runs here \(Studio Mac\), with the doomcat skill\./);
   assert.match(text, /Fetched: production doomcat-0412 v1/);
   assert.match(text, /Saved steps are never done again\.\nGo on with step 2 \(YouTube pack\): follow the doomcat skill for that step\./);
-  assert.match(text, /mm run step doomcat-0412 2\n.*mm run save doomcat-0412 2 --production/);
+  assert.match(text, /When its work is saved: {3}mm run save doomcat-0412 2 --production/);
+  assert.doesNotMatch(text, /mm run step doomcat-0412 2/, 'starting a step is optional: the brief only asks to save it');
   // a step that must not happen twice, started before and never saved, and one that waits for a yes
   const upload = view({ steps: view().steps.map(s => (s.n === 3 ? { ...s, state: 'unsaved' } : { ...s, state: 'done' })), next: { n: 3, step: 'Upload to YouTube', needs: ['browser:youtube/doomcat'], places: ['Studio Mac'], yours: [] } });
   const here = brief(upload, ['browser:youtube/doomcat'], 'Studio Mac');
@@ -316,7 +317,7 @@ test('a run starts in the cloud, saves each step, hands the upload over, and con
 
   const one = await cloud.mm(['save', 'doomcat-0412', '1', '--production']);
   assert.equal(one.code, 0, one.out);
-  assert.match(one.out, /Production doomcat-0412 v1: 2 files, 2 sent\.\n✔ Step 1 \(Write and render\) of doomcat-0412 is saved: production v1\.\n {2}Next: step 2 \(YouTube pack\)\. mm run step doomcat-0412 2/);
+  assert.match(one.out, /Production doomcat-0412 v1: 2 files, 2 sent\.\n✔ Step 1 \(Write and render\) of doomcat-0412 is saved: production v1\.\n {2}Next: step 2 \(YouTube pack\): do it, then mm run save doomcat-0412 2/);
   const two = await cloud.mm(['save', 'doomcat-0412', '2', '--release', '--output=pack ready']);
   assert.match(two.out, /Release doomcat-0412 v1: 1 file, 1 sent\.\n✔ Step 2 \(YouTube pack\) of doomcat-0412 is saved: pack ready · release doomcat-0412 v1\./);
   assert.match(two.out, /Next, step 3 \(Upload to YouTube\), needs browser:youtube\/doomcat, which this place doesn't have: mm run wait doomcat-0412 3/);
@@ -374,6 +375,17 @@ test('a run starts in the cloud, saves each step, hands the upload over, and con
   assert.match(status.out, /Doomcat\n {2}◐ doomcat-0412 .*\n.*You have it on Studio Mac since/);
   const done = await mac.mm(['save', 'doomcat-0412', '3', '--output=https://youtu.be/x']);
   assert.match(done.out, /✔ Step 3 \(Upload to YouTube\) of doomcat-0412 is saved: https:\/\/youtu\.be\/x\.\n✔ doomcat-0412 ran to the end\./);
+
+  // finishing a run's to-do (mm todo done) carries the run on from the same command: here it is over
+  const finished = await new Promise(resolve => {
+    const child = spawn(process.execPath, [path.join(HERE, 'todo.mjs'), 'done', 'td-wait22', '--result=https://youtu.be/x'], { env: { PATH: process.env.PATH, HOME: mac.home, MEDIAMAKE_CONFIG: path.join(mac.home, '.mediamake', 'config.json'), MEDIAMAKE_STATE: path.join(mac.home, '.mediamake', 'state.json'), MEDIAMAKE_USAGE: 'off', MEDIAMAKE_API_KEY: 'test-key', MEDIAMAKE_API_URL: url } });
+    let out = '';
+    child.stdout.on('data', chunk => (out += chunk));
+    child.stderr.on('data', chunk => (out += chunk));
+    child.on('close', code => resolve({ code, out }));
+  });
+  assert.equal(finished.code, 0, finished.out);
+  assert.match(finished.out, /✔ td-wait22 is done\.\n✔ doomcat-0412 ran to the end\./);
   assert.ok(calls.every(call => call.key === 'Bearer test-key'));
   // the hook never fails a session: a server that is gone says nothing
   const gone = await mac.mm(['--hook'], { MEDIAMAKE_API_URL: 'http://127.0.0.1:9' });
