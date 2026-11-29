@@ -1,12 +1,13 @@
 import { adviceInfo, levelInfo, type ItemAdvice, type ItemTier, type Readiness } from '@/lib/catalog/types';
 import { cn } from '@/lib/utils';
 import { TIER_META } from './model';
+import { LevelIcon, TierIcon } from '@/components/ui/badge-icons';
 
 /** The tier as a small coloured pill: Vault, Cohort, Pro, Plus, Public. */
 export function TierPill({ tier, className }: { tier: ItemTier; className?: string }) {
   return (
     <span className={cn('inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium', TIER_META[tier].soft, className)}>
-      <span className={cn('size-1.5 rounded-full', TIER_META[tier].dot)} />
+      <TierIcon tier={tier} />
       {TIER_META[tier].label}
     </span>
   );
@@ -19,7 +20,7 @@ export function ReadinessPill({ readiness, className }: { readiness?: Readiness;
     <span
       title={`${level.label}: ${level.about}`}
       className={cn(
-        'inline-flex w-fit shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium',
+        'inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
         level.id === 'ready'
           ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
           : level.id === 'alpha'
@@ -28,6 +29,7 @@ export function ReadinessPill({ readiness, className }: { readiness?: Readiness;
         className,
       )}
     >
+      <LevelIcon level={level.id} />
       {level.label}
     </span>
   );

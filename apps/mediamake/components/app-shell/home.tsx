@@ -4,33 +4,25 @@ import { ItemIcon } from '@/components/catalog/item-listing';
 import { VideoThumb } from '@/components/catalog/video';
 import { detailsKey } from '@/lib/app-shell/details-key';
 import { KIND_LABEL, launchedAt, type AppItem } from '@/lib/app-shell/member';
-import type { BrandMarks } from '@/lib/brand-kit';
 import { headshotOf } from '@/lib/catalog/listing';
-import { placeholderBackground } from '@/lib/catalog/video';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { StoreCard } from './explore';
-import { HideWhileSearching, HomeFeed } from './home-feed';
+import { HideWhileSearching, HomeFeed, ProjectMark, type HomeMySpace, type HomeProject } from './home-feed';
+
+export type { HomeMySpace, HomeProject };
 import { DetailsButton } from './item-details';
 
 /**
  * Home (/app), in two columns. The wide one: what is new on the store, then every item on the
- * store, a row each, more as the page is scrolled (./home-feed); the search beside the page's
- * title filters that list, and New on Store steps aside while it is on. The narrow one, three
+ * store, a row each, more as the page is scrolled (./home-feed). Under that list's heading, a
+ * search box with tabs (Store, My space, Projects) sticks to the top as the page scrolls; New on
+ * Store steps aside while a search is on. The narrow one, three
  * boxes: the member's skills as pictures, their projects and their own space as marks (only
  * where Spaces open for them, lib/app-shell/nav), and their MCPs and apps as icons
  * (lib/app-shell/member › homeShelf: most used, then installed lately). A mark or an icon says
  * what it is in a few words on hover.
  */
-
-export interface HomeProject {
-  /** Its space's page: `/app/spaces/<projectId>`. */
-  href: string;
-  name: string;
-  brand?: BrandMarks;
-  /** A word under its name: `Your space`, `4 people`. */
-  note: string;
-}
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -79,19 +71,6 @@ function Nothing({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A project's mark: its favicon, else its logo, else its first letter on its own colour. */
-function ProjectMark({ project }: { project: HomeProject }) {
-  const src = project.brand?.favicon ?? project.brand?.logo;
-  return src ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt="" className="size-full object-contain p-2" />
-  ) : (
-    <span aria-hidden className="flex size-full items-center justify-center text-xl font-semibold text-white" style={{ background: placeholderBackground(project.name) }}>
-      {project.name.trim().charAt(0).toUpperCase()}
-    </span>
-  );
-}
-
 /** A tile of the right column with a few plain words shown on hover (and on keyboard focus). */
 function Hint({ words, children }: { words: React.ReactNode; children: React.ReactElement }) {
   return (
@@ -108,6 +87,8 @@ export function HomeView({
   fresh,
   store,
   q = '',
+  tab = '',
+  mySpace,
   projects,
   skills,
   tools,
@@ -117,6 +98,9 @@ export function HomeView({
   store: AppItem[];
   /** The search the page opened with (`/app?q=…`). */
   q?: string;
+  /** The tab the page opened with (`/app?in=space|projects`). */
+  tab?: string;
+  mySpace?: HomeMySpace | null;
   projects: HomeProject[] | null;
   skills: AppItem[];
   tools: AppItem[];
@@ -139,7 +123,7 @@ export function HomeView({
           </section>
         </HideWhileSearching>
 
-        <HomeFeed items={store} initial={q} />
+        <HomeFeed items={store} initial={q} initialTab={tab} mySpace={mySpace} projects={projects && projects.filter(project => project.href !== mySpace?.href)} />
       </div>
 
       <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem)] lg:overflow-y-auto lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden">

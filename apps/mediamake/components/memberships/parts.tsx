@@ -1,12 +1,13 @@
 import { TIER_META } from '@/components/releases/model';
 import { tierLabel, type MemberTier } from '@/lib/memberships/tiers';
 import { cn } from '@/lib/utils';
+import { TierIcon } from '@/components/ui/badge-icons';
 
 /** A person's tier as a small coloured pill. (Releases' TierPill names an item's tier, where Admin is the vault.) */
 export function MemberTierPill({ tier, className }: { tier: MemberTier; className?: string }) {
   return (
     <span className={cn('inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium', TIER_META[tier].soft, className)}>
-      <span className={cn('size-1.5 rounded-full', TIER_META[tier].dot)} />
+      <TierIcon tier={tier} />
       {tierLabel(tier)}
     </span>
   );

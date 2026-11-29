@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import type { AppItem } from '@/lib/app-shell/member';
 import { adviceInfo, levelInfo, slugOf } from '@/lib/catalog/types';
 import { tierLabel } from '@/lib/memberships/tiers';
+import { LevelIcon, TierIcon } from '@/components/ui/badge-icons';
 
 /**
  * The small parts Home, Explore and Mine share: an item's badges (its level
@@ -27,6 +28,7 @@ export function LevelBadge({ item }: { item: Pick<AppItem, 'level'> }) {
       className={cn(chip, 'font-semibold', item.level === 'alpha' ? 'bg-red-600 text-white dark:bg-red-500 dark:text-red-950' : 'bg-amber-400 text-amber-950')}
       title={`${level.label}: ${level.about}`}
     >
+      <LevelIcon level={item.level} />
       {level.label}
     </span>
   );
@@ -67,6 +69,7 @@ export function TierBadge({ item, always = false }: { item: Pick<AppItem, 'tier'
       title={item.locked ? `Opens with a ${label} membership` : `${label} and above: your membership opens it`}
     >
       {item.locked && <LockIcon className="size-3" aria-hidden />}
+      <TierIcon tier={item.tier} />
       {label}
     </span>
   );
