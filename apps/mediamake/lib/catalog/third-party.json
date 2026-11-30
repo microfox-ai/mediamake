@@ -291,6 +291,39 @@
       }
     },
     {
+      "id": "mcp/cap",
+      "title": "Cap",
+      "summary": "Cap, the open-source screen recorder, driven by Claude from its cap command and local MCP server: it records a screen or one window (Studio for an edit, Instant for a quick share), with camera, microphone and system audio, exports MP4, GIF or MOV, takes stills, uploads to your Cap library for a shareable link, and reads a Cap's transcript, AI summary, chapters and comments. Recording, editing and export are free on Mac, Windows and Linux.",
+      "status": "live",
+      "tags": ["mcp", "screen recording", "video"],
+      "releasedAt": "2026-11-30",
+      "madeBy": { "name": "Cap Software", "repo": "CapSoftware/Cap", "license": "AGPL-3.0", "homepage": "https://cap.so/agents" },
+      "install": {
+        "source": {
+          "type": "mcp-server",
+          "name": "cap",
+          "local": {
+            "command": "cap",
+            "args": ["mcp", "serve"],
+            "install": [
+              "Install the cap command, which comes with the Cap Desktop app (the script installs Cap Desktop first when it is missing):",
+              "On a Mac or Linux: `curl -fsSL https://cap.so/install-cli.sh | sh`.",
+              "On Windows (PowerShell): `irm https://cap.so/install-cli.ps1 | iex`.",
+              "Or, with Cap Desktop already installed: Settings › Command Line › Install CLI.",
+              "Open a new terminal, then check: `cap version --json` and `cap doctor --json` (`captureReady` should be true)."
+            ],
+            "find": ["~/.local/bin", "~/.cap/bin"]
+          },
+          "setup": [
+            "On a Mac, turn on Screen Recording for Cap and for the app Claude runs in (System Settings › Privacy & Security › Screen & System Audio Recording), then quit and reopen it.",
+            "Only for uploads and your Cap library: sign in with `cap auth login --json` (it opens the browser; the default creator profile is enough), or sign in to Cap Desktop, which the cap command reuses. Recording and export need no account."
+          ],
+          "guide": "https://cap.so/docs/agents/setup"
+        },
+        "notes": "Runs on your computer. Local recording, editing and export are free; shareable links, transcripts, AI summaries and team features follow your Cap plan, and a cloud session without a screen cannot record. Cap's own `cap agents install --target claude` adds this server and Cap's own skill; the use-cap-recorder skill says how Claude plans, records, checks and hands over a take with it in MediaMake. AGPL-3.0 (its capture crates are MIT)."
+      }
+    },
+    {
       "id": "skill/design-taste-frontend",
       "title": "Taste Skill",
       "summary": "Makes a coding agent build company websites that look designed instead of templated: plain copy, one design system, one section per screen, real photographs and real product UI, checked in a real browser before the page is handed over. Builds static HTML, or inside an existing React, Next.js, Vue, Svelte, Astro or Tailwind project.",
