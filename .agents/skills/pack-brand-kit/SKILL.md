@@ -2,7 +2,7 @@
 name: pack-brand-kit
 description: Build a brand kit in brands/<name>/ sized to the brand — Starter (logo, favicons, fonts, tagline, colours), Standard (a channel going live — logo animation, a few intros and end screens, the YouTube kit, the thumbnail profile) or Full (everything, with sound and a Remotion visual guide) — from a logo image or a name alone. For Standard and Full it researches on Pinterest and Dribbble with inspo boards the user picks from (in depth when the brand matters most), while Starter goes for speed. It handles brands with two key logos (a picture logo and a word mark), builds extra assets on request, and runs in parallel threads once the logo is fixed. Use when the user says "make a brand / brand kit / brand guide for this logo", "create intro animations for my logo", "logo animation", "end cards / end screens for my channel", "channel branding", "sound effects for my intro / end screen", or asks to add a scene or asset to a brand under brands/ or to the shared engine in apps/studio/logoGraphics/. New user feedback goes in your notes (mm notes add), never in this file.
 metadata:
-  depends-on: revise-image
+  depends-on: revise-image, use-design-principles
 ---
 
 # pack-brand-kit
@@ -92,8 +92,9 @@ favicon, a font and a tagline; a channel going live needs its YouTube pieces; on
 the complete setup. **Ask which tier before building** (AskUserQuestion, the three options below
 with what each holds), unless the user's words already say ("just a logo and a favicon", "the
 complete kit"). In the same intake, ask whether the brand has **more than one logo** (see Two key
-logos), and for Standard and Full how much the brand matters to them (see Design research). A brand can move up a tier later: anything added goes in `graphics/` and
-`brand.json` as usual.
+logos), for Standard and Full how much the brand matters to them (see Design research), and
+whether to build it on design principles (see Design principles: offer it every time). A brand can
+move up a tier later: anything added goes in `graphics/` and `brand.json` as usual.
 
 | tier | for | holds | steps |
 |------|-----|-------|-------|
@@ -140,7 +141,8 @@ a branch would:
   checks the files (sizes, alpha, loudness), and offers to archive the finished session.
 - Each thread asks for its own paid calls (with the cost first) and names Chrome profiles by email.
 - The brief carries the brand's facts (palette, fonts, tagline, motion language, the picked logo
-  and where its component lives), the user's rules (ask before paid calls, keep earlier renders,
+  and where its component lives, and `graphics/brand/principles.md` when the kit is built on
+  design principles), the user's rules (ask before paid calls, keep earlier renders,
   the picks are the user's), the files it owns and what done looks like.
 
 Say in one line which piece runs where when the threads start, and report each one in a line as it
@@ -179,6 +181,26 @@ the brand is very important (or asks for the Full setup), go in detail:
 - a check-in after each board;
 - extra variation rounds;
 - mood notes on colour, type and motion before the first concept.
+
+## Design principles (offer it every time)
+
+Every kit is offered the `use-design-principles` skill, as one question in the intake with a yes and
+a no: "Build it on design principles? A short principles brief before the logo, every piece
+checked before you see it (contrast, the sizes people really see it at, the logo's one-colour and
+favicon tests), and the brand's own principles in its guide." Write the answer in
+`scenes/storyboard.md`. On a no, build as before. On a yes, follow that skill at these points:
+
+- **The brief**, before step 0 (or step 3 when the logo exists): the brand's 3–5 principles in its
+  own words, the palette's roles and shares, the type scale, in `graphics/brand/principles.md`.
+  Concepts and rounds are built to it, and every parallel thread gets it in its brief.
+- **The checks**, on the stills before anything is shown: the lockups, marks and favicons as logos,
+  the banner and profile picture, intros and end screens at rest, the guide's pages, each against
+  the brand's `colors.json`. Fix what fails a gate before sending; when a principle decides between
+  two options, say which and show its sheet.
+- **The guide** (step 7): a "Design principles" section in `brandguide.md`, and a page in the visual
+  guide for Standard and Full: the brand's principles, the colour pairs that may carry text, the
+  logo's clear space and minimum sizes, the type scale.
+- **Starter**: the brief is three lines, and only the logo tests and the colour pairs run.
 
 ## Two key logos (edge case)
 
@@ -397,7 +419,8 @@ Midjourney, fal), since it is not drawn from the logo.
 - `brand/brandguide.md`: brand essence, audience, voice and tone, logo (files, clear space = cap
   height, minimum size, do/don't), colour table, type roles and licences, motion spec, intros,
   end screens (with card placement), YouTube kit (where each file goes in YouTube Studio),
-  thumbnail and title style, how to rebuild. Plain, simple words.
+  thumbnail and title style, design principles (when the kit is built on them), how to rebuild.
+  Plain, simple words.
 - `brand/colors.json`, `colors.css`, `youtube/channel-description.md`; `brand/svg.ts` exports
   the static logo as a vector SVG (bundled with esbuild by the export, `remotion` external).
 
