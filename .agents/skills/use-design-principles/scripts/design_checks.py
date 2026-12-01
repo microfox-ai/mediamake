@@ -21,7 +21,7 @@ The thresholds are heuristics to start a conversation, not rules: a "warn" asks 
 it does not fail the design. Run with uv, nothing to install:
 
   uv run --with numpy --with pillow python scripts/design_checks.py <image>... \
-      [--kind=thumbnail|logo|banner|social|story|frame|poster|guide|any] \
+      [--kind=thumbnail|logo|banner|social|story|reel|pin|dribbble|frame|poster|guide|any] \
       [--palette=#111111,#e11d48,... | --palette=path/to/colors.json] \
       [--out=<folder>] [--no-ocr] [--json]
 
@@ -68,15 +68,53 @@ KINDS = {
         # 1546x423 centred in 2560x1440: shown on every device
         "safe": (0.198, 0.353, 0.802, 0.647),
     },
-    "social": {"views": [("feed", 375), ("profile grid", 124)], "covered": []},
-    "story": {
-        "views": [("phone", 360), ("small preview", 120)],
-        # app buttons and captions: top ~13 %, bottom ~18 %, the right-hand rail of buttons
-        "covered": [
-            ("top bar", (0.0, 0.0, 1.0, 0.13)),
-            ("caption + buttons", (0.0, 0.82, 1.0, 1.0)),
-            ("right rail", (0.86, 0.45, 1.0, 0.82)),
+    # Platform numbers checked 2026-12 (references/layout-and-small-sizes.md § 8 has each one's source).
+    # A phone is ~393 pt wide, a profile-grid tile ~130 pt, a two-column pin ~185 pt (derived).
+    # A view's crop is a box of fractions, or {"aspect": "w:h"}: the centred part of that shape the
+    # view shows ("only": "taller" or "wider" crops only a picture of that shape; "skip_if_whole"
+    # leaves the view out when nothing is cut).
+    "social": {
+        "views": [
+            ("feed", 393),
+            # the API takes 4:5 at most: a 3:4 post sent by a scheduler loses 45 px top and bottom
+            ("API 4:5", 393, {"aspect": "4:5", "only": "taller", "skip_if_whole": True}),
+            # Instagram's profile grid: 3:4 tiles since Jan 2025, every post centre-cropped to them
+            ("grid 3:4", 130, {"aspect": "3:4"}),
         ],
+        # Instagram's "1/N" pill on a carousel; observed in the app, the box is an estimate
+        "covered": [("carousel counter (1/N)", (0.85, 0.0, 1.0, 0.09))],
+    },
+    "story": {
+        "views": [("phone", 393), ("small preview", 120)],
+        # Meta's 9:16 figures (third-party): top 14 %, bottom 20 % on Stories, 6 % a side
+        "covered": [
+            ("top bar", (0.0, 0.0, 1.0, 0.14)),
+            ("reply bar", (0.0, 0.80, 1.0, 1.0)),
+            ("left edge", (0.0, 0.14, 0.06, 0.80)),
+            ("right edge", (0.94, 0.14, 1.0, 0.80)),
+        ],
+    },
+    "reel": {
+        # the cover shows its centre 1080x1440 on the profile grid
+        "views": [("phone", 393), ("grid cover 3:4", 130, {"aspect": "3:4"})],
+        # the same, with the caption and buttons taking up to 35 % at the bottom
+        "covered": [
+            ("top bar", (0.0, 0.0, 1.0, 0.14)),
+            ("caption + buttons", (0.0, 0.65, 1.0, 1.0)),
+            ("left edge", (0.0, 0.14, 0.06, 0.65)),
+            ("right edge", (0.94, 0.14, 1.0, 0.65)),
+        ],
+    },
+    "pin": {
+        # 2:3, 1000x1500 (official); a taller pin "might get cut off" in the feed (where is unpublished)
+        "views": [("2-col feed", 185, {"aspect": "2:3", "only": "taller"}), ("close-up", 393)],
+        "covered": [],
+    },
+    "dribbble": {
+        # the feed thumbnail is 4:3 (third-party); no published display size, so a phone and an eighth
+        "views": [("4:3 thumb, phone", 393, {"aspect": "4:3"}), ("4:3 thumb, small", None, {"aspect": "4:3"})],
+        "covered": [],
+        "min_width": (1600, "Dribbble"),  # official
     },
     "frame": {"views": [("phone landscape", 640), ("small player", 320)], "covered": []},
     "poster": {"views": [("feed", 360), ("thumbnail", 150)], "covered": []},
@@ -84,6 +122,9 @@ KINDS = {
     "logo": {"views": [("favicon", 16), ("tab @2x", 32), ("icon", 48), ("avatar", 98)], "covered": []},
     "any": {"views": [("quarter", None), ("eighth", None)], "covered": []},
 }
+
+# kinds seen small in a feed: every word counts as large text, with a note under 4.5:1
+SEEN_SMALL = ("thumbnail", "story", "reel", "social", "poster", "pin", "dribbble")
 
 # ---------------------------------------------------------------------------------------------
 # Colour maths (sRGB, CIE Lab D65, CIEDE2000, WCAG 2 ratio, APCA 0.0.98G-4g)
@@ -624,6 +665,32 @@ def text_contrast(rgb, words):
     return out
 
 
+def crop_box(crop, w, h):
+    """The part of a w x h picture a view shows, as a pixel box (x0, y0, x1, y1); None for all of it.
+
+    `crop` is a box of fractions, or {"aspect": "3:4"} for the centred part of that shape (a wider
+    picture loses its sides, a taller one its top and bottom; "only" limits it to one of the two).
+    """
+    if not crop:
+        return None
+    if isinstance(crop, dict):
+        aw, ah = (int(v) for v in crop["aspect"].split(":"))
+        if w * ah > h * aw:  # wider than the shape: keep the full height
+            if crop.get("only") == "taller":
+                return None
+            cw = int(h * aw / ah)
+            box = ((w - cw) // 2, 0, (w - cw) // 2 + cw, h)
+        else:  # taller (or the same): keep the full width
+            if crop.get("only") == "wider":
+                return None
+            ch = int(w * ah / aw)
+            box = (0, (h - ch) // 2, w, (h - ch) // 2 + ch)
+        # a pixel or two of rounding is not a crop
+        return None if box[2] - box[0] >= w - 2 and box[3] - box[1] >= h - 2 else box
+    x0, y0, x1, y1 = crop
+    return (int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h))
+
+
 def small_sizes(rgb, spec, use_ocr):
     h, w = rgb.shape[:2]
     rows = []
@@ -640,12 +707,20 @@ def small_sizes(rgb, spec, use_ocr):
         width = width or max(16, w // (4 if label == "quarter" else 8))
         if width >= w:
             continue
-        src_v = rgb
-        if crop:
-            cx0, cy0, cx1, cy1 = crop
-            src_v = rgb[int(cy0 * h) : int(cy1 * h), int(cx0 * w) : int(cx1 * w)]
+        box = crop_box(crop, w, h)
+        if box is None and isinstance(crop, dict) and crop.get("skip_if_whole"):
+            continue
+        src_v = rgb if box is None else rgb[box[1] : box[3], box[0] : box[2]]
         small = resize(src_v, width)
         row = {"view": label, "width": width, "image": small}
+        if box is not None:
+            row["crop"] = list(box)
+            row["shows"] = f"{box[2] - box[0]}×{box[3] - box[1]}"
+            if full is not None:
+                # a word is cut when any of its box falls outside the part shown (2 px of slack)
+                row["words_cut"] = sorted({x["text"] for x in full if x["conf"] >= 75 and not (
+                    x["box"][0] >= box[0] - 2 and x["box"][1] >= box[1] - 2
+                    and x["box"][0] + x["box"][2] <= box[2] + 2 and x["box"][1] + x["box"][3] <= box[3] + 2)})
         if use_ocr and full_set and width >= 100:
             # what a person sees: the small picture, enlarged as a screen would show it
             words = ocr_boxes(small, upscale=max(1, round(1000 / width)))
@@ -773,12 +848,12 @@ def make_flags(kind, r):
             add("warn", "hierarchy", f"The biggest words read (\"{top['text']}\") are {round(top['height_share'] * 100, 1)}% of the "
                 "frame's height: a headline seen at 168–360 px wide wants 12% or more (about 86 px on 720).")
     for t in tc:
-        large = t["height_share"] >= 0.035 or kind in ("thumbnail", "story", "social", "poster")
+        large = t["height_share"] >= 0.035 or kind in SEEN_SMALL
         need = 3.0 if large else 4.5
         if t["wcag"] < need:
             add("warn", "contrast", f"\"{t['text']}\": {t['text_colour']} on {t['ground_colour']} is {t['wcag']}:1 "
                 f"(APCA Lc {t['apca_lc']}); {'large' if large else 'small'} text wants {need}:1 or more.")
-        elif kind in ("thumbnail", "story", "social", "poster") and t["wcag"] < 4.5:
+        elif kind in SEEN_SMALL and t["wcag"] < 4.5:
             add("info", "contrast", f"\"{t['text']}\" passes as large text ({t['wcag']}:1) but this is seen small: "
                 "4.5:1 or more holds up better in a feed, 7:1 for the headline.")
         elif t["wcag_worst"] < need:
@@ -787,7 +862,7 @@ def make_flags(kind, r):
     cl = r["clutter"]
     if cl["edge_density"] > 0.22:
         add("warn", "white space", f"Busy: {round(cl['edge_density'] * 100)}% of the picture is edges. Busy pictures get skipped at scroll speed.")
-    if cl["quiet_share"] < 0.08 and kind in ("thumbnail", "social", "story", "poster", "frame"):
+    if cl["quiet_share"] < 0.08 and kind in SEEN_SMALL + ("frame",):
         add("info", "white space", "Almost no quiet space: the main element has nothing to stand out from.")
     b = r["balance"]
     if b["offset"] > 0.45:
@@ -809,9 +884,26 @@ def make_flags(kind, r):
     for z in r.get("zones", []):
         if z["zone"] == "outside the safe area":
             continue
+        elif z.get("words"):
+            add("warn", "hierarchy", f"Words under the {z['zone']}: {', '.join(z['words'][:8])}. The platform draws over them.")
         elif z["weight_share"] >= 0.04 and z["ratio"] > 1.5:
             add("warn", "hierarchy", f"Important weight under the {z['zone']} ({round(z['weight_share'] * 100)}% of it): "
-                "the platform draws over that corner.")
+                "the platform draws over it.")
+    if not safe:
+        # the views that show only part of the picture (a banner's are its safe area, flagged above)
+        W, H = r["size"]
+        for s in r.get("small", []):
+            if "crop" not in s:
+                continue
+            if s.get("words_cut"):
+                add("warn", "hierarchy", f"The {s['view']} view shows {s['shows']} of {W}×{H} and cuts: "
+                    f"{', '.join(s['words_cut'][:8])}. Move them inside it.")
+            else:
+                add("info", "hierarchy", f"The {s['view']} view shows {s['shows']} of {W}×{H}: keep words, faces "
+                    "and logos inside it (the orange box on the sheet).")
+    mw = KINDS[kind].get("min_width")
+    if mw and r["size"][0] < mw[0]:
+        add("warn", "platform", f"{r['size'][0]} px wide: {mw[1]} asks for at least {mw[0]} px.")
     for c in r.get("colourblind", []):
         add("warn", "contrast", f"{c['a']} and {c['b']} look alike with {c['as']} (ΔE {c['delta_e_normal']} → "
             f"{c['delta_e_simulated']}) and differ little in lightness: separate them by value too.")
@@ -901,10 +993,15 @@ def build_sheet(path_out, kind, rgb, results, sal, tiles_logo, smalls, spec):
     if "safe" in spec:
         x0, y0, x1, y1 = spec["safe"]
         d.rectangle([x0 * ow, y0 * oh, x1 * ow, y1 * oh], outline=(60, 255, 120), width=lw * 2)
+    crops = [] if "safe" in spec else [s["crop"] for s in smalls if "crop" in s]
+    for x0, y0, x1, y1 in crops:
+        # what a cropped view keeps (the profile grid's 3:4, a 4:5 export, a 4:3 thumbnail)
+        d.rectangle([x0, y0, x1 - 1, y1 - 1], outline=(255, 150, 0), width=lw * 2)
     for k, p in enumerate(results["focus"]["peaks"][:3]):
         r = max(6, ow // 60) * (1.6 if k == 0 else 1)
         d.ellipse([p["x"] * ow - r, p["y"] * oh - r, p["x"] * ow + r, p["y"] * oh + r], outline=(255, 230, 0), width=lw * 2)
-    tiles.append(("thirds, covered zones, focal points", np.asarray(over) / 255))
+    tiles.append(("thirds, covered zones, crops, focal points" if crops else "thirds, covered zones, focal points",
+                  np.asarray(over) / 255))
     tiles.append(("greyscale (value)", rel_luminance(rgb) ** (1 / 2.2)))
     tiles.append(("squint (blurred)", blur(resize(rgb, 640), 640 * 0.012)))
     tiles.append(("where the eye lands (saliency)", heat(sal, resize(rgb, 640))))
@@ -964,7 +1061,8 @@ def build_sheet(path_out, kind, rgb, results, sal, tiles_logo, smalls, spec):
                 break
             d.text((x, y), name, fill=(230, 230, 230), font=f)
             sheet.paste(im, (x, y + lab_h))
-            x += max(im.width, 150) + pad
+            # the next view starts after this one's picture or its label, whichever is wider
+            x += max(im.width, 150, int(d.textlength(name, font=f)) + 8) + pad
         y += small_h + lab_h + pad
     d.text((pad, y), "palette by share", fill=(230, 230, 230), font=f)
     y += lab_h
@@ -1059,6 +1157,12 @@ def run_one(path, kind, brand, out_dir, use_ocr):
     if full_words is not None:
         res["ocr_full"] = [w["text"] for w in full_words]
         res["text_contrast"] = text_contrast(smalls_src, full_words)
+        # the words whose centre sits under each covered zone (covered zones come first in "zones")
+        W, H = res["size"]
+        for z, (_, (x0, y0, x1, y1)) in zip(res["zones"], spec.get("covered", [])):
+            z["words"] = sorted({wd["text"] for wd in full_words if wd["conf"] >= 75
+                                 and x0 <= (wd["box"][0] + wd["box"][2] / 2) / W <= x1
+                                 and y0 <= (wd["box"][1] + wd["box"][3] / 2) / H <= y1})
     res["small"] = [{k: v for k, v in s.items() if k != "image"} for s in smalls]
     res["flags"] = make_flags(kind, res)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1093,8 +1197,13 @@ def summary(res):
                      f"{round(lg['inner_drawing'] * 100)}% of it is colour inside the outline, "
                      f"the profile circle cuts {round(lg['circle_cut'] * 100)}%")
     for s in res["small"]:
+        line = f"  small   {s['view']} {s['width']} px"
+        if "shows" in s:
+            line += f", shows {s['shows']}" + (f" (cuts {len(s['words_cut'])} word{'s' * (len(s['words_cut']) > 1)})" if s.get("words_cut") else "")
         if "words_lost" in s:
-            lines.append(f"  small   {s['view']} {s['width']} px: read {len(s['words_read'])}, lost {len(s['words_lost'])}")
+            line += f": read {len(s['words_read'])}, lost {len(s['words_lost'])}"
+        if "shows" in s or "words_lost" in s:
+            lines.append(line)
     if res.get("ocr_full") is not None:
         lines.append(f"  ocr     {' '.join(res['ocr_full'][:20]) or '(no words read: script or styled type, or no text)'}")
     for t in res.get("text_contrast", [])[:8]:

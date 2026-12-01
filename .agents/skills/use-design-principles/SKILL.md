@@ -2,7 +2,7 @@
 name: use-design-principles
 description: Design on purpose with the principles of design, while making a design and when checking one — a logo, a brand kit (palette, type, logo versions, guide), a thumbnail, poster, banner, social graphic, end screen, intro frame or brand guide page. Starts from Superside's 13 (emphasis, balance, contrast, repetition, proportion, movement, white space, rhythm, pattern, hierarchy, variety, unity, harmony) and adds what they leave out (alignment, proximity and the rest of Gestalt, scale, figure/ground, legibility, accessibility). Before anything is drawn it writes a short principles brief (the one thing that leads, the ranking, the grid, the palette's roles, the type scale, the smallest size it must work at); after, a script measures what can be measured (text contrast against WCAG 2.2 and APCA, value, where the eye lands, balance, clutter and white space, the palette against the brand's, colour-blind collapses, platform safe zones, legibility at the sizes people really see it, a logo's one-colour, reverse, 16 px and profile-circle tests) and a critique names the failing principle, where, and one fix. For a brand it writes the brand's own design principles, the colour pairs that may carry text and the logo's size rules into its guide. Use when the user says "check this against design principles", "critique my design / logo / thumbnail / poster / banner", "why does this look off / busy / flat", "does it read on a phone / at small size", "is the contrast OK / is it accessible", "which option is better designed", "apply design principles", "design principles for my brand", "/use-design-principles", or when a skill making a brand, a thumbnail or a poster offers it — even when the words "design principles" are never said but a picture's quality is the question. Not for making the picture itself (the skill that makes it does, e.g. create-thumbnail or use-figcraft; this one shapes the brief and checks the result) or for a video's timing and cuts (revise-video).
 metadata:
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # use-design-principles
@@ -56,9 +56,10 @@ why 4, 5 and 8 work; `references/principles.md` has each law and its use in logo
 
 Ask only what the user hasn't said, together, as choices:
 
-- **What it is and where it is seen**: the kind (logo, thumbnail, banner, social post, story or
-  Short cover, end screen or video frame, poster, guide page) and the smallest size it must work at.
-  The kind picks the script's `--kind`, the safe zones and the view sizes.
+- **What it is and where it is seen**: the kind (logo, thumbnail, banner, social post or carousel,
+  story, Reel or Short, pin, Dribbble shot, end screen or video frame, poster, guide page) and the
+  smallest size it must work at. The kind picks the script's `--kind`, the safe zones and the view
+  sizes.
 - **The one thing**: what must be noticed first, and what the viewer should do or feel. Without
   it, emphasis and hierarchy can't be judged, only guessed.
 - **The brand**: its kit (`brands/<brand>/` in the workspace: `colors.json`, fonts, `brandguide.md`).
@@ -97,7 +98,7 @@ is the reason: principles named in a brand's own terms are the words its briefs 
 
 ```bash
 uv run --with numpy --with pillow python <this skill>/scripts/design_checks.py <image or folder>... \
-  --kind=<thumbnail|logo|banner|social|story|frame|poster|guide|any> \
+  --kind=<thumbnail|logo|banner|social|story|reel|pin|dribbble|frame|poster|guide|any> \
   [--palette=<brands/<brand>/colors.json or #hex,#hex>] [--out=<folder>]
 uv run --with numpy --with pillow python <this skill>/scripts/design_checks.py --pairs --palette=<colors.json>
 ```
@@ -105,9 +106,9 @@ uv run --with numpy --with pillow python <this skill>/scripts/design_checks.py -
 - It writes `<image>.checks.json` and `<image>.sheet.jpg` (a `checks/` folder beside the image by
   default) and prints a summary with flags, each tagged with its principle: **warn** asks the
   critique to look, **info** is context. It never decides alone.
-- **Look at the sheet yourself**, every time: thirds and covered zones, greyscale, squint, where the eye
-  lands, red-green colour blindness, the small views, and for a logo the one-colour, reverse and
-  favicon tiles.
+- **Look at the sheet yourself**, every time: thirds, covered zones and cropped views, greyscale,
+  squint, where the eye lands, red-green colour blindness, the small views, and for a logo the
+  one-colour, reverse and favicon tiles.
 - Check stills of motion (the frame where the logo lands, the end screen at rest), not the film.
 - `--pairs` prints every pair of brand colours with its WCAG ratio, APCA Lc and what it may carry
   (body text, large text and icons, decoration only): the source of a guide's colour-pairs table.
