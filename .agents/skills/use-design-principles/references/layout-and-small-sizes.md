@@ -13,7 +13,7 @@ sourced numbers, not a source's own claim.
 - §2 [Spacing and alignment](#2-spacing-and-alignment): the scale, inner ≤ outer, optical alignment
 - §3 [Hierarchy and scanning](#3-hierarchy-and-scanning): F and Z, how many levels, the blur test
 - §4 [Folk vs evidence](#4-folk-vs-evidence): golden ratio, rule of thirds
-- §5 [Small sizes and feeds](#5-small-sizes-and-feeds): view sizes, glance test, words, badge, 9:16, grids
+- §5 [Small sizes and feeds](#5-small-sizes-and-feeds): view sizes, glance test, words, badge, 9:16, feeds and grids, words in a post
 - §6 [Clutter and complexity](#6-clutter-and-complexity) · §7 [Balance and visual weight](#7-balance-and-visual-weight)
 - §8 [Platform table](#8-platform-table) · [Sources](#sources)
 
@@ -211,26 +211,77 @@ conflict, and none is official.
 | TikTok / Reels guide B (the usual Reels figure) | 996×1400 | 210 top, 310 bottom |
 | Reels, boosted content | 1010×1280 | 220 top, 420 bottom |
 | "Universal" default | 900×1400, centred | 260 top, 260 bottom, 90 a side |
-| Meta Reels **ads** (citing Meta's diagram) | ≈950×980 | 14% top (≈270), 35% bottom (≈672; 40% with disclaimers), 6% a side (≈65) |
+| Meta, Stories and Reels (its ad guides, read by third parties; one zone for both since March 2026) | Stories ≈950×1266; Reels ≈950×978 | 14% top (≈270); bottom 20% on Stories (≈384), up to 35% on Reels (≈672; 40% with disclaimers); 6% a side (≈65) |
+| Buffer, organic Stories (2026) | 1080×1300 | 310 top, 310 bottom |
 
-- **Conservative organic zone** (inference): text and faces inside **x 90–930, y 260–1570**. That leaves
-  13.5% at the top, ~18% at the bottom for caption and buttons, 90 px on the left and ~150 px on the
-  right for the button rail. The script covers the top 13%, the bottom 18% and the right rail.
-- **Ads**: Meta's 14 / 35 / 6%. **Before locking a template**, check it with TikTok's "Save to drafts"
-  or the Reels preview with the interface on; Remotion ships safe-zone overlay images.
+- **Instagram publishes no organic pixel zone** for Stories or Reels (official: its help centre only
+  says to keep the top, bottom and sides clear). Meta's ad figures are the best numbers there are,
+  and the script uses them (third-party): `story` covers the top 14%, the bottom 20% and 6% a side;
+  `reel` the top 14%, the bottom 35% and 6% a side. Billo treats the whole 35% as unsafe because
+  captions vary in length.
+- **Shorts and TikTok**: use `reel`, the strictest. The older organic box above (x 90–930,
+  y 260–1570, inference) leaves ~150 px on the right for the button rail: check the rail by eye.
+- **The Reel cover**: upload 1080×1920; the profile grid shows its centre **1080×1440**, so the
+  title, face and logo go inside it (third-party). Buffer keeps the top and bottom 480 px of a Reel
+  thumbnail clear, and some guides use the centre 1080×1080: stricter, for a cover that must also
+  survive other crops. `reel`'s grid view shows the 3:4 crop.
+- **Before locking a template**, check it with TikTok's "Save to drafts" or the Reels preview with the
+  interface on; Remotion ships safe-zone overlay images.
 
-### Instagram and TikTok grids
+### Instagram, Pinterest and Dribbble feeds (checked 2026-12)
 
-- **Instagram** (practitioner): 1:1 1080×1080, 4:5 1080×1350, 1.91:1 1080×566; Stories and Reels
-  1080×1920. A 3:4 format (1080×1440) is reported, by some guides as the new profile-grid default;
-  the sources conflict.
-- **What a grid crop costs** (inference): a square grid takes ~135 px off the top and bottom of a 4:5
-  post; a 3:4 grid takes ~135 px off each side of a square post and ~34 px off each side of a 4:5 one.
-  So on a 4:5 post keep words and faces in the centred square, inset ~40 px a side; on a square post,
-  ~135 px in from the sides. A grid tile is about a third of the phone's width (~124 px): the words
-  must read there too.
+**Instagram changed shape twice.** The profile grid became 3:4 tiles in January 2025 (third-party),
+and native 3:4 uploads (1080×1440) came on 28 May 2025 (official: Mosseri, as reported).
+
+- **Every post is centre-cropped to 3:4 on the profile grid**; the full post shows when opened, and
+  Edit › Adjust preview moves the crop after posting (third-party). A carousel shows its first slide.
+  What the crop keeps (inference):
+
+  | Upload | Kept on the grid | Lost |
+  |---|---|---|
+  | 1080×1440 (3:4) | all | nothing |
+  | 1080×1350 (4:5) | 1012×1350 | ~34 px left and right |
+  | 1080×1080 (1:1) | 810×1080 | 135 px left and right |
+  | 1080×566 (1.91:1) | 425×566 | ~328 px left and right |
+  | 1080×1920 (9:16 Reel) | 1080×1440 | 240 px top and bottom |
+
+- **The API takes 4:5 to 1.91:1 only** (JPEG, 8 MB; official, Meta). So 3:4 is safe when the post goes
+  up from the app, and a scheduler needs 4:5. A 1080×1440 master serves both: the 4:5 version trims
+  45 px top and bottom (inference). `social`'s "API 4:5" view shows that trim on a 3:4 picture.
+- **Carousels**: up to 20 photos and videos in the app since August 2024 (reported); Meta's own API
+  docs say 10 in one place and 20 in another (official, conflicting). The first slide sets every
+  slide's ratio unless the Mixed option is chosen (third-party): make every slide the same size.
+  Slides can be reordered after posting, not added (reported, March 2026).
+- **The "1/N" counter** sits in the top-right corner of a carousel (observed in the app). No source
+  measures it: the script's box, the right 15% × the top 9%, is an estimate.
+- **The tile is tiny**: about 130 pt wide on a 393 pt phone (inference). Only shapes, colour blocks,
+  faces and 2–4 very large words survive there.
+- **Pinterest**: 2:3, 1000×1500 is the standard pin; taller pins "might get cut off" in feeds; carousel
+  pins take 2–5 images, 1:1 or 2:3; put the key message at the top (official). Where a long pin is cut
+  is not published: `pin`'s feed view takes the centre 2:3. Pinterest told Buffer it limits images
+  longer than 1500 px (reported).
+- **Dribbble**: shots at least **1600 px wide** (official); the feed thumbnail is **4:3** and wider
+  shots are cropped to it (third-party). The thumbnail can be cropped by hand from any block
+  (official). 1600×1200 is the common upload (third-party); 2400×1800 is not confirmed by any source.
 - **TikTok's profile grid** shows a cropped cover. The crop isn't in this research: keep the cover's
   title in the middle band and check it in the app.
+
+### Words in a feed post
+
+No platform publishes a minimum text size. Apple's iOS sizes (**17 pt default, 11 pt minimum**;
+official, Apple HIG) turned into canvas pixels give floors (inference):
+
+| Seen as | Canvas px per pt | 11 pt floor | 17 pt comfortable | Use for |
+|---|---|---|---|---|
+| Instagram, Threads, Facebook, LinkedIn feed (1080 wide, full width on a 393 pt phone) | ~2.75 | ~30 px | ~47 px | body ≥ 44–48 px; captions on slides ≥ 32 px |
+| Story or Reel frame (1080 wide) | ~2.75 | ~30 px | ~47 px | body ≥ 48 px; headlines 90–140 px |
+| X single image (~320 pt wide in the timeline) | ~3.4 | ~37 px | ~57 px | body ≥ 56 px |
+| Pinterest two-column feed (1000 wide, ~185 pt) | ~5.4 | ~59 px | ~92 px | headline ≥ 90 px |
+| Instagram profile-grid tile (~130 pt) | ~8 | ~88 px | ~135 px | a cover hook ≥ 130 px if it must read on the grid |
+
+These are floors: thin or decorative faces need more. The script's views use those widths (393,
+185 and 130 px): a word OCR loses there may be under the floor, so look at that tile (OCR is
+stricter than people).
 
 ## 6. Clutter and complexity
 
@@ -292,6 +343,9 @@ deliberate asymmetry (subject left, words right), the two sides' weights within 
 
 ## 8. Platform table
 
+Checked 2026-12. The Instagram, Pinterest and Dribbble rows changed in 2025 and 2026 (§5 has the
+detail); re-check them at kit time.
+
 | Format | Canvas | Safe area / covered zones | Seen at | Notes |
 |---|---|---|---|---|
 | YouTube thumbnail | 3840×2160 recommended; 1280×720 within spec; min width 640; ≤50 MB; JPG/PNG (official) | bottom-right duration badge ≈18% × 15–16%; progress bar along the bottom (inference) | ≈120–360 px wide in lists (third-party); full screen on TV | older versions of the help page said 1280×720, 2 MB |
@@ -300,16 +354,23 @@ deliberate asymmetry (subject left, words right), the two sides' weights within 
 | Profile picture | square, ≤15 MB, **renders at 98×98** (official); 800×800 upload is common practice, not on the current page | shown as a circle: the symbol inside the inscribed circle with 10–15% padding (inference) | 98 px; ~40 px by comments (inference) | the symbol alone (the ladder in `logos-and-identity.md`) |
 | Video watermark | ≥150×150 square, <1 MB; last 15 s, from a set time, or throughout (official) | hidden during the end screen (official) | small, over any footage | symbol only, one colour, a subtle edge |
 | End screen | the video's own frame | last **5–20 s**, video ≥25 s, **≤4 elements**, custom image ≥300×300 (official); no pixel safe area: ≥5% from edges, element zones left empty (inference) | player size | absent on mobile web, made-for-kids, YouTube Music, 360°; the end card carries the logo |
-| Shorts / Reels / TikTok | 1080×1920 | no official organic spec: box x 90–930, y 260–1570 (inference from third-party); ads 14% top, 35% bottom, 6% a side (third-party, citing Meta) | full phone screen; small previews | check in the in-app preview |
-| Instagram feed | 1080×1080, 1080×1350, 1080×566; 1080×1440 (3:4) reported (third-party) | the grid crops to a square or 3:4 (inference, see §5) | feed ≈375 px wide; grid ≈124 px (inference) | re-check the grid shape at kit time |
-| Instagram story | 1080×1920 (third-party) | as for 9:16 | full phone screen | |
+| Shorts / TikTok | 1080×1920 | no official organic spec: box x 90–930, y 260–1570 (inference from third-party); Meta's Reels figures are stricter (below) | full phone screen; small previews | `--kind=reel`; check the right-hand rail and the in-app preview |
+| Instagram feed post, carousel | **1080×1440 (3:4)**, native since 28 May 2025 (official, as reported); 1080×1350 (4:5), 1080×1080, 1080×566 (third-party). API: 4:5 to 1.91:1, JPEG, ≤8 MB (official) | profile grid: a centre **3:4** crop of every post since Jan 2025 (third-party): a 4:5 keeps 1012×1350, a 1:1 810×1080 (inference). Carousel: the "1/N" counter top-right (observed; the script's box, right 15% × top 9%, is an estimate) | feed ≈393 px wide; grid tile ≈130 px (inference, a 393 pt phone) | carousels hold up to 20 in the app (reported); one size for every slide; 3:4 from the app, 4:5 through a scheduler or the API |
+| Instagram story | 1080×1920 | no organic spec (official); Meta's figures: top **14%** (≈270 px), bottom **20%** (≈384), **6%** a side (≈65) (third-party) | full phone screen | Buffer keeps the top and bottom 310 px free of text (third-party) |
+| Instagram Reel | 1080×1920; cover 1080×1920 | top **14%**, bottom up to **35%** (≈672; caption and buttons), 6% a side (third-party, Meta's figures); the cover shows its centre **1080×1440** on the grid (third-party) | full phone screen; grid tile ≈130 px | Buffer keeps the top and bottom 480 px of a cover clear (stricter) |
+| Pinterest pin | **1000×1500, 2:3**; PNG or JPEG, 20 MB desktop, 32 MB in the app (official) | taller pins "might get cut off" in feeds (official; where is unpublished) | two-column feed ≈185 px wide (inference); close-up full width | carousel pins: 2–5 images, 1:1 or 2:3 (official); key message at the top (official); longer than 1500 px is limited (reported) |
+| Dribbble shot | at least **1600 px wide**; images ≤10 MB (official); any ratio, in blocks | the feed thumbnail is **4:3**: wider shots are cropped to it (third-party); the crop can be set by hand (official) | no published size | 1600×1200 (or 3200×2400) cover; 2400×1800 is unconfirmed |
 | Open Graph | ≥1200×630 (1.91:1); min 200×200; large previews ≥600×315; ≤8 MB (official, Meta) | some surfaces crop toward a square: logo and title central (inference) | varies by app | cached by URL: a changed image needs a new URL |
 | Favicon | square, ≥8×8, larger than 48×48 recommended (official, Google) | none | 16, 32, 48 px | 180×180 Apple touch and 512×512 PWA icons are common practice (unverified); redraw the mark for 16 px |
 
 The script's `--kind` covers these: `thumbnail` (badge zone; 360, 246 and 168 px views), `banner`
-(the centred safe area), `story` (top bar, caption and buttons, right rail), `social` (feed and
-grid), `logo` (16, 32, 48 and 98 px), and `frame`, `poster` and `guide`. Check the 120 px
-notification view and a full-size TV view by eye.
+(the centred safe area), `social` (393 px feed, the 4:5 API trim of a taller post, the 130 px 3:4
+grid crop, the carousel counter), `story` (top 14%, bottom 20%, 6% a side), `reel` (top 14%, bottom
+35%, 6% a side, the cover's 3:4 grid crop), `pin` (185 px two-column feed cut to 2:3, 393 px
+close-up), `dribbble` (the 4:3 thumbnail at 393 px and an eighth of the width; under 1600 px wide is
+flagged), `logo` (16, 32, 48 and 98 px), and `frame`, `poster` and `guide`. Words under a covered
+zone and words outside a cropped view are flagged by name. Check the 120 px notification view and a
+full-size TV view by eye.
 
 ## Sources
 
@@ -323,5 +384,10 @@ notification view and a full-size TV view by eye.
 - Balance: [Hübner & Fillinger 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC4786554)
 - YouTube Help: [thumbnails](https://support.google.com/youtube/answer/72431) · [channel branding](https://support.google.com/youtube/answer/10456525) · [end screens](https://support.google.com/youtube/answer/6388789)
 - TV watch time: [Tubefilter, Oct 2026](https://www.tubefilter.com/2026/10/22/nielsen-the-gauge-youtube-record-watch-time-share-us-tv/amp/)
-- 9:16 safe zones: [adaptlypost 2026](https://adaptlypost.com/en/blog/social-media-safe-zones-2026-complete-guide) · [Ignite Social Media](https://www.ignitesocialmedia.com/content-creation/what-are-the-safe-zones-for-tiktoks-and-instagram-reels/) · [Meta ads zones (lilachbullock)](https://www.lilachbullock.com/instagram-reels-safe-zone/)
+- 9:16 safe zones: [adaptlypost 2026](https://adaptlypost.com/en/blog/social-media-safe-zones-2026-complete-guide) · [Ignite Social Media](https://www.ignitesocialmedia.com/content-creation/what-are-the-safe-zones-for-tiktoks-and-instagram-reels/) · [Meta ads zones (lilachbullock)](https://www.lilachbullock.com/instagram-reels-safe-zone/) · [Billo, Nov 2026](https://billo.app/blog/meta-ads-safe-zones) · [AdsUploader](https://adsuploader.com/blog/meta-ads-safe-zones)
+- Reel covers: [Lilach Bullock](https://www.lilachbullock.com/instagram-reels-cover-size/) · [Hopper HQ](https://www.hopperhq.com/blog/instagram-reel-size/)
+- Instagram 2024–26: [3:4 grid, PetaPixel Jan 2025](https://petapixel.com/2025/01/23/instagram-swaps-square-profile-grids-for-rectangles/) · [3:4 uploads, 9to5Mac May 2025](https://9to5mac.com/2025/05/29/instagram-changes-standard-photo-aspect-ratio/) · [grid crops, Kapwing](https://www.kapwing.com/resources/instagrams-new-grid-layout-size-and-dimensions-2025/) · [Adjust preview, Buffer](https://buffer.com/resources/instagram-grid/) · [Meta, IG User Media (API ratios)](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media) · [20-item carousels, MacRumors](https://www.macrumors.com/2024/08/08/instagram-20-photos-carousel-posts/) · [mixed ratios, Kapwing Dec 2025](https://www.kapwing.com/resources/how-to-post-multiple-images-with-different-sizes-to-instagram/) · [reordering, Social Media Today Mar 2026](https://www.socialmediatoday.com/news/instagram-allows-users-to-rearrange-carousel-posts/815490/) · [Buffer, image sizes 2026](https://buffer.com/library/social-media-image-sizes)
+- [Pinterest product specs](https://help.pinterest.com/business/article/pinterest-product-specs) · [Pinterest creative best practices](https://business.pinterest.com/en-gb/creative-best-practices)
+- Dribbble: [Help, creating shots](https://help.dribbble.com/en/articles/11062601-creating-dribbble-shots) · [FeedSpring](https://docs.feedspring.com/introduction/feeds/dribbble) · [UniLink, May 2026](https://unil.ink/blog/dribbble-shot-size-2026)
+- [Apple HIG, typography](https://developer.apple.com/design/human-interface-guidelines/typography)
 - [Meta, Open Graph images](https://developers.facebook.com/docs/sharing/webmasters/images/) · [Google, favicons](https://developers.google.com/search/docs/appearance/favicon-in-search) · [Buffer, Instagram sizes](https://buffer.com/library/instagram-image-size)
