@@ -49,7 +49,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { frontmatter, lineProblems, NO_RUN_SHEET, ownSkillsDir, RULE, runSheet } from './skills.mjs';
+import { frontmatter, lineProblems, NO_RUN_SHEET, ownSkillsDir, RULE, runSheet, sourceChecks } from './skills.mjs';
 import { KINDS, localSpaces } from './space.mjs';
 import { apiKey, call, site } from './usage.mjs';
 
@@ -153,6 +153,8 @@ export function check(item, files) {
       const at = headshot && !/^https:\/\//.test(headshot) ? path.posix.normalize(headshot.replace(/\\/g, '/')).replace(/^\.\//, '') : '';
       if (at && !sent.has(at)) notes.push(`README.md names the headshot ${headshot}, which is not among the files to send (missing, or over 1 MB): its listing gets none`);
     }
+    // one taken from or built on someone else's work credits and links it (apps/mediamake/docs/item-readme.md › Where it comes from)
+    for (const line of sourceChecks(item.dir, '')) (line.problem ? problems : notes).push(line.problem ?? line.note);
   }
   for (const file of files) {
     if (file.encoding !== 'utf8') continue;

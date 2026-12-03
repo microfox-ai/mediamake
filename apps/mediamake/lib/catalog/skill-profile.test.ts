@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  creditOf,
+  licenseOf,
   needDependencies,
   parseProfileChange,
   readmeChecks,
@@ -9,6 +11,8 @@ import {
   registryDependencies,
   registrySkillFiles,
   skillDetailsView,
+  sourceLabel,
+  sourceUrlOf,
   spaceItemFiles,
   suggestedType,
   itemUsers,
@@ -49,6 +53,34 @@ describe('skillDetailsView', () => {
     assert.deepEqual(readmeProfile('---\ntags: a, b\nnature: shared-use\ntype: "mcp-use"\n---\n# T'), { nature: 'shared-use', type: 'mcp-use' });
     assert.deepEqual(readmeProfile('---\nnature: public\n---\n'), {});
     assert.deepEqual(readmeProfile('# No frontmatter\nnature: shared-use'), {});
+  });
+
+  it('reads where a skill comes from: an https link, who made it and its licence', () => {
+    const readme = '---\ntype: mcp-use\nsource: https://github.com/acme/tool/tree/main/skills/their-skill\ncredit: "the Acme authors"\nlicense: Apache-2.0\n---\n# T';
+    const source = { url: 'https://github.com/acme/tool/tree/main/skills/their-skill', credit: 'the Acme authors', license: 'Apache-2.0' };
+    assert.deepEqual(readmeProfile(readme), { type: 'mcp-use', source });
+    // its page shows it, in a space and in the store alike: only the README says it
+    assert.deepEqual(skillDetailsView({ key: 'space:s1:skill/use-their-tool', stated: readmeProfile(readme) }).source, source);
+    assert.deepEqual(skillDetailsView({ key: 'catalog:skill/use-their-tool', stated: readmeProfile(readme), profile: { type: 'internal' } }).source, source);
+    assert.equal(skillDetailsView({ key: 'space:s1:skill/mine' }).source, undefined);
+    // a link alone is enough; a credit or a licence alone is not a source
+    assert.deepEqual(readmeProfile('---\nsource: https://acme.example/guide\n---\n'), { source: { url: 'https://acme.example/guide' } });
+    assert.deepEqual(readmeProfile('---\ncredit: the Acme authors\nlicense: MIT\n---\n'), {});
+    // a commented reminder is not a value
+    assert.deepEqual(readmeProfile('---\n# source: <the https link to the original>\n---\n'), {});
+  });
+
+  it('takes only an https link as a source, and plain words as its credit and licence', () => {
+    assert.equal(sourceUrlOf('https://github.com/acme/tool'), 'https://github.com/acme/tool');
+    for (const bad of ['http://acme.example/skill', 'javascript:alert(1)', 'https://user:pw@acme.example/x', 'github.com/acme/tool', 'https://acme.example/a b', 'https://localhost/x', '', `https://acme.example/${'a'.repeat(300)}`, 7])
+      assert.equal(sourceUrlOf(bad), undefined, String(bad));
+    assert.equal(creditOf('  the Acme authors '), 'the Acme authors');
+    for (const bad of ['<b>Acme</b>', 'a\nb', 'x'.repeat(121), '', null]) assert.equal(creditOf(bad), undefined, String(bad));
+    assert.equal(licenseOf('CC BY 4.0'), 'CC BY 4.0');
+    for (const bad of ['MIT; rm -rf', '[MIT](https://x.example)', 'x'.repeat(61)]) assert.equal(licenseOf(bad), undefined, bad);
+    assert.equal(sourceLabel('https://github.com/acme/tool/tree/main/skills/their-skill'), 'acme/tool');
+    assert.equal(sourceLabel('https://www.acme.example/guide'), 'acme.example');
+    assert.equal(sourceLabel('https://github.com/acme'), 'github.com');
   });
 });
 

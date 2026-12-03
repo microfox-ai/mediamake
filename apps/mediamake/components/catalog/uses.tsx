@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ExternalLinkIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { sourceLabel, type SkillSource } from '@/lib/catalog/skill-profile';
 import { slugOf, type MadeBy, type UseNeed, type UseShown } from '@/lib/catalog/types';
 import { HealthBadge } from './health';
 import { OldBadge, RunsBadges } from './runs';
@@ -43,6 +44,24 @@ export function MadeByLine({ madeBy, link: linked = true, className }: { madeBy:
           </a>
         </>
       )}
+    </p>
+  );
+}
+
+/**
+ * "Based on owner/repo · by the YuE2 authors · Apache-2.0": the work a skill was taken from or built
+ * on, as its README credits it (`source`, `credit`, `license`: docs/item-readme.md). The link is the
+ * author's own, so it opens in a new tab and passes no rank.
+ */
+export function SourceLine({ source, className }: { source: SkillSource; className?: string }) {
+  return (
+    <p className={cn('text-xs text-muted-foreground', className)}>
+      Based on{' '}
+      <a href={source.url} target="_blank" rel="noreferrer nofollow" className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline">
+        {sourceLabel(source.url)} <ExternalLinkIcon className="size-3" />
+      </a>
+      {source.credit && ` · by ${source.credit}`}
+      {source.license && ` · ${source.license}`}
     </p>
   );
 }

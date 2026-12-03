@@ -8,6 +8,7 @@ import { AboutCard, ReadmeView } from '@/components/catalog/item-listing';
 import { ItemCardTools } from '@/components/catalog/item-card-editor';
 import { AddMadeButton, RemoveMade, useMade, type Made } from '@/components/catalog/made-members';
 import { DependsOn, SkillFilesCard, SkillOwnerTools, UsesThis } from '@/components/catalog/skill-details';
+import { SourceLine } from '@/components/catalog/uses';
 import { ItemRating } from '@/components/ratings/item-rating';
 import { Poster } from '@/components/catalog/proof-gallery';
 import { Button } from '@/components/ui/button';
@@ -356,6 +357,7 @@ export function ItemView({ itemKey, item, crumbs }: { itemKey: string; item: Ite
                 ...(item.skill ? { nature: natureInfo(item.skill.nature), ...(item.skill.type && { type: { ...typeInfo(item.skill.type), of: item.skill.superset, ofHref: item.skill.supersetHref } }) } : { deps: item.listing?.deps }),
               }}
             >
+              {item.skill?.source && <SourceLine source={item.skill.source} />}
               {notes.length > 0 && (
                 <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
                   {notes.map(status => (

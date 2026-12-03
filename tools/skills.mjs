@@ -315,7 +315,25 @@ const thirdPartyIds = () => {
 };
 
 /** A YouTube link that stands alone on a line: the video a README opens with. */
-const README_VIDEO = /^\s*<?(https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?[^\s>]*v=|shorts\/|embed\/|live\/)|youtu\.be\/)[\w-]{11}[^\s>]*)>?\s*$/m;
+/**
+ * Where a skill comes from, when it is taken from or built on someone else's work: its README's
+ * `source` (an https link and nothing else), `credit` (who made it, one line) and `license` (an SPDX id
+ * or a short name). The same rules as apps/mediamake/lib/catalog/skill-profile.ts, which shows them.
+ */
+export const sourceLink = value => {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text || text.length > 300 || /\s/.test(text)) return undefined;
+  try {
+    const url = new URL(text);
+    return url.protocol === 'https:' && url.hostname.includes('.') && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+};
+export const sourceCredit = value => (typeof value === 'string' && value.trim() && value.trim().length <= 120 && !/[<>\p{Cc}]/u.test(value.trim()) ? value.trim() : undefined);
+export const sourceLicense = value => (typeof value === 'string' && /^[\w.+() -]{1,60}$/.test(value.trim()) ? value.trim() : undefined);
+
+const README_VIDEO =/^\s*<?(https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?[^\s>]*v=|shorts\/|embed\/|live\/)|youtu\.be\/)[\w-]{11}[^\s>]*)>?\s*$/m;
 const YOUTUBE_ID_IN = /(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/;
 
 /**
@@ -350,8 +368,33 @@ export const readmeListing = dir => {
     // who it is for and how it sits among other skills, until someone sets them on its page
     nature: ['private-use', 'shared-use'].includes(fm.nature) ? fm.nature : undefined,
     type: /^[a-z][a-z0-9-]{1,30}$/.test(fm.type ?? '') ? fm.type : undefined,
+    // the work it was taken from or built on: its link, who made it and its licence (a credit goes with a link)
+    source: sourceLink(fm.source),
+    credit: sourceLink(fm.source) ? sourceCredit(fm.credit) : undefined,
+    license: sourceLink(fm.source) ? sourceLicense(fm.license) : undefined,
   };
   return Object.fromEntries(Object.entries(listing).filter(([, v]) => v !== undefined));
+};
+
+/**
+ * How a skill's README stands on crediting its source (apps/mediamake/docs/item-readme.md › Where it
+ * comes from): a `source` that isn't an https link and a credit or a licence with no source are
+ * problems; a licence file beside a README that names no source is a note, since the skill may carry
+ * its maker's own licence. `at` is how the folder is named in the lines.
+ */
+export const sourceChecks = (dir, at = path.relative(ROOT, dir)) => {
+  const file = path.join(dir, 'README.md');
+  const fm = fs.existsSync(file) ? frontmatter(file) : {};
+  const under = name => [at.split(path.sep).join('/'), name].filter(Boolean).join('/');
+  const readme = under('README.md');
+  const out = [];
+  if (fm.source && !sourceLink(fm.source)) out.push({ problem: `${readme} source: "${fm.source}" isn't an https link to the original` });
+  if (!fm.source && (fm.credit || fm.license)) out.push({ problem: `${readme} names a ${fm.credit ? 'credit' : 'license'} but no source: add source: <the https link to the original>` });
+  if (fm.source && fm.credit && !sourceCredit(fm.credit)) out.push({ problem: `${readme} credit: one line of plain words, 120 characters at most` });
+  if (fm.source && fm.license && !sourceLicense(fm.license)) out.push({ problem: `${readme} license: an SPDX id or a short name, like MIT or Apache-2.0` });
+  const licence = !fm.source && fs.existsSync(dir) && fs.readdirSync(dir).find(name => /^(licen[cs]e|notice|copying)(\.(md|txt))?$/i.test(name));
+  if (licence) out.push({ note: `${under(licence)} is there but the README names no source:a skill taken from or built on someone else's work credits and links it (source, credit and license in the README's frontmatter)` });
+  return out;
 };
 
 /** How big a skill's folder is: every file in it. */
@@ -603,6 +646,7 @@ export const checks = skill => {
     const sections = [...fs.readFileSync(readme, 'utf8').replace(/```[\s\S]*?```/g, '').matchAll(/^##\s+(.+?)\s*$/gm)].map(m => m[1].toLowerCase());
     if (sections.at(-1) !== 'what the skill outputs') notes.push(`${rel(readme)} should end with "## What the skill outputs", with examples (apps/mediamake/docs/item-readme.md)`);
   }
+  for (const line of sourceChecks(skill.dir)) (line.problem ? problems : notes).push(line.problem ?? line.note);
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   for (const file of walk(skill.dir)) {
     const size = fs.statSync(file).size;

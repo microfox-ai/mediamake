@@ -868,4 +868,25 @@ test("a new skill starts with what its maker said it is: its nature, its type an
   const plainReadme = ann.read('skills/make-zone-sting/README.md');
   assert.match(plainReadme, /^nature: private-use$/m);
   assert.match(plainReadme, /^# type: internal \| superset \| subset \| mcp-use/m);
+  assert.match(plainReadme, /^# source: <the https link to the original>/m);
+
+  // one taken from someone else's work says where from: a link, with who made it and its licence
+  const noLink = await ann.space(['new', 'skill', 'use-zone-synth', '--credit=the Synth authors']);
+  assert.equal(noLink.status, 1);
+  assert.match(noLink.out, /A credit or a licence goes with its source/);
+  const badLink = await ann.space(['new', 'skill', 'use-zone-synth', '--source=github.com/synth/synth']);
+  assert.equal(badLink.status, 1);
+  assert.match(badLink.out, /--source is the https link to the original/);
+  const notSkillSource = await ann.space(['new', 'mcp', 'zone-synth', '--source=https://github.com/synth/synth']);
+  assert.equal(notSkillSource.status, 1);
+  assert.match(notSkillSource.out, /Only a skill's README takes --source/);
+  for (const item of ['skills/use-zone-synth', 'mcps/zone-synth']) assert.ok(!fs.existsSync(path.join(ann.dir, item)), item);
+  const sourced = await ann.space(['new', 'skill', 'use-zone-synth', '--type=mcp-use', '--source=https://github.com/synth/synth/tree/main/skills/synth', '--credit=the Synth authors', '--license=Apache-2.0']);
+  assert.equal(sourced.status, 0, sourced.out);
+  assert.match(sourced.out, /Its source is credited and linked in its README\.md: https:\/\/github\.com\/synth\/synth\/tree\/main\/skills\/synth/);
+  const sourcedReadme = ann.read('skills/use-zone-synth/README.md');
+  assert.match(sourcedReadme, /^source: https:\/\/github\.com\/synth\/synth\/tree\/main\/skills\/synth$/m);
+  assert.match(sourcedReadme, /^credit: the Synth authors$/m);
+  assert.match(sourcedReadme, /^license: Apache-2\.0$/m);
+  assert.match(sourcedReadme, /^Based on \[synth\/synth\]\(https:\/\/github\.com\/synth\/synth\/tree\/main\/skills\/synth\), by the Synth authors \(Apache-2\.0\)\.$/m);
 });

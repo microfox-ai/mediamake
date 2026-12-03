@@ -47,6 +47,23 @@ the kind's guide wins.
 6. **`## Feedback log`**, with the block that sends new lessons to the user's notes
    (`mm notes add <name> "…"`). A session never edits a skill to record a lesson.
 
+## A skill built on someone else's work
+
+A skill taken from, or built on, someone else's skill, kit or guide credits it and links it. Using a
+tool is not this (that goes under "What it uses"): this is for text, scripts and assets that came
+from someone else.
+
+- Its README.md names the source in its frontmatter (`source`: the https link to the original,
+  `credit`: who made it, `license`: its licence) and in a line under the intro. Its page shows it as
+  "Based on", linked (`apps/mediamake/docs/item-readme.md` › Where it comes from).
+- Its SKILL.md says which parts are theirs and which were added, and where the original is. Files
+  copied from it stay as they are; a file that was changed says so.
+- Whatever the licence asks to travel with the work (its `LICENSE` or `NOTICE` file) stays in the
+  folder, beside the files it covers.
+- Read the licence before copying. One that doesn't allow the use is a reason to link the original
+  and write the skill fresh, or to ask its author.
+- A fix to their part goes to them (an issue or a pull request on the original), not into the copy.
+
 ## Rules every skill holds to
 
 - **General rules only.** True for the next job, on another computer. Never one run's details: a

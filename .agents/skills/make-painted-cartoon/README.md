@@ -3,6 +3,9 @@ description: Tell Claude a tiny story and get a hand-painted cartoon of it: Claw
 tags: animation, cartoon, 2d animation, hand-painted, watercolour, p5.js, p5.brush, clawd, claude code, character animation, short video
 headshot: headshot.jpg
 nature: shared-use
+source: https://github.com/JohnHeibel/ClaudeAnimationBase
+credit: John Heibel
+license: MIT
 ---
 
 # Make painted cartoon

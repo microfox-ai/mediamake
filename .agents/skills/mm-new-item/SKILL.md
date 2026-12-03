@@ -94,6 +94,11 @@ have them pick from the skills that exist:
 4. When what they want is an existing skill in another style, or frozen as it is today, that is a
    copy of it: `mm-fork-skill`, not a new skill.
 
+**Where it comes from.** When the skill is to be taken from, or built on, someone else's work (an
+open-source skill, a tool's own agent skill, a kit, a guide they point to), it credits and links it.
+Take the link from what they gave; ask who to credit and under which licence when the source doesn't
+say, and read the licence before copying anything. All their own: nothing to ask.
+
 **Where it lives.** Their own space (only theirs), or a project's (everyone on the project gets it):
 ask when they are on projects and haven't said.
 
@@ -101,11 +106,13 @@ ask when they are on projects and haven't said.
 
 ```bash
 mm space new skill <name> --nature=<private-use|shared-use> [--type=<internal|superset|subset|mcp-use>] [--superset=<skill>] [--project=<project>]
+    [--source=<the https link to the original> --credit="<who made it>" --license=<its licence>]
 ```
 
 It makes the space when there is none, then `skills/<name>/` with a SKILL.md that already has its run
 sheet (`## Where it runs`) and a README.md with those answers in its frontmatter. `--type=subset`
-stops without `--superset`. It loads in sessions started from now on, not this one: work on its files
+stops without `--superset`. `--source` (with `--credit` and `--license`) is for a skill built on
+someone else's work: the README then starts with the credit and the link. It loads in sessions started from now on, not this one: work on its files
 directly here.
 
 ## 3. Read the guides for its kind
@@ -160,7 +167,10 @@ No generic skill-creator on this agent: say so, and write the skill from the gui
    this computer's GPU, drives or paths).
 6. **Its README.md** says what it is, for people: `apps/mediamake/docs/item-readme.md`. A private-use
    skill's can be loose. `mm-upload-item` writes the full one when it is sent.
-7. `mm space status` reads the run sheet: fix any row it can't read.
+7. **Its source is credited and linked**, when it is built on someone else's work: `source`, `credit`
+   and `license` in the README's frontmatter, a line under its intro, the original's licence file in
+   the folder, and its SKILL.md saying which parts are theirs (`guides/general.md`).
+8. `mm space status` reads the run sheet: fix any row it can't read.
 
 Then show the user the SKILL.md and stop. Nothing has left this computer. Sending it is theirs to ask
 for: `mm space sync` shows what would go to their other computers, `mm-upload-item` gets it ready for
