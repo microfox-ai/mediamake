@@ -83,9 +83,36 @@ with a link, and the superset's page lists its subset skills. A variant made wit
 is a subset of the skill it was forked from until someone says otherwise (`mm-fork-skill` asks).
 
 Collect these when a skill is made or released (ask its maker, never guess): its nature, its type,
-a subset's superset, its tags and description, and for a shared-use skill the production that proves
-it. `mm space new skill` starts the README with them (`--nature`, `--type`, `--superset`): the
+a subset's superset, its tags and description, where it comes from when it is built on someone else's
+work (below), and for a shared-use skill the production that proves it. `mm space new skill` starts
+the README with them (`--nature`, `--type`, `--superset`, `--source`, `--credit`, `--license`): the
 `mm-new-item` skill asks when a skill is made, `mm-upload-item` when it is sent.
+
+### Where it comes from: credit and link the source
+
+A skill taken from, or built on, someone else's work says so and links it: an open-source skill
+brought into a space, a tool's own agent skill, a kit or a guide turned into steps. Whatever its
+nature, private or shared.
+
+- **In the frontmatter**: `source` (the https link to the original: its repo, its folder or its
+  page), with `credit` (who made it) and `license` (the original's licence, `MIT`, `Apache-2.0`).
+  Its page and its dialog show them in the right column as "Based on owner/repo · by … · licence",
+  the name linked to the source.
+- **In the README**, a line under the intro that names and links it, so it reads on GitHub too:
+  `Based on [yue2-music](https://github.com/…), by the YuE2 authors (Apache 2.0).`
+- **In the folder**, whatever the original's licence asks to travel with it: its `LICENSE` or
+  `NOTICE` file, kept beside the files it covers, and a note in each file that was changed saying
+  so. A SKILL.md built on theirs says which parts are theirs and which were added.
+- Ask the maker for the link, the credit and the licence; never guess one. A licence that doesn't
+  allow the use (no licence at all, or one that forbids sharing or changing) is a reason to ask its
+  author or to link the original instead of copying it.
+- Using a tool is not this: a skill that drives yt-dlp or ComfyUI names them under "What it uses".
+  `source` is for the skill's own text, scripts and assets that came from someone else.
+
+`node tools/skills.mjs check` stops on a `source` that isn't an https link and on a credit or a
+licence with no source, and notes a licence file beside a README that names no source. A skill
+vendored whole from another repo with `skills-lock.json` shows its upstream by itself ("Open
+source · by …"), and an item listed from `third-party.json` shows its `madeBy`.
 
 Whoever may change the skill (an admin for a store skill; the owner or an editor of its space for a
 private one) sees two buttons on its page: **Edit details** (tags, nature, type) and **README
@@ -108,6 +135,9 @@ Badges are never written in the README: they come from what MediaMake knows, so 
 | `nature` | `shared-use` or `private-use` (above). | A store skill is shared use; a skill in a space is private use |
 | `type` | `internal`, `superset`, `subset` or `mcp-use` (above). | What the registry suggests: internal for an internal skill, subset for a variant, superset for a skill with variants |
 | `superset` | A subset's superset: that skill's name. | The skill a variant was forked from |
+| `source` | Where it comes from, when it is taken from or built on someone else's work (above): the https link to the original. | It is shown as its makers' own work |
+| `credit` | Who made the original, in one line (120 characters). Only with `source`. | "Based on" shows the link alone |
+| `license` | The original's licence, as an SPDX id or a short name (`Apache-2.0`). Only with `source`. | No licence is shown |
 
 ## Its files and what it depends on
 

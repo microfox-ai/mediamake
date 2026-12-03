@@ -60,6 +60,8 @@ export interface SkillDetailsView {
   superset?: string;
   /** The superset's page, when it has one in the store. */
   supersetHref?: string;
+  /** The work it was taken from or built on, as its README credits it. */
+  source?: SkillSource;
   /** The tags that can be changed here. */
   tags: string[];
   /** Tags that come with the skill (its category, its README's): shown, not changed here. */
@@ -80,21 +82,83 @@ export function suggestedType(skill: Pick<RegistrySkill, 'internal' | 'variantOf
 /** A skill's name as a superset is named: lower-case words joined by hyphens, or undefined. */
 export const skillNameOf = (value: unknown): string | undefined => (typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(value.trim()) ? value.trim() : undefined);
 
-/** `nature` and `type` as a README.md's frontmatter states them: the skill's own word, until someone sets them in the app. */
-export function readmeProfile(markdown: string | null | undefined): { nature?: SkillNature; type?: SkillType; superset?: string } {
+/* ---------- where it comes from ---------- */
+
+/**
+ * The work a skill was taken from or built on, when someone else made it: an
+ * open-source skill brought into a space, a tool's own agent skill, a guide
+ * turned into steps. Its README states it (`source`, `credit`, `license` in
+ * the frontmatter, docs/item-readme.md) and its page shows it as "Based on",
+ * with the link. Never guessed: a skill with no `source` shows none.
+ */
+export interface SkillSource {
+  /** The original, as an https link: its repo, its folder or its page. */
+  url: string;
+  /** Who made the original, as the README credits them. */
+  credit?: string;
+  /** The original's licence, as an SPDX id or a short name: `Apache-2.0`. */
+  license?: string;
+}
+
+export const MAX_SOURCE_URL = 300;
+export const MAX_CREDIT = 120;
+
+/** An https link and nothing else (no sign-in in it, no spaces), or undefined. */
+export function sourceUrlOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (!text || text.length > MAX_SOURCE_URL || /\s/.test(text)) return undefined;
+  try {
+    const url = new URL(text);
+    return url.protocol === 'https:' && url.hostname.includes('.') && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A credit as it is shown: one line of plain words, or undefined. */
+export const creditOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() && value.trim().length <= MAX_CREDIT && !/[<>\p{Cc}]/u.test(value.trim()) ? value.trim() : undefined;
+
+/** A licence's SPDX id or short name (`MIT`, `Apache-2.0`, `CC BY 4.0`), or undefined. */
+export const licenseOf = (value: unknown): string | undefined => (typeof value === 'string' && /^[\w.+() -]{1,60}$/.test(value.trim()) ? value.trim() : undefined);
+
+/** What a source's link is called: `owner/repo` on GitHub, else its site. */
+export function sourceLabel(url: string): string {
+  try {
+    const { hostname, pathname } = new URL(url);
+    const [owner, repo] = pathname.split('/').filter(Boolean);
+    if (hostname === 'github.com' && owner && repo) return `${owner}/${repo}`;
+    return hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+/** `nature`, `type` and where it comes from, as a README.md's frontmatter states them: the skill's own word, until someone sets them in the app. */
+export function readmeProfile(markdown: string | null | undefined): { nature?: SkillNature; type?: SkillType; superset?: string; source?: SkillSource } {
   const front = markdown?.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
   const value = (key: string) => front.match(new RegExp(`^${key}:\\s*["']?([\\w-]+)["']?\\s*$`, 'm'))?.[1];
+  // a whole line, for the values that are not one word (a link, a name)
+  const line = (key: string) =>
+    front
+      .match(new RegExp(`^${key}:[ \\t]*(.*?)[ \\t]*$`, 'm'))?.[1]
+      ?.replace(/^(['"])(.*)\1$/, '$2')
+      .trim();
   const nature = natureOf(value('nature'));
   const type = typeOf(value('type'));
   const superset = skillNameOf(value('superset'));
-  return { ...(nature && { nature }), ...(type && { type }), ...(superset && { superset }) };
+  const url = sourceUrlOf(line('source'));
+  const credit = creditOf(line('credit'));
+  const license = licenseOf(line('license'));
+  return { ...(nature && { nature }), ...(type && { type }), ...(superset && { superset }), ...(url && { source: { url, ...(credit && { credit }), ...(license && { license }) } }) };
 }
 
 export function skillDetailsView(input: {
   key: string;
   profile?: Pick<SkillProfile, 'nature' | 'type' | 'superset' | 'tags'> | null;
   /** What its README.md's frontmatter says. */
-  stated?: { nature?: SkillNature; type?: SkillType; superset?: string };
+  stated?: { nature?: SkillNature; type?: SkillType; superset?: string; source?: SkillSource };
   suggested?: SkillType;
   /** The skill a registry variant was forked from: its superset, until someone names another. */
   variantOf?: string;
@@ -112,6 +176,8 @@ export function skillDetailsView(input: {
     natureFixed: store,
     ...(type && { type }),
     ...(type === 'subset' && superset && { superset }),
+    // only the README says where a skill comes from: it travels with the files it credits
+    ...(input.stated?.source && { source: input.stated.source }),
     tags: (store ? (input.tags ?? []) : (input.profile?.tags ?? [])).filter(tag => !ownTags.includes(tag)),
     ownTags,
   };

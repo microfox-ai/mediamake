@@ -11,7 +11,7 @@ import { MadeWithThis } from '@/components/catalog/made-with';
 import { ItemFeedback } from '@/components/feedback/item-feedback';
 import { ItemCardTools } from '@/components/catalog/item-card-editor';
 import { DependsOn, SkillFilesCard, SkillOwnerTools, UsesThis } from '@/components/catalog/skill-details';
-import { MadeByLine } from '@/components/catalog/uses';
+import { MadeByLine, SourceLine } from '@/components/catalog/uses';
 import { AuthorsLine } from '@/components/catalog/authors';
 import { ItemRating } from '@/components/ratings/item-rating';
 import { SkillActions } from '@/components/skills/skill-actions';
@@ -229,6 +229,8 @@ export default async function SkillPage({ params }: Props) {
               facts={{ level, tier: 'Public · open to everyone', version: skill.version, size, nature: natureInfo(details.nature), ...(details.type && { type: { ...typeInfo(details.type), of: details.superset, ofHref: details.supersetHref } }) }}
             >
               {skill.upstream && <MadeByLine madeBy={{ name: owner, repo: skill.upstream }} />}
+              {/* a skill built on someone else's work credits and links it (its README's source, credit and license) */}
+              {details.source && !skill.upstream && <SourceLine source={details.source} />}
               <AuthorsLine authors={authors} />
               {skill.variantOf && (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">

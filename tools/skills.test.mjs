@@ -227,6 +227,32 @@ test("a skill's README.md gives its store listing: description, tags, headshot a
   assert.deepEqual(readmeListing(dir), { headshot: 'https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg', video: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
 });
 
+test("a README credits and links the work a skill is built on: source, credit and license", async () => {
+  const { readmeListing, sourceChecks, sourceLink } = await import('./skills.mjs');
+  const dir = path.join(tmp, 'sourced-skill');
+  fs.mkdirSync(dir, { recursive: true });
+  const write = front => fs.writeFileSync(path.join(dir, 'README.md'), `---\n${front}\n---\n\n# Use their tool\n`);
+  write('source: https://github.com/acme/tool/tree/main/skills/their-skill\ncredit: the Acme authors\nlicense: Apache-2.0');
+  assert.deepEqual(readmeListing(dir), { source: 'https://github.com/acme/tool/tree/main/skills/their-skill', credit: 'the Acme authors', license: 'Apache-2.0' });
+  assert.deepEqual(sourceChecks(dir, 'skills/sourced-skill'), []);
+  // only an https link is a source, and nothing rides in with it
+  for (const bad of ['http://acme.example/skill', 'javascript:alert(1)', 'https://user:pw@acme.example/x', 'github.com/acme/tool', 'https://acme.example/a b']) assert.equal(sourceLink(bad), undefined, bad);
+  write('source: github.com/acme/tool\ncredit: the Acme authors');
+  assert.deepEqual(readmeListing(dir), {});
+  assert.match(sourceChecks(dir, 'skills/sourced-skill')[0].problem, /source: "github\.com\/acme\/tool" isn't an https link/);
+  // a credit or a licence goes with a link
+  write('credit: the Acme authors');
+  assert.deepEqual(readmeListing(dir), {});
+  assert.match(sourceChecks(dir, 'skills/sourced-skill')[0].problem, /names a credit but no source/);
+  // someone else's licence file with no source named is worth a look, never a stop
+  write('description: Drives their tool.');
+  fs.writeFileSync(path.join(dir, 'LICENSE'), 'Apache License');
+  const [line, ...rest] = sourceChecks(dir, 'skills/sourced-skill');
+  assert.equal(rest.length, 0);
+  assert.equal(line.problem, undefined);
+  assert.match(line.note, /skills\/sourced-skill\/LICENSE is there but the README names no source/);
+});
+
 test("folderPaths lists a folder's files, and codeUsed the engine and setup a SKILL.md names", async () => {
   const { folderPaths, codeUsed } = await import('./skills.mjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-skill-code-'));

@@ -455,6 +455,11 @@ the format.
   `shared-use`) and type (`internal`, `superset`, `subset`, `mcp-use`) are set on its page (Edit details)
   or in its README's frontmatter. Every subset names its `superset` (the skill it is a style or a part
   of). Ask the user for these when a skill is made or released; never guess them.
+- A skill taken from, or built on, someone else's work credits and links it: `source` (the https link to
+  the original), `credit` (who made it) and `license` in its README's frontmatter, shown on its page as
+  "Based on", a line under the intro that names and links it, and the original's licence file kept in
+  the folder (`mm space new skill … --source= --credit= --license=`). Never guess one of them, and never
+  copy work whose licence doesn't allow it. Using a tool is not this: that goes under "What it uses".
 - Another item is named as a link: `[[skill-name]]`, `[[mcp/name]]`, `[[app/name]]` (or
   `[words](skill:name)`), each opening that item's page. Its page's right column lists what it depends
   on and what uses it, linked the same way.

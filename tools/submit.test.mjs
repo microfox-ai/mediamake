@@ -81,6 +81,29 @@ test('checks stop on keys, machine paths and a wrong name, and note emails', () 
   }
 });
 
+test("a skill built on someone else's work credits and links it before it is sent", () => {
+  const w = workspace();
+  try {
+    w.write('make-thing/SKILL.md', SKILL_MD + SHEET);
+    w.write('make-thing/LICENSE', 'MIT License\n');
+    const item = { kind: 'skill', name: 'make-thing', dir: path.join(w.root, 'make-thing') };
+    const checked = () => check(item, collect(item.dir).files);
+    // their licence file with no source named: worth a look, since the licence may be the maker's own
+    w.write('make-thing/README.md', '---\ndescription: What it is, for people.\n---\n\n# Make Thing\n');
+    assert.deepEqual(checked().problems, []);
+    assert.match(checked().notes.join('\n'), /^LICENSE is there but the README names no source/m);
+    // a credit with no link, and a link that isn't one, stop it
+    w.write('make-thing/README.md', '---\ncredit: the Thing authors\n---\n\n# Make Thing\n');
+    assert.deepEqual(checked().problems, ['README.md names a credit but no source: add source: <the https link to the original>']);
+    w.write('make-thing/README.md', '---\nsource: thing.test/kit\n---\n\n# Make Thing\n');
+    assert.match(checked().problems.join('\n'), /^README\.md source: "thing\.test\/kit" isn't an https link to the original$/);
+    w.write('make-thing/README.md', '---\nsource: https://github.com/thing/kit\ncredit: the Thing authors\nlicense: MIT\n---\n\n# Make Thing\n');
+    assert.deepEqual([checked().problems, checked().notes], [[], []]);
+  } finally {
+    w.done();
+  }
+});
+
 test('notes a skill whose listing would come out empty: no README.md, or a headshot that is not sent', () => {
   const w = workspace();
   try {

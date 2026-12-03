@@ -17,8 +17,16 @@ export type SkillInfo = {
   description: string;
   frontName?: string;
   /** Its store listing from README.md; null when it has none. */
-  listing: { description?: string; tags?: string[]; headshot?: string; video?: string } | null;
+  listing: { description?: string; tags?: string[]; headshot?: string; video?: string; nature?: string; type?: string; source?: string; credit?: string; license?: string } | null;
 };
+/** An https link and nothing else (a README's `source`), or undefined. */
+export function sourceLink(value: unknown): string | undefined;
+/** Who made the original, as one line of plain words (a README's `credit`), or undefined. */
+export function sourceCredit(value: unknown): string | undefined;
+/** A licence's SPDX id or short name (a README's `license`), or undefined. */
+export function sourceLicense(value: unknown): string | undefined;
+/** How a skill's README stands on crediting its source: problems to fix, and notes. */
+export function sourceChecks(dir: string, at?: string): ({ problem: string; note?: undefined } | { note: string; problem?: undefined })[];
 export const TEXT_FILE: RegExp;
 export function frontmatter(file: string): { name?: string; description?: string; version?: string; metadata: Record<string, string> };
 export function skillAt(name: string, dir: string, where?: { moved?: boolean; linked?: boolean; upstream?: unknown }): SkillInfo;

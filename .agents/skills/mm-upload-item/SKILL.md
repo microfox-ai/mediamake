@@ -63,6 +63,7 @@ Read what the item already says first (a skill's SKILL.md and README.md; an MCP'
 | Nature | "Is it for you or your team (private use), or for other people (shared use)?" The store always means shared use | `nature: private-use` or `shared-use` |
 | Type | "Is it internal (other skills run it), a superset (the main skill of a family), a subset (one style or part of another skill), or MCP use (mostly uses one MCP or app)?" None fits: leave it out | `type:` |
 | Superset | Only for a subset: "Which skill is it a style or a part of?" Have them pick from the skills that exist (`node tools/skills.mjs list`, `mm space`). Every subset has one (make-kinetictype-like-screamingtowin is a subset of make-kinetictype) | `superset: <that skill's name>` |
+| Source | Only when it is taken from or built on someone else's work (their skill, kit or guide; a `LICENSE` in the folder is a sign): "Where does it come from, who made it, and under which licence?" Its README also names and links it under the intro | `source: <the https link>`, `credit:`, `license:` |
 
 **An MCP or an app**, in its `item.json`:
 

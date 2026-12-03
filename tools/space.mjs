@@ -10,7 +10,9 @@
  *                                  show each space's files waiting to come down or go up (--no-files skips)
  *   mm space new <skill|mcp|app> <name> [--project=<project>]   start an item (makes your space when you have none)
  *                                  A skill takes what its maker said it is: --nature=<private-use|shared-use>,
- *                                  --type=<internal|superset|subset|mcp-use> and, for a subset, --superset=<skill>
+ *                                  --type=<internal|superset|subset|mcp-use> and, for a subset, --superset=<skill>.
+ *                                  One taken from or built on someone else's work credits it: --source=<the https
+ *                                  link to the original> with --credit=<who made it> and --license=<its licence>
  *   mm space add <skill>           move one of your workspace skills into your space (a dry run; --yes)
  *   mm space share <item> --project=<project>   move an item into a project's space, so everyone on the
  *                                  project gets it (a dry run; --yes). --copy keeps yours too. It pushes only
@@ -77,7 +79,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { needList } from './places.mjs';
-import { frontmatter, lineProblems, linkOwn, ownSkillsDir, runSheet, TEXT_FILE, userSkillsDir, workspaceRoot } from './skills.mjs';
+import { frontmatter, lineProblems, linkOwn, ownSkillsDir, runSheet, sourceCredit, sourceLicense, sourceLink, TEXT_FILE, userSkillsDir, workspaceRoot } from './skills.mjs';
 import { apiKey, call, configFile, deviceLabel, site, skillVersion, usageSetting } from './usage.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -1974,22 +1976,46 @@ const SKILL_TYPES = ['internal', 'superset', 'subset', 'mcp-use'];
 function skillDetails(kind, name, flags) {
   const value = key => flags.find(f => f.startsWith(`--${key}=`))?.slice(key.length + 3);
   const [nature, type, superset] = [value('nature'), value('type'), value('superset')];
+  const [source, credit, license] = [value('source'), value('credit'), value('license')];
   if (kind !== 'skill') {
     if (nature || type || superset) throw new Error(`Only a skill has a nature, a type and a superset: leave them out for an ${kind === 'mcp' ? 'MCP' : 'app'}.`);
+    if (source || credit || license) throw new Error(`Only a skill's README takes --source, --credit and --license: say where an ${kind === 'mcp' ? 'MCP' : 'app'} comes from in its README.md.`);
     return {};
   }
+  // where it comes from, when it is taken from or built on someone else's work: asked of its maker, never guessed
+  if (source && !sourceLink(source)) throw new Error(`--source is the https link to the original (its repo, its folder or its page), not "${source}".`);
+  if ((credit || license) && !source) throw new Error('A credit or a licence goes with its source: add --source=<the https link to the original>.');
+  if (credit && !sourceCredit(credit)) throw new Error('--credit is who made the original, in one line of plain words (120 characters at most).');
+  if (license && !sourceLicense(license)) throw new Error(`--license is the original's licence as an SPDX id or a short name (MIT, Apache-2.0), not "${license}".`);
   if (nature && !SKILL_NATURES.includes(nature)) throw new Error(`--nature is ${SKILL_NATURES.join(' or ')}, not "${nature}".`);
   if (type && !SKILL_TYPES.includes(type)) throw new Error(`--type is ${SKILL_TYPES.join(', ')}, not "${type}". Leave it out when none fits.`);
   if (type === 'subset' && !superset) throw new Error('A subset names its superset: --superset=<the skill it is a style or a part of>. Ask its maker which.');
   if (superset && type !== 'subset') throw new Error('Only a subset names a superset: add --type=subset, or leave --superset out.');
   if (superset && !ITEM_NAME.test(superset)) throw new Error(`"${superset}" isn't a skill's name: lower-case words joined by hyphens, like make-kinetictype.`);
   if (superset === name) throw new Error('A skill is not its own superset.');
-  return { nature: nature ?? 'private-use', type, superset };
+  return { nature: nature ?? 'private-use', type, superset, source: sourceLink(source), credit: sourceCredit(credit), license: sourceLicense(license) };
+}
+
+/** A new README's lines about where the skill comes from: its frontmatter keys (or the reminder of them), and the line under its intro. */
+function sourceLines({ source, credit, license }) {
+  if (!source) return { front: "# source: <the https link to the original> when it is taken from or built on someone else's work, with credit: <who made it> and license: <its licence>", body: '' };
+  let label = source;
+  try {
+    const { hostname, pathname } = new URL(source);
+    const [owner, repo] = pathname.split('/').filter(Boolean);
+    label = hostname === 'github.com' && owner && repo ? `${owner}/${repo}` : hostname.replace(/^www\./, '');
+  } catch {
+    // sourceLink already took it as a URL
+  }
+  return {
+    front: `source: ${source}${credit ? `\ncredit: ${credit}` : ''}${license ? `\nlicense: ${license}` : ''}`,
+    body: `\n\nBased on [${label}](${source})${credit ? `, by ${credit}` : ''}${license ? ` (${license})` : ''}.`,
+  };
 }
 
 async function create(args, flags, env) {
   const [kind, name] = args;
-  if (!KINDS[kind] || !name) throw new Error('mm space new <skill|mcp|app> <name> [--project=<project>] (a skill: [--nature=<private-use|shared-use>] [--type=<internal|superset|subset|mcp-use>] [--superset=<skill>])');
+  if (!KINDS[kind] || !name) throw new Error('mm space new <skill|mcp|app> <name> [--project=<project>] (a skill: [--nature=<private-use|shared-use>] [--type=<internal|superset|subset|mcp-use>] [--superset=<skill>] [--source=<https link> --credit=<who made it> --license=<its licence>])');
   if (!ITEM_NAME.test(name)) throw new Error(`"${name}" isn't a name: lower-case words joined by hyphens, like make-my-intro.`);
   const details = skillDetails(kind, name, flags);
   if (kind === 'skill' && lstat(path.join(ownSkillsDir(), name))) throw new Error(`You already have a skill called ${name} in ${tilde(ownSkillsDir())}: mm space add ${name} moves it into your space.`);
@@ -2008,7 +2034,7 @@ async function create(args, flags, env) {
     // its store listing (apps/mediamake/docs/item-readme.md): its details in the frontmatter, then the guide's parts, ending with what it outputs
     fs.writeFileSync(
       path.join(at, 'README.md'),
-      `---\ndescription: <What it is, for people, in a line or two>\ntags: <words people look for it by, with commas between them>\n${details.nature === 'shared-use' ? 'nature: shared-use' : 'nature: private-use\n# nature: shared-use when it is for other people (it can then be listed in the store, and needs every part below)'}\n${details.type ? `type: ${details.type}${details.superset ? `\nsuperset: ${details.superset}` : ''}` : '# type: internal | superset | subset | mcp-use (ask its maker; leave out when none fits)\n# superset: <the skill this one is a style or a part of> (every subset names one)'}\n---\n\n<A YouTube link to its video, alone on this line. None yet: delete this line.>\n\n# ${humanize(name)}\n\n<What it does, in a line or two.>\n\n## How to use\n\n1. <What to say to Claude>\n2. <What happens next>\n\n## What it uses\n\n<The skills it runs and the MCPs and apps it works with, a line each: the part it plays. Uses none: delete this section.>\n\n## What the skill outputs\n\n<What you end up with and where it lands, with an example: a picture, a video or a link.>\n`,
+      `---\ndescription: <What it is, for people, in a line or two>\ntags: <words people look for it by, with commas between them>\n${details.nature === 'shared-use' ? 'nature: shared-use' : 'nature: private-use\n# nature: shared-use when it is for other people (it can then be listed in the store, and needs every part below)'}\n${details.type ? `type: ${details.type}${details.superset ? `\nsuperset: ${details.superset}` : ''}` : '# type: internal | superset | subset | mcp-use (ask its maker; leave out when none fits)\n# superset: <the skill this one is a style or a part of> (every subset names one)'}\n${sourceLines(details).front}\n---\n\n<A YouTube link to its video, alone on this line. None yet: delete this line.>\n\n# ${humanize(name)}\n\n<What it does, in a line or two.>${sourceLines(details).body}\n\n## How to use\n\n1. <What to say to Claude>\n2. <What happens next>\n\n## What it uses\n\n<The skills it runs and the MCPs and apps it works with, a line each: the part it plays. Uses none: delete this section.>\n\n## What the skill outputs\n\n<What you end up with and where it lands, with an example: a picture, a video or a link.>\n`,
     );
   } else {
     writeJson(path.join(at, 'item.json'), { title: humanize(name), summary: `<What this ${kind === 'mcp' ? 'MCP' : 'app'} does, in one line>`, version: '0.1.0', needs: [], media: [] });
@@ -2017,6 +2043,7 @@ async function create(args, flags, env) {
   console.log(`✔ ${tilde(at)}${space.project ? ` (${space.project.name}'s space: everyone on the project gets it)` : ' (your space: only you)'}`);
   if (kind === 'skill') {
     console.log(`  ${details.nature}${details.type ? `, ${details.type}${details.superset ? ` of ${details.superset}` : ''}` : ", no type yet: ask its maker (internal, superset, subset or mcp-use), or leave it out when none fits"}. It is in its README.md.`);
+    if (details.source) console.log(`  Its source is credited and linked in its README.md: ${details.source}`);
     console.log('  The mm-new-item skill writes it: the guide for its kind first, then the generic skill-creator.');
   }
   afterChange(space);
