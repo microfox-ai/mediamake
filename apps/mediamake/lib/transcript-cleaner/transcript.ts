@@ -352,6 +352,10 @@ export function instructionsOf(rev: TranscriptRevision): string {
     `Transcript: ${where}`,
     `Words were shown ${rev.lead.toFixed(2)} s ahead of the sound while reviewing (display only; times below are audio times).`,
     `Word numbers (#) count the transcript's words (type "word") from 0, as the file is now: apply every change below by those numbers, and delete words last.`,
+    ...(rev.basedOn
+      ? [`The numbers are for the transcript with ${rev.basedOn.words} words. If it has another count, it changed since: find each word by its text and time instead, and skip any that isn't there.`]
+      : []),
+    `Once it is applied, set "status": "done" in ${rev.id}.json: the screen then leaves this file as it is, and new edits go in the next revision.`,
     '',
   ];
   const marks = [...rev.marks].sort((a, b) => a.at - b.at);
