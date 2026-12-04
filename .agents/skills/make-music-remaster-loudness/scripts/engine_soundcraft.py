@@ -15,7 +15,10 @@ from remaster_lib import sample_rate, seconds
 
 NAME = "SoundCraft"
 LIMITER = "Maximizer"
-RELEASES = (100, 50, 20)   # ms; a longer release limits more gently and stops lower, so the slowest comes first
+# ms; a longer release limits more gently and stops lower, so the slowest comes first. The fast ones
+# (10, 5) are what reach the loudest steps on a dense mix: SoundCraft makes every step, so the ladder
+# goes faster here before it gives a step up.
+RELEASES = (100, 50, 20, 10, 5)
 RELEASE_UNIT = "ms"
 CEILING = -1.5             # the Maximizer's ceiling is a sample peak; the ladder lowers it until the true peak fits
 MAX_DRIVE = 30.0           # the Maximizer's threshold stops at -30 dB

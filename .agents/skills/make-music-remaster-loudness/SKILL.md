@@ -3,7 +3,7 @@ name: make-music-remaster-loudness
 description: Remaster a finished song (a Suno track or any stereo mix) for YouTube and streaming the way the user likes it — keep the song's own mix exactly as it is and only make it louder. It measures the original, builds a loudness ladder (a gain-only copy with peaks at -1 dBTP, then -11, -10, -9 and -8 LUFS through one limiter and nothing else) with SoundCraft's Maximizer (the default: it needs nothing open and runs in a cloud session) or REAPER's ReaLimit, or both side by side to compare, measures what each step costs (deep bass, build-up, punch), lets the user pick by ear, and copies the pick next to the mix as "<title> - final master (-N LUFS).wav". No EQ, compression, clipping, stem remixing or noise cleanup unless the user asks for that one thing. Explains each step in plain words for someone new to mastering. Use when the user says "remaster <song>", "master this track", "make it louder", "louder for YouTube / Spotify / the gym", "loudness options", "/make-music-remaster-loudness", or gives a song folder (a Suno mix with or without its stems) to master. New user feedback goes in your notes (mm notes add), never in this file.
 metadata:
   category: make
-  version: 0.3.0
+  version: 0.3.1
 ---
 
 # make-music-remaster-loudness
@@ -33,10 +33,12 @@ The method never changes: the song's own mix, gain, one limiter. What makes the 
 | `reaper` | ReaLimit | REAPER open on this computer, set up once (below) | Made every master the user picked before 2026-11-24. Leaves a `.rpp` session |
 | `both` | each | both of the above | Every step twice in one folder, for an A/B on the review screen |
 
-Which to use: SoundCraft, the default since 2026-11-24 on the user's word after the first
-side-by-side ladder (`ladder.py` with no `--engine`). Build with `--engine=reaper` when the user asks
-for REAPER, or where `soundcraft-cli` can't run and REAPER can, and with `--engine=both` when they
-want to compare the two again. A limiter is the only thing that differs between them, so the two
+Which to use: SoundCraft, always first (the default since 2026-11-24 on the user's word after the
+first side-by-side ladder; `ladder.py` with no `--engine`). It makes every step of a ladder, the
+loudest too: a step it lands short of is still SoundCraft's (its faster releases, in Things to know),
+never a reason to open REAPER. Build with `--engine=reaper` only when the user names REAPER, or where
+`soundcraft-cli` can't run at all and REAPER can, and with `--engine=both` only when they ask to
+compare the two again. A limiter is the only thing that differs between them, so the two
 sound the same at the quiet steps and part ways as the limiting gets heavier: to compare, listen to
 the loudest steps.
 
@@ -89,7 +91,9 @@ RPY="$(uv tool dir)/reaper-mcp-server/bin/python"         # only for --engine=re
    limiter as the only effect (REAPER in a **new tab**, SoundCraft with no window), each step tuned
    until it measures within 0.15 LU of its target with its true peak at -1.0 dBTP or lower (a few
    minutes a song for each engine). When a limiter stalls short of a target it retries with a
-   faster release; a file is always named after what it measures. `--targets=-7` adds steps to an
+   faster release (SoundCraft from 100 ms down to 5 ms); a file is always named after what it
+   measures. A step that still lands short stays in the ladder as it measures: say how far it got,
+   and don't fill it in with the other engine unless the user asks for that engine. `--targets=-7` adds steps to an
    existing ladder later, and `--engine=reaper` on a SoundCraft ladder (or the reverse) adds the other
    engine's steps beside it.
 4. **Measure the ladder** (`uv run $SK/measure.py` on the original and every step) and give the user a
@@ -160,7 +164,10 @@ RPY="$(uv tool dir)/reaper-mcp-server/bin/python"         # only for --engine=re
   `measure.py` pass before it is released.
 - **SoundCraft's limiter**: the Maximizer's threshold is the gain into it (threshold -6 is 6 dB of
   drive), its ceiling a sample peak like ReaLimit's, and a longer release limits more gently and
-  stops lower, so the ladder starts at 100 ms and goes faster only when a step stalls. Heavy
+  stops lower, so the ladder starts at 100 ms and goes faster (50, 20, 10, 5 ms) only when a step
+  stalls. On a dense mix the loudest steps need the fast releases, and for the same loudness less
+  drive at a faster release can keep more of the build-up than more drive at a slower one: when two
+  settings reach a step, measure both and keep the one that costs less. Heavy
   limiting pushed true peaks 1 dB and more over the ceiling, so the ladder lowers the ceiling by
   what a render is over.
 - **REAPER traps** (each one cost time once):
@@ -190,7 +197,8 @@ RPY="$(uv tool dir)/reaper-mcp-server/bin/python"         # only for --engine=re
 | 5. The user picks on the review screen | nothing | yes | yes | - |
 | 6. Into the library | `media:library` | yes | yes | a to-do: file the master on the user's computer |
 
-3a is the default; 3b is for when the user asks for REAPER (or both, to compare). `mcp:soundcraft` is
+3a is the default and comes first on every song; 3b is only for when the user asks for REAPER (or
+both, to compare) or the place has no SoundCraft, never for a step SoundCraft landed short of. `mcp:soundcraft` is
 `soundcraft-cli`, with or without its MCP added. Every step needs ffmpeg and uv.
 The review screen plays files on the user's computer: from a cloud session, deliver the ladder first
 (`mm cloud deliver`). A ladder is never built over: a new one is the next `v<N>`.
@@ -246,3 +254,9 @@ When the user wants them shared, `mm notes promote make-music-remaster-loudness`
   `make-music-remix` (the music skills' superset, new the same day). The Stem Player still opens
   ladders whose `remaster.json` says the old name. `mm notes` reads notes by the skill's name, so a
   notes file kept under the old name is renamed to the new one.
+- 2026-12-04: on a dense song the Maximizer stopped short of -9 and -8 and the session opened REAPER
+  to fill the two steps. User: "use soundcraft not reaper", "always remember that soundcraft is
+  preference 1" → SoundCraft makes every step of a ladder (0.3.1); REAPER only when the user names
+  it or where SoundCraft can't run. The ladder now tries the Maximizer at 10 and 5 ms too before it
+  gives a step up, which reached both steps there, the -9 with less drive and more build-up kept
+  than a slower release needed.
