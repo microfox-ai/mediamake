@@ -117,6 +117,8 @@ export interface WordRewrite {
   i: number;
   from: string;
   to: string;
+  /** The word's start (seconds), so it is found again if the transcript changes (older revisions lack it). */
+  start?: number;
 }
 
 /**
@@ -192,6 +194,12 @@ export interface MissingRange {
   createdAt: string;
 }
 
+/** What a transcript's words were: how many, and a hash of their text, times and lines. */
+export interface TranscriptStamp {
+  words: number;
+  hash: string;
+}
+
 export interface TranscriptRevision {
   schema: 'mediamake.transcript-revision/v1';
   id: string;
@@ -205,6 +213,11 @@ export interface TranscriptRevision {
   status: 'open' | 'ready' | 'done';
   /** How far ahead of the sound the words were shown while reviewing (display only). */
   lead: number;
+  /**
+   * The transcript the word numbers are for (older revisions lack it). When the file no longer matches, the screen finds
+   * each edit's word again by its text and time and leaves out the ones that are gone.
+   */
+  basedOn?: TranscriptStamp;
   createdAt: string;
   updatedAt: string;
   marks: Mark[];

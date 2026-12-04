@@ -24,8 +24,9 @@ import {
   wordNear,
   wordsOf,
 } from '@/lib/transcript-cleaner/transcript';
+import { droppedText, rebaseRevision, sameStamp, stampOf } from '@/lib/transcript-cleaner/rebase';
 import { joinLine, relinedMoves, splitLine, withLineTexts, type Caret, type Relining, type ReliningResult } from '@/lib/transcript-cleaner/lines';
-import { CLEAN_FILE, type CleanMark, type LineMove, type Mark, type MarkKind, type MissingRange, type SongEntry, type TLine, type TranscriptFile, type TranscriptRevision, type TWord } from '@/lib/transcript-cleaner/types';
+import { CLEAN_FILE, type CleanMark, type LineMove, type Mark, type MarkKind, type MissingRange, type SongEntry, type TLine, type TranscriptFile, type TranscriptRevision, type TranscriptStamp, type TWord } from '@/lib/transcript-cleaner/types';
 
 /*
  * State for /transcript-cleaner: the opened folder and the songs in it (and which are marked clean), the song being
@@ -67,6 +68,9 @@ export interface OpenSong {
   peaks: Float32Array | null;
   /** The number the next new revision gets. */
   nextRev: number;
+  /** The transcript as it was opened: its words' stamp, and when the file was last changed. */
+  stamp: TranscriptStamp;
+  modified: number;
 }
 
 /** Where a word's text box opens: on the stage, on the timeline, or in the song's lines. */
@@ -185,7 +189,8 @@ interface State {
   setFocusMark: (id: string | null) => void;
   setStatus: (status: TranscriptRevision['status']) => void;
   copyInstructions: () => Promise<void>;
-  flushSave: () => Promise<void>;
+  /** Saves the open revision now. `reload: false` when the song is about to be opened again or left anyway. */
+  flushSave: (opts?: { reload?: boolean }) => Promise<void>;
   setShortcutsOpen: (open: boolean) => void;
 }
 
@@ -200,6 +205,23 @@ let loopFrom: number | null = null;
 const written = new Set<string>();
 
 const now = () => new Date().toISOString();
+
+/** The highest rev-NNN.json in a song's revisions folder (0 for none). */
+async function lastRevisionNumber(dir: FileSystemDirectoryHandle): Promise<number> {
+  return Math.max(0, ...(await listFileNames(dir)).map(revisionNumber));
+}
+
+/** A revision read from disk, with the lists older ones lack. */
+const withDefaults = (r: TranscriptRevision): TranscriptRevision => ({
+  ...r,
+  marks: r.marks ?? [],
+  timings: r.timings ?? [],
+  deleted: r.deleted ?? [],
+  rewrites: r.rewrites ?? [],
+  lineMoves: r.lineMoves ?? [],
+  lineEdits: r.lineEdits ?? [],
+  missingRanges: r.missingRanges ?? [],
+});
 const uid = () => Math.random().toString(36).slice(2, 9);
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -250,6 +272,7 @@ export const useTranscriptStore = create<State>((set, get) => {
       ...(root?.path ? { path: song.entry.folder ? `${root.path}/${song.entry.folder}` : root.path } : {}),
       status: 'open',
       lead: get().lead,
+      basedOn: song.stamp,
       createdAt: now(),
       updatedAt: now(),
       marks: [],
@@ -259,6 +282,41 @@ export const useTranscriptStore = create<State>((set, get) => {
       lineMoves: [],
       missingRanges: [],
     };
+  };
+
+  /**
+   * The open revision was made on a transcript that has changed since (Claude applied it, or edited the file): its edits
+   * are found again on the transcript as it is now, by each word's text and time. When Claude applied it (`applied`, status
+   * done), its file is left as Claude marked it and what is new since goes in the next revision; otherwise it is written
+   * again under its number. Then the song opens again on the new transcript, unless it is being left (`reload` false).
+   */
+  const saveOnto = async (dir: FileSystemDirectoryHandle, revision: TranscriptRevision, applied: TranscriptRevision | null, reload: boolean) => {
+    const song = get().song;
+    if (!song) return;
+    set({ revision: null });
+    const read = await readJsonIn<TranscriptFile>(song.dir, song.entry.transcript);
+    if (!read) throw new Error(`${song.entry.transcript} not found`);
+    const base = wordsOf(read.data);
+    const { revision: rebased, dropped } = rebaseRevision(withTimings(revision), base, { before: song.base, applied });
+    let next: TranscriptRevision = { ...rebased, basedOn: stampOf(base) };
+    if (applied) next = { ...next, id: revisionIdOf((await lastRevisionNumber(dir)) + 1), status: 'open', createdAt: now(), updatedAt: now() };
+    const keep = !!changeCount(next) || (!applied && written.has(`${song.entry.id}/${revision.id}`));
+    if (keep) {
+      await writeFileIn(dir, revisionFileName(next.id), JSON.stringify(next, null, 2) + '\n');
+      await writeFileIn(dir, `${next.id}.md`, revisionToMarkdown(next));
+      written.add(`${song.entry.id}/${next.id}`);
+    }
+    const what = applied
+      ? `${revision.id} was applied to ${song.entry.transcript}, so it is left as it is${keep ? `: the changes made since are in ${next.id}` : ''}.`
+      : `${song.entry.transcript} changed while it was open: ${next.id} now follows it.`;
+    if (dropped.length) toast.warning(`${what} ${droppedText(revision.id, dropped)}`, { duration: 20000 });
+    else toast.message(what);
+    set({ saveState: keep ? 'saved' : 'idle' });
+    if (reload && get().song === song) {
+      const t = get().time;
+      await get().openSong(song.entry);
+      get().seek(t);
+    }
   };
 
   const snapshotOf = (rev: TranscriptRevision | null, label: string): Snapshot => ({
@@ -416,7 +474,7 @@ export const useTranscriptStore = create<State>((set, get) => {
     openSong: async entry => {
       const { root } = get();
       if (!root) return;
-      await get().flushSave();
+      await get().flushSave({ reload: false });
       stopAt = null;
       loopFrom = null;
       audio?.pause();
@@ -451,6 +509,7 @@ export const useTranscriptStore = create<State>((set, get) => {
         if (!read) throw new Error(`${entry.transcript} not found`);
         const doc = read.data;
         const base = wordsOf(doc);
+        const stamp = stampOf(base);
         const original: OpenSong['original'] = {};
         for (const w of base) original[w.i] = { start: w.start, end: w.end };
         // the latest revision that Claude hasn't applied yet carries on; otherwise the next one starts when something is marked
@@ -458,23 +517,22 @@ export const useTranscriptStore = create<State>((set, get) => {
         let nextRev = 1;
         const revDir = await getSubdir(dir, revisionsDirOf(entry), false);
         if (revDir) {
-          const names = (await listFileNames(revDir)).filter(n => revisionNumber(n) > 0).sort((a, b) => revisionNumber(a) - revisionNumber(b));
-          const last = names.at(-1);
-          if (last) {
-            nextRev = revisionNumber(last) + 1;
-            const r = await readJsonIn<TranscriptRevision>(revDir, last);
-            if (r && r.data.status !== 'done') {
-              revision = {
-                ...r.data,
-                marks: r.data.marks ?? [],
-                timings: r.data.timings ?? [],
-                deleted: r.data.deleted ?? [],
-                rewrites: r.data.rewrites ?? [],
-                lineMoves: r.data.lineMoves ?? [],
-                lineEdits: r.data.lineEdits ?? [],
-                missingRanges: r.data.missingRanges ?? [],
-              };
-              written.add(`${entry.id}/${revision.id}`);
+          // the next number is after every rev-NNN.json there, whatever its status
+          nextRev = (await lastRevisionNumber(revDir)) + 1;
+          const last = nextRev > 1 ? revisionFileName(revisionIdOf(nextRev - 1)) : null;
+          const r = last ? await readJsonIn<TranscriptRevision>(revDir, last) : null;
+          if (r && r.data.status !== 'done') {
+            revision = withDefaults(r.data);
+            written.add(`${entry.id}/${revision.id}`);
+            if (!sameStamp(revision.basedOn, stamp)) {
+              // the transcript changed since these edits were made (or the revision predates stamps): each edit's word is
+              // found again by its text and time, and the ones whose word is gone are left out
+              const { revision: rebased, dropped } = rebaseRevision(revision, base);
+              if (dropped.length) toast.warning(droppedText(revision.id, dropped), { duration: 20000 });
+              else if (revision.basedOn) toast.message(`${entry.transcript} changed since ${revision.id} was made: its edits still match their words.`);
+              else if (read.lastModified > Date.parse(revision.createdAt))
+                toast.message(`${entry.transcript} changed after ${revision.id} was started: check its edits are on the right words.`);
+              revision = { ...rebased, basedOn: stamp };
             }
           }
         }
@@ -505,7 +563,7 @@ export const useTranscriptStore = create<State>((set, get) => {
           audio = a;
         }
         set({
-          song: { entry, dir, doc, base, original, url, duration: 0, peaks: null, nextRev },
+          song: { entry, dir, doc, base, original, url, duration: 0, peaks: null, nextRev, stamp, modified: read.lastModified },
           words,
           lines: linesOf(words, doc),
           revision,
@@ -793,7 +851,7 @@ export const useTranscriptStore = create<State>((set, get) => {
       const base = ensureRevision();
       if (!base) return;
       const rest = (base.rewrites ?? []).filter(r => r.i !== i);
-      commit({ ...base, rewrites: to === song.base[i].text ? rest : [...rest, { i, from: song.base[i].text, to }] }, `rewriting “${song.base[i].text}”`);
+      commit({ ...base, rewrites: to === song.base[i].text ? rest : [...rest, { i, from: song.base[i].text, to, start: song.base[i].start }] }, `rewriting “${song.base[i].text}”`);
     },
 
     pushLine: (i, d) => {
@@ -976,26 +1034,46 @@ export const useTranscriptStore = create<State>((set, get) => {
       }
     },
 
-    flushSave: async () => {
+    flushSave: async opts => {
       if (saveTimer) {
         clearTimeout(saveTimer);
         saveTimer = null;
       }
       const { revision, song } = get();
       if (!revision || !song) return;
-      const key = `${song.entry.id}/${revision.id}`;
+      let key = `${song.entry.id}/${revision.id}`;
       // nothing to save until the first change; a revision on disk taken back to nothing is written again, so it says so
       if (!changeCount(revision) && revision.status === 'open' && !written.has(key)) return;
       set({ saveState: 'saving' });
       try {
         const dir = await getSubdir(song.dir, revisionsDirOf(song.entry), true);
         if (!dir) throw new Error('Could not create the revisions folder');
-        const rev = withTimings(revision);
+        // Claude may have applied this revision (and marked it done) or changed the transcript while the song was open:
+        // then these edits' word numbers are the old file's, and writing them would undo the done mark
+        const onDisk = written.has(key) ? await readJsonIn<TranscriptRevision>(dir, revisionFileName(revision.id)).catch(() => null) : null;
+        const applied = onDisk?.data.status === 'done' ? onDisk.data : null;
+        const transcript = await readFileIn(song.dir, song.entry.transcript);
+        if (applied || (transcript && transcript.lastModified !== song.modified)) {
+          await saveOnto(dir, revision, applied, opts?.reload !== false);
+          return;
+        }
+        let rev = withTimings(revision);
+        if (!written.has(key)) {
+          // a new revision takes the next free number, after every rev-NNN.json in the folder
+          const free = (await lastRevisionNumber(dir)) + 1;
+          if (revisionNumber(revisionFileName(rev.id)) < free) {
+            rev = { ...rev, id: revisionIdOf(free) };
+            key = `${song.entry.id}/${rev.id}`;
+            set(s => (s.song === song ? { song: { ...song, nextRev: free + 1 } } : {}));
+          }
+        }
         await writeFileIn(dir, revisionFileName(rev.id), JSON.stringify(rev, null, 2) + '\n');
         await writeFileIn(dir, `${rev.id}.md`, revisionToMarkdown(rev));
         written.add(key);
-        // a newer edit may have landed while writing: keep it, it saves next
-        if (get().revision === revision) set({ revision: rev });
+        // a newer edit may have landed while writing: keep it (under the number it was saved as), it saves next
+        const latest = get().revision;
+        if (latest === revision) set({ revision: rev });
+        else if (latest && latest.id !== rev.id && latest.id === revision.id) set({ revision: { ...latest, id: rev.id } });
         set({ saveState: 'saved' });
       } catch (err) {
         set({ saveState: 'error' });
