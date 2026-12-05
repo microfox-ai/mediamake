@@ -43,7 +43,7 @@ export type Doodle = 'ring' | 'blob' | 'holes' | 'crack' | 'scribble' | 'field' 
 export type Screen = {
   /** The line's id and the word's index ("line-4:2"), or a name ("title-ring"). */
   id?: string;
-  /** Seconds. A screen owns the region from `from` up to `to`; where no screen is active the ground shows. */
+  /** Seconds. A screen owns the region from `from` up to `to`; where no screen is active nothing is drawn. */
   from: number;
   to: number;
   /** The word. "/" stacks lines ("RU/MB/LE"), "^" is an up arrow, "↓" a down arrow. Case is kept as given. */

@@ -10,7 +10,8 @@
  *     twice running for a repeated word; size follows stress; long words stack in rows of 2–3 letters;
  *   - motion only inside a screen, stepped per frame: a size pop, a pencil-outline build, a zoom through, hatching
  *     burying the last word before a rest, a climb; a long-held word spelled letter by letter, then the whole word;
- *   - inverted (ink ground, paper letters): the choruses and the hero words, or the stretches the direction gives.
+ *   - the ink state (light letters, which the video shows over a dark picture): the choruses and the hero words, or
+ *     the stretches the direction gives. The style draws no ground of its own: the video turns its picture.
  *     No state lasts under 5 frames, so it never flips more than 3 times a second (photosensitivity), outside a
  *     strobe the direction gives.
  *
@@ -65,7 +66,8 @@ export type RumbleOptions = {
   direction?: RumbleDirection;
 };
 
-/** Near-black ink on sepia paper, light ink on a near-black ground when inverted; every word in capitals. */
+/** Near-black letters in the paper state and light ones in the ink state (`paper` colours only inside outlined, bubble
+ * and 3D letters); every word in capitals. */
 export const RUMBLE_DEFAULTS: RumbleOptions = {
   ink: '#0b0b0b', paper: '#e4e0d6', invertedInk: '#efe7dc', invertedPaper: '#1d1612', allCaps: true, draws: 'words',
 };

@@ -1,5 +1,5 @@
 // The storyboard's `type` step (T1, T2, …): which type score a waveform lyric video uses.
-// Pure, with no JSX: scripts/wave-lab.ts and the node tests import it through look.ts.
+// Pure, with no JSX: look.ts imports it (and so scripts/wave-lab.ts), and the node tests import it directly.
 import type { TypeScore } from './types.ts';
 
 /**
