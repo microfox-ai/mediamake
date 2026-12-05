@@ -1,9 +1,12 @@
 # Fonts used by rumble
 
 `glyphs.json` holds the outlines of these fonts for the basic Latin set (A-Z a-z 0-9 and `' ? ! & - . ,`), keyed by
-the font's file name. It is made by `mm typo glyphs rumble --fonts=<folder>`, which keeps only a font whose own file
-states an open licence; the font files themselves are not kept in this folder. Each licence below is the one the font
-file states in its name table.
+the font's file name, and under `icons` the outlines of the icons the style names (`ICON_CHARS` in styles.ts) from
+Noto Emoji. It is made by `mm typo glyphs rumble --fonts=<folder>`, which keeps only a font with an open licence; the
+font files themselves are not kept in this folder. Each licence below is the one the font file states in its name
+table, except Nanum Brush Script's: its file carries only the copyright line, and its licence is the one published
+with it in Google Fonts' own repository (google/fonts, `ofl/nanumbrushscript`: METADATA.pb says `license: "OFL"`,
+OFL.txt is the SIL Open Font License, Version 1.1).
 
 | Font (file) | Licence | Link |
 | --- | --- | --- |
@@ -23,6 +26,8 @@ file states in its name table.
 | Londrina Solid Regular (LondrinaSolid-Regular.ttf) | SIL Open Font License 1.1 | https://fonts.google.com/specimen/Londrina+Solid |
 | Luckiest Guy (LuckiestGuy-Regular.ttf) | Apache License 2.0 | https://fonts.google.com/specimen/Luckiest+Guy |
 | Mrs Saint Delafield (MrsSaintDelafield-Regular.ttf) | SIL Open Font License 1.1 | https://fonts.google.com/specimen/Mrs+Saint+Delafield |
+| Nanum Brush Script (NanumBrushScript-Regular.ttf) | SIL Open Font License 1.1 | https://fonts.google.com/specimen/Nanum+Brush+Script |
+| Noto Emoji (NotoEmoji[wght].ttf), the icons | SIL Open Font License 1.1 | https://fonts.google.com/noto/specimen/Noto+Emoji |
 | Pacifico (Pacifico-Regular.ttf) | SIL Open Font License 1.1 | https://fonts.google.com/specimen/Pacifico |
 | Permanent Marker (PermanentMarker-Regular.ttf) | Apache License 2.0 | https://fonts.google.com/specimen/Permanent+Marker |
 | Qwigley (Qwigley-Regular.ttf) | SIL Open Font License 1.1 | https://fonts.google.com/specimen/Qwigley |
