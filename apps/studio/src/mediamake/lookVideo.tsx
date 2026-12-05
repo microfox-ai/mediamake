@@ -12,6 +12,9 @@ import { TrackTitle } from './TrackTitle';
 import { Subject } from './Subject';
 import { VISUALIZER_KINDS } from './Visualizers';
 import { WaveformLayer, type WaveformLayerProps } from './WaveformLayer';
+import { TypeScore } from '../typokinetics/TypeScore';
+import { TypePicture } from '../typokinetics/TypePicture';
+import { scoreHasPicture } from '../typokinetics/index';
 
 /** The look's layers, bottom to top. Without a `cover`, the picture is the project's first image. */
 export const lookLayers = (look: Look, extra: Layer[] = []): Layer[] => {
@@ -65,6 +68,28 @@ export const lookLayers = (look: Look, extra: Layer[] = []): Layer[] => {
               preset: look.captions.preset,
               params: captionParams(look.captions, look.fonts),
               containerProps: look.captions.containerProps,
+            },
+            name: 'lyrics',
+          }),
+        ]
+      : []),
+    // the picture turned to what the type's styles want, directly under the lyrics; none when no style says
+    ...(look.type && scoreHasPicture(look.type)
+      ? [layer({ scene: TypePicture, at: 'all', props: { score: look.type, picture: look.picture }, name: 'picture turns with the lyrics' })]
+      : []),
+    ...(look.type
+      ? [
+          layer({
+            scene: TypeScore,
+            at: 'all',
+            props: {
+              score: look.type,
+              region: look.typeRegion,
+              fonts: look.fonts,
+              colours: look.fonts.colors && {
+                word: look.fonts.colors.primary ?? '#ffffff',
+                hero: look.fonts.colors.accent ?? look.fonts.colors.primary ?? '#ffffff',
+              },
             },
             name: 'lyrics',
           }),

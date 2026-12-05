@@ -1,0 +1,209 @@
+{
+  "lines": [
+    {
+      "id": "r-0",
+      "text": "Wake the city with your hands",
+      "start": 0.0,
+      "end": 2.21,
+      "words": [
+        {
+          "text": "Wake",
+          "start": 0.0,
+          "end": 0.29
+        },
+        {
+          "text": "the",
+          "start": 0.32,
+          "end": 0.585
+        },
+        {
+          "text": "city",
+          "start": 0.615,
+          "end": 1.025
+        },
+        {
+          "text": "with",
+          "start": 1.055,
+          "end": 1.345
+        },
+        {
+          "text": "your",
+          "start": 1.375,
+          "end": 1.665
+        },
+        {
+          "text": "hands",
+          "start": 1.695,
+          "end": 2.21
+        }
+      ],
+      "metadata": {
+        "htmlText": "Wake the <b>city</b> with your hands"
+      }
+    },
+    {
+      "id": "r-1",
+      "text": "every step is louder now",
+      "start": 2.36,
+      "end": 4.25,
+      "words": [
+        {
+          "text": "every",
+          "start": 2.36,
+          "end": 2.675
+        },
+        {
+          "text": "step",
+          "start": 2.705,
+          "end": 2.995
+        },
+        {
+          "text": "is",
+          "start": 3.025,
+          "end": 3.265
+        },
+        {
+          "text": "louder",
+          "start": 3.295,
+          "end": 3.755
+        },
+        {
+          "text": "now",
+          "start": 3.785,
+          "end": 4.25
+        }
+      ],
+      "metadata": {
+        "htmlText": "every step is <b>louder</b> now"
+      }
+    },
+    {
+      "id": "r-2",
+      "text": "Break the silence, make it shake",
+      "start": 4.4,
+      "end": 6.66,
+      "words": [
+        {
+          "text": "Break",
+          "start": 4.4,
+          "end": 4.715
+        },
+        {
+          "text": "the",
+          "start": 4.745,
+          "end": 5.01
+        },
+        {
+          "text": "silence,",
+          "start": 5.04,
+          "end": 5.405
+        },
+        {
+          "text": "make",
+          "start": 5.435,
+          "end": 5.725
+        },
+        {
+          "text": "it",
+          "start": 5.755,
+          "end": 5.995
+        },
+        {
+          "text": "shake",
+          "start": 6.025,
+          "end": 6.66
+        }
+      ],
+      "metadata": {
+        "htmlText": "Break the silence, make it <b>shake</b>"
+      }
+    },
+    {
+      "id": "r-3",
+      "text": "we were born to run it up",
+      "start": 6.81,
+      "end": 9.115,
+      "words": [
+        {
+          "text": "we",
+          "start": 6.81,
+          "end": 7.05
+        },
+        {
+          "text": "were",
+          "start": 7.08,
+          "end": 7.37
+        },
+        {
+          "text": "born",
+          "start": 7.4,
+          "end": 7.69
+        },
+        {
+          "text": "to",
+          "start": 7.72,
+          "end": 7.96
+        },
+        {
+          "text": "run",
+          "start": 7.99,
+          "end": 8.375
+        },
+        {
+          "text": "it",
+          "start": 8.405,
+          "end": 8.645
+        },
+        {
+          "text": "up",
+          "start": 8.675,
+          "end": 9.115
+        }
+      ],
+      "metadata": {
+        "htmlText": "we were born to <b>run</b> it up"
+      }
+    },
+    {
+      "id": "r-4",
+      "text": "Hold the fire, hold the line",
+      "start": 9.265,
+      "end": 11.425,
+      "words": [
+        {
+          "text": "Hold",
+          "start": 9.265,
+          "end": 9.555
+        },
+        {
+          "text": "the",
+          "start": 9.585,
+          "end": 9.85
+        },
+        {
+          "text": "fire,",
+          "start": 9.88,
+          "end": 10.29
+        },
+        {
+          "text": "hold",
+          "start": 10.32,
+          "end": 10.61
+        },
+        {
+          "text": "the",
+          "start": 10.64,
+          "end": 10.905
+        },
+        {
+          "text": "line",
+          "start": 10.935,
+          "end": 11.425
+        }
+      ],
+      "metadata": {
+        "htmlText": "Hold the <b>fire,</b> hold the line"
+      }
+    }
+  ]
+}

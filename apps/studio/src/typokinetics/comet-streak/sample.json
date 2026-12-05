@@ -1,0 +1,159 @@
+{
+  "lines": [
+    {
+      "id": "c-0",
+      "text": "Lanterns climb the harbour wall",
+      "start": 0.0,
+      "end": 2.57,
+      "words": [
+        {
+          "text": "Lanterns",
+          "start": 0.0,
+          "end": 0.62
+        },
+        {
+          "text": "climb",
+          "start": 0.65,
+          "end": 1.12
+        },
+        {
+          "text": "the",
+          "start": 1.15,
+          "end": 1.52
+        },
+        {
+          "text": "harbour",
+          "start": 1.55,
+          "end": 2.12
+        },
+        {
+          "text": "wall",
+          "start": 2.15,
+          "end": 2.57
+        }
+      ],
+      "metadata": {
+        "htmlText": "Lanterns climb the <b>harbour</b> wall"
+      }
+    },
+    {
+      "id": "c-1",
+      "text": "Light it!",
+      "start": 2.92,
+      "end": 3.79,
+      "words": [
+        {
+          "text": "Light",
+          "start": 2.92,
+          "end": 3.39
+        },
+        {
+          "text": "it!",
+          "start": 3.42,
+          "end": 3.79
+        }
+      ],
+      "metadata": {
+        "htmlText": "<b>Light</b> it!"
+      }
+    },
+    {
+      "id": "c-2",
+      "text": "every window holds a spark",
+      "start": 4.14,
+      "end": 6.46,
+      "words": [
+        {
+          "text": "every",
+          "start": 4.14,
+          "end": 4.61
+        },
+        {
+          "text": "window",
+          "start": 4.64,
+          "end": 5.16
+        },
+        {
+          "text": "holds",
+          "start": 5.19,
+          "end": 5.66
+        },
+        {
+          "text": "a",
+          "start": 5.69,
+          "end": 5.96
+        },
+        {
+          "text": "spark",
+          "start": 5.99,
+          "end": 6.46
+        }
+      ],
+      "metadata": {
+        "htmlText": "every window holds a <b>spark</b>"
+      }
+    },
+    {
+      "id": "c-3",
+      "text": "we run before the thunder calls",
+      "start": 6.81,
+      "end": 9.58,
+      "words": [
+        {
+          "text": "we",
+          "start": 6.81,
+          "end": 7.13
+        },
+        {
+          "text": "run",
+          "start": 7.16,
+          "end": 7.53
+        },
+        {
+          "text": "before",
+          "start": 7.56,
+          "end": 8.08
+        },
+        {
+          "text": "the",
+          "start": 8.11,
+          "end": 8.48
+        },
+        {
+          "text": "thunder",
+          "start": 8.51,
+          "end": 9.08
+        },
+        {
+          "text": "calls",
+          "start": 9.11,
+          "end": 9.58
+        }
+      ],
+      "metadata": {
+        "htmlText": "we run before the <b>thunder</b> calls"
+      }
+    },
+    {
+      "id": "c-4",
+      "text": "Fly now!",
+      "start": 9.93,
+      "end": 10.75,
+      "words": [
+        {
+          "text": "Fly",
+          "start": 9.93,
+          "end": 10.3
+        },
+        {
+          "text": "now!",
+          "start": 10.33,
+          "end": 10.75
+        }
+      ],
+      "metadata": {
+        "htmlText": "<b>Fly</b> now!"
+      }
+    }
+  ]
+}
