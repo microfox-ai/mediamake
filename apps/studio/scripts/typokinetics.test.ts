@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseCard, type Traits } from '../src/typokinetics/card.ts';
 import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
+import { pickType } from '../src/typokinetics/storyboard.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRAITS: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
@@ -76,4 +77,15 @@ test('every style folder has a valid card with its own id, a sample, and is on t
     assert.ok(sample.lines.length >= 4 && sample.lines.every((l: any) => l.words.length && l.end > l.start), f);
     assert.ok(fs.existsSync(path.join(dir, f, 'index.tsx')), f);
   }
+});
+
+const TABLE = { T1: { default: 'kinetic' }, T2: { default: 'kinetic', chorus: 'rumble' }, T0: null };
+test('pickType: the candidate of the type step, else the pick, else nothing', () => {
+  assert.deepEqual(pickType(TABLE, 'T1', { step: 'type', id: 'T2' }), TABLE.T2);
+  assert.deepEqual(pickType(TABLE, 'T1', { step: 'waves', id: 'W1' }), TABLE.T1);
+  assert.equal(pickType(TABLE, undefined), undefined);
+  assert.equal(pickType(TABLE, 'T0'), null);
+});
+test('pickType names a candidate the storyboard lacks', () => {
+  assert.throws(() => pickType(TABLE, 'T9'), /no type candidate "T9"/);
 });
