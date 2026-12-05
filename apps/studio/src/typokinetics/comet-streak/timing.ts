@@ -75,19 +75,8 @@ export const cometOptions = (o?: CometOptionsInput | Record<string, unknown>): C
   };
 };
 
-/** A small seeded random, so every render of a frame draws the same grains. */
-export const rng = (seed: number) => () => {
-  seed |= 0;
-  seed = (seed + 0x6d2b79f5) | 0;
-  let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
-  return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-};
-export const hash = (s: string) => {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
-};
+/** The shelf's seeded random (random.ts), so every render of a frame draws the same grains. */
+export { hash, rng } from '../random.ts';
 
 /** 'Roboto:600:italic' → its parts; no weight given, none is asked for. */
 export const fontName = (name: string): { importName: string; weight?: number; style: 'normal' | 'italic' } => {

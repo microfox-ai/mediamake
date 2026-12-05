@@ -19,6 +19,7 @@
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import type { GlyphFont } from '../../mediamake/glyphs.ts';
 import { sectionOf } from '../sections.ts';
+import { hash, rng as sharedRng } from '../random.ts';
 import type { Hit, Region } from '../types.ts';
 import { ARROWS, ICONS, ICON_CHARS, type Box, type Doodle, type Screen, type StyleName } from './styles.ts';
 
@@ -45,6 +46,8 @@ export type RumbleDirection = {
   chains?: string[];
   /** By screen id (line id + ':' + word index), overriding what was worked out. */
   screens?: Record<string, Partial<Screen>>;
+  /** Song seconds the icon slots are bounded by (else the first line's start to the last line's end). */
+  icons?: { from: number; to: number };
 };
 export type RumbleOptions = {
   /** The letters while the picture is as it is. */
@@ -67,8 +70,26 @@ export const RUMBLE_DEFAULTS: RumbleOptions = {
   ink: '#0b0b0b', paper: '#e4e0d6', invertedInk: '#efe7dc', invertedPaper: '#1d1612', allCaps: true, draws: 'words',
 };
 
-/** The defaults with `o` over them; `direction` is taken whole (it has no defaults to merge into). */
-export const rumbleOptions = (o?: Partial<RumbleOptions> | Record<string, unknown>): RumbleOptions => ({ ...RUMBLE_DEFAULTS, ...(o as Partial<RumbleOptions>) });
+/** A direction as given: an object, or its JSON as text (the card's text option); empty text is none. */
+const directionOf = (d: unknown): RumbleDirection | undefined => {
+  if (typeof d !== 'string') return d as RumbleDirection | undefined;
+  if (!d.trim()) return undefined;
+  try {
+    return JSON.parse(d) as RumbleDirection;
+  } catch (e) {
+    throw new Error(`rumble: the direction option is not valid JSON (${(e as Error).message})`);
+  }
+};
+
+/** The defaults with `o` over them; `direction` is taken whole (it has no defaults to merge into), read from JSON
+ *  when it is given as text. */
+export const rumbleOptions = (o?: Partial<RumbleOptions> | Record<string, unknown>): RumbleOptions => {
+  const merged = { ...RUMBLE_DEFAULTS, ...(o as Partial<RumbleOptions>) };
+  const direction = directionOf(merged.direction);
+  if (direction === undefined) delete merged.direction;
+  else merged.direction = direction;
+  return merged;
+};
 
 type ManifestLike = Pick<Manifest, 'sections'> & {
   beats: { bpm?: number | null; list: ({ t: number } | number)[]; downbeats?: number[] };
@@ -152,20 +173,9 @@ export const pathBounds = (d: string): [number, number, number, number] => {
 
 // ------------------------------------------------------------------------------------------------ helpers
 
-export const hash = (s: string) => {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
-};
-export const rng = (seed: number) => {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
+export { hash };
+/** The shelf's seeded random; a seed of 0 counts as 1, so every screen's seed gives the numbers it always has. */
+export const rng = (seed: number) => sharedRng(seed >>> 0 || 1);
 /** The word as drawn: letters, digits and ' ? ! & -; every other mark off, and a hyphen at either end. */
 const clean = (w: string) => w.replace(/[^\p{L}\p{N}\p{M}'?!&-]/gu, '').replace(/^-+|-+$/g, '');
 const key = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}\p{M}']/gu, '');
@@ -248,6 +258,15 @@ const HOLES: [number, number][][] = [
 ];
 
 // ------------------------------------------------------------------------------------------------ the build
+
+/** An icon slot's length (s): two bars of 4 beats when the tempo is known, else ICON_EVERY. */
+export const iconSlot = (bpm?: number | null) => (bpm ? (8 * 60) / bpm : ICON_EVERY);
+/** The starts of the icon slots: a grid counted from 0, from the slot holding `from` to the last one starting before `to`. */
+export const iconSlots = (every: number, { from, to }: { from: number; to: number }): number[] => {
+  const out: number[] = [];
+  for (let k = Math.floor(from / every + 1e-9); k * every < to - 1e-9; k++) out.push(k * every);
+  return out;
+};
 
 export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region, options: RumbleOptions): Rumble => {
   const o = rumbleOptions(options);
@@ -564,10 +583,11 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
     screens.push(sc);
 
     // ink that stays: a hero word inverts from its hardest hit to its end — every line-end hero and every other one
-    // besides (a chorus is inverted already)
+    // besides (the origin's rule, Pump It Up's: the count takes in the chorus heroes too, though a chorus is
+    // inverted already and none of its words flips)
     let heroFlipped = false;
+    if (stress === 'hero' && n >= 4) heroCount++;
     if (stress === 'hero' && n >= 4 && !inChorus) {
-      heroCount++;
       // inside a chain the alternation below decides; only the chain's first word inverts here
       const midChain = isRepeat && repPrevBlack !== null;
       if ((w.last || heroCount % 2 === 0) && !midChain) {
@@ -600,10 +620,8 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
     recentIcons.unshift(icon);
     recentIcons.length = Math.min(recentIcons.length, 2);
   };
-  const every = m.beats.bpm ? (8 * 60) / m.beats.bpm : ICON_EVERY;
-  const songFrom = lines.length ? Math.min(...lines.map(l => l.start)) : 0;
-  const songTo = lines.length ? Math.max(...lines.map(l => l.end)) : 0;
-  for (let slot = songFrom; slot < songTo; slot += every) {
+  const every = iconSlot(m.beats.bpm);
+  for (const slot of iconSlots(every, dir.icons ?? { from: lines.length ? Math.min(...lines.map(l => l.start)) : 0, to: lines.length ? Math.max(...lines.map(l => l.end)) : 0 })) {
     const inSlot = (s: Screen) => keysOf.has(s) && s.from >= slot && s.from < slot + every;
     const pick = screens
       .filter(s => inSlot(s) && f(s.to) - f(s.from) >= ICON_MIN_FRAMES && (s.text ?? '').split('/').length <= 3 && fresh(s))
@@ -731,6 +749,13 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
 
   screens.sort((a, b) => a.from - b.from);
   return { screens, sideIcons, inv };
+};
+
+/** The state (0 paper, 1 inverted, 2 the strobe's third) at each song second, from the same build the scene draws:
+ *  for the video to invert its picture with the words. */
+export const rumbleState = (lines: LyricLine[], options: RumbleOptions | Record<string, unknown>, manifest: Manifest) => {
+  const r = buildRumble(lines, manifest, { x: 0, y: 0, width: 1, height: 1 }, rumbleOptions(options));
+  return (t: number) => stateAt(r, t);
 };
 
 /** Each hero screen's start (strength 1), or the direction's impacts; each with the line sung then (or next). */

@@ -3,10 +3,11 @@
 // line's htmlText; a run of them is one hero) are shot in by a comet of light instead (CometHero). The screen cuts
 // to the next as it comes, and empties over a music-only gap.
 import React, { useMemo } from 'react';
-import { AbsoluteFill, useVideoConfig } from 'remotion';
+import { AbsoluteFill } from 'remotion';
 import { getAvailableFonts } from '@remotion/google-fonts';
 import { useHit, useSongTime } from '../../kit/hooks';
 import { measure, useFontsReady } from '../../kit/measure';
+import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { CometHero } from './CometHero';
 import { COMET_DEFAULTS, DEFAULT_FONT, cometHits, edgeMargin, cometOptions, cometTimes, fontName, hash, planScreens, rng, type CometOptions } from './timing';
@@ -58,7 +59,6 @@ const baselineOf = (family: string, weight?: number): number => {
 };
 
 const Scene: React.FC<TypokineticProps<CometOptions>> = ({ lines, region, fonts, colours, options }) => {
-  const { width: frameW, height: frameH } = useVideoConfig();
   const optionsKey = JSON.stringify(options);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const o = useMemo(() => cometOptions(options), [optionsKey]);
@@ -86,28 +86,9 @@ const Scene: React.FC<TypokineticProps<CometOptions>> = ({ lines, region, fonts,
   const live = screens.filter(s => t >= s.appear && t < s.leave + s.fadeOut);
   if (!live.length) return null;
 
-  // the type, its comets and their light stay inside the region, fading out across its edge margin (where no word
-  // sits) instead of stopping at a straight edge
-  const edge = edgeMargin(region, o);
-  const fade = (to: string) => `linear-gradient(${to}, transparent 0, #000 ${edge}px, #000 calc(100% - ${edge}px), transparent 100%)`;
-  const mask = `${fade('to right')}, ${fade('to bottom')}`;
+  // the type, its comets and their light stay inside the region, fading out across its edge margin
   return (
-    <div
-      style={{
-        position: 'absolute',
-        left: region.x,
-        top: region.y,
-        width: region.width,
-        height: region.height,
-        overflow: 'hidden',
-        WebkitMaskImage: mask,
-        WebkitMaskComposite: 'source-in',
-        maskImage: mask,
-        maskComposite: 'intersect',
-      }}
-    >
-      {/* drawn in frame coordinates */}
-      <div style={{ position: 'absolute', left: -region.x, top: -region.y, width: frameW, height: frameH }}>
+    <RegionClip region={region} edge={edgeMargin(region, o)}>
         {live.map(s => {
           const out = t >= s.leave ? clamp(1 - (t - s.leave) / s.fadeOut) : 1;
           // the row jolts a little as each word lands
@@ -184,8 +165,7 @@ const Scene: React.FC<TypokineticProps<CometOptions>> = ({ lines, region, fonts,
             </AbsoluteFill>
           );
         })}
-      </div>
-    </div>
+    </RegionClip>
   );
 };
 

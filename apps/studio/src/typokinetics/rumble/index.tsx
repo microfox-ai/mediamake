@@ -7,6 +7,7 @@ import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { useSongTime } from '../../kit/hooks';
 import type { GlyphFont } from '../../mediamake/glyphs';
+import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { ARROWS, EDGE, FPS, RUMBLE_DEFAULTS, buildRumble, glyphOf, hash, pathBounds, rng, rumbleHits, rumbleOptions, stateAt, type RumbleOptions } from './build';
 import GLYPH_DATA from './glyphs.json';
@@ -466,30 +467,13 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
   }
 
   // the ink stays inside the region, fading out across its edge margin (where no box reaches) instead of being cut
-  const fade = (to: string) => `linear-gradient(${to}, transparent 0, #000 ${edge}px, #000 calc(100% - ${edge}px), transparent 100%)`;
-  const mask = `${fade('to right')}, ${fade('to bottom')}`;
   return (
-    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-      <div
-        style={{
-          position: 'absolute',
-          left: AX,
-          top: AY,
-          width: AW,
-          height: AH,
-          overflow: 'hidden',
-          WebkitMaskImage: mask,
-          WebkitMaskComposite: 'source-in',
-          maskImage: mask,
-          maskComposite: 'intersect',
-        }}
-      >
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: -AX, top: -AY }}>
-          {defs}
-          {els}
-        </svg>
-      </div>
-    </div>
+    <RegionClip region={region} edge={edge}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: 0, top: 0 }}>
+        {defs}
+        {els}
+      </svg>
+    </RegionClip>
   );
 };
 

@@ -10,7 +10,7 @@ import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
 import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
-import { RUMBLE_DEFAULTS, buildRumble, glyphOf, rumbleHits, rumbleOptions, stateAt } from '../src/typokinetics/rumble/build.ts';
+import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
 import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -281,6 +281,47 @@ test('rumbleOptions: given fields replace the defaults, and direction is taken w
   assert.equal(o.allCaps, true);
   assert.equal(o.direction, direction);
   assert.deepEqual(rumbleOptions(undefined), RUMBLE_DEFAULTS);
+});
+test('rumbleOptions: a direction given as JSON text builds the same as the object; empty text is none, bad JSON says so', () => {
+  const direction = { title: { text: 'PUMP IT UP', from: 0, to: 0.45 }, impacts: [4.3], icons: { from: 0, to: 8 } };
+  const a = buildRumble(songLines(), SONG as never, REGION, rumbleOptions({ direction } as never));
+  const b = buildRumble(songLines(), SONG as never, REGION, rumbleOptions({ direction: JSON.stringify(direction) } as never));
+  assert.deepEqual(b, a);
+  assert.equal(rumbleOptions({ direction: '' } as never).direction, undefined);
+  assert.deepEqual(rumbleOptions({ direction: '  ' } as never), RUMBLE_DEFAULTS);
+  assert.throws(() => rumbleOptions({ direction: '{ title: ' } as never), /direction option is not valid JSON/);
+});
+test('rumble: a chorus hero advances the hero count, so the next verse hero (not ending its line) keeps paper', () => {
+  const sections = [{ label: 'verse-1', from: 0, to: 4 }, { label: 'chorus-1', from: 4, to: 8 }, { label: 'verse-2', from: 8, to: 12 }];
+  const m = { ...BARE, sections };
+  const storm = (chorusHero?: string) => {
+    const lines = [line('v1', 0.5, ['night', 'falls'], 'night'), line('c', 4.2, ['rise', 'again'], chorusHero), line('v2', 8.5, ['storm', 'comes'], 'storm')];
+    const r = buildRumble(lines, m as never, REGION, RUMBLE_DEFAULTS);
+    const sc = r.screens.find(s => (s.words ?? []).includes('STORM'))!;
+    return stateAt(r, (sc.from + sc.to) / 2);
+  };
+  assert.equal(storm(undefined), 1); // second hero counted: it inverts
+  assert.equal(storm('rise'), 0); // the chorus hero made it the third
+});
+test('rumbleState: the state the scene draws, from the same options', () => {
+  const o = { ink: '#222222', direction: JSON.stringify({ strobe: { from: 2, to: 3, loop: [1, 1, 0, 0, 2, 2] } }) };
+  const state = rumbleState(songLines(), o as never, SONG as never);
+  const r = buildRumble(songLines(), SONG as never, REGION, rumbleOptions(o as never));
+  for (const t of [0.2, 2.05, 2.1, 2.15, 4.5, 6.6, 7.9]) assert.equal(state(t), stateAt(r, t), String(t));
+});
+test('rumble icon slots: 2 bars when the bpm is known, else 3.2 s; edges are multiples of the slot from 0; direction.icons bounds them', () => {
+  assert.equal(iconSlot(null), 3.2);
+  assert.equal(iconSlot(150), 3.2);
+  assert.equal(iconSlot(120), 4);
+  const slots = iconSlots(3.2, { from: 12.8, to: 197.6 });
+  assert.equal(slots[0], 12.8);
+  assert.ok(slots.at(-1)! < 197.6 && slots.at(-1)! + 3.2 >= 197.6);
+  for (const s of slots) assert.ok(Math.abs(s / 3.2 - Math.round(s / 3.2)) < 1e-9, String(s));
+  assert.deepEqual(iconSlots(4, { from: 5, to: 13 }), [4, 8, 12]);
+  const lines = [line('a', 0, ['fire', 'burns']), line('c', 8, ['dark', 'night']), line('e', 14, ['old', 'wall'])];
+  const bounded = buildRumble(lines, BARE as never, REGION, { ...RUMBLE_DEFAULTS, direction: { icons: { from: 6.4, to: 12.8 } } });
+  const iconAt = [...bounded.screens.filter(s => /[\u{1F300}-\u{1FAFF}]/u.test(s.text ?? '')), ...bounded.sideIcons].map(s => s.line);
+  assert.deepEqual(iconAt, ['c']);
 });
 test("rumble's card names real options: each name is a (dotted) path into its defaults, with that default", () => {
   const card = parseCard(JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/rumble/card.json'), 'utf8')), TRAITS);

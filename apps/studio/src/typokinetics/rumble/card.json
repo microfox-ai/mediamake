@@ -21,16 +21,16 @@
   },
   "tags": ["hand-drawn", "energy", "rap", "gym"],
   "suits": ["verse", "chorus", "chant"],
-  "needs": ["word times"],
+  "needs": ["word times", "the video inverts its picture with the style (from rumbleState)"],
   "scripts": ["latin"],
   "options": [
-    { "name": "ink", "type": "colour", "default": "#0b0b0b", "about": "The letters while the picture is as it is" },
+    { "name": "ink", "type": "colour", "default": "#0b0b0b", "about": "The letters while the picture is as it is. On a dark picture, invert the picture from the style's state (rumbleState) or set a light ink" },
     { "name": "paper", "type": "colour", "default": "#e4e0d6", "about": "Inside outlined, bubble and 3D letters while the picture is as it is" },
     { "name": "invertedInk", "type": "colour", "default": "#efe7dc", "about": "The letters while the video inverts the picture" },
     { "name": "invertedPaper", "type": "colour", "default": "#1d1612", "about": "Inside outlined, bubble and 3D letters while the video inverts the picture" },
     { "name": "allCaps", "type": "boolean", "default": true, "about": "Every word in capitals" },
     { "name": "draws", "type": "choice", "default": "words", "choices": ["words", "side icons"], "about": "words: the words with their icons; side icons: only the icons of words too quick to carry one, for a second layer beside the words" },
-    { "name": "direction", "type": "text", "default": "", "about": "Hand-written for one song, as JSON (empty for none): a title before the first line, the stretches inverted, a strobe, drawn devices on instrumental hits, the big hits, words whose repeats take turns inverted, and changes to single screens by line id and word" }
+    { "name": "direction", "type": "text", "default": "", "about": "Hand-written for one song, as JSON (empty for none): a title before the first line, the stretches inverted, the span the icons are placed in, a strobe, drawn devices on instrumental hits, the big hits, words whose repeats take turns inverted, and changes to single screens by line id and word" }
   ],
   "references": { "made": [{ "title": "Pump It Up" }] }
 }
