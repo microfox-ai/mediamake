@@ -114,10 +114,16 @@ comet-streak's `comet.speed` is `options.comet.speed`.
 1. **A style imports only** `react`, `remotion`, the `@remotion/*` packages the in-browser editor allows
    (`apps/mediamake/lib/remotion-editor/host-modules.ts`), the kit (`../../kit/...`, or `@mediamake/engine` in
    a `.tsx` file), files in its own folder, and the shelf's own top-level files: `../types`, `../sections`,
-   `../region`, `../random`. `import type` is allowed from anywhere in the engine. `mm typo check` enforces this.
-   Only `kinetic` also imports `../../mediamake/KineticLyrics`.
-2. **A style draws only inside its region.** `region.tsx` has `RegionClip`, which clips to the region and fades
-   the picture across a margin at each edge, so type is not cut off in a straight line.
+   `../region`, `../random`. `import type` is allowed from anywhere in the engine. Only `kinetic` also imports
+   `../../mediamake/KineticLyrics`.
+   `mm typo check` catches the plain cases, not all of them. It reads each `import ... from` and `export ... from`
+   line of a style's files and fails one that names anything other than `react`, `remotion`, a package starting
+   `@remotion/` (any of them, not only the ones the editor allows), `@mediamake/engine`, a path starting `./`, the
+   kit (`../../kit`) or a file one folder up (`../x`). It does not read `import()` or `require`, and it lets through a
+   path like `./../../x` that starts `./` and leaves the folder. Keep to the rule yourself.
+2. **A style draws only inside its region.** `region.tsx` has `RegionClip`, which clips what the style draws to the
+   region and fades it (the type, not the picture) across a margin at each edge, so type is not cut off in a straight
+   line. All three styles draw inside it.
 3. **A style draws no background behind the words.** No paper box, no ink box. Letters sit on the picture.
    Changing the picture (inverting it, shaking it) is the video's job. See hits and states below.
 4. **A style works on any song.** It may not need beats, onsets or hero marks, and its lines may have no
@@ -128,7 +134,7 @@ comet-streak's `comet.speed` is `options.comet.speed`.
    licence, link. Font outlines (`glyphs.json`) are built with `mm typo glyphs` and committed. The font files
    themselves are not.
 6. **Options merge one level deep.** A style merges a score's options over its defaults, and over a nested
-   object one level down, in one place, with a test.
+   object one level down, in one place, with a test (`cometOptions`, `rumbleOptions`, `kineticOptions`).
 7. **Pure helpers are plain `.ts`.** A file a node test imports has no JSX, touches no DOM at import time, writes
    `.ts` in its imports and uses `import type` for types.
 
@@ -302,8 +308,10 @@ also fails when a card lists `heroEffect` but its `index.tsx` never mentions it.
    every font in `LICENSES.md`.
 4. **Put it on the list.** Add its id to `TYPOKINETIC_IDS` in `list.ts`, and add its import and entry to
    `TYPOKINETICS` in `index.ts`.
-5. **Run `mm typo check`.** It reads every card, checks the list against the folders, checks the import rule,
-   and checks `sample.json` and `LICENSES.md` are there. Errors end with exit code 1. A style with no sample video
+5. **Run `mm typo check`.** It reads every card, checks the list against the folders, checks the plain cases of the
+   import rule (rule 1 says which), checks `sample.json` is there, and checks `LICENSES.md` is there when the folder
+   has a `glyphs.json` or font files. A style that loads Google Fonts by name has neither, so the check does not ask
+   for its `LICENSES.md`: write it anyway (rule 5). Errors end with exit code 1. A style with no sample video
    in its card, or no `suits`, is a warning only.
 6. **Make a demo project** in your workspace (`mm workspace` says where) that draws the style with `TypeScore`,
    on a real song. Never write one under `apps/studio/projects`.
