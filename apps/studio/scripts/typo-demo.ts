@@ -1,0 +1,98 @@
+// mm typo demo: a demo project for one style, a clone of a base demo project with its type layer playing that style
+// alone. repointDemo is the edit (pure, tested); makeDemo clones and writes.
+//
+// A base is a hand-built project (video/index.tsx) that has:
+//   const SLUG = '<base>';
+//   const SCORE: TypeScore = …;                      the score its lyrics layer plays
+//   const X = … score={SCORE} …;                     the scene that draws it, used in one layer of `layers`
+//   import { …TypeScore… } from '@mediamake/engine/typokinetics';
+// typo-comet-streak is one, and so is every demo made from one.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export type Picture = 'dark' | 'light';
+export type DemoFiles = { index: string; manifest: string; mediamake?: string };
+export type DemoTarget = { base: string; slug: string; id: string; picture: Picture };
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Where the value that starts at `from` ends: the `;` after it at bracket depth 0, strings skipped. */
+const valueEnd = (text: string, from: number): number => {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === "'" || c === '"' || c === '`') {
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
+    } else if ('{[('.includes(c)) depth++;
+    else if ('}])'.includes(c)) depth--;
+    else if (c === ';' && depth === 0) return i;
+  }
+  return -1;
+};
+
+const PICTURE_LAYER = (picture: Picture) =>
+  `layer({ scene: TypePicture, at: 'all', name: 'picture: as the type wants it (mm typo demo)', props: { score: SCORE, picture: '${picture}' } }),`;
+
+/**
+ * A base's files with its slug turned into `slug`, its score into `{ default: '<id>' }`, and a TypePicture layer
+ * directly under the lyrics layer saying the picture is `picture` (set again when the base already has one). In the
+ * JSON files, every string that is the base's slug or a path under it follows the slug. Throws naming what the base
+ * lacks.
+ */
+export const repointDemo = (files: DemoFiles, o: DemoTarget): DemoFiles => {
+  const lacks = (what: string) => new Error(`video/index.tsx of ${o.base} has no ${what}: mm typo demo can't point it at a style. Use another --base.`);
+  let index = files.index;
+
+  const slugLine = new RegExp(`const SLUG = (['"])${esc(o.base)}\\1;`);
+  if (!slugLine.test(index)) throw lacks(`const SLUG = '${o.base}';`);
+  index = index.replace(slugLine, () => `const SLUG = '${o.slug}';`);
+
+  const head = /const SCORE: TypeScore = /.exec(index);
+  const end = head ? valueEnd(index, head.index + head[0].length) : -1;
+  if (!head || end < 0) throw lacks('const SCORE: TypeScore = …;');
+  index = `${index.slice(0, head.index)}const SCORE: TypeScore = { default: '${o.id}' };${index.slice(end + 1)}`;
+
+  const existing = /^.*scene: TypePicture\b.*$/m.exec(index);
+  if (existing) {
+    if (!/picture: '(dark|light)'/.test(existing[0])) throw lacks(`picture: 'dark' or 'light' on its TypePicture layer`);
+    index = index.replace(existing[0], () => existing[0].replace(/picture: '(dark|light)'/, `picture: '${o.picture}'`));
+  } else {
+    const scene = /const (\w+)\b[^\n]*score=\{SCORE\}/.exec(index);
+    const layers = index.indexOf('layers: [');
+    const use = scene && layers >= 0 ? index.indexOf(scene[1], layers) : -1;
+    const layerAt = use >= 0 ? index.lastIndexOf('layer({', use) : -1;
+    if (layerAt < layers || layerAt < 0) throw lacks('layer in `layers` that draws its SCORE');
+    const indent = index.slice(index.lastIndexOf('\n', layerAt) + 1, layerAt);
+    index = `${index.slice(0, layerAt)}${PICTURE_LAYER(o.picture)}\n${indent}${index.slice(layerAt)}`;
+    const imports = /import \{([^}]*)\} from '@mediamake\/engine\/typokinetics';/.exec(index);
+    if (!imports) throw lacks(`import { TypeScore } from '@mediamake/engine/typokinetics'`);
+    if (!/\bTypePicture\b/.test(imports[1])) index = index.replace(imports[0], () => imports[0].replace(/\{\s*/, '{ TypePicture, '));
+  }
+
+  const slugInJson = (text: string) => text.replace(new RegExp(`"${esc(o.base)}(?=["/])`, 'g'), () => `"${o.slug}`);
+  return { index, manifest: slugInJson(files.manifest), ...(files.mediamake !== undefined && { mediamake: slugInJson(files.mediamake) }) };
+};
+
+/**
+ * Makes projects/typo-<id> as a clone of projects/<base> (APFS clone on a Mac: no space taken until a file changes)
+ * and points it at the style. Only the project's folder is cloned, never its renders. A folder already there is left
+ * alone (made: false). The edit is worked out before anything is copied, so a base that can't be pointed makes nothing.
+ */
+export const makeDemo = (o: { projects: string; base: string; id: string; picture: Picture }): { dir: string; made: boolean } => {
+  const slug = `typo-${o.id}`;
+  const dir = path.join(o.projects, slug);
+  if (fs.existsSync(dir)) return { dir, made: false };
+  const from = path.join(o.projects, o.base);
+  const read = (rel: string) => (fs.existsSync(path.join(from, rel)) ? fs.readFileSync(path.join(from, rel), 'utf8') : undefined);
+  const index = read('video/index.tsx');
+  const manifest = read('manifest.json');
+  if (index === undefined || manifest === undefined) throw new Error(`No base project with video/index.tsx and manifest.json at ${from}.`);
+  const files = repointDemo({ index, manifest, mediamake: read('mediamake.json') }, { base: o.base, slug, id: o.id, picture: o.picture });
+  const cp = spawnSync('cp', process.platform === 'darwin' ? ['-c', '-R', from, dir] : ['-R', '--reflink=auto', from, dir], { encoding: 'utf8' });
+  if (cp.status !== 0) throw new Error(`Could not clone ${from}: ${(cp.stderr ?? '').trim()}`);
+  fs.writeFileSync(path.join(dir, 'video/index.tsx'), files.index);
+  fs.writeFileSync(path.join(dir, 'manifest.json'), files.manifest);
+  if (files.mediamake !== undefined) fs.writeFileSync(path.join(dir, 'mediamake.json'), files.mediamake);
+  return { dir, made: true };
+};

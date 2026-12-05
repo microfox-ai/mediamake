@@ -1,0 +1,30 @@
+{
+  "id": "template",
+  "name": "Template",
+  "about": "A line at a time, centred. It fades in as it is sung and fades out after, or as the next line comes.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "sentence",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["centred"],
+    "enter": ["fade"],
+    "sustain": ["hold"],
+    "exit": ["fade", "replaced by the next"],
+    "letterforms": ["bold sans"],
+    "material": ["flat"],
+    "emphasis": ["none"],
+    "drivenBy": "words"
+  },
+  "suits": ["verse"],
+  "needs": [],
+  "options": [
+    { "name": "size", "type": "number", "default": 84, "min": 24, "max": 200, "about": "Size of the words, px; a long line or a small region makes them smaller" },
+    { "name": "font", "type": "font", "default": "Inter", "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 700, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "fade.in", "type": "number", "default": 0.25, "min": 0, "max": 2, "about": "Seconds a line takes to fade in" },
+    { "name": "fade.out", "type": "number", "default": 0.35, "min": 0, "max": 2, "about": "Seconds a line takes to fade out" },
+    { "name": "hold", "type": "number", "default": 0.5, "min": 0, "max": 5, "about": "Seconds a line stays after it is sung" }
+  ],
+  "references": { "pins": [] }
+}

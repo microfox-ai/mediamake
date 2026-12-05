@@ -194,3 +194,54 @@ export const sampleFrames = (fromSeconds: number, seconds: number, fps: number):
   const from = Math.round(fromSeconds * fps);
   return { from, to: from + Math.round(seconds * fps) - 1 };
 };
+
+/** The folder `mm typo new` copies: a working style that is not on the shelf (its name starts with _). */
+const TEMPLATE = '_template';
+
+/** The files of a folder, at any depth, relative to it. */
+const filesUnder = (dir: string, rel = ''): string[] =>
+  fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap(e => (e.isDirectory() ? filesUnder(dir, path.join(rel, e.name)) : [path.join(rel, e.name)]));
+
+/**
+ * `mm typo new`: copies src/typokinetics/_template to src/typokinetics/<id>/ and scripts/typokinetics/_template.test.ts
+ * to scripts/typokinetics/<id>.test.ts, with `_template` in their text turned into the id and the card's id and name
+ * set. Gives the files it wrote, relative to the studio. Refuses (throws, writing nothing) an id that is not a card's
+ * (lower case letters, digits and dashes, starting with a letter), an id whose folder or test file is already there,
+ * and an empty name. It does not put the style on the list: `mm typo index` does.
+ */
+export const newStyle = (studio: string, id: string, name: string): string[] => {
+  if (!/^[a-z][a-z0-9-]*$/.test(id ?? '')) throw new Error(`"${id ?? ''}" is not a style id: use lower case letters, digits and dashes, starting with a letter.`);
+  if (!name?.trim()) throw new Error(`A style needs a name: mm typo new ${id} --name="<Name>"`);
+  const template = path.join(shelfDir(studio), TEMPLATE);
+  const templateTest = path.join(studio, 'scripts', 'typokinetics', `${TEMPLATE}.test.ts`);
+  const dir = path.join(shelfDir(studio), id);
+  const testFile = path.join(studio, 'scripts', 'typokinetics', `${id}.test.ts`);
+  if (fs.existsSync(dir)) throw new Error(`The style ${id} is already there (src/typokinetics/${id}): pick another id.`);
+  if (fs.existsSync(testFile)) throw new Error(`scripts/typokinetics/${id}.test.ts is already there: pick another id.`);
+  for (const f of [template, templateTest]) if (!fs.existsSync(f)) throw new Error(`No template at ${f}.`);
+  const fill = (text: string) => text.replaceAll(TEMPLATE, id);
+  const written: string[] = [];
+  for (const rel of filesUnder(template)) {
+    const target = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    let text = fill(fs.readFileSync(path.join(template, rel), 'utf8'));
+    // the card keeps its layout: only its id and name change
+    if (rel === 'card.json') text = text.replace(/"id":\s*"[^"]*"/, () => `"id": ${JSON.stringify(id)}`).replace(/"name":\s*"[^"]*"/, () => `"name": ${JSON.stringify(name.trim())}`);
+    fs.writeFileSync(target, text);
+    written.push(path.relative(studio, target));
+  }
+  fs.writeFileSync(testFile, fill(fs.readFileSync(templateTest, 'utf8')));
+  written.push(path.relative(studio, testFile));
+  return written;
+};
+
+/** Moves an earlier `file` aside to the next free `<name>.v<n><ext>` beside it, so nothing is written over; gives where. */
+export const keepBeside = (file: string): string | null => {
+  if (!fs.existsSync(file)) return null;
+  const ext = path.extname(file);
+  const stem = file.slice(0, file.length - ext.length);
+  let n = 1;
+  while (fs.existsSync(`${stem}.v${n}${ext}`)) n++;
+  fs.renameSync(file, `${stem}.v${n}${ext}`);
+  return `${stem}.v${n}${ext}`;
+};

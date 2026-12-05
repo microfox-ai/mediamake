@@ -52,7 +52,7 @@ const ABOUT = {
   bundle: "a project's kept bundle, made or reused (mm render does it itself)",
   preflight: 'machine checks of a render before the user reviews it',
   'editor-check': "will mediamake's hosted editor open a project (only packages it hosts)",
-  typo: 'the typokinetics shelf: list, show <id>, check, index, sample <id>',
+  typo: 'the typokinetics shelf: list, show <id>, check, index, new <id>, demo <id>, contact <id>, sample <id>',
   glyphs: "a project's fonts as outline data (video/glyphs.ts) for GlyphLyrics and ChannelTitle",
   'clip-loop': "an overlay clip's seam and jumps; --pingpong writes a loop that has none",
   painted: 'painted cartoons (make-painted-cartoon): mm painted new <slug>, then contact sheets, strips, crops and loops of its frames',

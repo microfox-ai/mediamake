@@ -39,14 +39,19 @@ The card describes this with search words from `traits.json`. The words are grou
 ```
 src/typokinetics/<id>/
   index.tsx     the style: a default export { Scene, defaults, hits?, picture?, parts? }
+  plan.ts       what is where and when, worked out from the lines (pure): plan and boxesAt
+  options.ts    the options' type, DEFAULTS and optionsOf (pure)
   card.json     the card
   sample.json   a few timed lines, for a preview with no song picked ({ "lines": [...] })
-  LICENSES.md   every font the style uses (required when it has font outlines or font files)
+  LICENSES.md   every font the style uses
   glyphs.json   (only a style that draws its own letter outlines) the outlines, made by `mm typo glyphs`
+scripts/typokinetics/<id>.test.ts   its tests: conform('<id>', …) and its own
 ```
 
 A style may add any other files in its own folder (rumble has `build.ts` and `styles.ts`). A folder whose name starts
-with `_` is not a style: `mm typo` leaves it out.
+with `_` is not a style: `mm typo` leaves it out. `_template` is the one there is: a working style (a plain line that
+fades) that `mm typo new` copies. The three styles made before it (`kinetic`, `comet-streak`, `rumble`) are laid out
+their own way.
 
 ## The list and the loaders
 
@@ -135,7 +140,7 @@ comet-streak's `comet.speed` is `options.comet.speed`.
 1. **A style imports only** `react`, `remotion`, the `@remotion/*` packages the in-browser editor allows
    (`apps/mediamake/lib/remotion-editor/host-modules.ts`), the kit (`../../kit/...`, or `@mediamake/engine` in
    a `.tsx` file), files in its own folder, and the shelf's own top-level files: `../types`, `../sections`,
-   `../region`, `../random`. `import type` is allowed from anywhere in the engine. Only `kinetic` also imports
+   `../region`, `../random`, `../options`. `import type` is allowed from anywhere in the engine. Only `kinetic` also imports
    `../../mediamake/KineticLyrics`.
    `mm typo check` catches the plain cases, not all of them. It reads each `import ... from` and `export ... from`
    line of a style's files and fails one that names anything other than `react`, `remotion`, a package starting
@@ -155,7 +160,9 @@ comet-streak's `comet.speed` is `options.comet.speed`.
    licence, link. Font outlines (`glyphs.json`) are built with `mm typo glyphs` and committed. The font files
    themselves are not.
 6. **Options merge one level deep.** A style merges a score's options over its defaults, and over a nested
-   object one level down, in one place, with a test (`cometOptions`, `rumbleOptions`, `kineticOptions`).
+   object one level down, in one place, with a test. `options.ts` of the shelf has the merge (`mergeOptions`); a style's
+   `optionsOf` calls it, and `conform` tests it. (`cometOptions`, `rumbleOptions` and `kineticOptions` are the older
+   styles' own.)
 7. **Pure helpers are plain `.ts`.** A file a node test imports has no JSX, touches no DOM at import time, writes
    `.ts` in its imports and uses `import type` for types.
 
@@ -324,38 +331,96 @@ also fails when a card lists `heroEffect` but its `index.tsx` never mentions it.
 
 ## Adding a style
 
-1. **Make the folder** `src/typokinetics/<id>/` with `index.tsx`, `card.json` and `sample.json`.
-   Write `index.tsx` as a `Scene` plus `defaults`, and export `{ Scene, defaults } satisfies Typokinetic<Options>`
-   (add `hits` and `parts` if it has them). Keep the rules above.
-2. **Write the card.** Use only words from `traits.json`. Name each option by its real path.
-3. **Fonts.** For an ordinary font, load it from Google Fonts by name with the kit's `loadGoogleFont(name, { weight, style })`
-   (it gives the CSS `family` at once and `ready`, for `useFontsReady`). For outlines, run
-   `mm typo glyphs <id> --fonts=<folder of font files>`. It keeps only a font with an open licence that has the
-   whole basic Latin set, and says why it left any other out. Commit `glyphs.json`, never the font files. List
-   every font in `LICENSES.md`.
-4. **Put it on the list.** Run `mm typo index`. It writes `list.ts` and `registry.ts` again from the folders.
-5. **Run `mm typo check`.** It reads every card, checks that `list.ts` and `registry.ts` are what `mm typo index`
-   would write, checks the plain cases of the
-   import rule (rule 1 says which), checks `sample.json` is there, and checks `LICENSES.md` is there when the folder
-   has a `glyphs.json` or font files. A style that loads Google Fonts by name has neither, so the check does not ask
-   for its `LICENSES.md`: write it anyway (rule 5). Errors end with exit code 1. A style with no sample video
-   in its card, or no `suits`, is a warning only.
-6. **Make a demo project** in your workspace (`mm workspace` says where) that draws the style with `TypeScore`,
-   on a real song. Never write one under `apps/studio/projects`.
-7. **Compare it side by side** with the video it came from: render the same 10 seconds from both and look.
-   Give the words, sizes, timing and hits the same. A style with no origin is judged by eye on a song of its own.
-8. **Make its sample:**
+Every step is a command. `mm` is `node apps/studio/bin/mm.mjs`, run from the checkout's root.
+
+1. **Start it** from the template:
 
    ```bash
-   mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
+   mm typo new <id> --name="<Name>"
    ```
 
-   It renders those seconds of the project, writes a 960 wide H.264 file under 4 MB and a poster picture to
-   `out/<slug>/typo-sample/`, and uploads nothing. Add the links to the card's `sample` only after the files
-   are uploaded.
-9. **Check the types** with `mm type-check`. From a worktree or a pull request branch, use `mm type-check --studio`.
-10. **Test it.** The shelf's tests are `scripts/typokinetics.test.ts`, and a style's own are
-    `scripts/typokinetics/<id>.test.ts`; `npm run test:engine -w studio` runs them all.
+   It copies `_template` to `src/typokinetics/<id>/` and its test to `scripts/typokinetics/<id>.test.ts`, with the id
+   and name filled in. The copy is a working style (a plain line that fades). It refuses an id that is there already,
+   an id that is not lower case letters, digits and dashes (starting with a letter), and no name.
+2. **Write the card.** `about` in plain words, words only from `traits.json`, each option named by its real path into
+   `DEFAULTS`.
+3. **Tests first.** The test file calls `conform('<id>', { plan, boxesAt, optionsOf, DEFAULTS })` (below); add the
+   style's own cases under it. Run it: `node --experimental-strip-types --no-warnings=ExperimentalWarning --test
+   apps/studio/scripts/typokinetics/<id>.test.ts`.
+4. **Build** `options.ts` (the options, `DEFAULTS`, `optionsOf`), `plan.ts` (`plan` and `boxesAt`) and `index.tsx`
+   (draws the plan at the frame, inside `RegionClip`). Keep the rules above.
+5. **Fonts.** For an ordinary font, load it from Google Fonts by name with the kit's `loadGoogleFont(name, { weight, style })`
+   (it gives the CSS `family` at once and `ready`, for `useFontsReady`, which holds the render until the font is
+   there: measure only after). The template does this. For outlines, run `mm typo glyphs <id> --fonts=<folder of font
+   files>`. It keeps only a font with an open licence that has the whole basic Latin set, and says why it left any
+   other out. Commit `glyphs.json`, never the font files. List every font in `LICENSES.md`.
+6. **Put it on the list:** `mm typo index`. It writes `list.ts` and `registry.ts` again from the folders.
+7. **Check it:** `mm typo check`. It reads every card, checks that `list.ts` and `registry.ts` are what `mm typo index`
+   would write, checks the plain cases of the import rule (rule 1 says which), checks `sample.json` is there, and
+   checks `LICENSES.md` is there when the folder has a `glyphs.json` or font files. Errors end with exit code 1. A
+   style with no sample video in its card, or no `suits`, is a warning only.
+8. **Check the types:** `mm type-check --studio` (from a worktree or a pull request branch, always with `--studio`).
+9. **Make its demo:**
+
+   ```bash
+   mm typo demo <id> [--base=typo-comet-streak] [--picture=dark|light]
+   ```
+
+   It makes `projects/typo-<id>` in your workspace (`mm workspace` says where) as a clone of the base demo project (an
+   APFS clone: it takes no room until a file changes), its lyrics layer playing `{ default: '<id>' }`. Only the
+   project's folder is cloned, never its renders. It adds a `TypePicture` layer under the lyrics: `--picture` says what
+   the base's artwork is as it comes (default `dark`), and the layer inverts it when the style's `picture` wants the
+   other kind. A demo already there is left alone, and it says so. A base is a hand-built project with `const SLUG`,
+   `const SCORE: TypeScore` and a layer drawing that score (typo-comet-streak is one, and so is every demo).
+10. **Look at it:**
+
+    ```bash
+    mm typo contact <id> --project=typo-<id> --from=<seconds> [--seconds=10]
+    ```
+
+    It renders those seconds of the project at half size and writes `out/<slug>/typo-contact/<id>.jpg`, 1600 px wide,
+    four frames a row: three rows of 12 frames spread over the stretch (its first and last among them), then three
+    rows of 12 frames in a row at 15 fps from its busiest second (the second with the most change from frame to
+    frame). Each frame has its song time on it. It prints the render's time and the sheet's path. An earlier sheet or
+    clip is kept beside it as `<name>.v<n>`, never written over. Read the sheet beside the reference clips' sheets.
+11. **Make its sample** when it is done:
+
+    ```bash
+    mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
+    ```
+
+    It renders those seconds of the project, writes a 960 wide H.264 file under 4 MB and a poster picture to
+    `out/<slug>/typo-sample/`, and uploads nothing. Add the links to the card's `sample` only after the files
+    are uploaded.
+12. **Test it all:** `npm run test:engine -w studio` runs the shelf's tests and every style's.
+
+### The conformance tests
+
+`scripts/typokinetics/conformance.ts` has `conform(id, { plan, boxesAt, optionsOf, DEFAULTS }, { bleeds? })`. It
+registers the tests every style passes, in node, with no browser:
+
+- the card parses, its id is the folder's, and every option name is a real path into `DEFAULTS` with that default
+- `optionsOf` merges one level deep and leaves `DEFAULTS` as they were
+- every box is inside the region at 40 times, for three regions: the full frame, the right half, and 300 × 200
+- a bare manifest (no beats, no sections, no onsets) and lines with no section: it plans and draws, the same every time
+- a song with no word times shows every line for its whole time
+- a 20-word line in a 300 × 200 region stays inside it, and its words do not lie on top of each other
+- two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap
+- a Telugu and a Japanese word are drawn as written (the font's fallback draws them on the page)
+- nothing shows before the song's first frame (no word already half in at frame 0), and nothing on its last frame
+
+What a style draws is read from its pure half:
+
+- `plan({ lines, region, options, manifest, fps, measure })` works everything out once. `options` are already merged
+  (`optionsOf`); `measure(text, size)` is a text's width (the page's real one in the scene; in the tests a stand-in,
+  0.55 × the size a character, the same on every machine); `fps` is the video's; `manifest.audio.duration` is where
+  the song ends.
+- `boxesAt(plan, t)` is what it draws at song time t, in frame pixels: one box a piece of text that shows (a row, a
+  word, a letter): the upright box around that text as it is laid out at that moment, its move, turn and scale
+  applied, before any blur or glow; `[]` when nothing shows (not arrived, gone, faded out).
+
+A style whose look crops its type at the region's edge on purpose (giant cropped letters) passes `{ bleeds: true }`. It
+skips only the checks that every box is inside the region; there is no other way out of a test.
 
 ## `mm typo`
 
@@ -365,6 +430,11 @@ mm typo show <id>                      a style's card in words, and where its fo
 mm typo check                          what is wrong or missing on the shelf (exit 1 on a problem)
 mm typo index                          writes list.ts and registry.ts from the style folders
 mm typo glyphs <id> --fonts=<folder>   outlines of a folder's fonts for a style
+mm typo new <id> --name="<Name>"       a new style from _template, and its test file
+mm typo demo <id> [--base=typo-comet-streak] [--picture=dark|light]
+                                       its demo project, projects/typo-<id>
+mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10]
+                                       a contact sheet of 10 s of it, out/<slug>/typo-contact/<id>.jpg
 mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
 ```
 

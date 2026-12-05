@@ -6,8 +6,15 @@
  *   mm typo check                          what is wrong or missing on the shelf (exit 1 on a problem)
  *   mm typo index                          writes the shelf's list (list.ts) and its loaders (registry.ts) from the folders
  *   mm typo glyphs <id> --fonts=<folder>   outlines of a folder's fonts for a style
+ *   mm typo new <id> --name="<Name>"       a new style from src/typokinetics/_template, and its test file
+ *   mm typo demo <id> [--base=typo-comet-streak] [--picture=dark|light]
+ *                                          a demo project for the style: projects/typo-<id>, a clone of the base
+ *   mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10]
+ *                                          a contact sheet of the style on a project, out/<slug>/typo-contact/<id>.jpg
  *   mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
  *                                          a short sample of the style on a project, in out/<slug>/typo-sample/
+ *
+ * Nothing a render or a sheet made before is written over: an earlier clip or sheet is kept beside it as <name>.v<n>.
  *
  * glyphs: writes src/typokinetics/<id>/glyphs.json, the outlines of every font in <folder> for the basic Latin set
  * (A-Z a-z 0-9 and ' ? ! & - . ,), keyed by the font's file name, for a style that draws its letters as paths. Only
@@ -21,8 +28,11 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { FFMPEG, probeMedia } from './ff.ts';
-import { DIRS } from './paths.ts';
-import { BASIC_LATIN, buildGlyphs, buildIcons, checkShelf, fontLicence, hasLatin, lacking, readShelf, sampleFrames, styleFolders, writeShelfIndex } from './typo-lib.ts';
+import { DIRS, shown } from './paths.ts';
+import { makeContactSheet } from './typo-contact.ts';
+import { makeDemo, type Picture } from './typo-demo.ts';
+import { BASIC_LATIN, buildGlyphs, buildIcons, checkShelf, fontLicence, hasLatin, keepBeside, lacking, newStyle, readShelf, shelfIndex, styleFolders, writeShelfIndex } from './typo-lib.ts';
+import { renderStretch } from './typo-render.ts';
 import type { GlyphFont } from '../src/mediamake/glyphs.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,6 +44,9 @@ const USAGE = [
   '  mm typo check',
   '  mm typo index',
   '  mm typo glyphs <id> --fonts=<folder>',
+  '  mm typo new <id> --name="<Name>"',
+  '  mm typo demo <id> [--base=typo-comet-streak] [--picture=dark|light]',
+  '  mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10]',
   '  mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]',
 ].join('\n');
 
@@ -167,21 +180,14 @@ const keepEarlier = (dir: string, names: string[]) => {
   console.log(`Kept the earlier sample in ${path.join(dir, `v${n}`)}`);
 };
 
-const sample = () => {
+const sample = async () => {
   const slug = opt('project');
   const from = Number(opt('from'));
   const seconds = Number(opt('seconds') ?? 9);
   if (!id || !slug || opt('from') === undefined || !Number.isFinite(from) || !(seconds > 0)) fail(USAGE);
   if (!readShelf(ROOT).some(s => s.card.id === id)) fail(`No style "${id}" on the shelf.`);
-  const manifestFile = path.join(DIRS.projects, slug!, 'manifest.json');
-  if (!fs.existsSync(manifestFile)) fail(`No project "${slug}" with a manifest at ${manifestFile}. Run: mm prepare ${slug}`);
-  const manifestFps = Number(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).fps);
-  const fps = manifestFps > 0 ? manifestFps : 30;
-  const { from: a, to: b } = sampleFrames(from, seconds, fps);
-  const render = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', path.join(ROOT, 'scripts', 'render.ts'), slug!, `--frames=${a}-${b}`], { cwd: ROOT, stdio: 'inherit' });
-  if (render.status !== 0) fail(`The render failed (exit ${render.status}).`);
-  const clip = path.join(DIRS.out, slug!, 'clips', `${slug}-${a}-${b}.mp4`);
-  if (!fs.existsSync(clip)) fail(`The render did not make ${clip}.`);
+  projectOrFail(slug!);
+  const { clip } = await rendered(slug!, from, seconds);
   const dir = path.join(DIRS.out, slug!, 'typo-sample');
   const mp4 = path.join(dir, `${id}-sample.mp4`);
   const jpg = path.join(dir, `${id}-sample.jpg`);
@@ -205,12 +211,89 @@ const sample = () => {
   console.log(`${(size / 1024 / 1024).toFixed(2)} MB, ${seconds} s from ${from} s. Nothing was uploaded.`);
 };
 
+/** A project with a manifest, else the run stops saying how to prepare it. */
+const projectOrFail = (slug: string) => {
+  const manifestFile = path.join(DIRS.projects, slug, 'manifest.json');
+  if (!fs.existsSync(manifestFile)) fail(`No project "${slug}" with a manifest at ${manifestFile}. Run: mm prepare ${slug}`);
+};
+
+/** A style the shelf lists (its folder, and list.ts as mm typo index writes it), else the run stops saying why. */
+const listedOrFail = (wanted: string | undefined) => {
+  if (!wanted || !styleFolders(ROOT).includes(wanted)) fail(`No style "${wanted ?? ''}" on the shelf. Styles: ${styleFolders(ROOT).join(', ')}`);
+  const list = path.join(STYLES, 'list.ts');
+  if (!fs.existsSync(list) || fs.readFileSync(list, 'utf8') !== shelfIndex(ROOT)['list.ts']) fail(`The shelf's list is not up to date: run mm typo index first.`);
+};
+
+/** The stretch rendered, or the run stops with the reason. */
+const rendered = async (slug: string, from: number, seconds: number, scale?: number) => {
+  try {
+    return await renderStretch(slug, from, seconds, scale);
+  } catch (e) {
+    fail((e as Error).message);
+    throw e;
+  }
+};
+
+const create = () => {
+  const name = opt('name');
+  try {
+    const files = newStyle(ROOT, id ?? '', name ?? '');
+    for (const f of files) console.log(`  ${path.relative(process.env.INIT_CWD ?? process.cwd(), path.join(ROOT, f))}`);
+    console.log(`Made the style ${id} from the template. Next: write its card and plan, then`);
+    console.log(`  mm typo index`);
+    console.log(`  node --experimental-strip-types --no-warnings=ExperimentalWarning --test apps/studio/scripts/typokinetics/${id}.test.ts`);
+    console.log(`  mm typo demo ${id}`);
+    console.log(`  mm typo contact ${id} --project=typo-${id} --from=<seconds>`);
+  } catch (e) {
+    fail((e as Error).message);
+  }
+};
+
+const demo = () => {
+  listedOrFail(id);
+  const base = opt('base') ?? 'typo-comet-streak';
+  const picture = (opt('picture') ?? 'dark') as Picture;
+  if (picture !== 'dark' && picture !== 'light') fail('--picture is dark or light: what the picture is as it comes.');
+  try {
+    const { dir, made } = makeDemo({ projects: DIRS.projects, base, id: id!, picture });
+    console.log(made ? `Made ${dir}: ${base} with its lyrics playing ${id} alone (picture ${picture}).` : `${dir} is already there: left alone.`);
+    console.log(`Next: mm typo contact ${id} --project=typo-${id} --from=<seconds>`);
+  } catch (e) {
+    fail((e as Error).message);
+  }
+};
+
+const contact = async () => {
+  const slug = opt('project');
+  const from = Number(opt('from'));
+  const seconds = Number(opt('seconds') ?? 10);
+  if (!id || !slug || opt('from') === undefined || !Number.isFinite(from) || from < 0 || !(seconds > 0)) fail(USAGE);
+  listedOrFail(id);
+  projectOrFail(slug!);
+  // half size: a sheet's frames are 400 px wide
+  const stretch = await rendered(slug!, from, seconds, 0.5);
+  const sheet = path.join(DIRS.out, slug!, 'typo-contact', `${id}.jpg`);
+  const kept = keepBeside(sheet);
+  if (kept) console.log(`Kept the earlier sheet as ${path.basename(kept)}`);
+  try {
+    const { printed, times } = makeContactSheet(stretch.clip, sheet, { fps: stretch.fps, songStart: stretch.from });
+    if (!printed) console.log(`This ffmpeg cannot print text, so the times are not on the frames. In order: ${times.join(', ')}`);
+  } catch (e) {
+    fail((e as Error).message);
+  }
+  console.log(`Rendered ${seconds} s from ${from} s in ${stretch.seconds} s.`);
+  console.log(shown(sheet));
+};
+
 switch (cmd ?? 'list') {
   case 'list': list(); break;
   case 'show': show(id); break;
   case 'check': check(); break;
   case 'index': index(); break;
   case 'glyphs': await glyphs(); break;
-  case 'sample': sample(); break;
+  case 'sample': await sample(); break;
+  case 'new': create(); break;
+  case 'demo': demo(); break;
+  case 'contact': await contact(); break;
   default: fail(USAGE);
 }

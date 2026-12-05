@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { parseCard, type Traits } from '../src/typokinetics/card.ts';
 import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, partOf, sectionOf, splitByScore, withHeroEffect } from '../src/typokinetics/sections.ts';
@@ -15,7 +16,10 @@ import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits,
 import { scoreHits, scorePicture, scoreWantsPicture, styleIds, type StyleTable } from '../src/typokinetics/score.ts';
 import { styleLoader } from '../src/typokinetics/load.ts';
 import { storyboardLook } from '../src/mediamake/look.ts';
-import { checkShelf, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
+import { checkShelf, keepBeside, newStyle, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
+import { repointDemo } from './typo-demo.ts';
+import { busiestSecond, contactFrames, frameDiffs, songTimeLabel } from './typo-contact.ts';
+import { mergeOptions } from '../src/typokinetics/options.ts';
 import { KINETIC_DEFAULTS, kineticOptions } from '../src/typokinetics/kinetic/options.ts';
 import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
 
@@ -77,7 +81,7 @@ test('an unknown style id is named with the ids there are; a score needs a defau
 
 test('every style folder has a valid card with its own id, a sample, and is on the list', () => {
   const dir = path.join(STUDIO, 'src', 'typokinetics');
-  const folders = fs.readdirSync(dir).filter(f => fs.existsSync(path.join(dir, f, 'card.json')));
+  const folders = fs.readdirSync(dir).filter(f => !f.startsWith('_') && fs.existsSync(path.join(dir, f, 'card.json')));
   assert.deepEqual(folders.sort(), [...TYPOKINETIC_IDS].sort());
   for (const f of folders) {
     const card = parseCard(JSON.parse(fs.readFileSync(path.join(dir, f, 'card.json'), 'utf8')), TRAITS);
@@ -602,4 +606,192 @@ test('storyboardLook: a picked type replaces the captions and keeps base.typeReg
   assert.notEqual(none.captions, null);
   // a storyboard with no type step has no type key at all
   assert.equal('type' in storyboardLook({ fonts: { F1: 'bebas-roboto' }, pick: { fonts: 'F1' } }), false);
+});
+
+test('mergeOptions: given fields replace, a nested object of the defaults merges field by field, undefined is skipped', () => {
+  const defaults = { size: 10, fade: { in: 1, out: 2 }, tags: ['a'], deep: { a: { b: 1 } } };
+  assert.deepEqual(mergeOptions(defaults, { fade: { in: 5 }, tags: [], size: undefined }), { size: 10, fade: { in: 5, out: 2 }, tags: [], deep: { a: { b: 1 } } });
+  assert.deepEqual(mergeOptions(defaults, { deep: { a: { c: 2 } } }).deep, { a: { c: 2 } });
+  assert.deepEqual(mergeOptions(defaults, 'not an object'), defaults);
+  assert.deepEqual(defaults.fade, { in: 1, out: 2 });
+});
+
+/** A temp studio with the real traits, the real _template folder and its test, and an index. */
+const templateShelf = () => {
+  const shelf = tempShelf(['alpha']);
+  fs.cpSync(path.join(STUDIO, 'src/typokinetics/_template'), path.join(shelf.tmp, 'src/typokinetics/_template'), { recursive: true });
+  fs.mkdirSync(path.join(shelf.tmp, 'scripts/typokinetics'), { recursive: true });
+  fs.copyFileSync(path.join(STUDIO, 'scripts/typokinetics/_template.test.ts'), path.join(shelf.tmp, 'scripts/typokinetics/_template.test.ts'));
+  writeShelfIndex(shelf.tmp);
+  return shelf;
+};
+
+test('mm typo new: copies _template with the id and name filled in; after mm typo index the shelf has no errors', () => {
+  const shelf = templateShelf();
+  const made = newStyle(shelf.tmp, 'my-style', 'My Style');
+  assert.ok(made.includes('src/typokinetics/my-style/card.json'), made.join(', '));
+  assert.ok(made.includes('scripts/typokinetics/my-style.test.ts'), made.join(', '));
+  for (const f of ['index.tsx', 'plan.ts', 'options.ts', 'sample.json', 'LICENSES.md']) assert.ok(fs.existsSync(path.join(shelf.tmp, 'src/typokinetics/my-style', f)), f);
+  const card = JSON.parse(shelf.read('my-style/card.json'));
+  assert.equal(card.id, 'my-style');
+  assert.equal(card.name, 'My Style');
+  const testFile = fs.readFileSync(path.join(shelf.tmp, 'scripts/typokinetics/my-style.test.ts'), 'utf8');
+  assert.match(testFile, /conform\('my-style'/);
+  assert.match(testFile, /src\/typokinetics\/my-style\/plan\.ts/);
+  for (const rel of made) assert.doesNotMatch(fs.readFileSync(path.join(shelf.tmp, rel), 'utf8'), /_template/, rel);
+  // not on the list until mm typo index
+  assert.ok(checkShelf(shelf.tmp).errors.some(e => /my-style.*mm typo index/.test(e)));
+  writeShelfIndex(shelf.tmp);
+  assert.deepEqual(checkShelf(shelf.tmp).errors, []);
+  shelf.done();
+});
+
+test('mm typo new: refuses an id that is there, an id that is not lower case letters, digits and dashes, and no name', () => {
+  const shelf = templateShelf();
+  assert.throws(() => newStyle(shelf.tmp, 'alpha', 'A'), /alpha.*already/);
+  for (const bad of ['Bad', 'a_b', '_x', 'a b', '', '-x', '9x']) assert.throws(() => newStyle(shelf.tmp, bad, 'X'), /not a style id/, bad);
+  for (const name of ['', '   ', undefined]) assert.throws(() => newStyle(shelf.tmp, 'fine-id', name as string), /needs a name/);
+  // a test file already there is refused too, and nothing is half made
+  fs.writeFileSync(path.join(shelf.tmp, 'scripts/typokinetics/lonely.test.ts'), '');
+  assert.throws(() => newStyle(shelf.tmp, 'lonely', 'L'), /lonely\.test\.ts.*already/);
+  assert.equal(fs.existsSync(path.join(shelf.tmp, 'src/typokinetics/lonely')), false);
+  shelf.done();
+});
+
+test('keepBeside: an earlier file moves to the next free numbered name beside it; none there, nothing moves', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-typo-'));
+  const file = path.join(tmp, 'sheet.jpg');
+  assert.equal(keepBeside(file), null);
+  fs.writeFileSync(file, 'one');
+  assert.equal(keepBeside(file), path.join(tmp, 'sheet.v1.jpg'));
+  fs.writeFileSync(file, 'two');
+  assert.equal(keepBeside(file), path.join(tmp, 'sheet.v2.jpg'));
+  assert.equal(fs.readFileSync(path.join(tmp, 'sheet.v1.jpg'), 'utf8'), 'one');
+  assert.equal(fs.existsSync(file), false);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+const DEMO_INDEX = `import { TypeScore } from '@mediamake/engine/typokinetics';
+const SLUG = 'typo-base';
+const SCORE: TypeScore = {
+  default: [
+    'comet-streak',
+    { font: 'X', keepCase: ['I', "I'm"], comet: { speed: 1 } },
+  ],
+};
+const TypeScoreFor: SceneComponent = props => <TypeScore {...props} score={SCORE} region={REGION} />;
+export default defineProject({
+  id: SLUG,
+  layers: [
+    layer({ scene: Cover, at: 'all', props: {} }),
+    layer({
+      scene: withCameraType(TypeScoreFor, CAMERA),
+      at: 'all',
+      props: {},
+    }),
+  ],
+});
+`;
+
+test('repointDemo: the slug, a score of the style alone, and a picture layer under the lyrics; JSON paths follow the slug', () => {
+  const out = repointDemo(
+    { index: DEMO_INDEX, manifest: '{"slug":"typo-base","audio":{"src":"typo-base/input/a.wav"},"other":"typo-base-x"}', mediamake: '{"slug": "typo-base"}' },
+    { base: 'typo-base', slug: 'typo-new-one', id: 'new-one', picture: 'light' },
+  );
+  assert.match(out.index, /const SLUG = 'typo-new-one';/);
+  assert.match(out.index, /const SCORE: TypeScore = \{ default: 'new-one' \};\nconst TypeScoreFor/);
+  assert.doesNotMatch(out.index, /comet-streak/);
+  assert.match(out.index, /import \{ TypePicture, TypeScore \} from '@mediamake\/engine\/typokinetics';/);
+  const picture = out.index.indexOf('scene: TypePicture');
+  assert.ok(picture > out.index.indexOf('scene: Cover') && picture < out.index.indexOf('TypeScoreFor, CAMERA'));
+  assert.match(out.index, /props: \{ score: SCORE, picture: 'light' \}/);
+  assert.equal(out.manifest, '{"slug":"typo-new-one","audio":{"src":"typo-new-one/input/a.wav"},"other":"typo-base-x"}');
+  assert.equal(out.mediamake, '{"slug": "typo-new-one"}');
+  // a demo made this way is a base too: its picture layer is set again, not added twice
+  const again = repointDemo({ index: out.index, manifest: out.manifest }, { base: 'typo-new-one', slug: 'typo-other', id: 'other', picture: 'dark' });
+  assert.equal(again.index.match(/scene: TypePicture/g)?.length, 1);
+  assert.match(again.index, /picture: 'dark'/);
+  assert.match(again.index, /default: 'other'/);
+});
+
+test('repointDemo: a base without the slug, the score or the lyrics layer is refused, naming what is missing', () => {
+  const o = { base: 'typo-base', slug: 'typo-x', id: 'x', picture: 'dark' as const };
+  assert.throws(() => repointDemo({ index: DEMO_INDEX.replace("const SLUG = 'typo-base';", ''), manifest: '{}' }, o), /SLUG/);
+  assert.throws(() => repointDemo({ index: DEMO_INDEX.replace('const SCORE: TypeScore', 'const S'), manifest: '{}' }, o), /SCORE/);
+  assert.throws(() => repointDemo({ index: DEMO_INDEX.replace(/TypeScoreFor, CAMERA/, 'Other, CAMERA').replace('const TypeScoreFor', 'const Q'), manifest: '{}' }, o), /layer/);
+});
+
+test('contact sheet: the busiest second is the one-second window with the most change between frames', () => {
+  // 4 × 1 px frames: still, then a burst of change in frames 40-49, then still
+  const frames = 90;
+  const gray = new Uint8Array(frames * 4);
+  for (let f = 40; f < 50; f++) gray.fill(f % 2 ? 255 : 0, f * 4, f * 4 + 4);
+  const diffs = frameDiffs(gray, 4, 1);
+  assert.equal(diffs.length, frames);
+  assert.equal(diffs[0], 0);
+  assert.equal(diffs[41], 255 * 4);
+  const start = busiestSecond(diffs, 30);
+  assert.ok(start <= 40 && start + 30 > 49, String(start));
+  // the earliest of equal windows; a clip shorter than a second starts at 0
+  assert.equal(busiestSecond(new Array(90).fill(0), 30), 0);
+  assert.equal(busiestSecond([0, 5, 5], 30), 0);
+});
+
+test('contact sheet: 12 frames spread over the clip, first and last included, then 12 at 15 fps from the busiest second', () => {
+  const { spread, run } = contactFrames(300, 30, 100);
+  assert.equal(spread.length, 12);
+  assert.equal(spread[0], 0);
+  assert.equal(spread[11], 299);
+  assert.deepEqual(run, [100, 102, 104, 106, 108, 110, 112, 114, 116, 118, 120, 122]);
+  // near the end the run moves back so it fits
+  assert.equal(contactFrames(300, 30, 295).run.at(-1), 299);
+  // at 12 fps every frame is taken
+  assert.deepEqual(contactFrames(120, 12, 0).run, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  // song time of a frame: the clip's first frame is the song's frame 1905 at 30 fps
+  assert.equal(songTimeLabel(1905 + 15, 30), '64.00 s');
+});
+
+/** Runs conform on the template's plan with `boxesAt` (and `optionsOf`) swapped for broken ones; gives each test's ok. */
+const conformRun = (boxesAt: string, conformOptions = '{}', optionsOf = 'optionsOf'): Record<string, boolean> => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-conform-'));
+  const at = (rel: string) => JSON.stringify(path.join(STUDIO, rel));
+  const file = path.join(tmp, 'broken.test.ts');
+  fs.writeFileSync(
+    file,
+    [
+      `import { conform } from ${at('scripts/typokinetics/conformance.ts')};`,
+      `import { DEFAULTS, optionsOf } from ${at('src/typokinetics/_template/options.ts')};`,
+      `import { boxesAt as real, plan } from ${at('src/typokinetics/_template/plan.ts')};`,
+      `conform('_template', { plan, DEFAULTS, optionsOf: ${optionsOf}, boxesAt: ${boxesAt} }, ${conformOptions});`,
+    ].join('\n'),
+  );
+  const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', '--test', '--test-reporter=tap', file], {
+    encoding: 'utf8',
+    // a test runner started from a test reports to its parent, not as text, unless told it is on its own
+    env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+  });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  return Object.fromEntries([...r.stdout.matchAll(/^(not ok|ok) \d+ - _template: (.*)$/gm)].map(m => [m[2], m[1] === 'ok']));
+};
+
+test('conform fails a style that draws outside its region, leaves words in a gap, drops a script, or merges options flat', () => {
+  // 400 px to the right, the first line from 1 s early to forever, letters outside ASCII dropped; options not merged one level deep
+  const results = conformRun(
+    '(p, t) => { const s = p.screens.find(s => t >= s.from - 1) ?? p.screens[0]; return s ? s.rows.map(r => ({ x: r.x + 400, y: r.y, w: r.w, h: s.size, text: r.text.replace(/[^\\x00-\\x7f]/g, "") })) : []; }',
+    '{}',
+    '(o: unknown) => ({ ...DEFAULTS, ...(o as object) })',
+  );
+  const failed = Object.entries(results).filter(([, ok]) => !ok).map(([name]) => name);
+  for (const re of [/inside the region \(the right half\)/, /300 × 200 region/, /no word left over/, /script the font may lack/, /first frame/, /one level deep/, /whole time/])
+    assert.ok(failed.some(n => re.test(n)), `${re} did not fail; failed: ${failed.join(' | ')}`);
+  assert.ok(results["the card parses, its id is its folder's, and every option is a real path into DEFAULTS with that default"]);
+});
+
+test('conform: bleeds: true lets a style draw past its region and checks the rest as before', () => {
+  const shifted = '(p, t) => real(p, t).map(b => ({ ...b, x: b.x + 4000 }))';
+  const strict = conformRun(shifted);
+  const bleeds = conformRun(shifted, '{ bleeds: true }');
+  assert.equal(strict['every box is inside the region (the right half) at 40 times'], false);
+  assert.ok(Object.keys(bleeds).length >= 11, Object.keys(bleeds).join(', '));
+  assert.ok(Object.values(bleeds).every(Boolean), JSON.stringify(bleeds));
 });

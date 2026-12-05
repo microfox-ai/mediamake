@@ -52,3 +52,13 @@ export type Typokinetic<O = Record<string, unknown>> = {
 export type StyleRef = string | [id: string, options: Record<string, unknown>];
 /** Which style plays where: a default, and one per section label. */
 export type TypeScore = { default: StyleRef } & { [section: string]: StyleRef | undefined };
+
+/** A text's width in px at a font size in px. A style's plan gets one: the page's real measure, or a stand-in in node tests. */
+export type Measure = (text: string, size: number) => number;
+/** What a style's plan is worked out from (plan.ts). `options` are already merged over the style's defaults. */
+export type PlanInput<O> = { lines: LyricLine[]; region: Region; options: O; manifest: Manifest; fps: number; measure: Measure };
+/**
+ * A piece of text a style draws at a moment (a style's `boxesAt`), in frame pixels: the upright box around that text
+ * as it is laid out at that time, its move, turn and scale of that moment applied, before any blur or glow around it.
+ */
+export type TextBox = { x: number; y: number; w: number; h: number; text: string };
