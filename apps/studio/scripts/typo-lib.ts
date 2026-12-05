@@ -4,6 +4,7 @@ import path from 'node:path';
 import opentype from 'opentype.js';
 import type { GlyphFont } from '../src/mediamake/glyphs.ts';
 import { parseCard, type Card, type Traits } from '../src/typokinetics/card.ts';
+import { partOf } from '../src/typokinetics/sections.ts';
 import { outlineFont } from './glyphs.ts';
 
 /** The characters a style that draws outlines keeps for every font: letters, digits and a little punctuation. */
@@ -121,7 +122,10 @@ export const checkShelf = (studio: string): { errors: string[]; warnings: string
       errors.push((e as Error).message);
     }
     if (card && card.id !== folder) errors.push(`${folder}/card.json: the id is "${card.id}", it must be the folder's name "${folder}"`);
-    if (!fs.existsSync(path.join(dir, 'index.tsx'))) errors.push(`${folder}: no index.tsx`);
+    const index = path.join(dir, 'index.tsx');
+    if (!fs.existsSync(index)) errors.push(`${folder}: no index.tsx`);
+    else if (card && partOf(folder, 'heroEffect', [card]) && !fs.readFileSync(index, 'utf8').includes('heroEffect'))
+      errors.push(`${folder}/card.json lists the part heroEffect, but its index.tsx never mentions heroEffect: add it to the style's parts`);
     if (!fs.existsSync(path.join(dir, 'sample.json'))) errors.push(`${folder}: no sample.json`);
     for (const file of sourceFiles(dir))
       for (const spec of importedModules(fs.readFileSync(file, 'utf8')))

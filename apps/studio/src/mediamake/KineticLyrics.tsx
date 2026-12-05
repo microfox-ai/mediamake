@@ -125,6 +125,8 @@ export type KineticLyricsProps = {
   /** A screen shows this long before its first word, and stays this long after its last before music. */
   lead?: number;
   hold?: number;
+  /** Draws the hero word in place of the built-in motion. Given the hero's box and times. */
+  heroRender?: (hero: { text: string; x: number; baseline: number; size: number; family: string; start: number; end: number }, t: number) => React.ReactNode;
 };
 
 type Face = 'caps' | 'hero';
@@ -542,6 +544,11 @@ export const KineticLyrics: React.FC<SceneProps<KineticLyricsProps>> = props => 
                       })}
                     </g>
                   );
+                }
+                // another drawing of the hero takes the place of its letters, glint and ornament
+                if (props.heroRender) {
+                  const hero = { text: w.text, x: w.x, baseline: w.baseline, size: w.size, family: family('hero'), start: w.start, end: w.end };
+                  return <g key={wi}>{props.heroRender(hero, t)}</g>;
                 }
                 if (hAge < 0) return null;
                 const fx = sc.fx;

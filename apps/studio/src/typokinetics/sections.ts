@@ -1,5 +1,6 @@
 // Which style draws which lyric line: a type score names a style per section label.
 import type { LyricLine, Section } from '../kit/manifest.ts';
+import type { Card } from './card.ts';
 import type { StyleRef, TypeScore } from './types.ts';
 
 /** 'chorus-2' → 'chorus', 'Verse' → 'verse'. */
@@ -49,4 +50,20 @@ export const splitByScore = (lines: LyricLine[], sections: Section[], score: Typ
     parts.set(key, part);
   }
   return [...parts.values()];
+};
+
+/** Whether the style's card lists that part (a piece another style may draw with). */
+export const partOf = (id: string, kind: 'heroEffect', cards: Card[]): boolean =>
+  !!cards.find(c => c.id === id)?.parts?.includes(kind);
+
+/**
+ * The options with `heroEffect` (a style id) turned into that style's hero effect, as `heroEffectPart`.
+ * `find` gives a style's heroEffect part by id. No `heroEffect`, or an empty one, leaves the options as they are.
+ */
+export const withHeroEffect = <P>(options: Record<string, unknown>, find: (id: string) => P | undefined): Record<string, unknown> => {
+  const id = options.heroEffect;
+  if (typeof id !== 'string' || id === '') return options;
+  const part = find(id);
+  if (!part) throw new Error(`The typokinetic "${id}" has no heroEffect part`);
+  return { ...options, heroEffectPart: part };
 };

@@ -5,7 +5,7 @@ import type { SceneComponent } from '../kit/contract';
 import type { FontSet } from '../mediamake/look';
 import { TYPOKINETICS } from './index';
 import { TYPOKINETIC_IDS } from './list';
-import { splitByScore } from './sections';
+import { splitByScore, withHeroEffect } from './sections';
 import type { Region, TypeColours, TypeScore as Score } from './types';
 
 export type TypeScore = Score;
@@ -26,6 +26,8 @@ export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts
       {parts.map(part => {
         const style = TYPOKINETICS[part.id as keyof typeof TYPOKINETICS];
         const { Scene } = style;
+        // `heroEffect` names another style whose hero effect this part draws its hero words with
+        const options = withHeroEffect({ ...style.defaults, ...part.options }, id => TYPOKINETICS[id as keyof typeof TYPOKINETICS]?.parts?.heroEffect);
         return (
           <Scene
             key={part.key}
@@ -33,7 +35,7 @@ export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts
             region={area}
             fonts={fonts}
             colours={colours}
-            options={{ ...style.defaults, ...part.options }}
+            options={options}
             manifest={manifest}
             section={section}
           />

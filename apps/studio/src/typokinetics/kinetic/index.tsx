@@ -4,9 +4,14 @@ import React from 'react';
 import { getInfo as bebasNeue } from '@remotion/google-fonts/BebasNeue';
 import { getInfo as cinzel } from '@remotion/google-fonts/Cinzel';
 import { KineticLyrics, type KineticLyricsProps } from '../../mediamake/KineticLyrics';
-import type { Typokinetic, TypokineticProps } from '../types';
+import type { HeroEffectProps, Typokinetic, TypokineticProps } from '../types';
 
-export type KineticOptions = Partial<KineticLyricsProps>;
+export type KineticOptions = Partial<KineticLyricsProps> & {
+  /** Another style whose hero effect draws the hero words ('' for kinetic's own). */
+  heroEffect?: string;
+  /** That style's hero effect, filled in by the type score from `heroEffect`. */
+  heroEffectPart?: React.ComponentType<HeroEffectProps>;
+};
 
 /** Share of the region's width left empty between the two columns. */
 const GUTTER = 0.04;
@@ -26,10 +31,11 @@ const defaults: KineticOptions = {
     glint: '#fffaf0',
   },
   pulse: 0.03,
+  heroEffect: '',
 };
 
 const Scene: React.FC<TypokineticProps<KineticOptions>> = ({ lines, region, colours, options, manifest, section }) => {
-  const o = { ...defaults, ...options };
+  const { heroEffect: _id, heroEffectPart: HeroEffect, ...o } = { ...defaults, ...options };
   const scale = region.height / 1080;
   const gutter = region.width * GUTTER;
   const column = (region.width - gutter) / 2;
@@ -48,6 +54,11 @@ const Scene: React.FC<TypokineticProps<KineticOptions>> = ({ lines, region, colo
     colors: colours
       ? { ...colors, caps: colours.word, metal: [colours.hero], ornament: colours.accent ?? colors.ornament }
       : colors,
+    heroRender: HeroEffect
+      ? (hero, t) => (
+          <HeroEffect {...hero} t={t} colours={colours ?? { word: colors.caps, hero: colors.metal[0], accent: colors.ornament }} />
+        )
+      : undefined,
   };
   return <KineticLyrics {...filled} manifest={{ ...manifest, lyrics: lines }} section={section} />;
 };

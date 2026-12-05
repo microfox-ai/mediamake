@@ -5,5 +5,8 @@
   "from": "the engine's KineticLyrics (Cadence, Fullmetal)",
   "traits": { "unit": "word", "build": "replace", "lead": "enter", "drivenBy": "words" },
   "suits": ["verse", "chorus", "bridge"],
-  "needs": ["word times", "hero marks"]
+  "needs": ["word times", "hero marks"],
+  "options": [
+    { "name": "heroEffect", "type": "choice", "choices": ["", "comet-streak"], "default": "", "about": "Draw hero words with another style's hero effect" }
+  ]
 }

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { parseCard, type Traits } from '../src/typokinetics/card.ts';
 import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
-import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
+import { baseLabel, partOf, sectionOf, splitByScore, withHeroEffect } from '../src/typokinetics/sections.ts';
 import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
@@ -355,6 +355,39 @@ test('checkShelf: names a folder off the list, a wrong id, a banned import and m
   put('ghost/glyphs.json', '{}');
   const { errors } = checkShelf(tmp);
   for (const re of [/ghost.*list/, /ghost.*id/, /ghost.*remix\/measure/, /ghost.*LICENSES/]) assert.ok(errors.some(e => re.test(e)), String(re));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('parts: comet-streak offers heroEffect, kinetic and rumble do not', () => {
+  const cards = readShelf(STUDIO).map(s => s.card);
+  assert.equal(partOf('comet-streak', 'heroEffect', cards), true);
+  assert.equal(partOf('kinetic', 'heroEffect', cards), false);
+  assert.equal(partOf('rumble', 'heroEffect', cards), false);
+});
+
+test('withHeroEffect: an id with the part gives it as heroEffectPart; none or empty leaves the options; an id without it says so', () => {
+  const find = (id: string) => (id === 'comet-streak' ? 'the comet' : undefined);
+  assert.deepEqual(withHeroEffect({ size: 1, heroEffect: 'comet-streak' }, find), { size: 1, heroEffect: 'comet-streak', heroEffectPart: 'the comet' });
+  assert.deepEqual(withHeroEffect({ size: 1 }, find), { size: 1 });
+  assert.deepEqual(withHeroEffect({ heroEffect: '' }, find), { heroEffect: '' });
+  assert.throws(() => withHeroEffect({ heroEffect: 'rumble' }, find), { message: 'The typokinetic "rumble" has no heroEffect part' });
+});
+
+test('checkShelf: a card that lists a part its index.tsx never mentions', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-typo-'));
+  const put = (rel: string, text: string) => {
+    const p = path.join(tmp, 'src/typokinetics', rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text);
+  };
+  put('traits.json', fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
+  put('list.ts', "export const TYPOKINETIC_IDS = ['lone'] as const;\n");
+  put('lone/card.json', JSON.stringify({ id: 'lone', name: 'L', about: 'l', parts: ['heroEffect'] }));
+  put('lone/sample.json', '{"lines":[]}');
+  put('lone/index.tsx', 'export default { Scene: () => null, defaults: {} };\n');
+  assert.ok(checkShelf(tmp).errors.some(e => /lone.*heroEffect/.test(e)));
+  put('lone/index.tsx', 'export default { Scene: () => null, defaults: {}, parts: { heroEffect: () => null } };\n');
+  assert.deepEqual(checkShelf(tmp).errors, []);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
