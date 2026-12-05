@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 import { parseCard, type Traits } from '../src/typokinetics/card.ts';
 import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
 import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
+import { checkShelf, readShelf, sampleFrames } from './typo-lib.ts';
 import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -331,4 +333,31 @@ test("rumble's card names real options: each name is a (dotted) path into its de
     // a text option with no default (direction) is the empty text
     assert.equal(value ?? '', opt.default, opt.name);
   }
+});
+
+test('checkShelf: the real shelf has no errors', () => {
+  assert.deepEqual(checkShelf(STUDIO).errors, []);
+  assert.deepEqual(readShelf(STUDIO).map(s => s.card.id).sort(), [...TYPOKINETIC_IDS].sort());
+});
+
+test('checkShelf: names a folder off the list, a wrong id, a banned import and missing licences', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-typo-'));
+  const put = (rel: string, text: string) => {
+    const p = path.join(tmp, 'src/typokinetics', rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text);
+  };
+  put('traits.json', fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
+  put('list.ts', 'export const TYPOKINETIC_IDS = [] as const;\n');
+  put('ghost/card.json', JSON.stringify({ id: 'other', name: 'G', about: 'g' }));
+  put('ghost/sample.json', '{"lines":[]}');
+  put('ghost/index.tsx', "import x from '../../remix/measure';\n");
+  put('ghost/glyphs.json', '{}');
+  const { errors } = checkShelf(tmp);
+  for (const re of [/ghost.*list/, /ghost.*id/, /ghost.*remix\/measure/, /ghost.*LICENSES/]) assert.ok(errors.some(e => re.test(e)), String(re));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('sampleFrames: 9 seconds from 42 s at 30 fps', () => {
+  assert.deepEqual(sampleFrames(42, 9, 30), { from: 1260, to: 1529 });
 });
