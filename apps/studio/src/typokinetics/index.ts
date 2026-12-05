@@ -4,6 +4,7 @@ import cometStreak from './comet-streak';
 import kinetic from './kinetic';
 import type { TypokineticId } from './list';
 import { TYPOKINETIC_IDS } from './list';
+import rumble from './rumble';
 import { splitByScore } from './sections';
 import type { Hit, Typokinetic, TypeScore as Score } from './types';
 
@@ -13,7 +14,7 @@ export * from './sections';
 export { TypeScore, type TypeScoreProps } from './TypeScore';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const TYPOKINETICS: Record<TypokineticId, Typokinetic<any>> = { kinetic, 'comet-streak': cometStreak };
+export const TYPOKINETICS: Record<TypokineticId, Typokinetic<any>> = { kinetic, 'comet-streak': cometStreak, rumble };
 
 /** Every part's moments the type can react to, merged in time order; a style with no `hits` gives none. */
 export const scoreHits = (manifest: Manifest, score: Score): Hit[] =>

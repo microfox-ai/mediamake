@@ -1,0 +1,33 @@
+{
+  "id": "rumble",
+  "name": "Rumble",
+  "about": "Whole words flashed a screen at a time, each in its own hand-drawn lettering that boils from frame to frame, on paper or turned to ink. Long words stack in rows, held words are spelled out letter by letter, and the choruses and hero words turn to ink.",
+  "from": "Pump It Up, 2026-11",
+  "traits": {
+    "unit": "mixed",
+    "build": "replace",
+    "lead": "letterforms",
+    "layout": ["one word filling the frame", "stacked rows", "changes per line"],
+    "enter": ["cut", "scale pop", "drawn on"],
+    "sustain": ["boil", "wobble"],
+    "exit": ["cut", "replaced by the next", "zoom past"],
+    "handover": ["hard cut", "flash"],
+    "letterforms": ["mixed faces", "handwriting", "script", "outline", "uppercase"],
+    "material": ["ink", "paper", "outline", "3d"],
+    "graphics": ["scribble", "doodle", "circle"],
+    "frame": ["black", "white"],
+    "emphasis": ["size", "hero word", "outline versus solid"],
+    "drivenBy": "words"
+  },
+  "tags": ["hand-drawn", "energy", "rap", "gym"],
+  "suits": ["verse", "chorus", "chant"],
+  "needs": ["word times"],
+  "scripts": ["latin"],
+  "options": [
+    { "name": "ink", "type": "colour", "default": "#0b0b0b", "about": "The ink: the letters on paper, the ground when it turns" },
+    { "name": "paper", "type": "colour", "default": "#e4e0d6", "about": "The paper: the ground, and the letters when it turns to ink" },
+    { "name": "allCaps", "type": "boolean", "default": true, "about": "Every word in capitals" },
+    { "name": "direction", "type": "text", "default": "", "about": "Hand-written for one song, as JSON (empty for none): a title before the first line, the stretches in ink, a strobe, drawn devices on instrumental hits, the big hits, chain words, and changes to single screens by line id and word" }
+  ],
+  "references": { "made": [{ "title": "Pump It Up" }] }
+}
