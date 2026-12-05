@@ -1,0 +1,53 @@
+{
+  "id": "subtitle-line",
+  "name": "Subtitle Line",
+  "about": "Plain captions. One or two small rows sit in one place and are swapped as the lyric goes on; a key word can take a colour, and a thin outline or soft shadow keeps the small type readable on any picture.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "layout",
+    "layout": ["centred", "bottom caption", "over footage", "two rows"],
+    "enter": ["cut", "fade"],
+    "sustain": ["static"],
+    "exit": ["cut", "fade", "swap"],
+    "handover": ["hard cut", "swap"],
+    "letterforms": ["bold sans"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["colour"],
+    "drivenBy": "words"
+  },
+  "tags": ["subtitles", "captions", "quiet", "key word", "speech", "quote edit"],
+  "suits": ["verse", "bridge", "intro", "outro"],
+  "needs": ["hero marks (optional, for the key word)"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "size", "type": "number", "default": 58, "min": 16, "max": 200, "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller or larger region scales it" },
+    { "name": "font", "type": "font", "default": "Inter", "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "case", "type": "choice", "default": "as written", "choices": ["as written", "upper", "lower"], "about": "Capitals, small letters, or as the lyric is written" },
+    { "name": "position", "type": "choice", "default": "centre", "choices": ["bottom", "centre", "top"], "about": "Where the caption sits inside the region" },
+    { "name": "side", "type": "choice", "default": "centre", "choices": ["left", "centre", "right"], "about": "Where it sits across the region" },
+    { "name": "margin", "type": "number", "default": 0.08, "min": 0, "max": 0.4, "about": "Room kept from the region's edge at the side the caption sits on, as a share of the region" },
+    { "name": "rows", "type": "number", "default": 2, "min": 1, "max": 4, "about": "Rows a caption may take before its words get smaller; a long line still wraps into more when it must" },
+    { "name": "minRows", "type": "number", "default": 1, "min": 1, "max": 2, "about": "2 makes every caption of two or more words two rows" },
+    { "name": "balance", "type": "boolean", "default": true, "about": "Two rows are about as long as each other" },
+    { "name": "words", "type": "number", "default": 0, "min": 0, "max": 12, "about": "Most words one caption shows; a longer line is shown a few words at a time. 0 shows the whole line" },
+    { "name": "orientation", "type": "choice", "default": "horizontal", "choices": ["horizontal", "vertical"], "about": "Rows across, or columns read downward from the right (Japanese upright, Latin on its side)" },
+    { "name": "solo", "type": "number", "default": 1, "min": 0.5, "max": 3, "about": "A caption of one word is drawn this many times bigger" },
+    { "name": "swap.mode", "type": "choice", "default": "fade", "choices": ["cut", "fade", "rise"], "about": "How a caption arrives and leaves; one handed straight to the next always cuts" },
+    { "name": "swap.in", "type": "number", "default": 0.12, "min": 0, "max": 1, "about": "Seconds a caption takes to arrive" },
+    { "name": "swap.out", "type": "number", "default": 0.14, "min": 0, "max": 1, "about": "Seconds a caption takes to leave" },
+    { "name": "hold", "type": "number", "default": 0.25, "min": 0, "max": 3, "about": "Seconds a caption stays after its line is sung, unless the next one comes first" },
+    { "name": "key.mode", "type": "choice", "default": "hero", "choices": ["hero", "sung", "second row", "none"], "about": "Which words take the key colour: the line's bold words, each word as it is sung, the second row, or none" },
+    { "name": "key.colour", "type": "colour", "default": "", "about": "The key colour; empty takes the video's hero colour, or yellow" },
+    { "name": "text.colour", "type": "colour", "default": "", "about": "The words' colour; empty takes the video's word colour, or white" },
+    { "name": "edge.style", "type": "choice", "default": "shadow", "choices": ["shadow", "outline", "both", "none"], "about": "What keeps small type readable on the picture; never a box" },
+    { "name": "edge.colour", "type": "colour", "default": "#000000", "about": "Colour of the outline and shadow" },
+    { "name": "edge.width", "type": "number", "default": 0.07, "min": 0, "max": 0.3, "about": "Width of the outline, as a share of the size" }
+  ],
+  "references": {
+    "pins": ["076c68d167d8", "278ad91b104c", "973689980ef8", "9a6187ff9cc3", "b65234f4b8f0", "208a2b738f2b", "37cbe0a92292", "84548f1c7342", "c5191f2c49c9", "e62587413eff", "1b7cf4e2885c", "dd80c60bbf29", "19da3c0b702c", "542db29a220b", "b4003e9170d6", "c3f778626934", "ee905126987d", "f19e1e0e9ae2"]
+  }
+}
