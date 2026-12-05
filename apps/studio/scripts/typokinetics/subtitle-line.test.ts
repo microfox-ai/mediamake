@@ -42,13 +42,47 @@ const planOf = (lines: LyricLine[], options: unknown = {}, region = REGION) =>
   plan({ lines, region, options: optionsOf(options), manifest: MANIFEST, fps: 30, measure: STAND_IN_MEASURE });
 const rowsAt = (p: ReturnType<typeof planOf>, t: number) => boxesAt(p, t).map(b => b.text);
 
-test('subtitle-line: a line shows whole from its start to its end plus the hold, then is gone', () => {
+/** The seconds a caption of the plan is fully shown (opacity 1), counted in small steps. */
+const wholeTime = (p: ReturnType<typeof planOf>, from: number, to: number) => {
+  let n = 0;
+  for (let t = from; t < to; t += 0.005) if (captionsAt(p, t).some(c => c.opacity >= 0.999)) n++;
+  return n * 0.005;
+};
+
+test('subtitle-line: a line stays whole for its hold after it is sung, and only then leaves', () => {
   const o = optionsOf({});
-  const p = planOf([line('a', 2, 4, 'a small caption')]);
+  const p = planOf([line('a', 2, 6, 'a small caption for the quiet parts')]);
   assert.deepEqual(rowsAt(p, 1.9), []);
-  assert.equal(rowsAt(p, 3).join(' '), 'a small caption');
-  assert.equal(rowsAt(p, 4.1).join(' '), 'a small caption');
-  assert.deepEqual(rowsAt(p, 4 + o.hold + 0.01), []);
+  assert.equal(rowsAt(p, 3).join(' '), 'a small caption for the quiet parts');
+  // whole until 0.25 s after it is sung, the exit (0.14 s) after that
+  assert.ok(captionsAt(p, 6 + o.hold - 0.01)[0].opacity === 1, 'whole for the whole hold');
+  assert.ok(captionsAt(p, 6 + o.hold + 0.07)[0].opacity < 1, 'leaving after the hold');
+  assert.deepEqual(rowsAt(p, 6 + o.hold + o.swap.out + 0.01), []);
+  const longer = planOf([line('a', 2, 6, 'a small caption for the quiet parts')], { hold: 1 });
+  assert.equal(captionsAt(longer, 6.9)[0].opacity, 1, 'a longer hold keeps it whole longer');
+});
+
+test('subtitle-line: a short line before a gap stays whole for about a second; a 2-word line sung in 0.4 s', () => {
+  const p = planOf([line('a', 1, 1.4, 'hold on'), line('b', 20, 22, 'much later')]);
+  const whole = wholeTime(p, 0, 10);
+  assert.ok(whole >= 0.99 && whole <= 1.05, `whole for ${whole.toFixed(2)} s`);
+  assert.deepEqual(rowsAt(p, 5), [], 'and gone well before the gap ends');
+  // a longer line gets its reading time: 0.3 s + 0.12 s a word
+  const eight = planOf([line('c', 1, 1.5, 'one two three four five six seven eight')]);
+  assert.ok(wholeTime(eight, 0, 10) >= 0.3 + 0.12 * 8 - 0.02);
+  // the next line's arrival still cuts it short
+  const cut = planOf([line('a', 1, 1.4, 'hold on'), line('b', 1.6, 3, 'next one')]);
+  assert.equal(rowsAt(cut, 1.65).join(' '), 'next one');
+});
+
+test('subtitle-line: a chunk of three words is whole for at least 0.66 s, or joins its neighbour', () => {
+  const p = planOf([line('a', 0, 6, 'one two three four five six')], { words: 3 });
+  assert.equal(p.captions.length, 2);
+  for (const c of p.captions) assert.ok(c.to - c.from - c.fadeIn - c.fadeOut >= 0.3 + 0.12 * 3 - 1e-9);
+  const fast = planOf([line('f', 0, 1, 'one two three four five six')], { words: 3 });
+  assert.equal(fast.captions.length, 1, 'a second is too short for two chunks of three words');
+  const wholeFast = fast.captions[0].to - fast.captions[0].from - fast.captions[0].fadeIn - fast.captions[0].fadeOut;
+  assert.ok(wholeFast >= 1, 'a short line is whole for about a second');
 });
 
 test('subtitle-line: a caption never has more than two rows at the default size, and two rows are about as long as each other', () => {
@@ -124,7 +158,7 @@ test('subtitle-line: words shows a long line a few words at a time, each caption
   assert.equal(p.captions.map(c => c.rows.map(r => r.text).join(' ')).join(' '), l.text);
   // fast singing: the short captions join their neighbours
   const fast = planOf([line('f', 0, 0.8, 'one two three four five six seven eight nine')], { words: 2 });
-  assert.ok(fast.captions.every(c => c.to - c.from >= 0.25 - 1e-9));
+  assert.ok(fast.captions.every(c => c.to - c.from >= 0.3 + 0.12 * c.rows.reduce((n, r) => n + r.segs.length, 0) - 1e-9));
   // no word times: an even share of the line's time
   const none = planOf([{ ...l, words: [] }], { words: 6 });
   assert.deepEqual(none.captions.map(c => c.from), [0, 3]);
@@ -171,5 +205,6 @@ test('subtitle-line: every variant of the member table plans a different look fr
     assert.notEqual(p, base, `${JSON.stringify(v)} looks like the default`);
     seen.add(p);
   }
-  assert.ok(seen.size >= VARIANTS.length - 3);
+  // every variant of the table is a plan of its own: none shares a plan with another
+  assert.equal(seen.size, VARIANTS.length);
 });

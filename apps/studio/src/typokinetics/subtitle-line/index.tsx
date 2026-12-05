@@ -23,7 +23,7 @@ const edgeShadow = (o: Options['edge']): string | undefined => {
       parts.push(`${(Math.cos(a) * r).toFixed(3)}em ${(Math.sin(a) * r).toFixed(3)}em 0 ${o.colour}`);
     }
   }
-  if (o.style === 'shadow' || o.style === 'both') parts.push(`0 0.04em 0.12em ${o.colour}`, `0 0.02em 0.35em ${o.colour}`, `0 0 0.6em ${o.colour}`);
+  if (o.style === 'shadow' || o.style === 'both') parts.push(`0 0.025em 0.03em ${o.colour}`, `0 0 0.07em ${o.colour}`, `0 0.04em 0.12em ${o.colour}`, `0 0.02em 0.35em ${o.colour}`, `0 0 0.6em ${o.colour}`);
   return parts.length ? parts.join(', ') : undefined;
 };
 

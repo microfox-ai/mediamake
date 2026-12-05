@@ -25,8 +25,11 @@ const COL_PITCH = 1.4;
 const LETTER_STEP = 1.05;
 /** Letters set upright in a column (CJK and full-width forms); any other letters lie on their side, as in a vertical line of Latin. */
 const UPRIGHT = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]+/gu;
-/** A caption shows at least this long, while the line lasts. */
-const MIN_SHOW = 0.25;
+/** Seconds a caption of `n` words stays whole once it has arrived, so it can be read. */
+const readTime = (n: number) => 0.3 + 0.12 * n;
+/** A short line (this many words or fewer) stays whole for at least this long when no next line forces it off. */
+const SHORT_WORDS = 6;
+const SHORT_DWELL = 1;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const pick = (v: string, list: string[], d: string) => (list.includes(v) ? v : d);
@@ -124,11 +127,16 @@ const wordsOf = (line: LyricLine, o: Options): Word[] => {
 
 type Chunk = { words: Word[]; from: number };
 
-/** The line cut into captions of at most `o.words` words, evenly sized, each showing from its first word until the next one's; none shorter than MIN_SHOW. */
-const chunksOf = (words: Word[], from: number, to: number, o: Options): Chunk[] => {
+/**
+ * The line cut into captions of at most `o.words` words, evenly sized, each showing from its first word until the next
+ * one's. A caption that would show less than its reading time (readTime of its words) joins the next one; the last
+ * is judged by the room it has up to `room` (the next line's start or the song's end), and joins the one before when
+ * even that is too little.
+ */
+const chunksOf = (words: Word[], from: number, to: number, room: number, o: Options): Chunk[] => {
   const n = words.length;
   const k = o.words > 0 ? Math.ceil(n / o.words) : 1;
-  let chunks: Chunk[] = [];
+  const chunks: Chunk[] = [];
   let at = 0;
   for (let i = 0; i < k; i++) {
     const size = Math.floor(n / k) + (i < n % k ? 1 : 0);
@@ -136,18 +144,17 @@ const chunksOf = (words: Word[], from: number, to: number, o: Options): Chunk[] 
     chunks.push({ words: part, from: i === 0 ? from : part[0].at });
     at += size;
   }
-  // a caption that would show less than MIN_SHOW joins the next one (the last joins the one before)
-  const span = (i: number) => (i + 1 < chunks.length ? chunks[i + 1].from : to) - chunks[i].from;
+  const span = (i: number) => (i + 1 < chunks.length ? chunks[i + 1].from : Math.max(to, room)) - chunks[i].from;
+  const short = (i: number) => span(i) < readTime(chunks[i].words.length) - 1e-9;
   for (let i = 0; i < chunks.length && chunks.length > 1; ) {
-    if (span(i) >= MIN_SHOW) i++;
+    if (!short(i)) i++;
     else if (i + 1 < chunks.length) chunks.splice(i, 2, { words: [...chunks[i].words, ...chunks[i + 1].words], from: chunks[i].from });
     else {
       chunks.splice(i - 1, 2, { words: [...chunks[i - 1].words, ...chunks[i].words], from: chunks[i - 1].from });
       i = Math.max(0, i - 1);
     }
   }
-  chunks = chunks.filter(c => c.words.length);
-  return chunks;
+  return chunks.filter(c => c.words.length);
 };
 
 /** Greedy rows of word indexes no longer than `max`. */
@@ -186,8 +193,8 @@ const bestSplit = (lens: number[], space: number): number[][] => {
  * The captions: one a chunk of a line, its rows centred (or set to a side) at the place the options name inside the
  * region less its edge. Rows too wide or too many shrink the words together, first down to 0.6 of their size to keep
  * to `rows`, then as far as it takes to fit. A caption shows from its first word (a line's first from its start)
- * until the next caption's, a line's last until `hold` after the line ends or the next line begins, and never past
- * the song's last frame. A caption handed straight to the next one cuts. A line with no text is left out; word times
+ * until the next caption's, a line's last until its words are sung, `hold` whole and the exit are over (and not before
+ * its reading time, about a second for a short line), and never past the next line's start or the song's last frame. A caption handed straight to the next one cuts. A line with no text is left out; word times
  * are not needed. An option of the wrong kind falls back to its default.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
@@ -259,13 +266,23 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     return { id, rows: placed, size, from, to, fadeIn: 0, fadeOut: 0, rise: Math.min(size * 0.5, edge) };
   };
 
+  const fadeIn = o.swap.mode === 'cut' ? 0 : o.swap.in;
+  const fadeOut = o.swap.mode === 'cut' ? 0 : o.swap.out;
   const captions: Caption[] = [];
   shown.forEach((line, i) => {
     const next = shown[i + 1];
     const from = Math.max(0, line.start);
-    const to = Math.min(Math.max(line.end, line.start) + o.hold, next ? next.start : Infinity, songEnd);
+    // the last moment a caption of this line may show: the next line's arrival, or the song's last frame
+    const cap = Math.min(next ? next.start : Infinity, songEnd);
+    // the line's words are sung to its end; the caption then keeps `hold` whole before it leaves
+    const sung = Math.max(line.end, line.start) + o.hold + fadeOut;
+    const words = wordsOf(line, o);
+    const chunks = chunksOf(words, from, Math.min(sung, cap), cap, o);
+    const last = chunks[chunks.length - 1];
+    // arrived, whole for its reading time (about a second for a short line), then the exit: never cut into by the fade
+    const dwell = Math.max(readTime(last.words.length), words.length <= SHORT_WORDS ? SHORT_DWELL : 0);
+    const to = Math.min(cap, Math.max(sung, last.from + fadeIn + dwell + fadeOut));
     if (to <= from) return;
-    const chunks = chunksOf(wordsOf(line, o), from, to, o);
     chunks.forEach((c, j) => {
       const end = j + 1 < chunks.length ? chunks[j + 1].from : to;
       if (end > c.from) captions.push(layout(c.words, `${line.id}.${j}`, c.from, end));
