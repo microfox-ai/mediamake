@@ -45,7 +45,28 @@ src/typokinetics/<id>/
   glyphs.json   (only a style that draws its own letter outlines) the outlines, made by `mm typo glyphs`
 ```
 
-A style may add any other files in its own folder (rumble has `build.ts` and `styles.ts`).
+A style may add any other files in its own folder (rumble has `build.ts` and `styles.ts`). A folder whose name starts
+with `_` is not a style: `mm typo` leaves it out.
+
+## The list and the loaders
+
+Two files of the shelf are written by `mm typo index` from the style folders (each folder with a `card.json`), sorted by
+id, and never edited by hand:
+
+- `list.ts`: `TYPOKINETIC_IDS` and the type `TypokineticId`.
+- `registry.ts`: `LOADERS`, one `() => import('./<id>/index.tsx')` a style.
+
+No style is loaded until a score names it. `index.ts` has:
+
+```ts
+loadStyles(ids: string[]): Promise<Record<string, Typokinetic<any>>>   // an id the shelf lacks rejects, naming the shelf's ids
+useStyles(ids: string[]): Record<string, Typokinetic<any>> | null      // in a scene: null until loaded; the render waits
+styleIds(score: TypeScore, lines?: LyricLine[]): string[]              // every style a score can reach
+```
+
+`styleIds` gives the styles the score names, a style named by a `heroEffect` option, and, when lines are given, a style
+a line's `metadata.type` names. Each style loads once per page; the hosted editor fetches every style's files with the
+project and runs only the ones asked for.
 
 The default export has the type `Typokinetic<O>` from `types.ts`:
 
@@ -175,7 +196,8 @@ Labels are free words. A trailing number is dropped (`chorus-2` counts as `choru
 
 A line whose `metadata.type` names a style on the shelf goes to that style, whatever its section.
 
-`splitByScore` (in `sections.ts`) does the splitting. `TypeScore` gives each style only its own lines and draws them
+`splitByScore` (in `sections.ts`) does the splitting. `TypeScore` loads the styles its score reaches (`useStyles`),
+draws nothing until they are there (the render waits), then gives each style only its own lines and draws them
 all. Where two styles meet, each finishes its own exit.
 
 ### In a storyboard
@@ -206,7 +228,9 @@ Two things about the type sit on the storyboard's `base`:
 - `typeRegion` (a `Region`) sets where the type goes. With none, the frame is used with 8% left empty on every side.
 - `picture` says what the picture is as it comes: `'dark'` (the default) or `'light'`. When a picked style wants the
   other kind of picture under its words (rumble does, see below), the video adds one layer directly under the lyrics
-  that inverts everything beneath it whenever the style asks. A score with no such style gets no layer.
+  that inverts everything beneath it whenever the style asks. A storyboard with a type step always has this layer; it
+  draws nothing when none of the styles the score reaches says what picture it wants. A storyboard with no type step has
+  no such layer and loads no style.
 
 So T2 above, rumble on a dark cover, needs nothing more: in rumble's paper state the picture is inverted to light,
 under its dark letters, and in its ink state it is shown as it is, under its light letters.
@@ -225,13 +249,15 @@ A style draws only inside its region. A video often does more when a word lands:
 the camera, flips the picture. The style tells the video when, and the video does it.
 
 - **`hits(lines, options, manifest)`** gives the moments the style lands: `{ t, strength, lineId }`, `t` in song
-  seconds, `strength` from 0 to 1. `scoreHits(manifest, score)` (from `index.ts`) merges every part's hits in time order.
+  seconds, `strength` from 0 to 1. `scoreHits(lines, score, manifest, styles)` (from `index.ts`) merges every part's hits in
+  time order. `styles` are the loaded styles (`loadStyles(styleIds(score, lines))`, or `useStyles` in a scene).
 - **`picture(lines, options, manifest)`** says what picture the style wants under its words: it returns
-  `(t) => 'light' | 'dark' | null`, null for the picture as it is. `scorePicture(lines, score, manifest)` (from `index.ts`)
+  `(t) => 'light' | 'dark' | null`, null for the picture as it is. `scorePicture(lines, score, manifest, styles)` (from `index.ts`)
   answers for a whole score: each part's style over its own stretches of the song (a run of its lines in a row), and
   null outside them or for a style with no `picture`. A storyboard uses it by itself (see "In a storyboard"). A
   hand-built video adds the `TypePicture` scene (`TypePicture.tsx`) under the lyrics, with the score and the picture's
-  kind, or reads `scorePicture` itself.
+  kind, or reads `scorePicture` itself. `scoreWantsPicture(score, lines, styles)` says whether any style the score
+  reaches over those lines has a `picture`.
 - **A state function.** A style whose states change the picture publishes them. Rumble does:
 
   ```ts
@@ -302,13 +328,14 @@ also fails when a card lists `heroEffect` but its `index.tsx` never mentions it.
    Write `index.tsx` as a `Scene` plus `defaults`, and export `{ Scene, defaults } satisfies Typokinetic<Options>`
    (add `hits` and `parts` if it has them). Keep the rules above.
 2. **Write the card.** Use only words from `traits.json`. Name each option by its real path.
-3. **Fonts.** For an ordinary font, load it from Google Fonts by name. For outlines, run
+3. **Fonts.** For an ordinary font, load it from Google Fonts by name with the kit's `loadGoogleFont(name, { weight, style })`
+   (it gives the CSS `family` at once and `ready`, for `useFontsReady`). For outlines, run
    `mm typo glyphs <id> --fonts=<folder of font files>`. It keeps only a font with an open licence that has the
    whole basic Latin set, and says why it left any other out. Commit `glyphs.json`, never the font files. List
    every font in `LICENSES.md`.
-4. **Put it on the list.** Add its id to `TYPOKINETIC_IDS` in `list.ts`, and add its import and entry to
-   `TYPOKINETICS` in `index.ts`.
-5. **Run `mm typo check`.** It reads every card, checks the list against the folders, checks the plain cases of the
+4. **Put it on the list.** Run `mm typo index`. It writes `list.ts` and `registry.ts` again from the folders.
+5. **Run `mm typo check`.** It reads every card, checks that `list.ts` and `registry.ts` are what `mm typo index`
+   would write, checks the plain cases of the
    import rule (rule 1 says which), checks `sample.json` is there, and checks `LICENSES.md` is there when the folder
    has a `glyphs.json` or font files. A style that loads Google Fonts by name has neither, so the check does not ask
    for its `LICENSES.md`: write it anyway (rule 5). Errors end with exit code 1. A style with no sample video
@@ -327,8 +354,8 @@ also fails when a card lists `heroEffect` but its `index.tsx` never mentions it.
    `out/<slug>/typo-sample/`, and uploads nothing. Add the links to the card's `sample` only after the files
    are uploaded.
 9. **Check the types** with `mm type-check`. From a worktree or a pull request branch, use `mm type-check --studio`.
-10. **Test it.** The shelf's tests are `scripts/typokinetics.test.ts`; `npm run test:engine -w studio` runs
-    them all.
+10. **Test it.** The shelf's tests are `scripts/typokinetics.test.ts`, and a style's own are
+    `scripts/typokinetics/<id>.test.ts`; `npm run test:engine -w studio` runs them all.
 
 ## `mm typo`
 
@@ -336,6 +363,7 @@ also fails when a card lists `heroEffect` but its `index.tsx` never mentions it.
 mm typo [list]                         one line a style
 mm typo show <id>                      a style's card in words, and where its folder is
 mm typo check                          what is wrong or missing on the shelf (exit 1 on a problem)
+mm typo index                          writes list.ts and registry.ts from the style folders
 mm typo glyphs <id> --fonts=<folder>   outlines of a folder's fonts for a style
 mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
 ```

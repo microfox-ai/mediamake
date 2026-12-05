@@ -1,6 +1,8 @@
-// What a type score's styles tell the video, worked out over the whole song: their hits and the picture they want.
-// Pure, with no JSX: the styles are passed in (index.ts passes the shelf's), so node tests can give their own.
+// What a type score's styles tell the video, worked out over the whole song: which styles it needs, their hits and
+// the picture they want. Pure, with no JSX: the loaded styles are passed in (loadStyles or useStyles gives them), so
+// node tests can give their own.
 import type { LyricLine, Manifest } from '../kit/manifest.ts';
+import { TYPOKINETIC_IDS } from './list.ts';
 import { splitByScore } from './sections.ts';
 import type { Hit, PictureWant, Typokinetic, TypeScore } from './types.ts';
 
@@ -8,9 +10,30 @@ import type { Hit, PictureWant, Typokinetic, TypeScore } from './types.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type StyleTable = Record<string, Pick<Typokinetic<any>, 'defaults' | 'hits' | 'picture'>>;
 
-/** Every part's hits, merged in time order; a style with no `hits` gives none. */
-export const hitsOf = (manifest: Manifest, score: TypeScore, styles: StyleTable): Hit[] =>
-  splitByScore(manifest.lyrics, manifest.sections, score, Object.keys(styles))
+/**
+ * Every style a score can reach, sorted: the ones it names (an id the shelf lacks too, so loading it names it), a
+ * `heroEffect` style one of them draws its hero words with, and, when lines are given, a line's `metadata.type` that
+ * names a style on the shelf (splitByScore gives that line to that style).
+ */
+export const styleIds = (score: TypeScore, lines: LyricLine[] = [], shelf: readonly string[] = TYPOKINETIC_IDS): string[] => {
+  const ids = new Set<string>();
+  for (const ref of Object.values(score)) {
+    if (!ref) continue;
+    const [id, options] = typeof ref === 'string' ? [ref, undefined] : ref;
+    ids.add(id);
+    const hero = options?.heroEffect;
+    if (typeof hero === 'string' && shelf.includes(hero)) ids.add(hero);
+  }
+  for (const line of lines) {
+    const type = line.metadata?.type;
+    if (typeof type === 'string' && shelf.includes(type)) ids.add(type);
+  }
+  return [...ids].sort();
+};
+
+/** Every part's hits from the given lines, merged in time order; a style with no `hits` gives none. */
+export const scoreHits = (lines: LyricLine[], score: TypeScore, manifest: Manifest, styles: StyleTable): Hit[] =>
+  splitByScore(lines, manifest.sections, score, Object.keys(styles))
     .flatMap(part => {
       const style = styles[part.id];
       return style.hits?.(part.lines, { ...style.defaults, ...part.options }, manifest) ?? [];
@@ -22,7 +45,7 @@ export const hitsOf = (manifest: Manifest, score: TypeScore, styles: StyleTable)
  * of its lines in a row, from the first one's start to the last one's end. Outside every stretch, or in a stretch
  * whose style has no `picture`, null (the picture as it is).
  */
-export const pictureOf = (lines: LyricLine[], score: TypeScore, manifest: Manifest, styles: StyleTable): ((t: number) => PictureWant) => {
+export const scorePicture = (lines: LyricLine[], score: TypeScore, manifest: Manifest, styles: StyleTable): ((t: number) => PictureWant) => {
   const parts = splitByScore(lines, manifest.sections, score, Object.keys(styles));
   const wants = parts.map(part => styles[part.id].picture?.(part.lines, part.options, manifest) ?? null);
   if (!wants.some(Boolean)) return () => null;
@@ -41,6 +64,6 @@ export const pictureOf = (lines: LyricLine[], score: TypeScore, manifest: Manife
   };
 };
 
-/** Whether any style the score names says what picture it wants (so the video needs a layer for it). */
-export const scoreWantsPicture = (score: TypeScore, styles: StyleTable): boolean =>
-  Object.values(score).some(ref => ref && !!styles[typeof ref === 'string' ? ref : ref[0]]?.picture);
+/** Whether a style the score reaches over these lines says what picture it wants (so the video needs a layer for it). */
+export const scoreWantsPicture = (score: TypeScore, lines: LyricLine[], styles: StyleTable): boolean =>
+  styleIds(score, lines, Object.keys(styles)).some(id => !!styles[id]?.picture);

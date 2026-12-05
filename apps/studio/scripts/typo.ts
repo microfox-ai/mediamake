@@ -4,6 +4,7 @@
  *   mm typo [list]                         one line a style
  *   mm typo show <id>                      a style's card in words, and where its folder is
  *   mm typo check                          what is wrong or missing on the shelf (exit 1 on a problem)
+ *   mm typo index                          writes the shelf's list (list.ts) and its loaders (registry.ts) from the folders
  *   mm typo glyphs <id> --fonts=<folder>   outlines of a folder's fonts for a style
  *   mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
  *                                          a short sample of the style on a project, in out/<slug>/typo-sample/
@@ -21,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { FFMPEG, probeMedia } from './ff.ts';
 import { DIRS } from './paths.ts';
-import { BASIC_LATIN, buildGlyphs, buildIcons, checkShelf, fontLicence, hasLatin, lacking, readShelf, sampleFrames } from './typo-lib.ts';
+import { BASIC_LATIN, buildGlyphs, buildIcons, checkShelf, fontLicence, hasLatin, lacking, readShelf, sampleFrames, styleFolders, writeShelfIndex } from './typo-lib.ts';
 import type { GlyphFont } from '../src/mediamake/glyphs.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,6 +32,7 @@ const USAGE = [
   '  mm typo [list]',
   '  mm typo show <id>',
   '  mm typo check',
+  '  mm typo index',
   '  mm typo glyphs <id> --fonts=<folder>',
   '  mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]',
 ].join('\n');
@@ -146,6 +148,14 @@ const check = () => {
   process.exit(errors.length ? 1 : 0);
 };
 
+/** Writes list.ts and registry.ts from the style folders; a folder whose name starts with _ is left out. */
+const index = () => {
+  const changed = writeShelfIndex(ROOT);
+  const ids = styleFolders(ROOT);
+  console.log(changed.length ? `Wrote ${changed.map(f => `src/typokinetics/${f}`).join(' and ')}.` : 'list.ts and registry.ts were already up to date.');
+  console.log(`${ids.length} style${ids.length === 1 ? '' : 's'}: ${ids.join(', ')}`);
+};
+
 /** Where a file goes without replacing an earlier one: the earlier files move to the next free v<n>/ folder first. */
 const keepEarlier = (dir: string, names: string[]) => {
   const earlier = names.filter(n => fs.existsSync(path.join(dir, n)));
@@ -199,6 +209,7 @@ switch (cmd ?? 'list') {
   case 'list': list(); break;
   case 'show': show(id); break;
   case 'check': check(); break;
+  case 'index': index(); break;
   case 'glyphs': await glyphs(); break;
   case 'sample': sample(); break;
   default: fail(USAGE);
