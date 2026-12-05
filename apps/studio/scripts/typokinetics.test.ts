@@ -9,6 +9,7 @@ import { parseCard, type Traits } from '../src/typokinetics/card.ts';
 import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
 import { pickType } from '../src/typokinetics/storyboard.ts';
+import { COMET_DEFAULTS, cometHits, cometOptions, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRAITS: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
@@ -88,4 +89,43 @@ test('pickType: the candidate of the type step, else the pick, else nothing', ()
 });
 test('pickType names a candidate the storyboard lacks', () => {
   assert.throws(() => pickType(TABLE, 'T9'), /no type candidate "T9"/);
+});
+
+// comet-streak: its screens and its hits, with a fake measure (half the size a letter)
+const W = (text: string, start: number) => ({ text, start, end: start + 0.3 });
+const line = (id: string, start: number, words: string[], hero?: string) => ({
+  id, text: words.join(' '), start, end: start + words.length * 0.4,
+  words: words.map((w, i) => W(w, start + i * 0.4)),
+  metadata: { htmlText: words.map(w => (w === hero ? `<b>${w}</b>` : w)).join(' ') },
+});
+const REGION = { x: 960, y: 200, width: 800, height: 600 };
+const fake: Measure = (text, size) => text.length * size * 0.5;
+test('cometHits: one hit per hero word, at or just before the word, strength 1', () => {
+  const hits = cometHits([line('a', 10, ['draw', 'the', 'bow'], 'bow'), line('b', 14, ['hold', 'it'])], COMET_DEFAULTS);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].lineId, 'a');
+  assert.ok(hits[0].t <= 10.8 && hits[0].t > 10.5);
+  assert.equal(hits[0].strength, 1);
+});
+test('no hero marks: plain screens, no hits, nothing thrown', () => {
+  const lines = [line('a', 1, ['one', 'two']), line('b', 3, ['three'])];
+  assert.deepEqual(cometHits(lines, COMET_DEFAULTS), []);
+  assert.equal(planScreens(lines, REGION, COMET_DEFAULTS, fake).length, 2);
+});
+test('every placed unit is inside the region, also when a word is wider than it', () => {
+  const screens = planScreens([line('a', 1, ['a', 'supercalifragilistic', 'word'], 'supercalifragilistic')], REGION, COMET_DEFAULTS, fake);
+  for (const u of screens.flatMap(s => s.units)) {
+    assert.ok(u.x >= REGION.x - 0.5 && u.x + u.width <= REGION.x + REGION.width + 0.5, u.text);
+  }
+});
+test('a song with no lines gives no screens', () => {
+  assert.deepEqual(planScreens([], REGION, COMET_DEFAULTS, fake), []);
+});
+test("cometOptions: a score's partial comet and colours keep the other defaults; top-level fields replace", () => {
+  const o = cometOptions({ comet: { speed: 9000 }, colours: { tail: '#ff0000' }, size: 90 } as never);
+  assert.deepEqual(o.comet, { ...COMET_DEFAULTS.comet, speed: 9000 });
+  assert.deepEqual(o.colours, { ...COMET_DEFAULTS.colours, tail: '#ff0000' });
+  assert.equal(o.size, 90);
+  assert.equal(o.heroScale, COMET_DEFAULTS.heroScale);
+  assert.deepEqual(cometOptions(undefined), COMET_DEFAULTS);
 });
