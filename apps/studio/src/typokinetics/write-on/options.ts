@@ -26,7 +26,7 @@ export type Options = {
   glint: boolean;
   /** How a screen leaves: written backwards, erased from its first letter, faded, flashed in the accent colour, or cut. */
   exit: { style: ExitStyle; seconds: number };
-  /** Seconds a screen stays after it is sung, unless the next one comes first. */
+  /** Seconds a written line stays whole before it leaves (a little more for a long line), unless the next comes first. */
   hold: number;
   /** A swash drawn under the hero word (a <b> mark), under every line, or never. */
   underline: Underline;
@@ -47,7 +47,7 @@ export const DEFAULTS: Options = {
   unit: 'line',
   glint: true,
   exit: { style: 'unwrite', seconds: 0.45 },
-  hold: 0.6,
+  hold: 1,
   underline: 'hero',
   sustain: 'hold',
   ghost: false,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/write-on/options.ts';
-import { boxesAt, frameAt, plan } from '../../src/typokinetics/write-on/plan.ts';
+import { LINGER, boxesAt, dwellOf, frameAt, plan } from '../../src/typokinetics/write-on/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one entry a row of the member → setting table (the report has it); the default look is ced3e9840c3a's
@@ -80,7 +80,10 @@ test('write-on: the line holds, the pen runs back over it from its end, and it h
   assert.deepEqual(texts(p, 4.4), ['written', 'slowly', 'here']);
   const s = p.screens[0];
   assert.ok(s.exit === 'unwrite');
-  assert.equal(s.to, 4.2 + DEFAULTS.hold);
+  // whole for its dwell once written, then its exit
+  assert.ok(Math.abs(s.exitFrom - (s.written + dwellOf(DEFAULTS, 3))) < 1e-9);
+  assert.ok(Math.abs(s.to - (s.exitFrom + DEFAULTS.exit.seconds)) < 1e-9);
+  assert.deepEqual(texts(p, s.exitFrom - 0.01), ['written', 'slowly', 'here']);
   // while it leaves, what shows is always a start of the line, getting shorter
   let last = Infinity;
   for (let t = s.exitFrom + 0.01; t < s.to; t += 0.02) {
@@ -90,7 +93,20 @@ test('write-on: the line holds, the pen runs back over it from its end, and it h
     last = shown.length;
   }
   assert.deepEqual(texts(p, s.to), []);
-  assert.deepEqual(texts(p, 5.5), []);
+  assert.deepEqual(texts(p, 5.99), []);
+});
+
+test('write-on: a written line stays whole long enough to read: a second or more, longer for more words', () => {
+  const two = planOf([timed('a', [['draw', 1, 1.3], ['it', 1.35, 1.6]])]).screens[0];
+  const six = planOf([timed('b', [['in', 1, 1.1], ['the', 1.1, 1.2], ['middle', 1.2, 1.4], ['of', 1.4, 1.5], ['the', 1.5, 1.6], ['rain', 1.6, 2]])]).screens[0];
+  assert.ok(two.exitFrom - two.written >= 1, `two words: ${(two.exitFrom - two.written).toFixed(2)} s`);
+  assert.ok(six.exitFrom - six.written > two.exitFrom - two.written);
+  // and has left within LINGER of its end when nothing follows, however long the hold
+  const long = planOf([timed('c', [['stay', 1, 1.5]])], { hold: 5 }).screens[0];
+  assert.ok(long.to <= 1.5 + LINGER + 1e-9);
+  // the next line still cuts it short
+  const cut = planOf([timed('d', [['quick', 1, 1.4]]), timed('e', [['next', 1.6, 2]])]).screens[0];
+  assert.ok(cut.to <= 1.6);
 });
 
 test('write-on: the next line replaces the one before, never on top of it', () => {
@@ -133,6 +149,7 @@ test('write-on: the stack unit piles lines up and clears them together when the 
   assert.deepEqual(texts(p, 3.7), ['one', 'line', 'two', 'lines']);
   const [a, b] = p.screens;
   assert.equal(a.to, b.to);
+  assert.equal(a.exitFrom, b.exitFrom);
   assert.ok(a.rows[0].y < b.rows[0].y);
   assert.deepEqual(texts(p, 6), []);
 });

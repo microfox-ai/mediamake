@@ -30,7 +30,7 @@
     { "name": "glint", "type": "boolean", "default": true, "about": "A bright pen tip riding the front of the writing" },
     { "name": "exit.style", "type": "choice", "default": "unwrite", "choices": ["unwrite", "erase", "fade", "flash", "cut"], "about": "unwrite: the pen runs back over the line; erase: rubbed out from its first letter; fade; flash: turns the accent colour, then fades; cut" },
     { "name": "exit.seconds", "type": "number", "default": 0.45, "min": 0, "max": 2, "about": "Seconds the exit takes, at most (shorter when the next line comes soon)" },
-    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 5, "about": "Seconds a line stays after it is sung, unless the next comes first" },
+    { "name": "hold", "type": "number", "default": 1, "min": 0, "max": 2, "about": "Seconds a written line stays whole before it leaves, and 0.08 s more for each word past the first; shorter when the next line comes, and the line has always left 1.9 s after it is sung" },
     { "name": "underline", "type": "choice", "default": "hero", "choices": ["hero", "line", "none"], "about": "A swash drawn under each hero word (a <b> mark), under every line, or never" },
     { "name": "sustain", "type": "choice", "default": "hold", "choices": ["hold", "glow", "cycle"], "about": "While it holds: still, a soft glow that breathes, or its colour cycling through the word, hero and accent colours" },
     { "name": "ghost", "type": "boolean", "default": false, "about": "The whole line shows faintly while it is written over, like an unlit neon tube" },

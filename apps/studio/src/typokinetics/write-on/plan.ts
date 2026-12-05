@@ -74,6 +74,11 @@ export const SLANT = 16;
 export const PITCH = 1.3;
 /** Seconds a written word is left to be read before the screen may start to leave. */
 export const READ = 0.25;
+/** A screen has left within this many seconds of the end of its singing when nothing comes after it. */
+export const LINGER = 1.9;
+
+/** Seconds a written screen stays whole before it leaves: the hold, and a little more for each word past the first. */
+export const dwellOf = (o: Options, words: number): number => o.hold + 0.08 * Math.max(0, words - 1);
 /** In the stack unit: a block of lines is cleared when the singing stops for longer than this, s, or it has this many lines. */
 const STACK_GAP = 1.5;
 const STACK_LINES = 4;
@@ -255,9 +260,9 @@ const swashesOf = (words: PWord[], rows: Row[], size: number, o: Options, box: R
  * Every screen. In the line unit, a line is a screen, its rows centred in the region less its edge; a line too wide
  * wraps, and rows too tall or wide get smaller together. In the word unit, a word is a screen, big and centred. In
  * the stack unit, lines pile up from the top of a block until the singing stops (or the block has 4 lines), then the
- * whole block leaves together. A screen leaves after its hold, or as the next one comes (it has left by then), or at
- * the song's end (nothing shows on its last frame); its exit starts no sooner than READ after its last word is
- * written. A line with no text is left out; word times are used when the line has them.
+ * whole block leaves together. A screen stays whole for its dwell (dwellOf) once its last word is written, then
+ * leaves; it has left sooner when the next one comes or at the song's end (nothing shows on its last frame), and
+ * always within LINGER of the end of its singing. Its exit starts no sooner than READ after its last word is written. A line with no text is left out; word times are used when the line has them.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
   // a value of the wrong kind in a score draws the default look
@@ -297,18 +302,26 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     let top = inner.y + (inner.height - blockRows * size * PITCH) / 2;
     const next = groups[gi + 1]?.[0];
     const groupEnd = Math.max(...group.map(u => u.end));
-    const to = Math.min(groupEnd + o.hold, next ? Math.max(0, next.start) : Infinity, songEnd);
-    for (const u of group) {
+    const placedUnits = group.map(u => {
       const l = layout(u, size, inner.width, measure);
       // in a block, each line is set in from the left by its own amount, so the lines do not all start in one column
       const align = o.unit === 'stack' ? (hash(u.id) % 1000) / 1000 * Math.max(0, inner.width - l.widest) * 0.6 : 'centre';
       const placed = placeScreen(u, size, inner.x, top, inner.width, align, measure, o);
       top += l.rows.length * size * PITCH;
-      const from = Math.min(...placed.words.map(w => w.from));
-      const written = Math.max(...placed.words.map(w => w.to));
-      // it leaves in its exit's time, ending as the next comes, but not before its last word has been read
-      const exitFrom = Math.min(to, Math.max(written + READ, to - o.exit.seconds));
-      const exit: ExitStyle = o.exit.style === 'cut' || exitFrom >= to ? 'cut' : o.exit.style;
+      return { u, placed };
+    });
+    // the screens of a group leave together: whole for their dwell after the group's last word is written, then
+    // their exit; sooner when the next comes or the song ends, and always within LINGER of the singing's end
+    const written = Math.max(...placedUnits.flatMap(({ placed }) => placed.words.map(w => w.to)));
+    const words = placedUnits.reduce((n, { placed }) => n + placed.words.length, 0);
+    const to = Math.max(
+      0,
+      Math.min(written + dwellOf(o, words) + o.exit.seconds, groupEnd + LINGER, next ? next.start : Infinity, songEnd),
+    );
+    // not before its last word has been read
+    const exitFrom = Math.min(to, Math.max(written + READ, to - o.exit.seconds));
+    const exit: ExitStyle = o.exit.style === 'cut' || exitFrom >= to ? 'cut' : o.exit.style;
+    for (const { u, placed } of placedUnits)
       screens.push({
         id: u.id,
         size,
@@ -316,14 +329,13 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         words: placed.words,
         length: placed.length,
         swashes: swashesOf(placed.words, placed.rows, size, o, box),
-        from,
-        written,
+        from: Math.min(...placed.words.map(w => w.from)),
+        written: Math.max(...placed.words.map(w => w.to)),
         exitFrom: exit === 'cut' ? to : exitFrom,
         to,
         exit,
         drift,
       });
-    }
   });
   return { screens: screens.filter(s => s.to > s.from), options: o };
 };
