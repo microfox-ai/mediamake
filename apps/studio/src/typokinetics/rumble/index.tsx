@@ -1,5 +1,6 @@
 // rumble: each screen is one word (or a few words, a letter, or a drawn device) that owns the region for a few
-// frames, in its own lettering hand, on paper or turned to ink. Everything is drawn from font outlines (glyphs.json),
+// frames, in its own lettering hand, straight on the picture: dark ink while the picture is as it is, light ink while
+// the video inverts it (stateAt). Everything is drawn from font outlines (glyphs.json),
 // so a word can be fitted to an exact box, redrawn every frame with a new wobble ("boil"), outlined, inflated to a
 // bubble, extruded, hatched, or buried under scribble. The screens and the ink stretches are worked out in build.ts.
 import React, { useMemo } from 'react';
@@ -12,8 +13,8 @@ import GLYPH_DATA from './glyphs.json';
 import { HAND, STYLES, type Box, type Paint, type PerFrame, type Screen, type Style } from './styles';
 
 const FONTS = GLYPH_DATA as unknown as Record<string, GlyphFont>;
-/** The ground stays up over a pause between screens shorter than this (s); a longer one leaves the region empty. */
-const GAP = 2;
+/** The letters in the strobe's third state. */
+const FLASH_INK = '#ffffff';
 
 // ------------------------------------------------------------------------------------------------ geometry
 
@@ -58,16 +59,17 @@ const layout = (text: string, st: Style, sc: Screen, seed: number, boilSeed: num
   const boil = st.boil ?? 0.3;
   const j = (amp: number) => (R() * 2 - 1) * amp * tumble + (RB() * 2 - 1) * amp * boil * tumble;
   const font = FONTS[st.font];
-  const em = font ? 1000 / font.unitsPerEm : 1;
+  const icons = FONTS.icons;
+  const em = (f?: GlyphFont) => (f ? 1000 / f.unitsPerEm : 1);
   const lines = text.split('/').map(line => {
     const gs: Placed[] = [];
     let x = 0;
     for (const ch of line) {
       if (ch === ' ') { x += 420; continue; }
-      const g = glyphOf(font, ch);
+      const g = glyphOf(font, ch, icons);
       if (!g) continue;
-      // the arrows are drawn in a 1000-unit em already
-      const k = ARROWS[ch] ? 1 : em;
+      // the arrows are drawn in a 1000-unit em already; an icon is in the icon font's em
+      const k = ARROWS[ch] ? 1 : icons?.glyphs[ch] === g ? em(icons) : em(font);
       const b = pathBounds(g.d);
       const s = 1 + j(hand.scale);
       const cx = ((b[0] + b[2]) / 2) * k, cy = ((b[1] + b[3]) / 2) * k;
@@ -187,24 +189,25 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
   const uid = React.useId().replace(/[^a-zA-Z0-9]/g, '');
   const frame = Math.round(t * FPS);
   const at = (s: number) => Math.round(s * FPS);
-  const sc = r.screens.find(s => frame >= at(s.from) && frame < at(s.to));
+  const side = o.draws === 'side icons';
+  const sc = (side ? r.sideIcons : r.screens).find(s => frame >= at(s.from) && frame < at(s.to));
   const state = stateAt(r, t);
-
-  // the ground shows while a screen does, over a short pause between two, and through a strobe
-  const strobe = o.direction?.strobe;
-  const before = r.screens.filter(s => at(s.to) <= frame).reduce((a, s) => Math.max(a, s.to), -Infinity);
-  const after = r.screens.filter(s => at(s.from) > frame).reduce((a, s) => Math.min(a, s.from), Infinity);
-  const inStrobe = !!strobe && t >= strobe.from && t < strobe.to;
-  if (!sc && !(after - before < GAP) && !inStrobe) return null;
+  if (!sc) return null;
 
   const AX = region.x, AY = region.y, AW = region.width, AH = region.height;
-  // strokes and wobble are given for a 1080 × 1920 column
-  const u = Math.min(AW / 1080, AH / 1920);
-  const ground = state === 0 ? o.paper : o.ink;
-  const ink = sc?.accent && colours?.accent && state === 1 ? colours.accent : state === 0 ? o.ink : state === 1 ? o.paper : '#ffffff';
   const edge = EDGE * Math.min(AW, AH);
-  const groundRect = <div style={{ position: 'absolute', left: AX, top: AY, width: AW, height: AH, background: ground }} />;
-  if (!sc) return <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>{groundRect}</div>;
+  // the inner box: the region less its edge margin, where every box lies
+  const IX = AX + edge, IY = AY + edge, IW = AW - 2 * edge, IH = AH - 2 * edge;
+  // strokes and wobble scale with the inner box's width, given for a 1080-wide column
+  const u = IW / 1080;
+  // no ground of its own: the letters sit on the picture; `ground` fills inside outlined, bubble and 3D letters
+  const ground = state === 0 ? o.paper : o.invertedPaper;
+  const ink =
+    state === 0 ? o.ink
+    : side ? o.invertedInk
+    : state === 2 ? FLASH_INK
+    : sc.accent && colours?.accent ? colours.accent
+    : o.invertedInk;
 
   const k = frame - at(sc.from);
   const sid = sc.id ?? `${sc.text ?? sc.doodle}@${sc.from}`;
@@ -267,7 +270,7 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
   // ---- hatching behind the word --------------------------------------------------------------------
   const halo = per(sc.halo, k, 0);
   const haloFull = halo >= 0.99;
-  if (haloFull) els.push(line(hatch(RB, AX + AW / 2, AY + AH / 2, AW * 0.5, AH * 0.5, 1500, AH * 0.22, -62, 20), 9, 'halo'));
+  if (haloFull) els.push(line(hatch(RB, IX + IW / 2, IY + IH / 2, IW * 0.5, IH * 0.5, 1500, IH * 0.22, -62, 20), 9, 'halo'));
 
   // ---- the word --------------------------------------------------------------------------------------
   if (sc.text) {
@@ -286,7 +289,7 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
     const paths = (key: string, props: React.SVGProps<SVGPathElement>, list = gs) =>
       list.map((g, i) => <path key={`${key}${i}`} d={g.d} transform={mstr(g.m)} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" {...props} />);
     // strokes are given for a word that fills most of the region; a smaller word gets thinner ones
-    const zf = Math.min(1.4, Math.max(0.18, Math.max(bw / AW, bh / AH) / 0.7));
+    const zf = Math.min(1.4, Math.max(0.18, Math.max(bw / IW, bh / IH) / 0.7));
     const wt = Math.max((st.weight ?? 0) * u * zf, paint === 'outline' || paint === 'scribble' ? 2 * u : 0);
     const word: React.ReactNode[] = [];
     if (paint === 'fill') {
@@ -356,8 +359,8 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
       );
     } else if (paint === 'giant') {
       // the field: the ground, flecked, inside a drawn frame; then the letter painted over itself a few times
-      els.push(line(hatch(RB, AX + AW / 2, AY + AH / 2, AW * 0.5, AH * 0.5, 700, 26 * u, -70, 60), 3, 'fleck'));
-      els.push(<rect key="frame" x={AX + edge + 18 * u} y={AY + edge + 18 * u} width={AW - 2 * edge - 36 * u} height={AH - 2 * edge - 36 * u} fill="none" stroke={ink} strokeWidth={5 * u} opacity={0.5} filter={`url(#${F('r3')})`} />);
+      els.push(line(hatch(RB, IX + IW / 2, IY + IH / 2, IW * 0.5, IH * 0.5, 700, 26 * u, -70, 60), 3, 'fleck'));
+      els.push(<rect key="frame" x={IX + 18 * u} y={IY + 18 * u} width={IW - 36 * u} height={IH - 36 * u} fill="none" stroke={ink} strokeWidth={5 * u} opacity={0.5} filter={`url(#${F('r3')})`} />);
       for (let p = 0; p < 3; p++)
         word.push(
           <g key={`g${p}`} filter={`url(#${F(`r${p + 1}`)})`} transform={`translate(${n1((RB() * 2 - 1) * 16 * u)} ${n1((RB() * 2 - 1) * 22 * u)})`}>
@@ -406,7 +409,7 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
       if (cr > 0) {
         const key = `h${seed}:${i}`;
         if (!crackCache.has(key)) crackCache.set(key, crackTree(seed + i * 97, 1));
-        const reach = AW * 0.3;
+        const reach = IW * 0.3;
         const dM = crackCache.get(key)!.filter(s => s.far <= cr * 900 && s.w === 1).map(s => s.d).join('');
         const dS = crackCache.get(key)!.filter(s => s.far <= cr * 900 && s.w !== 1).map(s => s.d).join('');
         els.push(<g key={`c${i}`} transform={`translate(${n1(x)} ${n1(y)}) scale(${(reach / 1000).toFixed(4)})`}>
@@ -422,7 +425,7 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
     const key = `c${seed}`;
     if (!crackCache.has(key)) crackCache.set(key, crackTree(seed, 1));
     const segs = crackCache.get(key)!.filter(s => s.far <= amount * 1000);
-    const reach = AW * 0.52 * (sc.scale ?? 1);
+    const reach = IW * 0.52 * (sc.scale ?? 1);
     const c = sc.at ?? [0.5, 0.5];
     const x = AX + c[0] * AW, y = AY + c[1] * AH;
     els.push(
@@ -453,11 +456,11 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
     }
   } else if (dd === 'field') {
     const amount = per(sc.amount, k, 1);
-    els.push(line(hatch(RB, AX + AW / 2, AY + AH / 2, AW / 2, AH / 2, Math.round(1400 * amount), AH * 0.24, -64, 26), 5 + 5 * amount, 'field'));
+    els.push(line(hatch(RB, IX + IW / 2, IY + IH / 2, IW / 2, IH / 2, Math.round(1400 * amount), IH * 0.24, -64, 26), 5 + 5 * amount, 'field'));
   } else if (dd === 'specks') {
     const amount = per(sc.amount, k, 0.5);
     [[0.3, 0.22], [0.7, 0.24], [0.32, 0.5], [0.72, 0.52], [0.3, 0.78], [0.7, 0.76]].forEach(([px, py], i) => {
-      const x = AX + (0.5 + (px - 0.5) * Math.min(1, amount * 1.6)) * AW, y = AY + (0.42 + (py - 0.42) * Math.min(1, amount * 1.6)) * AH;
+      const x = IX + (0.5 + (px - 0.5) * Math.min(1, amount * 1.6)) * IW, y = IY + (0.42 + (py - 0.42) * Math.min(1, amount * 1.6)) * IH;
       els.push(line(hatch(RB, x, y, 8 * u, 8 * u, 9, 150 * u * amount, 0, 180), 3, `sp${i}`));
     });
   }
@@ -467,7 +470,6 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
   const mask = `${fade('to right')}, ${fade('to bottom')}`;
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-      {groundRect}
       <div
         style={{
           position: 'absolute',

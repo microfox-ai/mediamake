@@ -20,7 +20,9 @@ import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import type { GlyphFont } from '../../mediamake/glyphs.ts';
 import { sectionOf } from '../sections.ts';
 import type { Hit, Region } from '../types.ts';
-import type { Box, Doodle, Screen, StyleName } from './styles.ts';
+import { ARROWS, ICONS, ICON_CHARS, type Box, type Doodle, type Screen, type StyleName } from './styles.ts';
+
+export { ARROWS };
 
 /** The build's frame clock: every frame count below (and `inv`) is at this rate. */
 export const FPS = 30;
@@ -28,8 +30,8 @@ export const FPS = 30;
 export type RumbleDirection = {
   /** A title lockup before the first line: its first word spelled a beat a letter, then word by word, then all of it. */
   title?: { text: string; from: number; to: number };
-  /** Stretches held in the inverted state (song seconds). Given, they are the whole inversion but the title's, the
-   *  devices' and the chains'; else the choruses and the hero words are. */
+  /** Stretches held in the inverted state (song seconds). Given, they replace the inversion worked out from the
+   *  choruses, the hero words and the spelled letters; the title's, the devices' and the chains' flips still go over them. */
   black?: { from: number; to: number }[];
   /** Only when the person asked for it: from `from` to `to` the state loops through `loop` (0 paper, 1 ink, 2 the
    *  third state), a value a frame. The only place a state may last under 5 frames. */
@@ -38,15 +40,32 @@ export type RumbleDirection = {
   devices?: { at: number; to: number; doodle: Doodle }[];
   /** Song seconds of the big hits: given, they are the style's hits instead of the hero words. */
   impacts?: number[];
-  /** Words whose repeats keep a screen each and alternate ink and paper, a word at a time ("fear, fear, fear"). */
+  /** Words that, when sung several times in a row ("fear, fear, fear"), get a screen each, and those screens take
+   *  turns: the first inverted, the next not, and so on. With no direction there are none. */
   chains?: string[];
   /** By screen id (line id + ':' + word index), overriding what was worked out. */
   screens?: Record<string, Partial<Screen>>;
 };
-export type RumbleOptions = { ink: string; paper: string; allCaps: boolean; direction?: RumbleDirection };
+export type RumbleOptions = {
+  /** The letters while the picture is as it is. */
+  ink: string;
+  /** Inside outlined, bubble and 3D letters while the picture is as it is. */
+  paper: string;
+  /** The letters while the picture is inverted. */
+  invertedInk: string;
+  /** Inside outlined, bubble and 3D letters while the picture is inverted. */
+  invertedPaper: string;
+  allCaps: boolean;
+  /** 'words': the words and their icon rows; 'side icons': only the icons of words too quick to carry one, for a
+   *  second layer beside the words. */
+  draws: 'words' | 'side icons';
+  direction?: RumbleDirection;
+};
 
-/** Near-black ink on the sepia paper of Pump It Up's drawing; every word in capitals. */
-export const RUMBLE_DEFAULTS: RumbleOptions = { ink: '#0b0b0b', paper: '#e4e0d6', allCaps: true };
+/** Near-black ink on sepia paper, light ink on a near-black ground when inverted; every word in capitals. */
+export const RUMBLE_DEFAULTS: RumbleOptions = {
+  ink: '#0b0b0b', paper: '#e4e0d6', invertedInk: '#efe7dc', invertedPaper: '#1d1612', allCaps: true, draws: 'words',
+};
 
 /** The defaults with `o` over them; `direction` is taken whole (it has no defaults to merge into). */
 export const rumbleOptions = (o?: Partial<RumbleOptions> | Record<string, unknown>): RumbleOptions => ({ ...RUMBLE_DEFAULTS, ...(o as Partial<RumbleOptions>) });
@@ -60,6 +79,8 @@ type ManifestLike = Pick<Manifest, 'sections'> & {
 
 export type Rumble = {
   screens: Screen[];
+  /** Icons drawn beside the words (by a 'side icons' layer): a slot whose words are all too quick for an icon row. */
+  sideIcons: Screen[];
   /** One state a frame at FPS: 0 = paper, 1 = ink (inverted), 2 = the strobe's third state. */
   inv: Uint8Array;
 };
@@ -69,15 +90,13 @@ export const stateAt = (r: Rumble, t: number): 0 | 1 | 2 => r.inv[Math.max(0, Ma
 // ------------------------------------------------------------------------------------------------ outlines
 
 type Outline = { d: string; w: number };
-/** The up and down arrows ('^', '↓'), drawn in 1000-unit em. */
-export const ARROWS: Record<string, Outline> = {
-  '^': { d: 'M300 -720L560 -420L400 -420L400 0L200 0L200 -420L40 -420Z', w: 600 },
-  '↓': { d: 'M300 0L560 -300L400 -300L400 -720L200 -720L200 -300L40 -300Z', w: 600 },
-};
+const ICON_SET = new Set(ICON_CHARS);
 
-/** A character's outline in a font: as written, else in the other case, else the font's '?'. */
-export const glyphOf = (font: GlyphFont | undefined, ch: string): Outline | undefined => {
+/** A character's outline: an arrow as drawn; an icon from the icon font, or nothing; a letter in the font as written,
+ *  else in the other case, else the font's '?'. */
+export const glyphOf = (font: GlyphFont | undefined, ch: string, icons?: GlyphFont): Outline | undefined => {
   if (ARROWS[ch]) return ARROWS[ch];
+  if (ICON_SET.has(ch)) return icons?.glyphs[ch];
   const g = font?.glyphs ?? {};
   return g[ch] ?? g[ch.toUpperCase()] ?? g[ch.toLowerCase()] ?? g['?'];
 };
@@ -216,6 +235,10 @@ const VERSE_SPAN = 36; // frames: a verse phrase screen spans 1.2 s at most
 const MIN_WORD = 7;
 /** No ink or paper state shorter than this (≤ 3 flips a second). */
 const MIN_STATE = 5;
+/** An icon row only on a screen up this long (frames): a quicker one would flash past unseen. */
+const ICON_MIN_FRAMES = 14;
+/** The icon slot when the song has no tempo (s); with one, two bars. */
+const ICON_EVERY = 3.2;
 /** Room kept free inside each edge of the region, as a share of its shorter side, for what spills past a box. */
 export const EDGE = 0.04;
 /** Where the two sets of bullet holes sit (fractions of the region); devices take turns. */
@@ -279,6 +302,7 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
   const derivedFlip: [number, number][] = []; // the hero words' and the spelled letters' (when no black is given)
   const chorusSpans = new Map<number, [number, number]>(); // chorus line → its screen frames
   const screens: Screen[] = [];
+  const keysOf = new Map<Screen, string[]>(); // a word screen → its words, for the icons
   let prevEnd = 0;
 
   // ---- the title: a ring, the first word a beat a letter, each other word two beats, the lockup built and buried,
@@ -507,6 +531,7 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
     if (stress === 'hero') sc.hero = true;
     // a chorus hero in a filled hand takes the accent colour on ink
     if (inChorus && stress === 'hero' && FILLED.has(style)) sc.accent = true;
+    keysOf.set(sc, g.map(x => key(x.text)));
     if (stress === 'small' && R() < 0.3) sc.grey = 0.8;
 
     // motion inside the screen, stepped a frame at a time
@@ -562,6 +587,53 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
     } else repPrevBlack = null;
   }
 
+  // ---- an icon every two bars: in each slot, the longest screen with a word that has one (not one of the last two
+  // icons), as a row under its words; when every such word of the slot is too quick, its icon goes beside the words
+  const recentIcons: string[] = [];
+  const sideIcons: Screen[] = [];
+  const iconOf = (s: Screen) => (keysOf.get(s) ?? []).map(k => ICONS[k]).find(Boolean);
+  const fresh = (s: Screen) => {
+    const icon = iconOf(s);
+    return !!icon && !recentIcons.includes(icon);
+  };
+  const remember = (icon: string) => {
+    recentIcons.unshift(icon);
+    recentIcons.length = Math.min(recentIcons.length, 2);
+  };
+  const every = m.beats.bpm ? (8 * 60) / m.beats.bpm : ICON_EVERY;
+  const songFrom = lines.length ? Math.min(...lines.map(l => l.start)) : 0;
+  const songTo = lines.length ? Math.max(...lines.map(l => l.end)) : 0;
+  for (let slot = songFrom; slot < songTo; slot += every) {
+    const inSlot = (s: Screen) => keysOf.has(s) && s.from >= slot && s.from < slot + every;
+    const pick = screens
+      .filter(s => inSlot(s) && f(s.to) - f(s.from) >= ICON_MIN_FRAMES && (s.text ?? '').split('/').length <= 3 && fresh(s))
+      .sort((a, b) => b.to - b.from - (a.to - a.from))[0];
+    if (!pick) {
+      const quick = screens.find(s => inSlot(s) && fresh(s));
+      if (!quick) continue;
+      const icon = iconOf(quick)!;
+      remember(icon);
+      const n = Math.round(0.7 * FPS);
+      // popping in: small, large, settled
+      const steps = [0.7, 1.1, 1.0];
+      sideIcons.push({
+        id: `icon-${slot.toFixed(1)}`, line: quick.line, from: quick.from, to: quick.from + n / FPS, text: icon, words: [icon], style: quick.style,
+        box: Array.from({ length: n }, (_, j) => {
+          const k = steps[Math.min(j, steps.length - 1)];
+          return [0.5, 0.5, 0.8 * k, 0.8 * k] as Box;
+        }),
+      });
+      continue;
+    }
+    const icon = iconOf(pick)!;
+    remember(icon);
+    pick.text = `${pick.text}/${icon}`;
+    // the screen grows to hold the row
+    const grow = (b: Box): Box => [b[0], Math.min(0.62, Math.max(0.42, b[1])), Math.max(b[2], 0.72), Math.min(0.9, Math.max(b[3] * 1.5, 0.62))];
+    const b = pick.box ?? ([0.5, 0.5, 0.8, 0.5] as Box);
+    pick.box = Array.isArray(b[0]) ? (b as Box[]).map(grow) : grow(b as Box);
+  }
+
   // ---- the devices (on paper), never over a word still on screen
   const wordsEnd = (t0: number, t1: number) => Math.max(t0, ...screens.filter(s => s.from < t1 && s.to > t0).map(s => s.to));
   let holesSet = 0;
@@ -606,7 +678,7 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
     return [cx, cy, w, h];
   };
   const point = ([x, y]: [number, number]): [number, number] => [mx + Math.max(0, Math.min(1, x)) * (1 - 2 * mx), my + Math.max(0, Math.min(1, y)) * (1 - 2 * my)];
-  for (const sc of screens) {
+  for (const sc of [...screens, ...sideIcons]) {
     const b = sc.box ?? ([0.5, 0.5, 0.7, 0.4] as Box);
     sc.box = Array.isArray(b[0]) ? (b as Box[]).map(place) : place(b as Box);
     if (sc.pts) sc.pts = sc.pts.map(point);
@@ -658,7 +730,7 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
   }
 
   screens.sort((a, b) => a.from - b.from);
-  return { screens, inv };
+  return { screens, sideIcons, inv };
 };
 
 /** Each hero screen's start (strength 1), or the direction's impacts; each with the line sung then (or next). */

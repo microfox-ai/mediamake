@@ -11,7 +11,7 @@ import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections
 import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 import { RUMBLE_DEFAULTS, buildRumble, glyphOf, rumbleHits, rumbleOptions, stateAt } from '../src/typokinetics/rumble/build.ts';
-import type { Box } from '../src/typokinetics/rumble/styles.ts';
+import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRAITS: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
@@ -187,11 +187,39 @@ test('rumble: direction overrides one screen and adds a title', () => {
   assert.ok(r.screens[0].from < 5);
   assert.equal(r.screens.find(s => (s.words ?? []).includes('PUMP') && s.from >= 5)!.style, 'graffiti');
 });
-test('rumble glyphs: basic Latin for every font, and "?" stands in for a missing character', () => {
+test('rumble glyphs: 26 Latin fonts and the icon set; "?" stands in for a missing letter, a missing icon draws nothing', () => {
   const G = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/rumble/glyphs.json'), 'utf8'));
   assert.equal(Object.keys(G).length, 27);
-  for (const f of Object.values<any>(G)) for (const ch of 'AZaz09?') assert.ok(f.glyphs[ch], ch);
-  assert.equal(glyphOf(Object.values<any>(G)[0], 'త'), Object.values<any>(G)[0].glyphs['?']);
+  const latin = Object.entries<any>(G).filter(([k]) => k !== 'icons').map(([, f]) => f);
+  assert.equal(latin.length, 26);
+  for (const f of latin) for (const ch of 'AZaz09?') assert.ok(f.glyphs[ch], ch);
+  for (const ch of ICON_CHARS) assert.ok(G.icons.glyphs[ch], ch);
+  assert.equal(glyphOf(latin[0], 'త', G.icons), latin[0].glyphs['?']);
+  assert.equal(glyphOf(latin[0], ICON_CHARS[0], G.icons), G.icons.glyphs[ICON_CHARS[0]]);
+  assert.equal(glyphOf(latin[0], ICON_CHARS[0], { unitsPerEm: 1000, ascender: 800, descender: -200, glyphs: {} }), undefined);
+});
+test('rumble icons: a row under a long screen, beside the words for a quick one, never one of the last two again', () => {
+  const lines = [
+    line('a', 0, ['fire', 'burns']), // a quick fire: beside the words
+    line('b', 4, ['big', 'fire']), // fire again, too soon
+    line('c', 8, ['dark', 'night']),
+    line('d', 11, ['hot', 'fire']), // still one of the last two
+    line('e', 14, ['old', 'wall']),
+    line('f', 17, ['more', 'fire']), // the last two are wall and night: fire comes back
+  ];
+  const r = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  const rows = r.screens.filter(s => /[\u{1F300}-\u{1FAFF}]/u.test(s.text ?? '')).map(s => [s.line, [...(s.text ?? '')].pop()]);
+  assert.deepEqual(rows, [['c', '\u{1F319}'], ['e', '\u{1F9F1}'], ['f', '\u{1F525}']]);
+  assert.deepEqual(r.sideIcons.map(s => [s.line, s.text]), [['a', '\u{1F525}']]);
+  assert.equal(r.sideIcons[0].to - r.sideIcons[0].from, 0.7);
+});
+test('rumble: no direction, no chains: a repeated word keeps the inversion worked out for it', () => {
+  const lines = [line('a', 0, ['fear', 'fear', 'fear', 'fear'])];
+  const plain = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  const chained = buildRumble(lines, BARE as never, REGION, { ...RUMBLE_DEFAULTS, direction: { chains: ['fear'] } });
+  assert.ok(plain.inv.every(v => v === 0));
+  const states = chained.screens.filter(s => s.words?.[0] === 'FEAR').map(s => stateAt(chained, (s.from + s.to) / 2));
+  assert.deepEqual(states.slice(0, 2), [1, 0]);
 });
 const SONG = {
   ...BARE,
@@ -212,7 +240,7 @@ const insideRegion = (b: Box, region: typeof REGION) => {
 test('rumble: every box of every screen is inside the region, a small region too', () => {
   for (const region of [REGION, { x: 40, y: 900, width: 300, height: 120 }]) {
     const r = buildRumble(songLines(), SONG as never, region, { ...RUMBLE_DEFAULTS, direction: { title: { text: 'RISE UP', from: 0, to: 0.45 }, devices: [{ at: 7.6, to: 8.2, doodle: 'holes' }, { at: 8.3, to: 8.9, doodle: 'ring' }] } });
-    for (const s of r.screens) {
+    for (const s of [...r.screens, ...r.sideIcons]) {
       const boxes = s.box === undefined ? [] : Array.isArray(s.box[0]) ? (s.box as Box[]) : [s.box as Box];
       for (const b of boxes) assert.ok(insideRegion(b, region), `${s.id} ${b}`);
       for (const [px, py] of s.pts ?? []) assert.ok(px >= 0 && px <= 1 && py >= 0 && py <= 1, s.id);
