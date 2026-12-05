@@ -21,10 +21,10 @@
   },
   "tags": ["hand-drawn", "energy", "rap", "gym"],
   "suits": ["verse", "chorus", "chant"],
-  "needs": ["word times", "the video inverts its picture with the style (from rumbleState)"],
+  "needs": ["word times", "the picture inverted with the style's state: a storyboard does it by itself (set base.picture when the picture is light); a hand-built video uses scorePicture or rumbleState"],
   "scripts": ["latin"],
   "options": [
-    { "name": "ink", "type": "colour", "default": "#0b0b0b", "about": "The letters while the picture is as it is. On a dark picture, invert the picture from the style's state (rumbleState) or set a light ink" },
+    { "name": "ink", "type": "colour", "default": "#0b0b0b", "about": "The letters while the picture is as it is (the paper state, which wants a light picture). A storyboard inverts a dark picture in this state by itself; a hand-built video inverts it with scorePicture or rumbleState, or sets a light ink" },
     { "name": "paper", "type": "colour", "default": "#e4e0d6", "about": "Inside outlined, bubble and 3D letters while the picture is as it is" },
     { "name": "invertedInk", "type": "colour", "default": "#efe7dc", "about": "The letters while the video inverts the picture" },
     { "name": "invertedPaper", "type": "colour", "default": "#1d1612", "about": "Inside outlined, bubble and 3D letters while the video inverts the picture" },

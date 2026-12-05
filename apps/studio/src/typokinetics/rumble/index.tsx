@@ -9,7 +9,7 @@ import { useSongTime } from '../../kit/hooks';
 import type { GlyphFont } from '../../mediamake/glyphs';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
-import { ARROWS, EDGE, FPS, RUMBLE_DEFAULTS, buildRumble, glyphOf, hash, pathBounds, rng, rumbleHits, rumbleOptions, stateAt, type RumbleOptions } from './build';
+import { ARROWS, EDGE, FPS, RUMBLE_DEFAULTS, buildRumble, glyphOf, hash, pathBounds, rng, rumbleHits, rumbleOptions, rumblePicture, stateAt, type RumbleOptions } from './build';
 import { HAND, STYLES, type Box, type Paint, type PerFrame, type Screen, type Style } from './styles';
 
 type Outlines = Record<string, GlyphFont>;
@@ -507,4 +507,4 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
   );
 };
 
-export default { Scene, defaults: RUMBLE_DEFAULTS, hits: rumbleHits } satisfies Typokinetic<RumbleOptions>;
+export default { Scene, defaults: RUMBLE_DEFAULTS, hits: rumbleHits, picture: rumblePicture } satisfies Typokinetic<RumbleOptions>;

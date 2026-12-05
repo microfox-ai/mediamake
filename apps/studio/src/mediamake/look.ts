@@ -78,6 +78,11 @@ export type LookBase = {
   subject?: SubjectProps;
   /** Where a type score draws its lyrics. Default: the frame, inset on every side. */
   typeRegion?: Region;
+  /**
+   * What the picture is as it comes, for a type style that wants a light or a dark picture under its words (rumble):
+   * the video inverts the picture whenever the style wants the other one. Default 'dark'.
+   */
+  picture?: 'dark' | 'light';
 };
 
 export type Look = LookBase & {

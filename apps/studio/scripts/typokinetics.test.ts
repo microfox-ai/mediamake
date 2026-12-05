@@ -11,7 +11,9 @@ import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, partOf, sectionOf, splitByScore, withHeroEffect } from '../src/typokinetics/sections.ts';
 import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
-import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
+import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumblePicture, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
+import { hitsOf, pictureOf, scoreWantsPicture, type StyleTable } from '../src/typokinetics/score.ts';
+import { storyboardLook } from '../src/mediamake/look.ts';
 import { checkShelf, readShelf, sampleFrames } from './typo-lib.ts';
 import { KINETIC_DEFAULTS, kineticOptions } from '../src/typokinetics/kinetic/options.ts';
 import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
@@ -412,4 +414,62 @@ test("kineticOptions: a score's partial size, tracking, colours and fonts keep t
   const h = kineticOptions({ heroEffect: 'comet-streak', heroEffectPart: part });
   assert.equal(h.heroEffect, 'comet-streak');
   assert.equal(h.heroEffectPart, part);
+});
+
+// the score's hits and picture, with the shelf's pure parts of each style (index.ts passes the shelf's own)
+const STYLES: StyleTable = {
+  kinetic: { defaults: {} },
+  'comet-streak': { defaults: COMET_DEFAULTS, hits: cometHits as never },
+  rumble: { defaults: RUMBLE_DEFAULTS, hits: rumbleHits, picture: rumblePicture },
+};
+const MIXED = { default: 'rumble', chorus: 'comet-streak' };
+const mixedSong = () => ({ ...SONG, lyrics: songLines() });
+
+test('scoreHits (hitsOf): every part\'s hits from its own lines, merged in time order', () => {
+  const m = mixedSong();
+  const [v, c, x] = m.lyrics;
+  const want = [...rumbleHits([v], RUMBLE_DEFAULTS, m as never), ...cometHits([c, x], COMET_DEFAULTS)].sort((a, b) => a.t - b.t);
+  assert.ok(want.length >= 2);
+  assert.deepEqual(hitsOf(m as never, MIXED, STYLES), want);
+  assert.deepEqual(hitsOf(m as never, { default: 'kinetic' }, STYLES), []);
+});
+
+test("scorePicture (pictureOf): rumble's stretch follows its state (paper light, ink dark); comet-streak's and the gaps are null", () => {
+  const m = mixedSong();
+  const [v, c, x] = m.lyrics;
+  const picture = pictureOf(m.lyrics, MIXED, m as never, STYLES);
+  const state = rumbleState([v], {}, m as never);
+  const seen = new Set<string>();
+  for (let t = v.start; t < v.end; t += 1 / 30) {
+    const want = state(t) === 0 ? 'light' : 'dark';
+    assert.equal(picture(t), want, String(t));
+    seen.add(want);
+  }
+  assert.deepEqual([...seen].sort(), ['dark', 'light']);
+  for (const t of [0, v.end + 0.01, c.start + 0.1, x.start + 0.1, 20]) assert.equal(picture(t), null, String(t));
+  // a score with no style that has a picture wants none anywhere
+  assert.equal(pictureOf(m.lyrics, { default: 'comet-streak' }, m as never, STYLES)(v.start + 0.1), null);
+  assert.equal(scoreWantsPicture(MIXED, STYLES), true);
+  assert.equal(scoreWantsPicture({ default: 'kinetic', chorus: ['comet-streak', {}] }, STYLES), false);
+});
+
+test('storyboardLook: a picked type replaces the captions and keeps base.typeRegion and base.picture; no type step leaves no type key', () => {
+  const region = { x: 100, y: 50, width: 800, height: 600 };
+  const sb = {
+    base: { typeRegion: region, picture: 'light' as const },
+    fonts: { F1: 'bebas-roboto' },
+    type: { T1: { default: 'kinetic' }, T2: null },
+    pick: { fonts: 'F1', type: 'T1' },
+  };
+  const look = storyboardLook(sb);
+  assert.deepEqual(look.type, { default: 'kinetic' });
+  assert.equal(look.captions, null);
+  assert.deepEqual(look.typeRegion, region);
+  assert.equal(look.picture, 'light');
+  // the T2 candidate (null) draws no type, and the captions come back
+  const none = storyboardLook(sb, { step: 'type', id: 'T2' });
+  assert.equal(none.type, null);
+  assert.notEqual(none.captions, null);
+  // a storyboard with no type step has no type key at all
+  assert.equal('type' in storyboardLook({ fonts: { F1: 'bebas-roboto' }, pick: { fonts: 'F1' } }), false);
 });

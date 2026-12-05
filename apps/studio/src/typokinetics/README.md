@@ -38,7 +38,7 @@ The card describes this with search words from `traits.json`. The words are grou
 
 ```
 src/typokinetics/<id>/
-  index.tsx     the style: a default export { Scene, defaults, hits?, parts? }
+  index.tsx     the style: a default export { Scene, defaults, hits?, picture?, parts? }
   card.json     the card
   sample.json   a few timed lines, for a preview with no song picked ({ "lines": [...] })
   LICENSES.md   every font the style uses (required when it has font outlines or font files)
@@ -54,9 +54,13 @@ export type Typokinetic<O = Record<string, unknown>> = {
   Scene: React.ComponentType<TypokineticProps<O>>;
   defaults: O;
   hits?: (lines: LyricLine[], options: O, manifest: Manifest) => Hit[];
+  picture?: (lines: LyricLine[], options: Partial<O>, manifest: Manifest) => (t: number) => PictureWant;
   parts?: { heroEffect?: React.ComponentType<HeroEffectProps>; layout?: LayoutPart };
 };
+export type PictureWant = 'light' | 'dark' | null;
 ```
+
+`hits` and `picture` are explained under "Hits and states", `parts` under "Parts".
 
 ## What a scene gets
 
@@ -175,7 +179,11 @@ The storyboard (`src/mediamake/look.ts`) has a `type` step, with candidates name
 ```ts
 // projects/<slug>/video/storyboard.ts
 export default {
-  base: { cover: { image: 'cover.jpg' } },
+  base: {
+    cover: { image: 'cover.jpg' },
+    typeRegion: { x: 960, y: 80, width: 880, height: 920 },
+    picture: 'dark',
+  },
   waves: { W1: 'side-bars-white' },
   type: {
     T1: { default: 'kinetic', chorus: 'comet-streak' },
@@ -185,8 +193,17 @@ export default {
 } satisfies Storyboard;
 ```
 
-A picked type score replaces the preset captions. A candidate of `null` draws no type. The look has an optional
-`typeRegion` (a `Region`) that sets where the type goes.
+A picked type score replaces the preset captions. A candidate of `null` draws no type.
+
+Two things about the type sit on the storyboard's `base`:
+
+- `typeRegion` (a `Region`) sets where the type goes. With none, the frame is used with 8% left empty on every side.
+- `picture` says what the picture is as it comes: `'dark'` (the default) or `'light'`. When a picked style wants the
+  other kind of picture under its words (rumble does, see below), the video adds one layer directly under the lyrics
+  that inverts everything beneath it whenever the style asks. A score with no such style gets no layer.
+
+So T2 above, rumble on a dark cover, needs nothing more: in rumble's paper state the picture is inverted to light,
+under its dark letters, and in its ink state it is shown as it is, under its light letters.
 
 ### In a hand-built project
 
@@ -203,6 +220,12 @@ the camera, flips the picture. The style tells the video when, and the video doe
 
 - **`hits(lines, options, manifest)`** gives the moments the style lands: `{ t, strength, lineId }`, `t` in song
   seconds, `strength` from 0 to 1. `scoreHits(manifest, score)` (from `index.ts`) merges every part's hits in time order.
+- **`picture(lines, options, manifest)`** says what picture the style wants under its words: it returns
+  `(t) => 'light' | 'dark' | null`, null for the picture as it is. `scorePicture(lines, score, manifest)` (from `index.ts`)
+  answers for a whole score: each part's style over its own stretches of the song (a run of its lines in a row), and
+  null outside them or for a style with no `picture`. A storyboard uses it by itself (see "In a storyboard"). A
+  hand-built video adds the `TypePicture` scene (`TypePicture.tsx`) under the lyrics, with the score and the picture's
+  kind, or reads `scorePicture` itself.
 - **A state function.** A style whose states change the picture publishes them. Rumble does:
 
   ```ts
@@ -212,7 +235,7 @@ the camera, flips the picture. The style tells the video when, and the video doe
   It returns `(t) => state`: `0` paper, `1` ink, `2` a third state used by a strobe. The video changes its
   picture to match. **A paper state is a light picture, and an ink state is a dark one.** On a picture that is
   already dark, the video inverts it in the paper state. Rumble's `ink`, `paper`, `invertedInk` and `invertedPaper`
-  colours follow the state.
+  colours follow the state. Its `picture` is this state: paper (0) wants a light picture, ink (1 and 2) a dark one.
 
 ## Direction
 
@@ -331,7 +354,8 @@ offers `heroEffect`.
 
 From Pump It Up. Whole words flashed a screen at a time, each in its own hand-drawn lettering, worked out from the lines so the same song always gets the same look. Options: `ink`, `paper`, `invertedInk`, `invertedPaper`, `allCaps`, `draws`
 (`words` or `side icons`), and `direction`. Its `hits` are the hero screens' starts, or the direction's `impacts`.
-It publishes `rumbleState`. It needs the video to invert the picture with that state.
+It publishes `rumbleState` and `picture` from it. It needs the picture inverted with that state: a storyboard does it by
+itself, a hand-built video with `TypePicture` (or `scorePicture`, or `rumbleState`).
 
 `rumble/glyphs.json` is about 1.9 MB. The style loads it the first time it draws (the render waits for it), so a video
 that never draws rumble never loads it. Fonts are listed in `rumble/LICENSES.md`.

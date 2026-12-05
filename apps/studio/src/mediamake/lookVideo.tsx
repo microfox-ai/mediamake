@@ -13,6 +13,8 @@ import { Subject } from './Subject';
 import { VISUALIZER_KINDS } from './Visualizers';
 import { WaveformLayer, type WaveformLayerProps } from './WaveformLayer';
 import { TypeScore } from '../typokinetics/TypeScore';
+import { TypePicture } from '../typokinetics/TypePicture';
+import { scoreHasPicture } from '../typokinetics/index';
 
 /** The look's layers, bottom to top. Without a `cover`, the picture is the project's first image. */
 export const lookLayers = (look: Look, extra: Layer[] = []): Layer[] => {
@@ -70,6 +72,10 @@ export const lookLayers = (look: Look, extra: Layer[] = []): Layer[] => {
             name: 'lyrics',
           }),
         ]
+      : []),
+    // the picture turned to what the type's styles want, directly under the lyrics; none when no style says
+    ...(look.type && scoreHasPicture(look.type)
+      ? [layer({ scene: TypePicture, at: 'all', props: { score: look.type, picture: look.picture }, name: 'picture turns with the lyrics' })]
       : []),
     ...(look.type
       ? [

@@ -38,10 +38,14 @@ export type PlacedUnit = {
   end: number;
 };
 export type LayoutPart = (lines: LyricLine[], region: Region, measure: (text: string, size: number) => number) => PlacedUnit[];
+/** The picture a style wants under its words at a moment: light, dark, or null for the picture as it is. */
+export type PictureWant = 'light' | 'dark' | null;
 export type Typokinetic<O = Record<string, unknown>> = {
   Scene: React.ComponentType<TypokineticProps<O>>;
   defaults: O;
   hits?: (lines: LyricLine[], options: O, manifest: Manifest) => Hit[];
+  /** What picture the style wants under its words at song time t; the video lightens or darkens its picture to match. */
+  picture?: (lines: LyricLine[], options: Partial<O>, manifest: Manifest) => (t: number) => PictureWant;
   parts?: { heroEffect?: React.ComponentType<HeroEffectProps>; layout?: LayoutPart };
 };
 /** A style's id, or its id with options that override its defaults. */

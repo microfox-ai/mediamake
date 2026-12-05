@@ -20,7 +20,7 @@ import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import type { GlyphFont } from '../../mediamake/glyphs.ts';
 import { sectionOf } from '../sections.ts';
 import { hash, rng as sharedRng } from '../random.ts';
-import type { Hit, Region } from '../types.ts';
+import type { Hit, PictureWant, Region } from '../types.ts';
 import { ARROWS, ICONS, ICON_CHARS, type Box, type Doodle, type Screen, type StyleName } from './styles.ts';
 
 export { ARROWS };
@@ -756,6 +756,12 @@ export const buildRumble = (lines: LyricLine[], m: ManifestLike, region: Region,
 export const rumbleState = (lines: LyricLine[], options: RumbleOptions | Record<string, unknown>, manifest: Manifest) => {
   const r = buildRumble(lines, manifest, { x: 0, y: 0, width: 1, height: 1 }, rumbleOptions(options));
   return (t: number) => stateAt(r, t);
+};
+
+/** The picture rumble wants: light in its paper state (0), dark in its ink states (1, 2). */
+export const rumblePicture = (lines: LyricLine[], options: Partial<RumbleOptions> | Record<string, unknown>, manifest: Manifest) => {
+  const state = rumbleState(lines, options, manifest);
+  return (t: number): PictureWant => (state(t) === 0 ? 'light' : 'dark');
 };
 
 /** Each hero screen's start (strength 1), or the direction's impacts; each with the line sung then (or next). */
