@@ -60,6 +60,7 @@
     "wait-revision": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/wait-revision.ts",
     "loop-stats": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/loop-stats.ts",
     "glyphs": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/glyphs.ts",
+    "typo": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/typo.ts",
     "clip-loop": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/clip-loop.ts",
     "editor-check": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/editor-check.ts",
     "look-grid": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/look-grid.ts",
