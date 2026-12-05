@@ -3,6 +3,7 @@
 /** The ids of the styles on the shelf. */
 export const TYPOKINETIC_IDS = [
   'comet-streak',
+  'glitch-cut',
   'kinetic',
   'rumble',
 ] as const;

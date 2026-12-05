@@ -7,6 +7,7 @@ import type { Typokinetic } from './types.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic<any> }>> = {
   'comet-streak': () => import('./comet-streak/index.tsx'),
+  'glitch-cut': () => import('./glitch-cut/index.tsx'),
   'kinetic': () => import('./kinetic/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
 };
