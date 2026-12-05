@@ -1,0 +1,17 @@
+{
+  "unit": ["letter", "word", "phrase", "sentence", "block", "mixed"],
+  "build": ["replace", "accumulate", "world"],
+  "lead": ["layout", "enter", "sustain", "exit", "handover", "camera", "letterforms", "material", "picture-interplay", "graphics", "colour", "variety"],
+  "layout": ["centred", "one word centred", "one word filling the frame", "stacked rows", "jigsaw block", "vertical words", "scattered", "along a path", "bottom caption", "grid", "diagonal", "changes per line", "over footage", "tall frame"],
+  "enter": ["pop", "scale pop", "fade", "slide", "cut", "zoom in", "drawn on", "write-on", "rotate", "glitch", "flicker", "wipe", "blur in", "typed", "slam", "letters fly in"],
+  "sustain": ["hold", "glow", "drift", "breathe", "flicker", "wobble", "skew", "boil", "scroll", "tilt", "pulse", "camera move", "grain", "cursor blink"],
+  "exit": ["cut", "fade", "blur", "wipe", "scroll out", "zoom past", "whip away", "glitch out", "fall", "stretch away", "dissolve", "swap", "cut to black", "loop"],
+  "handover": ["hard cut", "cross-fade", "push", "wipe", "fade through black", "flash", "camera moves", "next word forms", "clear and rebuild", "loop", "whip", "swap", "cut on the beat", "scroll on"],
+  "letterforms": ["bold sans", "serif", "condensed", "script", "handwriting", "outline", "variable font", "monospace", "pixel", "display", "stretched", "uppercase", "lowercase", "mixed faces"],
+  "material": ["flat", "neon", "chrome", "glow", "grain", "paper", "ink", "outline", "gradient", "glitch", "3d", "cutout", "video fill", "particles"],
+  "graphics": ["rule", "box", "underline", "arrow", "shape", "stamp", "stripe", "frame", "circle", "particles", "doodle", "bar", "none"],
+  "frame": ["plain", "black", "white", "colour", "footage", "gradient", "grid", "texture", "square", "tall", "wide", "full frame"],
+  "emphasis": ["size", "colour", "outline versus solid", "weight", "hero word", "glow", "underline", "box", "motion", "turned sideways", "case", "none"],
+  "picture": ["none", "behind", "inside letters", "around type", "cutout subject", "split screen", "full frame", "overlay", "mask", "tinted"],
+  "drivenBy": ["words", "beats", "loop"]
+}
