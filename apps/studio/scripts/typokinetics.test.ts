@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseCard, type Traits } from '../src/typokinetics/card.ts';
+import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,4 +63,17 @@ test('options given in another key order share one part', () => {
 test('an unknown style id is named with the ids there are; a score needs a default', () => {
   assert.throws(() => splitByScore([L('a', 1)], [], { default: 'nope' }, ['kinetic']), /No typokinetic "nope".*kinetic/);
   assert.throws(() => splitByScore([L('a', 1)], [], {} as never, ['kinetic']), /default/);
+});
+
+test('every style folder has a valid card with its own id, a sample, and is on the list', () => {
+  const dir = path.join(STUDIO, 'src', 'typokinetics');
+  const folders = fs.readdirSync(dir).filter(f => fs.existsSync(path.join(dir, f, 'card.json')));
+  assert.deepEqual(folders.sort(), [...TYPOKINETIC_IDS].sort());
+  for (const f of folders) {
+    const card = parseCard(JSON.parse(fs.readFileSync(path.join(dir, f, 'card.json'), 'utf8')), TRAITS);
+    assert.equal(card.id, f);
+    const sample = JSON.parse(fs.readFileSync(path.join(dir, f, 'sample.json'), 'utf8'));
+    assert.ok(sample.lines.length >= 4 && sample.lines.every((l: any) => l.words.length && l.end > l.start), f);
+    assert.ok(fs.existsSync(path.join(dir, f, 'index.tsx')), f);
+  }
 });

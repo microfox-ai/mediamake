@@ -1,0 +1,9 @@
+{
+  "id": "kinetic",
+  "name": "Kinetic",
+  "about": "A few words a screen: small spaced capitals rise in letter by letter as each word is sung, and the line's marked word stands big in a gold metal that moves by what it means. Screens take turns on the left and right of the space.",
+  "from": "the engine's KineticLyrics (Cadence, Fullmetal)",
+  "traits": { "unit": "word", "build": "replace", "lead": "enter", "drivenBy": "words" },
+  "suits": ["verse", "chorus", "bridge"],
+  "needs": ["word times", "hero marks"]
+}
