@@ -333,4 +333,5 @@ From Pump It Up. Whole words flashed a screen at a time, each in its own hand-dr
 (`words` or `side icons`), and `direction`. Its `hits` are the hero screens' starts, or the direction's `impacts`.
 It publishes `rumbleState`. It needs the video to invert the picture with that state.
 
-`rumble/glyphs.json` is about 1.9 MB and loads with the style. Fonts are listed in `rumble/LICENSES.md`.
+`rumble/glyphs.json` is about 1.9 MB. The style loads it the first time it draws (the render waits for it), so a video
+that never draws rumble never loads it. Fonts are listed in `rumble/LICENSES.md`.

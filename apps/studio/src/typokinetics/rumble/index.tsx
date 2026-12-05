@@ -1,19 +1,47 @@
 // rumble: each screen is one word (or a few words, a letter, or a drawn device) that owns the region for a few
 // frames, in its own lettering hand, straight on the picture: dark ink while the picture is as it is, light ink while
-// the video inverts it (stateAt). Everything is drawn from font outlines (glyphs.json),
+// the video inverts it (stateAt). Everything is drawn from font outlines (glyphs.json, loaded on first use),
 // so a word can be fitted to an exact box, redrawn every frame with a new wobble ("boil"), outlined, inflated to a
 // bubble, extruded, hatched, or buried under scribble. The screens and the ink stretches are worked out in build.ts.
-import React, { useMemo } from 'react';
-import { useVideoConfig } from 'remotion';
+import React, { useEffect, useMemo, useState } from 'react';
+import { cancelRender, continueRender, delayRender, useVideoConfig } from 'remotion';
 import { useSongTime } from '../../kit/hooks';
 import type { GlyphFont } from '../../mediamake/glyphs';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { ARROWS, EDGE, FPS, RUMBLE_DEFAULTS, buildRumble, glyphOf, hash, pathBounds, rng, rumbleHits, rumbleOptions, stateAt, type RumbleOptions } from './build';
-import GLYPH_DATA from './glyphs.json';
 import { HAND, STYLES, type Box, type Paint, type PerFrame, type Screen, type Style } from './styles';
 
-const FONTS = GLYPH_DATA as unknown as Record<string, GlyphFont>;
+type Outlines = Record<string, GlyphFont>;
+// the outlines (about 1.9 MB) load on first use, once per page: a bundle keeps them in a chunk of their own, and the
+// hosted editor, which reads them with the rest of the files, parses them only when rumble draws
+let FONTS: Outlines | null = null;
+let loading: Promise<Outlines> | null = null;
+const loadOutlines = (): Promise<Outlines> =>
+  (loading ??= import('./glyphs.json').then(m => {
+    FONTS = ((m as { default?: unknown }).default ?? m) as Outlines;
+    return FONTS;
+  }));
+/** The outlines, once loaded; the render waits for them (delayRender), and the scene draws nothing until then. */
+const useOutlines = (): Outlines | null => {
+  const [fonts, setFonts] = useState(FONTS);
+  useEffect(() => {
+    if (fonts) return;
+    const handle = delayRender('rumble: font outlines');
+    let live = true;
+    loadOutlines().then(
+      f => {
+        if (live) setFonts(f);
+        continueRender(handle);
+      },
+      e => cancelRender(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [fonts]);
+  return fonts;
+};
 /** The letters in the strobe's third state. */
 const FLASH_INK = '#ffffff';
 
@@ -59,8 +87,9 @@ const layout = (text: string, st: Style, sc: Screen, seed: number, boilSeed: num
   const tumble = sc.tumble ? 2.2 : 1;
   const boil = st.boil ?? 0.3;
   const j = (amp: number) => (R() * 2 - 1) * amp * tumble + (RB() * 2 - 1) * amp * boil * tumble;
-  const font = FONTS[st.font];
-  const icons = FONTS.icons;
+  // only called once the scene has its outlines
+  const font = FONTS![st.font];
+  const icons = FONTS!.icons;
   const em = (f?: GlyphFont) => (f ? 1000 / f.unitsPerEm : 1);
   const lines = text.split('/').map(line => {
     const gs: Placed[] = [];
@@ -182,6 +211,7 @@ const crackCache = new Map<string, Seg[]>();
 
 const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colours, options, manifest }) => {
   const { width: W, height: H } = useVideoConfig();
+  const outlines = useOutlines();
   const optionsKey = JSON.stringify(options);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const o = useMemo(() => rumbleOptions(options), [optionsKey]);
@@ -193,7 +223,7 @@ const Scene: React.FC<TypokineticProps<RumbleOptions>> = ({ lines, region, colou
   const side = o.draws === 'side icons';
   const sc = (side ? r.sideIcons : r.screens).find(s => frame >= at(s.from) && frame < at(s.to));
   const state = stateAt(r, t);
-  if (!sc) return null;
+  if (!sc || !outlines) return null;
 
   const AX = region.x, AY = region.y, AW = region.width, AH = region.height;
   const edge = EDGE * Math.min(AW, AH);
