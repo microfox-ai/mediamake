@@ -33,7 +33,7 @@ import {
   staticFile,
   useCurrentFrame,
 } from 'remotion';
-import { getAvailableFonts } from '@remotion/google-fonts';
+import { loadGoogleFont } from './fonts';
 import type { At, Layer } from './contract';
 
 export const EDITS_SCHEMA = 'lyrics_videos.edits/v1';
@@ -206,33 +206,8 @@ export const applyElementEdits = (
   });
 };
 
-const fontLoads = new Map<string, Promise<void>>();
-
-/** Loads a Google Fonts family by name; anything else is assumed to be installed already. */
-const loadEditFont = (family: string): Promise<void> => {
-  let p = fontLoads.get(family);
-  if (!p) {
-    const entry = getAvailableFonts().find(
-      f => f.fontFamily === family || f.importName === family,
-    );
-    p = entry
-      ? entry
-          .load()
-          .then(mod => {
-            const { subsets } = mod.getInfo();
-            return mod
-              .loadFont(undefined, {
-                subsets: subsets.includes('latin') ? ['latin'] : subsets.slice(0, 1),
-                ignoreTooManyRequestsWarning: true,
-              })
-              .waitUntilDone();
-          })
-          .then(() => undefined, () => undefined)
-      : Promise.resolve();
-    fontLoads.set(family, p);
-  }
-  return p;
-};
+/** Loads a Google Fonts family by name (every style and weight); anything else is assumed to be installed already. */
+const loadEditFont = (family: string): Promise<void> => loadGoogleFont(family).ready;
 
 const useEditFonts = (elements?: Record<string, ElementEdit>) => {
   const families = useMemo(
