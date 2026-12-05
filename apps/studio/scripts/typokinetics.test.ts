@@ -13,6 +13,7 @@ import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
 import { checkShelf, readShelf, sampleFrames } from './typo-lib.ts';
+import { KINETIC_DEFAULTS, kineticOptions } from '../src/typokinetics/kinetic/options.ts';
 import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -393,4 +394,22 @@ test('checkShelf: a card that lists a part its index.tsx never mentions', () => 
 
 test('sampleFrames: 9 seconds from 42 s at 30 fps', () => {
   assert.deepEqual(sampleFrames(42, 9, 30), { from: 1260, to: 1529 });
+});
+
+test("kineticOptions: a score's partial size, tracking, colours and fonts keep the other defaults; top-level fields replace", () => {
+  const o = kineticOptions({ size: { hero: 90 } } as never);
+  assert.deepEqual(o.size, { caps: KINETIC_DEFAULTS.size!.caps, hero: 90 });
+  assert.deepEqual(kineticOptions({ tracking: { caps: 0.1 } } as never).tracking, { caps: 0.1, hero: KINETIC_DEFAULTS.tracking!.hero });
+  const c = kineticOptions({ colors: { caps: '#000000' } } as never).colors!;
+  assert.equal(c.caps, '#000000');
+  assert.deepEqual(c.metal, KINETIC_DEFAULTS.colors!.metal);
+  const f = kineticOptions({ fonts: { hero: { family: 'X', file: 'x.ttf' } } } as never).fonts!;
+  assert.deepEqual(f.caps, KINETIC_DEFAULTS.fonts!.caps);
+  assert.equal(f.hero.family, 'X');
+  assert.equal(kineticOptions({ wordSpace: 1 }).wordSpace, 1);
+  assert.deepEqual(kineticOptions(undefined), KINETIC_DEFAULTS);
+  const part = () => null;
+  const h = kineticOptions({ heroEffect: 'comet-streak', heroEffectPart: part });
+  assert.equal(h.heroEffect, 'comet-streak');
+  assert.equal(h.heroEffectPart, part);
 });
