@@ -6,6 +6,7 @@ export const TYPOKINETIC_IDS = [
   'glitch-cut',
   'kinetic',
   'rumble',
+  'subtitle-line',
   'write-on',
 ] as const;
 export type TypokineticId = (typeof TYPOKINETIC_IDS)[number];
