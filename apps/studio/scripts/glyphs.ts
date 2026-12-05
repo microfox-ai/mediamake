@@ -144,5 +144,13 @@ const main = () => {
   for (const l of lacking) console.log(`  ⚠ ${l} (drawn as its '?', or a gap)`);
 };
 
-// run as a command only (`mm glyphs`); imported, it only lends outlineFont
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// run as a command only (`mm glyphs`); imported, it only lends outlineFont. Both paths are compared with their links
+// resolved: Node gives this module its real path but leaves argv[1] as typed (a checkout reached through a link).
+const real = (p: string): string | null => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+if (process.argv[1] && real(path.resolve(process.argv[1])) === real(fileURLToPath(import.meta.url))) main();
