@@ -31,7 +31,11 @@ export const styleIds = (score: TypeScore, lines: LyricLine[] = [], shelf: reado
   return [...ids].sort();
 };
 
-/** Every part's hits from the given lines, merged in time order; a style with no `hits` gives none. */
+/**
+ * Every part's hits from the given lines, merged in time order; a style with no `hits` gives none. `styles` must be
+ * the ones loaded for `styleIds(score, lines)`: a line's own `metadata.type` goes to its style only when that style
+ * is among them.
+ */
 export const scoreHits = (lines: LyricLine[], score: TypeScore, manifest: Manifest, styles: StyleTable): Hit[] =>
   splitByScore(lines, manifest.sections, score, Object.keys(styles))
     .flatMap(part => {
@@ -43,7 +47,8 @@ export const scoreHits = (lines: LyricLine[], score: TypeScore, manifest: Manife
 /**
  * The picture the score wants at song time t. Each part's style answers over its own stretches of the song: a run
  * of its lines in a row, from the first one's start to the last one's end. Outside every stretch, or in a stretch
- * whose style has no `picture`, null (the picture as it is).
+ * whose style has no `picture`, null (the picture as it is). `styles` must be the ones loaded for
+ * `styleIds(score, lines)`: a line's own `metadata.type` goes to its style only when that style is among them.
  */
 export const scorePicture = (lines: LyricLine[], score: TypeScore, manifest: Manifest, styles: StyleTable): ((t: number) => PictureWant) => {
   const parts = splitByScore(lines, manifest.sections, score, Object.keys(styles));
