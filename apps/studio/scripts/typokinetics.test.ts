@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseCard, type Traits } from '../src/typokinetics/card.ts';
+import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRAITS: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
@@ -28,4 +29,37 @@ test('parseCard: an unknown key, a bad id and an http sample link are refused', 
 test('traits.json has the fifteen groups and the fixed lists', () => {
   assert.deepEqual(Object.keys(TRAITS).sort(), ['build', 'drivenBy', 'emphasis', 'enter', 'exit', 'frame', 'graphics', 'handover', 'layout', 'lead', 'letterforms', 'material', 'picture', 'sustain', 'unit']);
   assert.deepEqual(TRAITS.build, ['replace', 'accumulate', 'world']);
+});
+
+const L = (id: string, start: number, section?: string, type?: string) =>
+  ({ id, text: id, start, end: start + 1, words: [], metadata: { ...(section && { section }), ...(type && { type }) } });
+const SECTIONS = [{ label: 'verse-1', from: 0, to: 10 }, { label: 'chorus-1', from: 10, to: 20 }];
+test('baseLabel drops a trailing number and the case', () => {
+  assert.equal(baseLabel('chorus-2'), 'chorus'); assert.equal(baseLabel('Verse'), 'verse'); assert.equal(baseLabel('post'), 'post');
+});
+test('sectionOf: the line first, then the manifest, then null', () => {
+  assert.equal(sectionOf(L('a', 12, 'chant'), SECTIONS), 'chant');
+  assert.equal(sectionOf(L('a', 12), SECTIONS), 'chorus');
+  assert.equal(sectionOf(L('a', 99), SECTIONS), null);
+});
+test('splitByScore gives each style its lines, in song order', () => {
+  const parts = splitByScore([L('a', 1), L('b', 11), L('c', 3)], SECTIONS, { default: 'kinetic', chorus: 'rumble' }, ['kinetic', 'rumble']);
+  assert.deepEqual(parts.map(p => [p.id, p.lines.map(l => l.id)]), [['kinetic', ['a', 'c']], ['rumble', ['b']]]);
+});
+test('a line with no section in a song with no sections goes to default; none is dropped', () => {
+  const parts = splitByScore([L('a', 1), L('b', 2)], [], { default: 'kinetic', chorus: 'rumble' }, ['kinetic', 'rumble']);
+  assert.deepEqual(parts.map(p => [p.id, p.lines.length]), [['kinetic', 2]]);
+});
+test("a line's metadata.type wins, and options split a style into two parts", () => {
+  const parts = splitByScore([L('a', 1, 'verse', 'rumble'), L('b', 2, 'verse'), L('c', 12)], SECTIONS,
+    { default: 'kinetic', chorus: ['kinetic', { size: 90 }] }, ['kinetic', 'rumble']);
+  assert.deepEqual(parts.map(p => p.key), ['rumble', 'kinetic', 'kinetic:{"size":90}']);
+});
+test('options given in another key order share one part', () => {
+  const parts = splitByScore([L('a', 1, 'x'), L('b', 2, 'y')], [], { default: 'kinetic', x: ['kinetic', { a: 1, b: 2 }], y: ['kinetic', { b: 2, a: 1 }] }, ['kinetic']);
+  assert.deepEqual(parts.map(p => [p.key, p.lines.length]), [['kinetic:{"a":1,"b":2}', 2]]);
+});
+test('an unknown style id is named with the ids there are; a score needs a default', () => {
+  assert.throws(() => splitByScore([L('a', 1)], [], { default: 'nope' }, ['kinetic']), /No typokinetic "nope".*kinetic/);
+  assert.throws(() => splitByScore([L('a', 1)], [], {} as never, ['kinetic']), /default/);
 });
