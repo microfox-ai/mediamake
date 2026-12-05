@@ -74,12 +74,18 @@ export const repointDemo = (files: DemoFiles, o: DemoTarget): DemoFiles => {
   return { index, manifest: slugInJson(files.manifest), ...(files.mediamake !== undefined && { mediamake: slugInJson(files.mediamake) }) };
 };
 
+/** A base is named by a plain project slug: letters, digits, dashes and underscores, never a path. */
+export const plainSlug = (slug: string): boolean => /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(slug);
+
 /**
  * Makes projects/typo-<id> as a clone of projects/<base> (APFS clone on a Mac: no space taken until a file changes)
  * and points it at the style. Only the project's folder is cloned, never its renders. A folder already there is left
- * alone (made: false). The edit is worked out before anything is copied, so a base that can't be pointed makes nothing.
+ * alone (made: false). The edit is worked out before anything is copied, so a base that can't be pointed makes
+ * nothing. The clone is made in a new hidden folder beside it and renamed into place only when it is whole; if any
+ * step fails, that folder (made in this run) is removed, and nothing else is.
  */
 export const makeDemo = (o: { projects: string; base: string; id: string; picture: Picture }): { dir: string; made: boolean } => {
+  if (!plainSlug(o.base)) throw new Error(`--base takes a project's slug (letters, digits, dashes), not "${o.base}".`);
   const slug = `typo-${o.id}`;
   const dir = path.join(o.projects, slug);
   if (fs.existsSync(dir)) return { dir, made: false };
@@ -89,10 +95,19 @@ export const makeDemo = (o: { projects: string; base: string; id: string; pictur
   const manifest = read('manifest.json');
   if (index === undefined || manifest === undefined) throw new Error(`No base project with video/index.tsx and manifest.json at ${from}.`);
   const files = repointDemo({ index, manifest, mediamake: read('mediamake.json') }, { base: o.base, slug, id: o.id, picture: o.picture });
-  const cp = spawnSync('cp', process.platform === 'darwin' ? ['-c', '-R', from, dir] : ['-R', '--reflink=auto', from, dir], { encoding: 'utf8' });
-  if (cp.status !== 0) throw new Error(`Could not clone ${from}: ${(cp.stderr ?? '').trim()}`);
-  fs.writeFileSync(path.join(dir, 'video/index.tsx'), files.index);
-  fs.writeFileSync(path.join(dir, 'manifest.json'), files.manifest);
-  if (files.mediamake !== undefined) fs.writeFileSync(path.join(dir, 'mediamake.json'), files.mediamake);
+  let n = 1;
+  while (fs.existsSync(path.join(o.projects, `.${slug}.making-${n}`))) n++;
+  const tmp = path.join(o.projects, `.${slug}.making-${n}`);
+  try {
+    const cp = spawnSync('cp', process.platform === 'darwin' ? ['-c', '-R', from, tmp] : ['-R', '--reflink=auto', from, tmp], { encoding: 'utf8' });
+    if (cp.status !== 0) throw new Error(`Could not clone ${from}: ${(cp.stderr ?? '').trim()}`);
+    fs.writeFileSync(path.join(tmp, 'video/index.tsx'), files.index);
+    fs.writeFileSync(path.join(tmp, 'manifest.json'), files.manifest);
+    if (files.mediamake !== undefined) fs.writeFileSync(path.join(tmp, 'mediamake.json'), files.mediamake);
+    fs.renameSync(tmp, dir);
+  } catch (e) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    throw e;
+  }
   return { dir, made: true };
 };

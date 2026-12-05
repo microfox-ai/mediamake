@@ -22,5 +22,9 @@ export const DEFAULTS: Options = {
   hold: 0.5,
 };
 
-/** The defaults with a score's options over them, one level deep (`fade` merges field by field). */
+/**
+ * The defaults with a score's options over them, one level deep (`fade` merges field by field). It only merges: a
+ * value of the wrong kind, an unknown choice or one out of range is checked in plan.ts, which falls back to the
+ * default's behaviour (likeDefaults) and never throws.
+ */
 export const optionsOf = (options: unknown): Options => mergeOptions(DEFAULTS, options);

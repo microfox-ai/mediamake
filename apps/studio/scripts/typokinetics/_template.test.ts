@@ -6,7 +6,9 @@ import { DEFAULTS, optionsOf } from '../../src/typokinetics/_template/options.ts
 import { boxesAt, plan } from '../../src/typokinetics/_template/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
-conform('_template', { plan, boxesAt, optionsOf, DEFAULTS });
+// variants: the score options that reach each look other than the default, one entry a row of your member → setting
+// table (e.g. { variant: 'stack' }). The Review Focus tests run again on each. The template has none.
+conform('_template', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: [] });
 
 // the style's own cases
 const REGION = { x: 960, y: 0, width: 960, height: 1080 };

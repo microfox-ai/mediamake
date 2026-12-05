@@ -26,7 +26,9 @@ export const STAND_IN_MEASURE: Measure = (text, size) => [...text].length * size
  *   (a row, a word, a letter: the style chooses): the upright box around that text as it is laid out at that moment,
  *   its move, turn and scale applied, before any blur or glow around it. A piece of text that does not show (not arrived yet,
  *   gone, fully faded) has no box: [] when nothing shows.
- * - `optionsOf(options)`: the defaults with a score's options over them, one level deep (mergeOptions).
+ * - `optionsOf(options)`: the defaults with a score's options over them, one level deep (mergeOptions). It merges
+ *   only: it keeps a value of the wrong kind, an unknown choice or one out of the card's range as given. `plan` is
+ *   where such a value is handled: it falls back to the default's behaviour and never throws.
  * - `DEFAULTS`: the style's default options; every option its card names is a dotted path into them.
  */
 export type ConformStyle<O, P> = {
@@ -37,11 +39,14 @@ export type ConformStyle<O, P> = {
 };
 
 /**
- * The one way out of a test: `bleeds: true` for a style whose look crops its type at the region's edge on purpose
- * (giant cropped letters). It skips only the checks that every box is inside the region; RegionClip still cuts
- * what it draws at the region's edge.
+ * - `bleeds: true`, the one way out of a test, for a style whose look crops its type at the region's edge on purpose
+ *   (giant cropped letters). It skips only the checks that every box is inside the region; RegionClip still cuts
+ *   what it draws at the region's edge.
+ * - `variants`: the score options that reach each of the style's looks other than the default (one a member clip
+ *   it covers, as the builder's member → setting table says). The Review Focus tests run again on each, named with
+ *   its number and its options.
  */
-export type ConformOptions = { bleeds?: boolean };
+export type ConformOptions = { bleeds?: boolean; variants?: Record<string, unknown>[] };
 
 const FPS = 30;
 const FRAME = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -82,12 +87,32 @@ const area = (b: TextBox) => Math.max(0, b.w) * Math.max(0, b.h);
 const overlap = (a: TextBox, b: TextBox) =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
-/** Registers the conformance tests for the style `id` (its folder's name; the card's id, without a leading _). */
+/** A short name for a variant's options in a test name: its JSON, cut to 60 characters. */
+const shortJson = (o: unknown) => {
+  const json = JSON.stringify(o) ?? String(o);
+  return json.length > 60 ? `${json.slice(0, 57)}...` : json;
+};
+
+/** An options object with `value` at the dotted path `name` ('fade.in' gives { fade: { in: value } }). */
+const atPath = (name: string, value: unknown): Record<string, unknown> =>
+  name
+    .split('.')
+    .reverse()
+    .reduce<unknown>((inner, key) => ({ [key]: inner }), value) as Record<string, unknown>;
+
+/** A value of the wrong kind for a card option, or a choice it does not have. */
+const nonsense = (type: string): unknown => (type === 'choice' ? 'no-such-choice' : type === 'number' || type === 'boolean' ? 'nonsense' : 12345);
+
+/**
+ * Registers the conformance tests for the style `id` (its folder's name; the card's id, without a leading _). The
+ * Review Focus tests run on the defaults, then again on each of `conformOptions.variants`.
+ */
 export const conform = <O, P>(id: string, style: ConformStyle<O, P>, conformOptions: ConformOptions = {}): void => {
   const { plan, boxesAt, optionsOf, DEFAULTS } = style;
-  const options = optionsOf({});
-  const planOf = (lines: LyricLine[], region: Region = REGIONS['the right half'], duration = SONG_END) =>
-    plan({ lines, region, options, manifest: bareManifest(duration), fps: FPS, measure: STAND_IN_MEASURE });
+  const cardOf = () => {
+    const traits: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src', 'typokinetics', 'traits.json'), 'utf8'));
+    return parseCard(JSON.parse(fs.readFileSync(path.join(STUDIO, 'src', 'typokinetics', id, 'card.json'), 'utf8')), traits);
+  };
 
   /** The boxes at t, each checked to be a real box. */
   const boxes = (p: P, t: number): TextBox[] => {
@@ -111,14 +136,11 @@ export const conform = <O, P>(id: string, style: ConformStyle<O, P>, conformOpti
   const times = (from: number, to: number, n: number) => Array.from({ length: n }, (_, i) => from + ((i + 0.5) * (to - from)) / n);
 
   test(`${id}: the card parses, its id is its folder's, and every option is a real path into DEFAULTS with that default`, () => {
-    const dir = path.join(STUDIO, 'src', 'typokinetics', id);
-    const traits: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src', 'typokinetics', 'traits.json'), 'utf8'));
-    const card = parseCard(JSON.parse(fs.readFileSync(path.join(dir, 'card.json'), 'utf8')), traits);
+    const card = cardOf();
     assert.equal(card.id, id.replace(/^_/, ''), "the card's id is the folder's name");
     for (const o of card.options ?? []) {
-      const keys = o.name.split('.');
       let at: unknown = DEFAULTS;
-      for (const k of keys) {
+      for (const k of o.name.split('.')) {
         assert.ok(at && typeof at === 'object' && Object.hasOwn(at, k), `option ${o.name}: DEFAULTS has no ${k} there`);
         at = (at as Record<string, unknown>)[k];
       }
@@ -146,75 +168,103 @@ export const conform = <O, P>(id: string, style: ConformStyle<O, P>, conformOpti
     assert.equal(JSON.stringify(DEFAULTS), before, 'optionsOf changed DEFAULTS');
   });
 
-  for (const [name, region] of Object.entries(REGIONS))
-    test(`${id}: every box is inside the region (${name}) at 40 times`, () => {
-      const p = planOf(SONG, region);
-      for (const t of times(0, SONG_END, 40)) for (const b of boxes(p, t)) assertInside(b, region, `${t.toFixed(2)} s`);
-    });
-
-  test(`${id}: a bare manifest (no beats, sections or onsets) and lines with no section: it plans, it draws, the same every time`, () => {
-    const p = planOf(SONG);
-    const drawn = times(0, SONG_END, 40).map(t => boxes(p, t));
-    assert.ok(drawn.some(b => b.length), 'nothing is drawn at any of 40 times');
-    assert.deepEqual(times(0, SONG_END, 40).map(t => boxes(planOf(SONG), t)), drawn, 'the same lines give other boxes');
-  });
-
-  test(`${id}: a song with no word times shows every line for its whole time`, () => {
-    const lines = SONG.filter(l => l.text).map(l => ({ ...l, words: [] }));
-    const p = planOf(lines);
-    for (const l of lines) {
-      // from a quarter of a second in (its entrance) to its end
-      const from = l.start + Math.min(0.25, (l.end - l.start) / 4);
-      for (const t of times(from, l.end, 8)) {
-        const shown = boxes(p, t).map(b => bare(b.text));
-        assert.ok(
-          shown.some(s => s && bare(l.text).includes(s)),
-          `nothing of "${l.text}" shows at ${t.toFixed(2)} s (it is sung ${l.start}-${l.end} s); shown: ${JSON.stringify(boxes(p, t).map(b => b.text))}`,
-        );
-      }
+  test(`${id}: every choice of every card option plans and draws, and a value of the wrong kind falls back without a throw`, () => {
+    const card = cardOf();
+    const tries: Record<string, unknown>[] = [];
+    for (const o of card.options ?? []) {
+      for (const choice of o.choices ?? []) tries.push(atPath(o.name, choice));
+      tries.push(atPath(o.name, nonsense(o.type)));
+    }
+    for (const given of tries) {
+      const p = plan({ lines: SONG, region: REGIONS['the right half'], options: optionsOf(given), manifest: bareManifest(SONG_END), fps: FPS, measure: STAND_IN_MEASURE });
+      for (const t of times(0, SONG_END, 20)) boxes(p, t);
     }
   });
 
-  test(`${id}: a 20-word line in a 300 × 200 region stays inside it, and its words do not pile up`, () => {
-    const region = REGIONS['300 × 200'];
-    const long = line('long', 1, 9, TWENTY);
-    const p = planOf([long], region);
-    for (const t of times(0.5, 10, 40)) for (const b of boxes(p, t)) assertInside(b, region, `${t.toFixed(2)} s`);
-    // once the last word is sung: no two boxes share more than half of the smaller one
-    const t = Math.min(long.words.at(-1)!.start + 0.3, long.end - 0.05);
-    const shown = boxes(p, t).filter(b => area(b) > 0);
-    assert.ok(shown.length, `nothing shows at ${t.toFixed(2)} s, while the line is sung`);
-    for (let i = 0; i < shown.length; i++)
-      for (let j = i + 1; j < shown.length; j++) {
-        const [a, b] = [shown[i], shown[j]];
-        assert.ok(overlap(a, b) <= 0.5 * Math.min(area(a), area(b)), `"${a.text}" and "${b.text}" lie on top of each other at ${t.toFixed(2)} s`);
+  /** The Review Focus tests, for the options a score gives (`given`) under the label `label`. */
+  const reviewFocus = (label: string, given: unknown) => {
+    const name = (what: string) => `${id}${label}: ${what}`;
+    const planOf = (lines: LyricLine[], region: Region = REGIONS['the right half'], duration = SONG_END) =>
+      plan({ lines, region, options: optionsOf(given), manifest: bareManifest(duration), fps: FPS, measure: STAND_IN_MEASURE });
+
+    for (const [regionName, region] of Object.entries(REGIONS))
+      test(name(`every box is inside the region (${regionName}) at 40 times`), () => {
+        const p = planOf(SONG, region);
+        for (const t of times(0, SONG_END, 40)) for (const b of boxes(p, t)) assertInside(b, region, `${t.toFixed(2)} s`);
+      });
+
+    test(name('a bare manifest (no beats, sections or onsets) and lines with no section: it plans, it draws, the same every time'), () => {
+      const p = planOf(SONG);
+      const drawn = times(0, SONG_END, 40).map(t => boxes(p, t));
+      assert.ok(drawn.some(b => b.length), 'nothing is drawn at any of 40 times');
+      assert.deepEqual(times(0, SONG_END, 40).map(t => boxes(planOf(SONG), t)), drawn, 'the same lines give other boxes');
+    });
+
+    test(name('a song with no word times shows every line for its whole time, all of its letters'), () => {
+      const lines = SONG.filter(l => l.text).map(l => ({ ...l, words: [] }));
+      const p = planOf(lines);
+      for (const l of lines) {
+        const own = bare(l.text);
+        // from a quarter of a second in (its entrance) to its end: something of it shows at every moment, and over
+        // its time every letter of it shows (a row, its words or its letters, whichever the style draws)
+        const from = l.start + Math.min(0.25, (l.end - l.start) / 4);
+        const seen = new Set<string>();
+        for (const t of times(from, l.end, 16)) {
+          const shown = boxes(p, t)
+            .map(b => bare(b.text))
+            .filter(s => s && own.includes(s));
+          assert.ok(shown.length, `nothing of "${l.text}" shows at ${t.toFixed(2)} s (it is sung ${l.start}-${l.end} s); shown: ${JSON.stringify(boxes(p, t).map(b => b.text))}`);
+          for (const s of shown) for (const ch of s) seen.add(ch);
+        }
+        const missing = [...new Set(own)].filter(ch => !seen.has(ch));
+        assert.deepEqual(missing, [], `"${l.text}": these letters never show while it is sung`);
       }
-  });
+    });
 
-  test(`${id}: two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap`, () => {
-    const lines = [line('a', 1, 4, 'the first of two lines'), line('b', 3, 6, 'the second one comes early'), line('c', 26, 29, 'after the long gap')];
-    const p = planOf(lines, REGIONS['the right half'], 31);
-    for (const t of times(0, 31, 80)) boxes(p, t);
-    for (const t of times(8, 24.5, 20)) assert.deepEqual(boxes(p, t), [], `words left over at ${t.toFixed(2)} s, in the gap from 6 s to 26 s`);
-    assert.ok(times(26.3, 29, 5).some(t => boxes(p, t).length), 'the line after the gap never shows');
-  });
+    test(name('a 20-word line in a 300 × 200 region stays inside it, and its words do not pile up'), () => {
+      const region = REGIONS['300 × 200'];
+      const long = line('long', 1, 9, TWENTY);
+      const p = planOf([long], region);
+      for (const t of times(0.5, 10, 40)) for (const b of boxes(p, t)) assertInside(b, region, `${t.toFixed(2)} s`);
+      // once the last word is sung: no two boxes share more than half of the smaller one
+      const t = Math.min(long.words.at(-1)!.start + 0.3, long.end - 0.05);
+      const shown = boxes(p, t).filter(b => area(b) > 0);
+      assert.ok(shown.length, `nothing shows at ${t.toFixed(2)} s, while the line is sung`);
+      for (let i = 0; i < shown.length; i++)
+        for (let j = i + 1; j < shown.length; j++) {
+          const [a, b] = [shown[i], shown[j]];
+          assert.ok(overlap(a, b) <= 0.5 * Math.min(area(a), area(b)), `"${a.text}" and "${b.text}" lie on top of each other at ${t.toFixed(2)} s`);
+        }
+    });
 
-  test(`${id}: a word in a script the font may lack (Telugu, Japanese) is drawn as it is written`, () => {
-    const lines = [line('te', 1, 4, 'మనసు 心 love'), line('te2', 4.5, 7, 'పాట', false)];
-    const p = planOf(lines);
-    const drawn = times(0, 8, 80)
-      .flatMap(t => boxes(p, t))
-      .map(b => b.text.normalize('NFC'))
-      .join('');
-    for (const word of ['మనసు', '心', 'పాట']) for (const ch of word.normalize('NFC')) assert.ok(drawn.includes(ch), `"${ch}" of "${word}" is never drawn`);
-  });
+    test(name('two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap'), () => {
+      const lines = [line('a', 1, 4, 'the first of two lines'), line('b', 3, 6, 'the second one comes early'), line('c', 26, 29, 'after the long gap')];
+      const p = planOf(lines, REGIONS['the right half'], 31);
+      for (const t of times(0, 31, 80)) boxes(p, t);
+      for (const t of times(8, 24.5, 20)) assert.deepEqual(boxes(p, t), [], `words left over at ${t.toFixed(2)} s, in the gap from 6 s to 26 s`);
+      assert.ok(times(26.3, 29, 5).some(t => boxes(p, t).length), 'the line after the gap never shows');
+    });
 
-  test(`${id}: nothing half-arrived at the song's first frame, nothing left on its last frame`, () => {
-    const end = 12;
-    const lines = [line('first', 0, 2.5, 'right from the start'), line('last', 9, end - 0.1, 'to the very end')];
-    const p = planOf(lines, REGIONS['the right half'], end);
-    // a word that shows before 0 s has begun its entrance before the video starts
-    for (const t of [-0.5, -0.25, -0.05]) assert.deepEqual(boxes(p, t), [], `the first line shows at ${t} s, before the song starts`);
-    assert.deepEqual(boxes(p, end - 1 / FPS), [], 'words are left on the last frame of the song');
-  });
+    test(name('a word in a script the font may lack (Telugu, Japanese) is drawn as it is written'), () => {
+      const lines = [line('te', 1, 4, 'మనసు 心 love'), line('te2', 4.5, 7, 'పాట', false)];
+      const p = planOf(lines);
+      const drawn = times(0, 8, 80)
+        .flatMap(t => boxes(p, t))
+        .map(b => b.text.normalize('NFC'))
+        .join('');
+      for (const word of ['మనసు', '心', 'పాట']) for (const ch of word.normalize('NFC')) assert.ok(drawn.includes(ch), `"${ch}" of "${word}" is never drawn`);
+    });
+
+    test(name("nothing half-arrived at the song's first frame, nothing left on its last frame"), () => {
+      const end = 12;
+      const lines = [line('first', 0, 2.5, 'right from the start'), line('last', 9, end - 0.1, 'to the very end')];
+      const p = planOf(lines, REGIONS['the right half'], end);
+      // a word that shows before 0 s has begun its entrance before the video starts
+      for (const t of [-0.5, -0.25, -0.05]) assert.deepEqual(boxes(p, t), [], `the first line shows at ${t} s, before the song starts`);
+      assert.deepEqual(boxes(p, end - 1 / FPS), [], 'words are left on the last frame of the song');
+    });
+  };
+
+  reviewFocus('', {});
+  (conformOptions.variants ?? []).forEach((variant, i) => reviewFocus(` (variant ${i + 1} ${shortJson(variant)})`, variant));
 };

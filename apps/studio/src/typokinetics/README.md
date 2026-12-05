@@ -375,13 +375,14 @@ Every step is a command. `mm` is `node apps/studio/bin/mm.mjs`, run from the che
 10. **Look at it:**
 
     ```bash
-    mm typo contact <id> --project=typo-<id> --from=<seconds> [--seconds=10]
+    mm typo contact <id> --project=typo-<id> --from=<seconds> [--seconds=10] [--burst=<seconds>]
     ```
 
     It renders those seconds of the project at half size and writes `out/<slug>/typo-contact/<id>.jpg`, 1600 px wide,
     four frames a row: three rows of 12 frames spread over the stretch (its first and last among them), then three
     rows of 12 frames in a row at 15 fps from its busiest second (the second with the most change from frame to
-    frame). Each frame has its song time on it. It prints the render's time and the sheet's path. An earlier sheet or
+    frame, which may be the picture's, not the type's), or from the song time `--burst` names. Each frame has its
+    song time on it. It prints the render's time and the sheet's path. An earlier sheet or
     clip is kept beside it as `<name>.v<n>`, never written over. Read the sheet beside the reference clips' sheets.
 11. **Make its sample** when it is done:
 
@@ -401,9 +402,12 @@ registers the tests every style passes, in node, with no browser:
 
 - the card parses, its id is the folder's, and every option name is a real path into `DEFAULTS` with that default
 - `optionsOf` merges one level deep and leaves `DEFAULTS` as they were
+- every choice of every card option plans and draws, and a value of the wrong kind or an unknown choice does not
+  throw: `optionsOf` only merges, `plan` falls back to the default's behaviour (`likeDefaults` in `options.ts` does it
+  for values of the wrong kind; choices and ranges are the style's to check)
 - every box is inside the region at 40 times, for three regions: the full frame, the right half, and 300 × 200
 - a bare manifest (no beats, no sections, no onsets) and lines with no section: it plans and draws, the same every time
-- a song with no word times shows every line for its whole time
+- a song with no word times shows every line for its whole time, and every letter of it over that time
 - a 20-word line in a 300 × 200 region stays inside it, and its words do not lie on top of each other
 - two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap
 - a Telugu and a Japanese word are drawn as written (the font's fallback draws them on the page)
@@ -419,6 +423,11 @@ What a style draws is read from its pure half:
   word, a letter): the upright box around that text as it is laid out at that moment, its move, turn and scale
   applied, before any blur or glow; `[]` when nothing shows (not arrived, gone, faded out).
 
+From "every box is inside" on, the tests run on the defaults and again on each of `variants`
+(`conform(id, style, { variants: [{ variant: 'stack' }, …] })`): the score options that reach each look the style has
+besides the default, one a row of the builder's member → setting table. Their names carry the variant's number and
+options.
+
 A style whose look crops its type at the region's edge on purpose (giant cropped letters) passes `{ bleeds: true }`. It
 skips only the checks that every box is inside the region; there is no other way out of a test.
 
@@ -433,7 +442,7 @@ mm typo glyphs <id> --fonts=<folder>   outlines of a folder's fonts for a style
 mm typo new <id> --name="<Name>"       a new style from _template, and its test file
 mm typo demo <id> [--base=typo-comet-streak] [--picture=dark|light]
                                        its demo project, projects/typo-<id>
-mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10]
+mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10] [--burst=<seconds>]
                                        a contact sheet of 10 s of it, out/<slug>/typo-contact/<id>.jpg
 mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
 ```

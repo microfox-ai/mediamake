@@ -2,7 +2,8 @@
 // tested in node with a stand-in measure; index.tsx only draws it for the current frame.
 import type { LyricLine } from '../../kit/manifest.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
-import type { Options } from './options.ts';
+import { likeDefaults } from '../options.ts';
+import { DEFAULTS, type Options } from './options.ts';
 
 /** One row of a line's words, placed in frame pixels. */
 type Row = { text: string; x: number; y: number; w: number };
@@ -33,9 +34,12 @@ const wrap = (words: string[], width: number, size: number, measure: Measure): s
  * A screen a line, its rows centred in the region less its edge. A line too wide wraps into rows; rows too tall or
  * too wide get smaller together (wrapped again at each size). A line fades in from its start and out after its hold;
  * the next line's start cuts it short (it has faded out by then), and so does the song's end (nothing shows on its
- * last frame). A line with no text is left out; word times are not needed.
+ * last frame). A line with no text is left out; word times are not needed. An option of the wrong kind falls back to
+ * its default.
  */
-export const plan = ({ lines, region, options: o, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
+export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
+  // a value of the wrong kind in a score draws the default look
+  const o = likeDefaults(DEFAULTS, options);
   const edge = edgeOf(region, o);
   const box = { x: region.x + edge, y: region.y + edge, width: region.width - 2 * edge, height: region.height - 2 * edge };
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;

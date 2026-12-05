@@ -5,6 +5,7 @@ import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
 import { useSongTime } from '../../kit/hooks';
 import { measure, useFontsReady } from '../../kit/measure';
+import { likeDefaults } from '../options';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, optionsOf, type Options } from './options';
@@ -12,8 +13,9 @@ import { edgeOf, plan, screensAt } from './plan';
 
 const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, options, manifest }) => {
   const optionsKey = JSON.stringify(options);
+  // as plan.ts takes them: a value of the wrong kind gives the default
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const o = useMemo(() => optionsOf(options), [optionsKey]);
+  const o = useMemo(() => likeDefaults(DEFAULTS, optionsOf(options)), [optionsKey]);
   // the font loads once per page; the render waits for it before anything is measured
   const font = loadGoogleFont(o.font, { weight: String(o.weight) });
   const ready = useFontsReady(font.ready);

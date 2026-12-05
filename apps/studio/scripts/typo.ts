@@ -9,7 +9,7 @@
  *   mm typo new <id> --name="<Name>"       a new style from src/typokinetics/_template, and its test file
  *   mm typo demo <id> [--base=typo-comet-streak] [--picture=dark|light]
  *                                          a demo project for the style: projects/typo-<id>, a clone of the base
- *   mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10]
+ *   mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10] [--burst=<seconds>]
  *                                          a contact sheet of the style on a project, out/<slug>/typo-contact/<id>.jpg
  *   mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]
  *                                          a short sample of the style on a project, in out/<slug>/typo-sample/
@@ -46,7 +46,7 @@ const USAGE = [
   '  mm typo glyphs <id> --fonts=<folder>',
   '  mm typo new <id> --name="<Name>"',
   '  mm typo demo <id> [--base=typo-comet-streak] [--picture=dark|light]',
-  '  mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10]',
+  '  mm typo contact <id> --project=<slug> --from=<seconds> [--seconds=10] [--burst=<seconds>]',
   '  mm typo sample <id> --project=<slug> --from=<seconds> [--seconds=9]',
 ].join('\n');
 
@@ -267,7 +267,9 @@ const contact = async () => {
   const slug = opt('project');
   const from = Number(opt('from'));
   const seconds = Number(opt('seconds') ?? 10);
+  const burst = opt('burst') === undefined ? undefined : Number(opt('burst'));
   if (!id || !slug || opt('from') === undefined || !Number.isFinite(from) || from < 0 || !(seconds > 0)) fail(USAGE);
+  if (burst !== undefined && !(Number.isFinite(burst) && burst >= 0)) fail('--burst takes song seconds: where the 12 frames in a row start.');
   listedOrFail(id);
   projectOrFail(slug!);
   // half size: a sheet's frames are 400 px wide
@@ -276,7 +278,8 @@ const contact = async () => {
   const kept = keepBeside(sheet);
   if (kept) console.log(`Kept the earlier sheet as ${path.basename(kept)}`);
   try {
-    const { printed, times } = makeContactSheet(stretch.clip, sheet, { fps: stretch.fps, songStart: stretch.from });
+    const { printed, times, run } = makeContactSheet(stretch.clip, sheet, { fps: stretch.fps, songStart: stretch.from, burst });
+    console.log(`The 12 frames in a row start at ${run.at} (${run.why === '--burst' ? 'as --burst asked, kept inside the clip' : 'the busiest second; --burst=<seconds> to choose'}).`);
     if (!printed) console.log(`This ffmpeg cannot print text, so the times are not on the frames. In order: ${times.join(', ')}`);
   } catch (e) {
     fail((e as Error).message);

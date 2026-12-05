@@ -17,8 +17,8 @@ import { scoreHits, scorePicture, scoreWantsPicture, styleIds, type StyleTable }
 import { styleLoader } from '../src/typokinetics/load.ts';
 import { storyboardLook } from '../src/mediamake/look.ts';
 import { checkShelf, keepBeside, newStyle, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
-import { repointDemo } from './typo-demo.ts';
-import { busiestSecond, contactFrames, frameDiffs, songTimeLabel } from './typo-contact.ts';
+import { makeDemo, plainSlug, repointDemo } from './typo-demo.ts';
+import { burstFrame, busiestSecond, contactFrames, frameDiffs, songTimeLabel } from './typo-contact.ts';
 import { mergeOptions } from '../src/typokinetics/options.ts';
 import { KINETIC_DEFAULTS, kineticOptions } from '../src/typokinetics/kinetic/options.ts';
 import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
@@ -751,8 +751,8 @@ test('contact sheet: 12 frames spread over the clip, first and last included, th
   assert.equal(songTimeLabel(1905 + 15, 30), '64.00 s');
 });
 
-/** Runs conform on the template's plan with `boxesAt` (and `optionsOf`) swapped for broken ones; gives each test's ok. */
-const conformRun = (boxesAt: string, conformOptions = '{}', optionsOf = 'optionsOf'): Record<string, boolean> => {
+/** Runs conform on the template with parts swapped (each a TS expression); gives each test's ok, by its name after "_template". */
+const conformRun = (swap: { boxesAt?: string; plan?: string; optionsOf?: string; options?: string } = {}): Record<string, boolean> => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-conform-'));
   const at = (rel: string) => JSON.stringify(path.join(STUDIO, rel));
   const file = path.join(tmp, 'broken.test.ts');
@@ -761,8 +761,14 @@ const conformRun = (boxesAt: string, conformOptions = '{}', optionsOf = 'options
     [
       `import { conform } from ${at('scripts/typokinetics/conformance.ts')};`,
       `import { DEFAULTS, optionsOf } from ${at('src/typokinetics/_template/options.ts')};`,
-      `import { boxesAt as real, plan } from ${at('src/typokinetics/_template/plan.ts')};`,
-      `conform('_template', { plan, DEFAULTS, optionsOf: ${optionsOf}, boxesAt: ${boxesAt} }, ${conformOptions});`,
+      `import { boxesAt as real, plan as realPlan, screensAt } from ${at('src/typokinetics/_template/plan.ts')};`,
+      // a box a word or a letter of a row, at the stand-in measure's widths (0.55 × the size a character)
+      `const split = (p: any, t: number, unit: 'word' | 'letter') => screensAt(p, t).flatMap(({ screen: s }: any) => s.rows.flatMap((r: any) => {`,
+      `  const cw = s.size * 0.55; let x = r.x; const out: any[] = [];`,
+      `  for (const piece of unit === 'word' ? r.text.split(/( )/) : [...r.text]) { const w = [...piece].length * cw; if (piece.trim()) out.push({ x, y: r.y, w, h: s.size, text: piece }); x += w; }`,
+      `  return out; }));`,
+      `void split; void real; void screensAt;`,
+      `conform('_template', { plan: ${swap.plan ?? 'realPlan'}, DEFAULTS, optionsOf: ${swap.optionsOf ?? 'optionsOf'}, boxesAt: ${swap.boxesAt ?? 'real'} }, ${swap.options ?? '{}'});`,
     ].join('\n'),
   );
   const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', '--test', '--test-reporter=tap', file], {
@@ -771,27 +777,90 @@ const conformRun = (boxesAt: string, conformOptions = '{}', optionsOf = 'options
     env: { ...process.env, NODE_TEST_CONTEXT: undefined },
   });
   fs.rmSync(tmp, { recursive: true, force: true });
-  return Object.fromEntries([...r.stdout.matchAll(/^(not ok|ok) \d+ - _template: (.*)$/gm)].map(m => [m[2], m[1] === 'ok']));
+  return Object.fromEntries([...r.stdout.matchAll(/^(not ok|ok) \d+ - _template(.*)$/gm)].map(m => [m[2], m[1] === 'ok']));
 };
+const failedOf = (results: Record<string, boolean>) => Object.entries(results).filter(([, ok]) => !ok).map(([name]) => name);
 
 test('conform fails a style that draws outside its region, leaves words in a gap, drops a script, or merges options flat', () => {
   // 400 px to the right, the first line from 1 s early to forever, letters outside ASCII dropped; options not merged one level deep
-  const results = conformRun(
-    '(p, t) => { const s = p.screens.find(s => t >= s.from - 1) ?? p.screens[0]; return s ? s.rows.map(r => ({ x: r.x + 400, y: r.y, w: r.w, h: s.size, text: r.text.replace(/[^\\x00-\\x7f]/g, "") })) : []; }',
-    '{}',
-    '(o: unknown) => ({ ...DEFAULTS, ...(o as object) })',
-  );
-  const failed = Object.entries(results).filter(([, ok]) => !ok).map(([name]) => name);
+  const results = conformRun({
+    boxesAt: '(p, t) => { const s = p.screens.find(s => t >= s.from - 1) ?? p.screens[0]; return s ? s.rows.map(r => ({ x: r.x + 400, y: r.y, w: r.w, h: s.size, text: r.text.replace(/[^\\x00-\\x7f]/g, "") })) : []; }',
+    optionsOf: '(o: unknown) => ({ ...DEFAULTS, ...(o as object) })',
+  });
+  const failed = failedOf(results);
   for (const re of [/inside the region \(the right half\)/, /300 × 200 region/, /no word left over/, /script the font may lack/, /first frame/, /one level deep/, /whole time/])
     assert.ok(failed.some(n => re.test(n)), `${re} did not fail; failed: ${failed.join(' | ')}`);
-  assert.ok(results["the card parses, its id is its folder's, and every option is a real path into DEFAULTS with that default"]);
+  assert.ok(results[": the card parses, its id is its folder's, and every option is a real path into DEFAULTS with that default"]);
 });
 
 test('conform: bleeds: true lets a style draw past its region and checks the rest as before', () => {
   const shifted = '(p, t) => real(p, t).map(b => ({ ...b, x: b.x + 4000 }))';
-  const strict = conformRun(shifted);
-  const bleeds = conformRun(shifted, '{ bleeds: true }');
-  assert.equal(strict['every box is inside the region (the right half) at 40 times'], false);
-  assert.ok(Object.keys(bleeds).length >= 11, Object.keys(bleeds).join(', '));
+  const strict = conformRun({ boxesAt: shifted });
+  const bleeds = conformRun({ boxesAt: shifted, options: '{ bleeds: true }' });
+  assert.equal(strict[': every box is inside the region (the right half) at 40 times'], false);
+  assert.ok(Object.keys(bleeds).length >= 12, Object.keys(bleeds).join(', '));
   assert.ok(Object.values(bleeds).every(Boolean), JSON.stringify(bleeds));
+});
+
+test('conform "whole time": a style drawing rows, words or letters passes; one that shows a line only in part fails', () => {
+  const whole = ': a song with no word times shows every line for its whole time, all of its letters';
+  for (const unit of ['word', 'letter']) {
+    const results = conformRun({ boxesAt: `(p, t) => split(p, t, '${unit}')` });
+    assert.ok(Object.values(results).length >= 12 && Object.values(results).every(Boolean), `${unit}: ${failedOf(results).join(' | ')}`);
+  }
+  assert.ok(conformRun()[whole]);
+  // "Light it!" shown only as its short word "it": something of it shows the whole time, but not all of it
+  const partial = conformRun({ boxesAt: "(p, t) => split(p, t, 'word').flatMap(b => (b.text === 'Light' ? [] : [b]))" });
+  assert.equal(partial[whole], false);
+});
+
+test('conform runs the Review Focus again for each variant, named by it: a variant that leaves words in the gap fails, the default passes', () => {
+  const results = conformRun({ options: '{ variants: [{ hold: 30 }, { size: 40 }] }' });
+  assert.equal(results[': two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap'], true);
+  assert.equal(results[' (variant 1 {"hold":30}): two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap'], false);
+  assert.ok(Object.entries(results).filter(([n]) => n.startsWith(' (variant 2 {"size":40})')).every(([, ok]) => ok));
+  assert.equal(Object.keys(results).filter(n => n.startsWith(' (variant 2')).length, 9);
+});
+
+test('conform: an option of the wrong kind must not make the plan throw; a throwing optionsOf fails tests by name, not the file', () => {
+  const strictPlan = conformRun({ plan: "(i: any) => { if (typeof i.options.size !== 'number') throw new Error('size'); return realPlan(i); }" });
+  assert.equal(strictPlan[': every choice of every card option plans and draws, and a value of the wrong kind falls back without a throw'], false);
+  assert.ok(conformRun()[': every choice of every card option plans and draws, and a value of the wrong kind falls back without a throw']);
+  const throwing = conformRun({ optionsOf: "() => { throw new Error('bad'); }" });
+  assert.ok(Object.keys(throwing).length >= 12 && failedOf(throwing).length >= 10, JSON.stringify(throwing));
+});
+
+test('contact sheet: --burst starts the run at that song second, kept inside the clip', () => {
+  // the clip is song frames 1905-2204 at 30 fps
+  assert.equal(burstFrame(70, 1905, 30), 195);
+  assert.deepEqual(contactFrames(300, 30, burstFrame(70, 1905, 30)).run.slice(0, 2), [195, 197]);
+  assert.equal(contactFrames(300, 30, burstFrame(90, 1905, 30)).run.at(-1), 299);
+  assert.equal(contactFrames(300, 30, burstFrame(10, 1905, 30)).run[0], 0);
+});
+
+test('mm typo demo: --base is a plain slug; a demo is made whole or not at all, and one already there is left alone', () => {
+  for (const bad of ['../x', 'a/b', '.hidden', '', '~']) assert.equal(plainSlug(bad), false, bad);
+  assert.ok(plainSlug('typo-comet-streak'));
+  const projects = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-demo-'));
+  const base = path.join(projects, 'typo-base');
+  fs.mkdirSync(path.join(base, 'video'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'video/index.tsx'), DEMO_INDEX);
+  fs.writeFileSync(path.join(base, 'manifest.json'), '{"slug":"typo-base"}');
+  assert.throws(() => makeDemo({ projects, base: '../typo-base', id: 'x', picture: 'dark' }), /slug/);
+  // a clone that fails partway leaves nothing behind
+  const locked = path.join(base, 'video', 'locked.bin');
+  fs.writeFileSync(locked, 'x');
+  fs.chmodSync(locked, 0o000);
+  assert.throws(() => makeDemo({ projects, base: 'typo-base', id: 'one', picture: 'dark' }), /clone/);
+  assert.deepEqual(fs.readdirSync(projects), ['typo-base']);
+  fs.chmodSync(locked, 0o644);
+  fs.rmSync(locked);
+  const made = makeDemo({ projects, base: 'typo-base', id: 'one', picture: 'light' });
+  assert.deepEqual(made, { dir: path.join(projects, 'typo-one'), made: true });
+  assert.match(fs.readFileSync(path.join(made.dir, 'video/index.tsx'), 'utf8'), /default: 'one'/);
+  assert.deepEqual(fs.readdirSync(projects).sort(), ['typo-base', 'typo-one']);
+  fs.writeFileSync(path.join(made.dir, 'mine.txt'), 'kept');
+  assert.deepEqual(makeDemo({ projects, base: 'typo-base', id: 'one', picture: 'dark' }), { dir: made.dir, made: false });
+  assert.equal(fs.readFileSync(path.join(made.dir, 'mine.txt'), 'utf8'), 'kept');
+  fs.rmSync(projects, { recursive: true, force: true });
 });

@@ -1,6 +1,7 @@
 // mm typo contact: a contact sheet of a rendered stretch, to look at a style's motion in one picture. Four frames a
 // row, 1600 px wide: three rows of 12 frames spread over the clip (its first and last frames among them), then three
-// rows of 12 frames in a row at 15 fps from its busiest second, each with its song time printed on it.
+// rows of 12 frames in a row at 15 fps from its busiest second (or from the song time --burst names), each with its
+// song time printed on it.
 // The picking is pure (tested); makeContactSheet runs ffmpeg.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -62,6 +63,9 @@ export const contactFrames = (frames: number, fps: number, busiest: number): { s
   return { spread, run };
 };
 
+/** The clip's frame at song second `seconds`, for a run asked for by time (--burst); contactFrames keeps it inside the clip. */
+export const burstFrame = (seconds: number, songStart: number, fps: number): number => Math.max(0, Math.round(seconds * fps) - songStart);
+
 /** A frame's song time as printed on the sheet: frame `songFrame` of the song at `fps`. */
 export const songTimeLabel = (songFrame: number, fps: number): string => `${(songFrame / fps).toFixed(2)} s`;
 
@@ -75,14 +79,20 @@ const hasDrawtext = () => / drawtext /.test(spawnSync(FFMPEG, ['-hide_banner', '
 
 /**
  * Writes the contact sheet of `clip` to `out` (a JPEG). `songStart` is the song frame of the clip's first frame, so
- * each frame is labelled with its song time. Gives the song times of the cells in order, and whether they are printed
- * (an ffmpeg without its text filter makes the sheet without them).
+ * each frame is labelled with its song time. The run of frames in a row starts at the busiest second, or at song
+ * second `burst` when given. Gives the song times of the cells in order, whether they are printed (an ffmpeg without
+ * its text filter makes the sheet without them), and where the run starts and why.
  */
-export const makeContactSheet = (clip: string, out: string, o: { fps: number; songStart: number }): { times: string[]; printed: boolean } => {
+export const makeContactSheet = (
+  clip: string,
+  out: string,
+  o: { fps: number; songStart: number; burst?: number },
+): { times: string[]; printed: boolean; run: { at: string; why: 'busiest second' | '--burst' } } => {
   const gray = ffmpeg(['-i', clip, '-vf', `scale=${SMALL.w}:${SMALL.h},format=gray`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], 'read the clip');
   const diffs = frameDiffs(new Uint8Array(gray), SMALL.w, SMALL.h);
   if (!diffs.length) throw new Error(`No frames in ${clip}.`);
-  const { spread, run } = contactFrames(diffs.length, o.fps, busiestSecond(diffs, o.fps));
+  const asked = o.burst !== undefined;
+  const { spread, run } = contactFrames(diffs.length, o.fps, asked ? burstFrame(o.burst!, o.songStart, o.fps) : busiestSecond(diffs, o.fps));
   const cells = [...spread, ...run];
   const times = cells.map(f => songTimeLabel(o.songStart + f, o.fps));
   const printed = hasDrawtext();
@@ -98,5 +108,5 @@ export const makeContactSheet = (clip: string, out: string, o: { fps: number; so
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  return { times, printed };
+  return { times, printed, run: { at: songTimeLabel(o.songStart + run[0], o.fps), why: asked ? '--burst' : 'busiest second' } };
 };
