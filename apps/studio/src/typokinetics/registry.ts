@@ -10,4 +10,5 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'glitch-cut': () => import('./glitch-cut/index.tsx'),
   'kinetic': () => import('./kinetic/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
+  'write-on': () => import('./write-on/index.tsx'),
 };
