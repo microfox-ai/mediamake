@@ -9,7 +9,7 @@ import { parseCard, type Traits } from '../src/typokinetics/card.ts';
 import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
 import { baseLabel, sectionOf, splitByScore } from '../src/typokinetics/sections.ts';
 import { pickType } from '../src/typokinetics/storyboard.ts';
-import { COMET_DEFAULTS, cometHits, cometOptions, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
+import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRAITS: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
@@ -128,4 +128,29 @@ test("cometOptions: a score's partial comet and colours keep the other defaults;
   assert.equal(o.size, 90);
   assert.equal(o.heroScale, COMET_DEFAULTS.heroScale);
   assert.deepEqual(cometOptions(undefined), COMET_DEFAULTS);
+});
+const insideBox = (u: { x: number; width: number; baseline: number; size: number }, b: { x: number; y: number; width: number; height: number }) =>
+  u.x >= b.x - 0.5 && u.x + u.width <= b.x + b.width + 0.5 &&
+  u.baseline - u.size * 0.75 >= b.y - 0.5 && u.baseline + u.size * 0.25 <= b.y + b.height + 0.5;
+test('every placed unit sits inside the region less its edge margin, wide words too', () => {
+  const box = innerBox(REGION, COMET_DEFAULTS);
+  assert.equal(box.x, REGION.x + edgeMargin(REGION, COMET_DEFAULTS));
+  assert.ok(edgeMargin(REGION, COMET_DEFAULTS) > 0);
+  const screens = planScreens([line('a', 1, ['a', 'supercalifragilistic', 'word'], 'supercalifragilistic'), line('b', 3, ['draw', 'the', 'bow'], 'bow')], REGION, COMET_DEFAULTS, fake);
+  for (const u of screens.flatMap(s => s.units)) assert.ok(insideBox(u, box), u.text);
+});
+test('many rows in a short region still fit inside its edge margin', () => {
+  const short = { x: 100, y: 100, width: 400, height: 220 };
+  const box = innerBox(short, COMET_DEFAULTS);
+  const words = 'we carried the long night over every hill and river'.split(' ');
+  const [screen] = planScreens([line('a', 1, words, 'river')], short, COMET_DEFAULTS, fake);
+  assert.ok(new Set(screen.units.map(u => u.row)).size > 1);
+  for (const u of screen.units) assert.ok(insideBox(u, box), u.text);
+});
+test("comet-streak's card names real options: each name is a (dotted) path into its defaults, with that default", () => {
+  const card = parseCard(JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/comet-streak/card.json'), 'utf8')), TRAITS);
+  for (const opt of card.options ?? []) {
+    const value = opt.name.split('.').reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], COMET_DEFAULTS);
+    assert.equal(value, opt.default, opt.name);
+  }
 });

@@ -19,8 +19,8 @@
   "suits": ["verse", "chorus"],
   "needs": ["word times", "hero marks"],
   "options": [
-    { "name": "size", "type": "number", "default": 112, "min": 60, "max": 180, "about": "Hero word size" },
-    { "name": "speed", "type": "number", "default": 11000, "about": "Comet speed, px a second" }
+    { "name": "size", "type": "number", "default": 112, "min": 60, "max": 180, "about": "Size of the words, px; the hero word is drawn a little bigger" },
+    { "name": "comet.speed", "type": "number", "default": 11000, "about": "Comet speed, px a second" }
   ],
   "parts": ["heroEffect"],
   "references": { "pins": ["be6ec9896cfb"], "made": [{ "title": "Aim (Ishida)" }] }

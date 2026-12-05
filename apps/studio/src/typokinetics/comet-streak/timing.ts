@@ -188,15 +188,29 @@ const rowsOf = (units: Unit[], space: number, maxWidth: number): Unit[][] => {
 };
 
 /**
- * A screen a line, its rows centred in the region: a long line wraps into balanced rows, a row still too wide
- * shrinks to fit, and a block too tall for the region shrinks as a whole. A screen cuts to the next as it comes
- * and empties over a gap of more than `gap` seconds.
+ * The room kept free inside each edge of the region, px: the words sit inside it, and what spills past a word (its
+ * glow, the flare, the strike's ghosts, the jolt, the comet's tail) fades out across it instead of being cut. Half
+ * a word's size, and never more than a quarter of the region's width or height.
+ */
+export const edgeMargin = (region: Region, o: CometOptions): number => Math.min(o.size * 0.5, region.width / 4, region.height / 4);
+
+/** The region less the margin on every side: where the words are placed. */
+export const innerBox = (region: Region, o: CometOptions): Region => {
+  const m = edgeMargin(region, o);
+  return { x: region.x + m, y: region.y + m, width: region.width - 2 * m, height: region.height - 2 * m };
+};
+
+/**
+ * A screen a line, its rows centred in the region's inner box: a long line wraps into balanced rows, a row still
+ * too wide shrinks to fit, and a block too tall for the box shrinks as a whole. A screen cuts to the next as it
+ * comes and empties over a gap of more than `gap` seconds.
  */
 export const planScreens = (lines: LyricLine[], region: Region, o: CometOptions, measure: Measure): Screen[] => {
   const { speed, approach, settle } = o.comet;
-  const cx = region.x + region.width / 2;
-  const cy = region.y + region.height / 2;
-  const maxWidth = region.width;
+  const box = innerBox(region, o);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const maxWidth = box.width;
   const planned: { screen: Screen; end: number }[] = [];
   let prevLastStart = -Infinity;
   for (const line of lines) {
@@ -209,8 +223,8 @@ export const planScreens = (lines: LyricLine[], region: Region, o: CometOptions,
     const space = measure(' ', o.size);
     const rows = rowsOf(units, space, maxWidth);
     const pitch = o.size * o.heroScale * 1.04;
-    // the whole block shrinks when its rows are taller than the region
-    const tall = Math.min(1, region.height / (rows.length * pitch));
+    // the whole block shrinks when its rows are taller than the box
+    const tall = Math.min(1, box.height / (rows.length * pitch));
     const placed: Placed[] = [];
     rows.forEach((row, r) => {
       const rowW = row.reduce((s, u) => s + u.width, 0) + space * (row.length - 1);
