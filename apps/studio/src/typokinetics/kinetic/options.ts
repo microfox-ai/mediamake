@@ -3,7 +3,7 @@ import type React from 'react';
 import { getInfo as bebasNeue } from '@remotion/google-fonts/BebasNeue';
 import { getInfo as cinzel } from '@remotion/google-fonts/Cinzel';
 import type { KineticLyricsProps } from '../../mediamake/KineticLyrics';
-import type { HeroEffectProps } from '../types.ts';
+import type { HeroEffectProps, Region } from '../types.ts';
 
 export type KineticOptions = Partial<KineticLyricsProps> & {
   /** Another style whose hero effect draws the hero words ('' for kinetic's own). */
@@ -43,3 +43,7 @@ export const kineticOptions = (options?: Partial<KineticOptions>): KineticOption
     if (isObject(value) && isObject(given[key])) out[key] = { ...value, ...given[key] };
   return out as KineticOptions;
 };
+
+/** The margin at each edge of the region the type fades across, px: half the hero's size, at most a quarter of the region. */
+export const kineticEdge = (region: Region, o: KineticOptions): number =>
+  Math.min(((o.size?.hero ?? KINETIC_DEFAULTS.size!.hero) * (region.height / 1080)) / 2, region.width / 4, region.height / 4);

@@ -37,6 +37,10 @@ const glyphPoints = (text: string, family: string, weight: number | undefined, s
 /**
  * `options` may carry any of the style's options (`comet` in part, `colours`, `font` for the weight) and `seed`,
  * which picks the grains. `colours.hero` fills the word and `colours.accent`, when given, is its glow.
+ *
+ * It draws on the whole frame and does not keep to a region: the head starts `comet.approach` px left of the word,
+ * the tail reaches up to `comet.tail` px behind the head, the lens line 420 px to each side of it, and the flare
+ * past the word's right edge. The style that draws it must clip it to its region (`RegionClip` in region.tsx).
  */
 export const CometHero: React.FC<HeroEffectProps> = ({ text, x, baseline, size, family, start, t, colours, options }) => {
   const { width: frameW, height: frameH } = useVideoConfig();
