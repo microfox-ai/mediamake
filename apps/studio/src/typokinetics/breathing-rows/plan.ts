@@ -57,24 +57,30 @@ export type WordPose = {
 
 /** Rows sit this many times their size apart (capitals stack tighter). */
 const pitchOf = (o: Options) => (o.caps ? 0.9 : 1.12);
-/** A row grows from this share of its width (a narrow column) and collapses back to it. */
+/** A row grows from this share of its width (condensed, still readable) and collapses to the narrow column. */
+export const COLUMN_IN = 0.42;
 export const COLUMN = 0.12;
 /** Seconds a row takes to grow in, a word repeated as a fan a little less; the most the rows' stagger adds up to. */
-const ENTER = 0.32;
-const ENTER_WORD = 0.22;
-const STAGGER_TOTAL = 0.14;
-/** Seconds the collapse takes when nothing replaces the line, and at most when the next line comes. */
+const ENTER = 0.16;
+const ENTER_WORD = 0.14;
+const STAGGER_TOTAL = 0.04;
+/** Seconds the new screen takes to show fully (from 40%). */
+const FADE_IN = 0.06;
+/** Seconds the collapse takes when the line leaves on its own; the pass at a handover, the old line collapsing while the next grows in. */
 const EXIT = 0.35;
-const CUT = 0.16;
+export const PASS = 0.16;
+const PASS_WORD = 0.08;
 /** While a line holds, no word is drawn narrower than this share of its fitted width. */
 export const FLOOR = 0.55;
 /** The key word stays condensed and heavy: never wider than this share. */
 const KEY_MAX = 0.86;
 /** How much words in a row trade width with each other. */
 const TRADE = 0.16;
-/** A row lags the one above by this share of a breath (a fan); in word rows a little less (a funnel). */
+/** A row lags the one above by this share of a breath (a fan); in word rows less, so the repeats spread as a funnel. */
 const LAG = 0.22;
-const LAG_WORD = 0.08;
+const LAG_WORD = 0.07;
+/** The repeats of a word (decoration) breathe deeper than a row that is read: down to 35% of their width. */
+const COPY_DEPTH = 0.65;
 /** A row too short for the width is stretched at most this much (at the heavy weight). */
 const STRETCH = 2.2;
 /** Words sung closer together than this share a screen, with rows `word`. */
@@ -325,12 +331,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const units: Unit[] = [];
   raw.forEach((r, i) => {
     const nextFrom = raw[i + 1]?.from ?? Infinity;
-    const to = Math.min(r.natural, nextFrom, songEnd);
+    if (!(Math.min(nextFrom, songEnd) - r.from > 0.02)) return;
+    // a screen the next one arrives on stays whole until then and collapses in the pass that grows the next in; one
+    // that leaves on its own collapses after its dwell; nothing stays past the song's last frame
+    const pass = raw[i + 1]?.lineId === r.lineId ? PASS_WORD : PASS;
+    const dwellEnd = r.natural - (r.fan && raw[i + 1]?.lineId === r.lineId ? 0 : EXIT);
+    const cut = nextFrom <= dwellEnd;
+    let exitAt = cut ? nextFrom : dwellEnd;
+    let to = cut ? nextFrom + pass : Math.min(r.natural, nextFrom + pass);
+    if (to > songEnd) {
+      to = songEnd;
+      exitAt = Math.min(exitAt, Math.max(r.from, to - PASS));
+    }
     if (!(to - r.from > 0.02)) return;
-    const span = to - r.from;
-    // the next screen of the same line takes over at once: a word repeated cuts to the next
-    const sameLine = raw[i + 1]?.lineId === r.lineId && to === nextFrom;
-    const exitLen = to === r.natural && to < nextFrom && to < songEnd ? EXIT : sameLine ? Math.min(0.08, span * 0.2) : Math.min(CUT, span * 0.25);
+    const span = Math.min(to, nextFrom) - r.from;
     const rows = r.fan ? fanRows(r.texts[0], box, cap, pitch, measure) : lineRows(r.texts, r.keys, box, cap, pitch, measure);
     const seed = hash(`${r.id}|${r.texts.join(' ')}`);
     rows.forEach((row, k) => {
@@ -338,7 +352,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       row.dir = (k + seed) % 2 ? 1 : -1;
     });
     const enter = Math.min(r.enter, span * 0.4);
-    const stagger = rows.length > 1 ? Math.min(STAGGER_TOTAL, span * 0.15) / (rows.length - 1) : 0;
+    const stagger = rows.length > 1 ? Math.min(STAGGER_TOTAL, span * 0.1) / (rows.length - 1) : 0;
     const beat = beatsFor(manifest, r.from, to, o);
     units.push({
       id: r.id,
@@ -346,7 +360,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       rows,
       from: r.from,
       arrive: r.from + enter + stagger * Math.max(0, rows.length - 1),
-      exitAt: Math.max(r.from, to - exitLen),
+      exitAt: Math.max(r.from, exitAt),
       to,
       stagger,
       enter,
@@ -390,20 +404,22 @@ export const unitsAt = (p: StylePlan, t: number): Unit[] => p.units.filter(u => 
 export const posesOf = (p: StylePlan, u: Unit, t: number): WordPose[] => {
   const { o, box } = p;
   const block = o.breath.mode === 'block';
-  const lo = 1 - o.breath.depth;
   const phase = breathsAt(p, u, t);
-  // a new screen shows at once (a narrow column), so a handover never leaves an empty frame
-  const opacityIn = clamp(0.4 + (0.6 * (t - u.from)) / Math.min(0.1, u.enter));
+  // a new screen shows at once (condensed), and fully before it is grown to a readable width
+  const opacityIn = clamp(0.4 + (0.6 * (t - u.from)) / Math.min(FADE_IN, u.enter));
   const out = u.to - u.exitAt > 0 ? smooth((t - u.exitAt) / (u.to - u.exitAt)) : 0;
-  const opacityOut = u.to - u.exitAt > 0 ? clamp((u.to - t) / ((u.to - u.exitAt) * 0.7)) : 1;
+  // at a handover the old screen fades fast, so the two are not read on top of each other; leaving on its own, slower
+  const len = u.to - u.exitAt;
+  const opacityOut = len <= 0 ? 1 : len <= PASS + 1e-9 ? (1 - clamp((t - u.exitAt) / len)) ** 2.5 : clamp((u.to - t) / (len * 0.7));
   const slideShare = o.scroll === 'off' ? 0 : o.scroll === 'wide' ? 1 : 0.45;
   const poses: WordPose[] = [];
   u.rows.forEach((row, k) => {
     const grow = smooth((t - u.from - k * u.stagger) / u.enter);
     // the breath: 1 wide, 0 narrow; a row lags the one above (a fan), or the block breathes as one
     const b = 0.5 + 0.5 * Math.cos(2 * Math.PI * (phase - (block ? 0 : row.lag)));
+    const lo = 1 - (row.copy ? Math.max(o.breath.depth, COPY_DEPTH) : o.breath.depth);
     const held = lo + (1 - lo) * b;
-    const frac = lerp(lerp(COLUMN, held, grow), COLUMN, out);
+    const frac = lerp(lerp(COLUMN_IN, held, grow), COLUMN, out);
     // words trade width with each other in a row (fan only), the row's width kept
     const m = row.words.map((_, j) => (block || row.words.length < 2 ? 1 : 1 + TRADE * Math.sin(2 * Math.PI * phase * 0.62 + j * 2.1 + k)));
     const sum0 = row.words.reduce((s, w) => s + w.w0, 0);

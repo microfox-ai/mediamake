@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/breathing-rows/options.ts';
-import { boxesAt, FLOOR, plan, readOf, wordsAt } from '../../src/typokinetics/breathing-rows/plan.ts';
+import { boxesAt, FLOOR, PASS, plan, posesOf, readOf, wordsAt } from '../../src/typokinetics/breathing-rows/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one variant a member clip the default does not draw (the report's member → setting table)
-const VARIANTS = [{ rows: 'word' }, { scroll: 'wide' }, { breath: { mode: 'block' } }];
+const VARIANTS = [{ rows: 'word' }, { scroll: 'wide' }, { breath: { mode: 'block' } }, { rows: 'word', scroll: 'wide' }];
 conform('breathing-rows', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
 
 const REGION = { x: 960, y: 0, width: 960, height: 1080 };
@@ -19,12 +19,12 @@ const planOf = (lines: LyricLine[], options: unknown = {}, m = manifest()) =>
   plan({ lines, region: REGION, options: optionsOf(options), manifest: m, fps: 30, measure: STAND_IN_MEASURE });
 const widthsAt = (p: ReturnType<typeof planOf>, t: number) => wordsAt(p, t).map(w => w.w);
 
-test('breathing-rows: rows grow from a narrow column to the width as the line arrives', () => {
+test('breathing-rows: rows grow from condensed to the width as the line arrives, quickly', () => {
   const p = planOf([line('a', 1, 4, 'every window holds a spark')]);
-  const early = widthsAt(p, 1.04);
-  const late = widthsAt(p, 1.6);
+  const early = widthsAt(p, 1.01);
+  const late = widthsAt(p, 1.25);
   assert.ok(early.length && late.length);
-  early.forEach((w, i) => assert.ok(w < late[i] * 0.6, `word ${i} is ${w.toFixed(0)} px at 1.04 s and ${late[i].toFixed(0)} px once in`));
+  early.forEach((w, i) => assert.ok(w < late[i] * 0.72, `word ${i} is ${w.toFixed(0)} px at 1.01 s and ${late[i].toFixed(0)} px once in`));
 });
 
 test('breathing-rows: the rows fill the region top to bottom in the order of the line', () => {
@@ -70,8 +70,9 @@ test('breathing-rows: a line holds whole for its reading time, then collapses; t
   assert.ok(u.exitAt - u.arrive >= readOf(5) - 1e-6, 'it is read before it goes');
   assert.deepEqual(boxesAt(p, u.to + 0.01), []);
   const q = planOf([line('a', 1, 3, 'first line'), line('b', 2.2, 4, 'second line')]);
-  assert.ok(q.units[0].to <= 2.2 + 1e-9);
-  for (let t = 2.21; t < 4; t += 0.05) assert.ok(!boxesAt(q, t).some(b => b.text === 'FIRST'), `the first line is still there at ${t.toFixed(2)} s`);
+  // the first line stays whole until the second arrives, then collapses in the pass that grows the second in
+  assert.ok(q.units[0].exitAt >= 2.2 - 1e-9 && q.units[0].to <= 2.2 + PASS + 1e-9);
+  for (let t = 2.2 + PASS + 0.01; t < 4; t += 0.05) assert.ok(!boxesAt(q, t).some(b => b.text === 'FIRST'), `the first line is still there at ${t.toFixed(2)} s`);
 });
 
 test('breathing-rows: each variant draws something else than the default', () => {
@@ -107,4 +108,53 @@ test('breathing-rows: wrong option values fall back to the default look', () => 
   const base = JSON.stringify(boxesAt(planOf(lines), 2.2));
   for (const bad of [{ rows: 'nope' }, { breath: { depth: 7 } }, { weight: { thin: 900, bold: 100 } }, { scroll: 3 }, { breath: { period: -1 } }])
     assert.equal(JSON.stringify(boxesAt(planOf(lines, bad), 2.2)), base, JSON.stringify(bad));
+});
+
+/** Seconds a unit is whole and readable: every word it reads (not a repeat) at FLOOR of its width or wider, fully shown. */
+const readableTime = (p: ReturnType<typeof planOf>, u: ReturnType<typeof planOf>['units'][number], from = u.from, to = u.to) => {
+  const dt = 0.002;
+  let sum = 0;
+  for (let t = from + dt / 2; t < to; t += dt) {
+    const ws = posesOf(p, u, t).filter(w => !w.copy);
+    if (ws.length && ws.every(w => w.scale >= FLOOR - 1e-6 && w.opacity >= 0.999)) sum += dt;
+  }
+  return sum;
+};
+
+test('breathing-rows: on a fast verse each line is whole and readable for its reading time, or all but 0.2 s of its time', () => {
+  const texts = ['the victor decides', 'glasses on cape on now', 'cross on a chain', 'quincy in the white rain', 'first day i met him'];
+  for (const gap of [0.9, 1.2]) {
+    const lines = texts.map((text, i) => line(`v${i}`, 1 + i * gap, 1 + (i + 1) * gap, text));
+    for (const opts of [{}, ...VARIANTS.filter(v => !('rows' in v))]) {
+      const p = planOf(lines, opts);
+      p.units.slice(0, -1).forEach((u, i) => {
+        const n = texts[i].split(' ').length;
+        const want = Math.min(readOf(n), gap - 0.2);
+        const got = readableTime(p, u);
+        assert.ok(got >= want - 0.01, `${JSON.stringify(opts)} gap ${gap}: "${texts[i]}" readable ${got.toFixed(2)} s, wants ${want.toFixed(2)} s`);
+        // nothing unreadable at its end: whole right up to the next line's arrival
+        const next = p.units[i + 1];
+        assert.equal(readableTime(p, u, next.from - 0.25, next.from) >= 0.249, true, `"${texts[i]}" is not whole just before the next line`);
+      });
+    }
+  }
+});
+
+test('breathing-rows: a line with no next line is read in full before it collapses', () => {
+  for (const n of [1, 3, 5]) {
+    const text = ['one', 'two', 'three', 'four', 'five'].slice(0, n).join(' ');
+    const p = planOf([line('a', 1, 1.4, text)]);
+    const u = p.units[0];
+    assert.ok(readableTime(p, u, u.from, u.exitAt) >= readOf(n) - 0.01, `${n} words: ${readableTime(p, u, u.from, u.exitAt).toFixed(2)} s`);
+  }
+});
+
+test('breathing-rows: the repeats of a word spread as a funnel, widths differing row to row', () => {
+  const p = planOf([line('a', 1, 4, 'decides')], { rows: 'word' });
+  let widest = 0;
+  for (let t = 1.3; t < 3; t += 0.05) {
+    const ws = wordsAt(p, t);
+    widest = Math.max(widest, (Math.max(...ws.map(w => w.w)) - Math.min(...ws.map(w => w.w))) / Math.max(...ws.map(w => w.w)));
+  }
+  assert.ok(widest > 0.35, `the fan's rows differ by at most ${(widest * 100).toFixed(0)}% of the widest`);
 });
