@@ -28,6 +28,7 @@ export const TYPOKINETIC_IDS = [
   'still-poster',
   'stretch-skew',
   'subtitle-line',
+  'torn-paper',
   'weight-wave',
   'word-conveyor',
   'word-wall',
