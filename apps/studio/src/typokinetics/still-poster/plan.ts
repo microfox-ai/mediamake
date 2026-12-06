@@ -148,14 +148,17 @@ const fit = (b: { w: number; h: number }, tilt: number, box: { width: number; he
   return { s: Math.min(box.width / (tw * breath), box.height / (th * breath), size / REF), tw, th };
 };
 
-/** The glitches of a screen while it holds: one as it settles in, then one every 1.4 to 2.8 s. */
+/** A poster is left still for at least this long once it is whole, before its first glitch, so it is read whole first. */
+export const STILL_FIRST = 0.6;
+
+/** The glitches of a screen while it holds: the first 0.6 to 1 s after it is whole, then one every 1.4 to 2.8 s. */
 const burstsOf = (pieces: Placed[], from: number, to: number, settle: number, seed: string): Burst[] => {
   const r = rng(hash(seed));
   const out: Burst[] = [];
   // the big pieces glitch; a poster of only small ones lets its widest glitch
   const big = pieces.map((p, i) => ({ p, i })).filter(({ p }) => p.face === 'hero');
   const pool = big.length ? big : pieces.map((p, i) => ({ p, i }));
-  for (let at = settle; at < to - 0.35; at += 1.4 + r() * 1.4) {
+  for (let at = settle + STILL_FIRST + r() * 0.4; at < to - 0.35; at += 1.4 + r() * 1.4) {
     const len = 0.1 + r() * 0.1;
     const count = Math.min(pool.length, 1 + Math.floor(r() * 2));
     const picked = [...pool].sort(() => r() - 0.5).slice(0, count);
@@ -185,7 +188,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureFa
 
   // fades: a fast line gets short ones, so it is whole for most of its time
   const spans = shown.map((l, i) => Math.max(0.1, (shown[i + 1]?.start ?? l.end + o.hold) - l.start));
-  const fadeIns = spans.map(s => Math.min(o.fade.in, s * 0.3));
+  // (a line right after a fast one comes in fast too, so the fast one before it keeps its time to be read)
+  const fadeIns = spans.map((s, i) => Math.min(o.fade.in, s * 0.3, i > 0 ? spans[i - 1] * 0.3 : Infinity));
   const froms = shown.map((l, i) => Math.max(0, l.start - 0.4 * fadeIns[i]));
 
   const screens: Screen[] = [];
@@ -225,12 +229,17 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureFa
     // when it shows: in from a little before its start, whole long enough to read, out as the next fades in
     const from = froms[i];
     const fadeIn = fadeIns[i];
-    const fadeOut = Math.min(o.fade.out, spans[i] * 0.3);
+    const ownFadeOut = Math.min(o.fade.out, spans[i] * 0.3);
     const whole = from + fadeIn;
     const read = Math.max(1, 0.3 + 0.12 * texts.length);
-    const natural = Math.max(line.end + o.hold, whole + read) + fadeOut;
+    const natural = Math.max(line.end + o.hold, whole + read) + ownFadeOut;
+    // the next poster cuts it short: this one starts fading as the next starts in, and fades faster than the next
+    // comes in (0.6 of its fade-in), so it is gone before the next is whole and two readable posters never stack
     const next = froms[i + 1];
-    const to = Math.min(natural, next !== undefined ? next + 0.6 * fadeOut : Infinity, songEnd);
+    const cutFade = next !== undefined ? Math.min(ownFadeOut, 0.6 * fadeIns[i + 1]) : ownFadeOut;
+    const cut = next !== undefined ? next + cutFade : Infinity;
+    const fadeOut = natural <= cut ? ownFadeOut : cutFade;
+    const to = Math.min(natural, cut, songEnd);
     if (!(to > from)) return;
     const bursts = o.life === 'glitch' ? burstsOf(pieces, from, to, whole, `${seed}|glitch`) : [];
     screens.push({ id: `${line.id}`, lineId: line.id, layout: chosen.name, pieces, cx, cy, tilt, from, to, fadeIn, fadeOut: Math.min(fadeOut, to - from), bursts });

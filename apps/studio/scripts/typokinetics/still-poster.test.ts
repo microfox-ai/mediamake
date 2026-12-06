@@ -9,7 +9,7 @@ import { stack } from '../../src/typokinetics/still-poster/layouts/stack.ts';
 import { title } from '../../src/typokinetics/still-poster/layouts/title.ts';
 import { tower } from '../../src/typokinetics/still-poster/layouts/tower.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/still-poster/options.ts';
-import { boxesAt, heroSpan, opacityAt, plan, resolve, screensAt, shiftsAt } from '../../src/typokinetics/still-poster/plan.ts';
+import { boxesAt, heroSpan, opacityAt, plan, resolve, screensAt, shiftsAt, STILL_FIRST } from '../../src/typokinetics/still-poster/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // Each member clip's setting that is not the default look: every one is a row of the member → setting table in the
@@ -164,7 +164,9 @@ test('still-poster: a poster fades in at its line, stays whole long enough to re
   const q = planOf([line('a', 2, 4, 'one line here'), line('b', 4.2, 6, 'and the next')]);
   const both = Array.from({ length: 200 }, (_, k) => 3 + k * 0.01).filter(t => screensAt(q, t).length === 2);
   assert.ok(both.length > 5 && both.length < 60, `${both.length} hundredths with both`);
-  assert.ok(q.screens[0].to <= q.screens[1].from + 0.6 * DEFAULTS.fade.out + 1e-9);
+  assert.ok(q.screens[0].to <= q.screens[1].from + 0.6 * q.screens[1].fadeIn + 1e-9, 'the one before is gone before the next is whole');
+  // it starts to fade only as the next starts in
+  assert.ok(Math.abs(q.screens[0].to - q.screens[0].fadeOut - q.screens[1].from) < 1e-9);
 });
 
 test('still-poster: a 20-word line in 300 × 200 still makes a lockup: more rows, smaller, none on top of another', () => {
@@ -223,4 +225,28 @@ test('still-poster: a value of the wrong kind or an unknown choice plans the def
   assert.deepEqual(o.palette, DEFAULTS.palette);
   assert.equal(o.tint, 'hero');
   assert.doesNotThrow(() => planOf([line('a', 1, 2, 'fine')], given));
+});
+
+test('still-poster: a glitching poster is left still for its first moments once it is whole', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => line(`g${i}`, 1 + i * 3, 3.5 + i * 3, `the words of line ${i} run on here`));
+  for (const seed of ['', 'a', 'b', 'c']) {
+    const p = planOf(lines, { life: 'glitch', seed });
+    for (const s of p.screens) {
+      const whole = s.from + s.fadeIn;
+      for (const b of s.bursts) assert.ok(b.at >= whole + 0.5, `a glitch ${(b.at - whole).toFixed(2)} s after "${s.lineId}" is whole`);
+      for (let t = whole; t < whole + STILL_FIRST - 1e-6; t += 0.02) assert.equal(shiftsAt(s, t).size, 0);
+    }
+  }
+});
+
+test('still-poster: on fast 0.8 s lines no more than two posters show at once, and each is whole long enough to read', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => line(`c${i}`, 5 + i * 0.8, 5.7 + i * 0.8, i % 2 ? 'hold it!' : 'draw it now'));
+  for (const o of [{}, ...VARIANTS]) {
+    const p = planOf(lines, o);
+    for (let t = 4; t < 16; t += 0.01) assert.ok(screensAt(p, t).length <= 2, `${screensAt(p, t).length} posters at ${t.toFixed(2)} s with ${JSON.stringify(o)}`);
+    for (const s of p.screens.slice(0, -1)) {
+      const wholeFor = s.to - s.fadeOut - (s.from + s.fadeIn);
+      assert.ok(wholeFor >= 0.3 + 0.12 * 3 - 0.13, `"${s.lineId}" is whole for ${wholeFor.toFixed(2)} s`);
+    }
+  }
 });
