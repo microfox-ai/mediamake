@@ -247,3 +247,64 @@ test('doodle-punch: a hero ring never runs through the letters of the words besi
     }
   }
 });
+
+/** Back-to-back lines of six words, each word sung for `d` seconds. */
+const verse = (d: number) => [0, 1, 2].map(k => line(`v${k}`, 1 + k * 6 * d, 1 + (k + 1) * 6 * d, 'we run before the thunder calls'));
+/** The units that are not last in their line, with how long each is up. */
+const inner = (p: StylePlan) => p.units.filter((u, i) => p.units[i + 1]?.lineId === u.lineId).map(u => ({ n: u.words.length, up: u.to - u.from }));
+
+test('doodle-punch: a unit aims at its reading time; a word that has its time alone stays alone', () => {
+  // 0.3 s a word: one word a unit (the song's own pace), never under 0.25 s
+  const slow = inner(planOf(verse(0.3)));
+  assert.ok(
+    slow.every(u => u.up >= 0.35 - 1e-9 || (u.n === 1 && u.up >= 0.25 - 1e-9)),
+    JSON.stringify(slow),
+  );
+  assert.ok(
+    slow.every(u => u.n === 1),
+    JSON.stringify(slow),
+  );
+  // 0.2 s a word: two-word units up for 0.4 s, no word alone under 0.25 s
+  const mid = inner(planOf(verse(0.2)));
+  assert.ok(
+    mid.every(u => u.n > 1 || u.up >= 0.25 - 1e-9),
+    JSON.stringify(mid),
+  );
+  assert.ok(mid.filter(u => u.n === 2).every(u => u.up >= 0.4 - 1e-9) && mid.some(u => u.n === 2), JSON.stringify(mid));
+  // 0.12 s a word: three words a unit, the cap; the song's pace stands
+  const fast = inner(planOf(verse(0.12)));
+  assert.ok(
+    fast.every(u => u.n === 3),
+    JSON.stringify(fast),
+  );
+  // 0.5 s a word: one word a screen
+  assert.ok(planOf(verse(0.5)).units.every(u => u.words.length === 1));
+});
+
+test('doodle-punch: a hero sharing a unit sits in rows at most 1.5 rows apart', () => {
+  const lines = [
+    line('a', 1, 1.5, 'remember everything tonight', true, 'remember <b>everything</b> tonight'),
+    line('b', 2, 2.5, 'quincy in white', true, '<b>quincy</b> in white'),
+  ];
+  let seen = 0;
+  for (const options of [{}, ...VARIANTS])
+    for (const u of planOf(lines, options).units) {
+      const rows = [...new Set(u.words.map(w => w.dy))].sort((a, b) => a - b);
+      if (!u.words.some(w => w.hero) || rows.length < 2) continue;
+      seen++;
+      for (let i = 1; i < rows.length; i++) assert.ok(rows[i] - rows[i - 1] <= 1.5 * u.size + 1e-6, `${u.id}: rows ${(rows[i] - rows[i - 1]) / u.size} apart`);
+    }
+  assert.ok(seen > 0, 'no hero unit in rows');
+});
+
+test('doodle-punch: doodles are about as big as the word is tall where there is room', () => {
+  const lines = [line('a', 1, 4, 'lanterns climb the harbour'), line('b', 4.5, 7, 'every window holds a spark', true, 'every window holds a <b>spark</b>')];
+  for (const options of [{}, ...VARIANTS]) {
+    const ds = planOf(lines, options).units.flatMap(u => u.doodles.filter(d => d.kind !== 'ring').map(d => Math.max(d.box.w, d.box.h) / u.size));
+    const big = ds.filter(k => k >= 0.6 - 1e-9).length;
+    assert.ok(
+      big >= ds.length * 0.75,
+      `${JSON.stringify(options)}: ${big} of ${ds.length} doodles are at least 0.6 of the word's height (${ds.map(k => k.toFixed(2)).join(' ')})`,
+    );
+  }
+});

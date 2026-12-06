@@ -160,6 +160,10 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const step = Math.floor((t * fps) / o.boil.every);
   return (
     <RegionClip region={region} edge={edgeOf(region, o)}>
+      {/* the streak runs under the words, so it never strikes one through */}
+      <svg style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }} width={width} height={height}>
+        <Streaks p={p} t={t} colour={cols.doodle} />
+      </svg>
       {live.map(u => {
         const k = popAt(u, t);
         const [ox, oy] = driftAt(u, t);
@@ -207,7 +211,6 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             ))}
           </g>
         ))}
-        <Streaks p={p} t={t} colour={cols.doodle} />
       </svg>
     </RegionClip>
   );

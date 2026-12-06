@@ -88,7 +88,9 @@ const MIN_UP = 0.25;
 const BEAT_NEAR = 0.08;
 /** Rows of a unit's words sit this many times the size apart. */
 const PITCH = 1.0;
-const HERO_PITCH = 1.9;
+const HERO_PITCH = 1.4;
+/** The most a hero's ring grows against its ellipse (its wobble and its overshoot). */
+const RING_MAX = 1.1;
 /** The smallest a hero's ring gets against its ellipse (its wobble), so the ellipse is made this much bigger. */
 const RING_MIN = 0.985;
 /** The diagonal layout turns its words this many degrees. */
@@ -99,6 +101,8 @@ const STAGGER = 0.04;
 const STREAK_LEAD = 0.06;
 /** Seconds a unit of `n` words stays whole once it has landed, so it can be read. */
 const readTime = (n: number) => 0.3 + 0.12 * n;
+/** The time a unit of `n` big punched words aims to be up for when the song allows: they read fast. */
+export const READ_TARGET = (n: number) => 0.25 + 0.1 * n;
 
 /** The style's own hero red, and the stickers' pastels. */
 export const HERO_RED = '#ff2d2d';
@@ -192,15 +196,26 @@ export const snapOf = (t: number, beats: number[], on: boolean): number => {
   return best;
 };
 
-/** The words cut into units: a word that would be up for under MIN_UP joins the next (two words, three at most), and a short last unit joins the one before. */
+/**
+ * The words cut into units, aiming at each unit's reading time (READ_TARGET): a unit takes the line's next word (three
+ * at most) while it would be up for less than that and taking the word brings it nearer to it; a word up for under
+ * MIN_UP always joins while there is room. A word that has its time alone stays alone. A short last unit joins the one
+ * before. Where three words a unit are still short of the target, the song's own pace stands.
+ */
 const groupsOf = (words: Word[], out: number): number[][] => {
   const n = words.length;
   const upOf = (a: number, b: number) => (b < n ? words[b].start : out) - words[a].start;
   const groups: number[][] = [];
   for (let i = 0; i < n; ) {
     let j = i + 1;
-    while (j < n && j - i < 2 && upOf(i, j) < MIN_UP) j++;
-    if (j < n && j - i === 2 && upOf(i, j) < MIN_UP) j++;
+    while (j < n && j - i < 3) {
+      const up = upOf(i, j);
+      const target = READ_TARGET(j - i);
+      if (up >= target) break;
+      const nearer = Math.abs(upOf(i, j + 1) - READ_TARGET(j - i + 1)) < target - up - 1e-9;
+      if (up >= MIN_UP && !nearer) break;
+      j++;
+    }
     groups.push(Array.from({ length: j - i }, (_, k) => i + k));
     i = j;
   }
@@ -284,7 +299,7 @@ const layoutWords = (words: Word[], size: number, width: number, measure: Measur
   const space = Math.max(measure(' ', size), size * 0.18);
   const hero = words.some(w => w.hero);
   // a hero's ring passes beside it: the gap to its neighbours leaves room for it
-  const heroGap = (k: number) => (words[k].hero ? size * 0.45 + 0.06 * widths[k] : 0);
+  const heroGap = (k: number) => (words[k].hero ? Math.max(size * 0.45, ringRadii(widths[k], size, true).rx * RING_MAX - 0.5 * widths[k] + size * 0.12) : 0);
   const gap = (a: number, b: number) => Math.max(space, heroGap(a), heroGap(b));
   const rows: number[][] = [];
   const rowWidth = (r: number[]) => r.reduce((s, k, j) => s + widths[k] + (j ? gap(r[j - 1], k) : 0), 0);
@@ -316,17 +331,29 @@ const layoutWords = (words: Word[], size: number, width: number, measure: Measur
   return { placed, w: W, h: H };
 };
 
+/**
+ * A hero's ring radii for a word `w` wide: wide enough to clear its ends, tall enough that its corners stay inside the
+ * loop. In a unit of rows (`rows`) it is kept low enough to pass between them, and made wider to keep the corners in.
+ */
+export const ringRadii = (w: number, size: number, rows: boolean) => {
+  let rx = 0.5 * w + 0.3 * size;
+  const q = ((0.5 * w) / (rx * RING_MIN)) ** 2;
+  let ry = Math.max(0.8 * size, (0.42 * size) / Math.sqrt(Math.max(0.05, 1 - q))) / RING_MIN;
+  const cap = ((HERO_PITCH - 0.5 + 0.1) * size) / RING_MAX;
+  if (rows && ry > cap) {
+    ry = cap;
+    rx = Math.max(rx, (0.5 * w) / Math.sqrt(Math.max(0.05, 1 - ((0.42 * size) / (ry * RING_MIN)) ** 2)) / RING_MIN);
+  }
+  return { rx, ry };
+};
+
 /** A hero's ring about the unit's centre at the origin: round the first hero word, turned with the unit. */
 const ringOf = (placed: PlacedWord[], size: number, angle: number, seed: number): Stroke | null => {
   const hero = placed.find(w => w.hero);
   if (!hero) return null;
-  const cx = hero.dx + hero.w / 2;
-  const cy = hero.dy + size / 2;
-  // wide enough to clear the word's ends, and tall enough that its corners stay inside the loop
-  const rx = 0.5 * hero.w + 0.3 * size;
-  const q = ((0.5 * hero.w) / (rx * RING_MIN)) ** 2;
-  const ry = Math.max(0.8 * size, (0.42 * size) / Math.sqrt(Math.max(0.05, 1 - q))) / RING_MIN;
-  return ringStroke(cx, cy, rx, ry, angle, [0, 0], seed);
+  const rows = new Set(placed.map(w => w.dy)).size > 1;
+  const { rx, ry } = ringRadii(hero.w, size, rows);
+  return ringStroke(hero.dx + hero.w / 2, hero.dy + size / 2, rx, ry, angle, [0, 0], seed);
 };
 
 const moved = (s: Stroke, dx: number, dy: number): Stroke => ({
@@ -336,20 +363,35 @@ const moved = (s: Stroke, dx: number, dy: number): Stroke => ({
 
 /**
  * A unit's doodles round `avoid` (the word, its pop and its ring), inside `inner`: each kind in the first of its
- * places with room, no two in one place, none on the word. A place too small for a doodle a sixth of the word's size
+ * places with room, no two in one place, none on the word. A doodle is at least about the word's height; where no place
+ * has room for that it may be smaller, down to a sixth of it, until the word has two. A place too small even for that
  * is passed over, so a small region gets fewer doodles, never doodles on the letters.
  */
 const placeDoodles = (kinds: Kind[], avoid: Box, inner: Box, size: number, o: Resolved, seed: number, from: number): Doodle[] => {
   const r = rng(seed);
   const slots = slotRects(avoid, inner, size * 0.1);
   const used = new Set<Slot>();
+  // a side whose two corners are free is the whole column (or row) beside the word, and takes its corners with it
+  const SIDE_CORNERS: Partial<Record<Slot, [Slot, Slot]>> = {
+    left: ['above-left', 'below-left'],
+    right: ['above-right', 'below-right'],
+    above: ['above-left', 'above-right'],
+    below: ['below-left', 'below-right'],
+  };
+  const roomOf = (slot: Slot): { room: Box; takes: Slot[] } => {
+    const corners = SIDE_CORNERS[slot];
+    if (!corners || corners.some(c => used.has(c))) return { room: slots[slot], takes: [slot] };
+    const flat = slot === 'above' || slot === 'below';
+    const room = flat ? { x: inner.x, y: slots[slot].y, w: inner.w, h: slots[slot].h } : { x: slots[slot].x, y: inner.y, w: slots[slot].w, h: inner.h };
+    return { room, takes: [slot, ...corners] };
+  };
   const acx = avoid.x + avoid.w / 2;
   const acy = avoid.y + avoid.h / 2;
   const pen = size * (o.doodles === 'bloom' ? 0.06 : 0.05);
-  // stickers cling to the word; pen doodles are scattered a little further out
-  const spread = o.doodles === 'stickers' ? 0.15 : 0.5;
   const out: Doodle[] = [];
   kinds.forEach(kind => {
+    // stickers cling to the word; pen doodles take turns near it and further out
+    const spread = o.doodles === 'stickers' ? 0.15 : out.length % 2 ? 0.9 : 0.35;
     if (kind === 'ring') return;
     const shape = SHAPE[kind];
     let order = slotsFor(kind).filter(s => !used.has(s));
@@ -359,8 +401,12 @@ const placeDoodles = (kinds: Kind[], avoid: Box, inner: Box, size: number, o: Re
     const big = shape.size * size * (0.85 + 0.3 * r());
     const dw0 = shape.aspect >= 1 ? big : big * shape.aspect;
     const dh0 = shape.aspect >= 1 ? big / shape.aspect : big;
-    for (const slot of order) {
-      const room = slots[slot];
+    // as big as the word's height at least; smaller only so a word keeps two doodles where there is little room
+    const floors = [size * (kind === 'slash' ? 1 : 0.6), size * 0.16];
+    const tries = floors.flatMap((floor, pass) => (pass && out.length >= 2 ? [] : order.map(slot => ({ slot, floor }))));
+    for (const { slot, floor } of tries) {
+      if (used.has(slot)) continue;
+      const { room, takes } = roomOf(slot);
       // the pen's width and the wobble stay inside the place too
       const pad = pen;
       const rw = room.w - 2 * pad;
@@ -369,7 +415,7 @@ const placeDoodles = (kinds: Kind[], avoid: Box, inner: Box, size: number, o: Re
       const f = Math.min(1, rw / dw0, rh / dh0);
       const w = dw0 * f;
       const h = dh0 * f;
-      if (Math.min(w, h) < Math.max(size * (kind === 'slash' ? 0.1 : 0.16), 4)) continue;
+      if (Math.max(w, h) < Math.max(floor, 4) || Math.min(w, h) < Math.max(size * 0.08, 3)) continue;
       // as near the word as the place allows, then a little way into it
       let x = clamp(acx - w / 2, room.x + pad, room.x + pad + rw - w);
       let y = clamp(acy - h / 2, room.y + pad, room.y + pad + rh - h);
@@ -402,7 +448,7 @@ const placeDoodles = (kinds: Kind[], avoid: Box, inner: Box, size: number, o: Re
         out: [(x + w / 2 - acx) / ol, (y + h / 2 - acy) / ol],
         tilt: (r() - 0.5) * 24,
       });
-      used.add(slot);
+      for (const s2 of takes) used.add(s2);
       return;
     }
   });
