@@ -63,7 +63,8 @@ song (`src/typokinetics`). A picked `type` replaces the preset captions. Two set
 when a style wants the other kind under its words (rumble), grades it and lays a flash over it when a style asks, and
 draws nothing while none asks. A re-crop (`cut`) a style asks for goes into the cover's motion, which the cover, the
 subject, the overlays and the visualizers that follow it share. With a `subject`, a second lyrics layer directly under
-her draws the styles that ask to be behind her (the shelf's README, "What a style may ask of the picture"):
+her draws the styles that ask to be behind her, and both lyrics layers get her, so a style that draws the artwork shows
+her cut-out over the plate (the shelf's README, "What a style may ask of the picture"):
 
 ```ts
 base: { typeRegion: { x: 960, y: 80, width: 880, height: 920 }, picture: 'dark' },

@@ -99,7 +99,7 @@ export type TypokineticProps<O = Record<string, unknown>> = SceneProps<{
   fonts?: FontSet;
   colours?: TypeColours;
   options: O;
-  artwork?: { src: string };
+  artwork?: { src: string; over?: string };
 }>;
 ```
 
@@ -108,8 +108,10 @@ export type TypokineticProps<O = Record<string, unknown>> = SceneProps<{
 - `fonts` is the video's font set. A style with its own lettering can ignore it.
 - `colours` is `{ word, hero, accent? }`, taken from the artwork. A style may ignore it.
 - `options` are the style's defaults with the score's options on top.
-- `artwork` is the picture as the video draws it (`{ src }`, for an `<Img>` or a CSS background), when there is a still
-  one. A style must still draw without it. See "What a style may ask of the picture".
+- `artwork` is the picture as the video draws it, when there is a still one: `src` the cover's still, and `over` the
+  cut-out subject's when the video has one (then `src` is the clean plate). Draw it with `artworkFill` or
+  `artworkImage`, never with `artwork.src` alone. A style must still draw without it. See "What a style may ask of
+  the picture".
 - `manifest` and `section` come with every scene, as in the kit. Time comes from `useSongTime()`.
 
 A hero word is a `<b>` mark in a line's `metadata.htmlText`.
@@ -184,6 +186,7 @@ export type TypeScoreProps = {
   fonts?: FontSet;
   colours?: TypeColours;
   cover?: CoverBackdropProps;   // the video's cover settings: the styles get its picture as `artwork`
+  subject?: SubjectProps;       // the video's cut-out subject: her still goes over the cover's (`artwork.over`)
   layer?: 'front' | 'behind';   // only the parts behind the subject, or only the others; default every part
 };
 ```
@@ -262,6 +265,9 @@ A project with no `storyboard.ts` adds the scene as one more layer:
 layer({ scene: TypeScore, at: 'all', props: { score, region } })
 ```
 
+Give it the cover's props (`cover`) for the styles' artwork, and when the picture has a cut-out subject, the Subject
+layer's props too (`subject`), so the artwork has her over the plate.
+
 ## Hits and states
 
 A style draws only inside its region. A video often does more when a word lands: it shakes the subject, moves
@@ -317,9 +323,14 @@ turns a tone into a state; `isPictureWant(x)` says whether an answer is one the 
 **within 0.2 s**. The conformance tests check it when a style gives its `picture` to `conform`. The cap binds every style built from
 now on. Rumble, rebuilt from an approved video, is exempt: on fast stretches its tone flips up to about 5 times a second.
 
-**The artwork.** A style that draws pieces of the picture itself (inside its letters, in panels) gets `artwork`. To lay a
-piece exactly over the same piece of the picture behind, use `artworkFill` (`artwork.ts`): a frame-sized layer of the
-picture, positioned from the frame's origin, for a shape whose top-left corner is at `at`:
+**The artwork.** A style that draws pieces of the picture itself (inside its letters, in panels) gets `artwork`:
+`{ src, over? }`. `src` is the cover's still. When the video cuts its picture into a clean plate and a cut-out subject
+(the cover draws the plate, the `Subject` layer her over it), `src` is the plate, the empty picture, and `over` is her
+cut-out's still, lying frame-aligned over it. So a style never draws `artwork.src` alone: it draws the artwork with
+`artworkFill` or `artworkImage` (`artwork.ts`), which lay `over` on `src` with one size and position.
+
+`artworkFill` is a frame-sized layer of the picture, positioned from the frame's origin, for a shape whose top-left
+corner is at `at`:
 
 ```tsx
 <div style={{ position: 'absolute', left: x, top: y, width: w, height: h, overflow: 'hidden' }}>
@@ -327,7 +338,18 @@ picture, positioned from the frame's origin, for a shape whose top-left corner i
 </div>
 ```
 
-It is a still copy: it does not follow the cover's motion. With no artwork the style draws its type alone.
+`artworkImage(artwork)` is the CSS `background-image` value alone (`url("over"), url("src")`, or `url("src")`), for a
+style that lays out the layer itself, e.g. letters filled with the picture:
+
+```tsx
+<div style={{ backgroundImage: artworkImage(artwork), backgroundSize: 'cover', backgroundPosition: 'center', backgroundClip: 'text', color: 'transparent' }} />
+```
+
+A video made from a look with a `subject` gives her to the lyrics (`TypeScore`'s `subject`); a hand-built video passes
+`subject={…}` (the Subject layer's props) beside `cover={…}`. There is no `over` when her cut-out cannot lie
+frame-aligned over the cover's still: a cover drawn `fit: 'contain'`, or a cut-out that is a clip. Both are still copies:
+they do not follow the cover's motion or hers (her depth, tremor, dance, later stages). With no artwork the style draws
+its type alone.
 
 **Behind the subject.** `behind: true` (or a function of the options) asks for the style to be drawn behind the
 picture's cut-out subject:
@@ -435,7 +457,8 @@ Every step is a command. `mm` is `node apps/studio/bin/mm.mjs`, run from the che
    It makes `projects/typo-<id>` in your workspace (`mm workspace` says where) as a clone of the base demo project (an
    APFS clone: it takes no room until a file changes), its lyrics layer playing `{ default: '<id>' }`. Only the
    project's folder is cloned, never its renders. It hands the base's `COVER` to the lyrics (the styles' `artwork`) and,
-   when the base has a subject layer, adds a lyrics layer behind the subject. It adds a `TypePicture` layer under the
+   when the base has a subject layer, its props too (as `const SUBJECT`, so the artwork has the subject over the plate;
+   when it can't read them, a `Note:` says the styles get the plate only), and adds a lyrics layer behind the subject. It adds a `TypePicture` layer under the
    lyrics: `--picture` says what
    the base's artwork is as it comes (default `dark`), and the layer inverts it when the style's `picture` wants the
    other kind. A demo already there is left alone, and it says so. A base is a hand-built project with `const SLUG`,

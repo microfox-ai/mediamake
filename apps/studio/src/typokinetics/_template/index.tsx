@@ -62,7 +62,10 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
 // - picture: (lines, options, manifest) => t => a tone ('light' | 'dark' | null) or a state, e.g.
 //     { tone: 'dark', grade: { saturate: 0 }, flash: 0.5, cut: { scale: 1.3, x: 0.5, y: 0.4 } }
 //   at most 3 changes a second, a flash gone within 0.2 s.
-// - the Scene gets `artwork` ({ src }) when the picture is a still: artworkFill (../artwork.ts) lays a piece of it in
-//   a shape exactly over the picture behind. Without it, draw the type alone.
+// - the Scene gets `artwork` ({ src, over? }) when the picture is a still: `src` the cover's (the clean plate when the
+//   video has a cut-out subject), `over` the subject's cut-out. Draw it with artworkFill or artworkImage
+//   (../artwork.ts), never artwork.src alone, e.g. a piece of it in a shape exactly over the picture behind:
+//     <div style={artworkFill(artwork, { width, height }, { x, y })} />  (inside a shape at x, y that clips it)
+//   Without it, draw the type alone.
 // - behind: true (or options => boolean) to be drawn behind the picture's cut-out subject, when the video has one.
 export default { Scene, defaults: DEFAULTS } satisfies Typokinetic<Options>;
