@@ -180,10 +180,17 @@ export const streamOf = (lines: LyricLine[]): Sung[] => {
 // ---------------------------------------------------------------- units
 
 /**
+ * The time a unit must stand whole, worked out so that it is whole 0.25 s on the frames actually drawn: a stretch of
+ * time t holds at least floor(t · fps) frames, so 0.25 s rounded up to whole frames (8 frames, 0.267 s, at 30 fps;
+ * 15 frames, 0.25 s, at 60), and no cushion beyond that.
+ */
+export const aimOf = (frame: number) => Math.ceil(WHOLE / frame - 1e-6) * frame;
+
+/**
  * How long a unit's entrance takes: the option, at most a third of its time on screen, and short enough to leave it
  * 0.25 s whole when it can; at least a frame (a cut, where the singing leaves no more).
  */
-const entranceOf = (o: Options, room: number, frame: number) => clamp(Math.min(o.pop.time, room / 3, room - WHOLE - 1.5 * frame), frame, o.pop.time);
+const entranceOf = (o: Options, room: number, frame: number) => clamp(Math.min(o.pop.time, room / 3, room - aimOf(frame)), frame, o.pop.time);
 
 /** A later word of a unit is never drawn more than this long before it is sung, s (the lead the build may run ahead). */
 export const AHEAD = 0.2;
@@ -201,7 +208,7 @@ export const LATE = 0.06;
 export const litsOf = (S: Sung[], i: number, j: number, start: number, pop: number, limit: number, frame: number, keysWait = false): number[] => {
   const lits: number[] = [start + pop];
   for (let k = i + 1; k <= j; k++) lits.push(Math.max(lits[lits.length - 1], S[k].start));
-  const aim = WHOLE + 1.5 * frame;
+  const aim = aimOf(frame);
   if (limit - lits[lits.length - 1] < aim) {
     const to = Math.max(lits[0], limit - aim);
     for (let k = 1; k < lits.length; k++) {
@@ -223,7 +230,7 @@ export const litsOf = (S: Sung[], i: number, j: number, start: number, pop: numb
 export const unitsOf = (S: Sung[], o: Options, frame = 1 / 30): [number, number][] => {
   const n = S.length;
   const startOf = (i: number) => Math.max(0, S[i].start - LEAD);
-  const aim = WHOLE + 1.5 * frame;
+  const aim = aimOf(frame);
   const wholeOf = (i: number, j: number) => {
     const next = j + 1 < n ? startOf(j + 1) : Infinity;
     const start = startOf(i);
@@ -349,7 +356,8 @@ const breakLong = (toks: Tok[], size: number, width: number, measure: Measure): 
  * to 3 frames). A line with no text is left out; word times are not needed. An option of the wrong kind falls back to
  * its default.
  */
-export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
+/** `cut` (for tests only) plans the song cut into the given units instead of the units `unitsOf` picks. */
+export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, cut?: [number, number][]): StylePlan => {
   const o = trusted(options);
   const frame = 1 / fps;
   const edge = edgeOf(region);
@@ -359,7 +367,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const base = Math.max(floor, o.size * Math.min(region.width / 960, region.height / 1080));
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1.5 * frame;
   const S = streamOf(lines);
-  const ranges = unitsOf(S, o, frame);
+  const ranges = cut ?? unitsOf(S, o, frame);
   const startOf = (i: number) => Math.max(0, S[i].start - LEAD);
 
   // the next line of any part after a line (manifest.lyrics): when it is another part's, a unit is gone before it
@@ -380,14 +388,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     let next = ranges[u + 1] ? startOf(ranges[u + 1][0]) : Infinity;
     const stop = Math.min(S[j].line.end + CLEAR, S[j].end + CLEAR, songEnd, boundOf(S[j].line));
     if (stop <= start + 2 * frame) return;
-    const aim = WHOLE + 1.5 * frame;
+    const aim = aimOf(frame);
     const litsTo = (limit: number) => {
       // before a bound the entrance gives way down to 3 frames so the unit still stands whole its 0.25 s
       const pop = stop < next ? Math.min(entranceOf(o, limit - start, frame), Math.max(3 * frame, limit - start - aim)) : entranceOf(o, limit - start, frame);
       return { pop, lits: litsOf(S, i, j, start, Math.min(pop, limit - start), limit, frame, o.later === 'light') };
     };
     let { pop, lits } = litsTo(Math.min(next, stop));
-    const lacking = WHOLE + frame / 2 - (next - lits[lits.length - 1]);
+    const lacking = aim - (next - lits[lits.length - 1]);
     if (next < stop && lacking > 1e-9) {
       late[u + 1] = Math.min(LATE, lacking, stop - next);
       next += late[u + 1];
@@ -405,10 +413,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     } else {
       // on its own: its reading time, then it leaves; before a bound the exit gives way first, then the hold, but it
       // stays whole 0.25 s (at the song's end its whole reading time) unless the song itself ends
-      const want = (stop === songEnd ? WHOLE + 0.1 * n : WHOLE) + 1.5 * frame;
+      const want = (stop === songEnd ? 0.1 * n : 0) + aim;
       const outLen = clamp(stop - whole - want, 0, OUT);
       exit = Math.min(Math.max(natural, whole + want), stop - outLen);
-      exit = Math.min(Math.max(exit, whole + WHOLE + frame), songEnd);
+      exit = Math.min(Math.max(exit, whole + aim), songEnd);
       gone = Math.min(exit + outLen, songEnd);
       if (gone < exit) gone = exit;
     }

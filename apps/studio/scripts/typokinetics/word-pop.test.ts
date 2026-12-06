@@ -37,6 +37,11 @@ const line = (id: string, text: string, start: number, end: number, times?: numb
 const planOf = (lines: LyricLine[], options: unknown = {}, region = REGION, manifest = manifestOf()) =>
   plan({ lines, region, options: optionsOf(options), manifest, fps: FPS, measure: STAND_IN_MEASURE });
 const frames = (from: number, to: number) => Array.from({ length: Math.max(0, Math.round((to - from) * FPS)) }, (_, i) => from + i / FPS);
+/** The frames drawn from `from` to `to` when the frames fall `phase` seconds after the song's own grid (k / FPS + phase). */
+const drawnFrames = (from: number, to: number, phase = 0) => {
+  const first = Math.ceil((from - phase) * FPS - 1e-6);
+  return Array.from({ length: Math.max(0, Math.ceil((to - phase) * FPS - 1e-6) - first) }, (_, i) => (first + i) / FPS + phase);
+};
 
 /** The units drawn at t (any piece of them showing). */
 const drawnUnits = (p: StylePlan, t: number) => [...new Set(poseAt(p, t).pieces.map(d => d.unit))];
@@ -361,18 +366,41 @@ test('word-pop (fix 1): on the demo verse every word is readable within 0.2 s of
   }
 });
 
-test('word-pop (fix 1): a word that can stand whole 0.25 s alone stands alone; on the demo verse at least 10 of its 146 words do', () => {
-  // 25 of the verse's words have the room alone (0.33 s to the next: 0.25 s whole, a frame of pop, the frame margin), but
-  // a word with no room of its own must join the next one, so the most any cut into units can leave alone is 12 (every cut
-  // tried, words joined only within the time rules); 10 leaves a margin of 2
-  const p = planOf(verse());
-  const words = p.units.flatMap(u => u.words);
-  assert.equal(words.length, 146);
-  const alone = p.units.filter(u => u.words.length === 1).length;
-  assert.ok(alone >= 10, `${alone} single-word units`);
-  for (const u of p.units) {
-    const next = p.units[p.units.indexOf(u) + 1];
-    if (u.words.length > 1 && next) assert.ok(u.words[1].sung - u.words[0].sung < 0.4, 'a unit joins a word it did not need');
+test('word-pop (fix 2): no word shares the screen unless it must: splitting off the first or the last word of any shared screen on the demo verse leaves a unit under 0.25 s whole on the drawn frames, a word drawn over 0.2 s early or late, or a unit that must come in late; at least 18 of the verse\'s words stand alone', () => {
+  for (const given of LOOKS) {
+    const lines = verse();
+    const p = planOf(lines, given);
+    assert.equal(p.units.flatMap(u => u.words).length, 146);
+    const indexOf = (u: Unit) => Number(u.id.split(':').at(-1));
+    const cut: [number, number][] = p.units.map(u => [indexOf(u), indexOf(u) + u.words.length - 1]);
+    // how long a unit stands whole on the drawn frames, wherever they fall (a section can start on any frame of the song,
+    // so a unit holds only when it is whole 0.25 s on every placing of the frames: six placings a frame apart / 6)
+    const wholeOnFrames = (q: StylePlan, u: Unit) =>
+      Math.min(...[0, 1, 2, 3, 4, 5].map(k => drawnFrames(Math.max(0, u.start - 0.3), u.gone + 0.2, (k * F) / 6).filter(t => isWhole(q, u, t)).length * F));
+    // whether the units over the words i..j (and the one after) all hold on the drawn frames, each in at its usual start (a
+    // unit coming in late is the fallback where no cut holds, never a reason to split)
+    const holds = (q: StylePlan, i: number, j: number) =>
+      q.units
+        .filter(u => indexOf(u) + u.words.length - 1 >= i && indexOf(u) <= j + 1)
+        .every(
+          u =>
+            u.start <= u.words[0].sung - LEAD + 1e-6 &&
+            wholeOnFrames(q, u) >= WHOLE - 1e-6 &&
+            u.words.every((w, k) => readyAt(q, u, k) <= w.sung + 0.2 + 1e-6 && w.sung - firstOf(q, u, k) <= AHEAD + 1e-6),
+        );
+    cut.forEach(([i, j], n) => {
+      if (j === i) return;
+      const splits: [number, number][][] = [
+        [[i, i], [i + 1, j]],
+        [[i, j - 1], [j, j]],
+      ];
+      for (const split of splits) {
+        const q = plan({ lines, region: REGION, options: optionsOf(given), manifest: manifestOf(), fps: FPS, measure: STAND_IN_MEASURE }, [...cut.slice(0, n), ...split, ...cut.slice(n + 1)]);
+        assert.ok(!holds(q, i, j), `${JSON.stringify(given)}: "${p.units[n].words.map(w => w.text).join(' ')}" at ${p.units[n].start.toFixed(2)} s did not need to share the screen`);
+      }
+    });
+    // the default leaves 20 words alone on the verse; 18 leaves a margin of 2
+    if (!Object.keys(given as object).length) assert.ok(p.units.filter(u => u.words.length === 1).length >= 18);
   }
 });
 

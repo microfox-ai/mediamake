@@ -1,7 +1,7 @@
 {
   "id": "word-pop",
   "name": "Word Pop",
-  "about": "Captions a word at a time where the singing leaves room: each sung word pops in at the same spot, a small quick pop that settles at once, and the next replaces it with a cut. Where the singing is fast, two or three words share the screen (on a quick verse that is most screens), each popping in as it is sung. Key words take a colour, a glow or a bigger pop; the current word can sit in an outline pill (never a filled box). On a light picture, set colour.word dark and edge to outline.",
+  "about": "Captions a word at a time where the singing leaves room: each sung word pops in at the same spot, a small quick pop that settles at once, and the next replaces it with a cut. Where the singing is fast, two or three words share the screen (on a quick verse that is most screens), up to four in the fastest stretches, each popping in as it is sung. Key words take a colour, a glow or a bigger pop; the current word can sit in an outline pill (never a filled box). On a light picture, set colour.word dark and edge to outline.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
