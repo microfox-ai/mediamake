@@ -68,8 +68,12 @@ export const FLOOR = 0.045;
 export const RATIO = 4;
 /** Blocks and pieces together cover at most this share of the region. */
 export const AREA_CAP = 0.4;
-/** No piece of the picture covers more than this share of the region. */
+/** No piece of the picture covers more than this share of the region when the caller gave `pieces.from` (the subject's box) ... */
 export const PIECE_MOST = 0.22;
+/** ... nor more than this share with the default `from`, where a crop may land on an empty part of the picture. */
+export const PIECE_MOST_DEFAULT = 0.14;
+/** A print's underlay: one of its swatch's colours (never the paper) brought to an HSL lightness in this range. */
+export const UNDER_LIGHT: [number, number] = [0.42, 0.62];
 /** A block no word ever sits on is a small accent swatch: at most this share of the region. */
 export const SWATCH_MOST = 0.06;
 /** The key word is at least this many times the size of the next-biggest word of its layout. */
@@ -130,6 +134,34 @@ export const boxOf = (text: string): { x0: number; y0: number; x1: number; y1: n
   const [x0, y0, x1, y1] = v;
   return x1 - x0 >= 0.02 && y1 - y0 >= 0.02 ? { x0, y0, x1, y1 } : null;
 };
+
+const hsl = (hex: string): [number, number, number] => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const hi = Math.max(r, g, b);
+  const lo = Math.min(r, g, b);
+  const l = (hi + lo) / 2;
+  if (hi === lo) return [0, 0, l];
+  const d = hi - lo;
+  const sat = l > 0.5 ? d / (2 - hi - lo) : d / (hi + lo);
+  const h = hi === r ? (g - b) / d + (g < b ? 6 : 0) : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, sat, l];
+};
+/** A #rrggbb colour's HSL lightness, 0 to 1. */
+export const lightnessOf = (hex: string) => hsl(hex)[2];
+/** A colour brought to a mid tone: its hue and saturation, its lightness clamped into UNDER_LIGHT. */
+export const midTone = (hex: string): string => {
+  const [h, sat, l0] = hsl(hex);
+  const l = clamp(l0, UNDER_LIGHT[0], UNDER_LIGHT[1]);
+  const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat;
+  const p = 2 * l - q;
+  const ch = (t: number) => {
+    const u = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+    return u < 1 / 6 ? p + (q - p) * 6 * u : u < 1 / 2 ? q : u < 2 / 3 ? p + (q - p) * (2 / 3 - u) * 6 : p;
+  };
+  return `#${[h + 1 / 3, h, h - 1 / 3].map(t => Math.round(ch(t) * 255).toString(16).padStart(2, '0')).join('')}`;
+};
+/** The swatch colours a print's underlay may take: every one but the paper (and any that is the paper's colour). */
+export const UNDER_KEYS = ['ink', 'mark', 'art', 'hot'] as const;
 
 /** A value of the wrong kind, an unknown choice or one out of range gives the default. */
 export const trusted = (options: unknown): Options => {
@@ -534,7 +566,24 @@ export type Block = { x: number; y: number; w: number; h: number; depth: number;
  * and the point of the frame it is centred on (cx, cy, fractions of the frame, inside `pieces.from`); `tint` prints it
  * in the swatch's colour instead (one piece a layout at most).
  */
-export type Piece = { x: number; y: number; w: number; h: number; shape: Shape; turn: number; zoom: number; cx: number; cy: number; tint: boolean; depth: number; from: -1 | 1; seed: number };
+export type Piece = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  shape: Shape;
+  turn: number;
+  zoom: number;
+  cx: number;
+  cy: number;
+  tint: boolean;
+  /** The flat colour under the print (the picture is lightened over it, so a dark crop reads as a scrap of this colour), and the swatch colour it is made from. */
+  under: string;
+  underFrom: (typeof UNDER_KEYS)[number];
+  depth: number;
+  from: -1 | 1;
+  seed: number;
+};
 /** The giant set's key word, wall to wall behind the words and cropped by the region's edges; it lands as the key word arrives. */
 export type Giant = { text: string; x: number; y: number; size: number; w: number; at: number };
 export type Echo = { text: string; x: number; y: number; size: number; face: Face };
@@ -800,6 +849,14 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace, f
   const regionArea = region.width * region.height;
   const areaIn = (b: { x: number; y: number; w: number; h: number }) => overlapArea(b, { x: region.x, y: region.y, w: region.width, h: region.height });
   const cropFrom = cropBox(o.pieces.from, region, frame);
+  const given = boxOf(o.pieces.from)!;
+  const pieceMost = given.x0 === 0 && given.y0 === 0 && given.x1 === 1 && given.y1 === 1 ? PIECE_MOST_DEFAULT : PIECE_MOST;
+  const underOf = (swatch: string, pick: number) => {
+    const sw = SWATCHES[swatch];
+    const keys = UNDER_KEYS.filter(k => sw[k].toLowerCase() !== sw.paper.toLowerCase() && midTone(sw[k]).toLowerCase() !== sw.paper.toLowerCase());
+    const key = keys[Math.floor(pick * keys.length)] ?? 'ink';
+    return { under: midTone(sw[key]), underFrom: key };
+  };
   const cropSeed = rng(hash(words.map(w => w.text).join(' ')));
   const cropA = cropSeed();
   const cropB = cropSeed();
@@ -881,6 +938,11 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace, f
     const onPaper = (w: Placed) => blocks.some(b => w.x >= b.x && w.x + w.w <= b.x + b.w + 1e-6 && w.y >= b.y && w.y + w.size <= b.y + b.h + 1e-6);
     const words2 = placed.map(w => ({ ...w, onBlock: onPaper(w) }));
     const textBoxes = words2.map(w => ({ x: w.x, y: w.y, w: w.w, h: w.size }));
+    // the swatch: the section's (or the stanza's, after a pause), or the next one at every layout
+    if (prev && u.from - prev.to > STANZA_GAP) stanza++;
+    const label = sectionOf(sorted[ws[0].line], sections) ?? `stanza-${stanza}`;
+    if (!order.has(label)) order.set(label, order.size);
+    const swatchName = pins[label] ?? (o.swap === 'line' ? family[k % family.length] : family[order.get(label)! % family.length]);
     const pieces: Piece[] = [];
     if (o.pieces.show) {
       const tintAt = r() < 0.4 ? Math.floor(r() * template.pieces) : -1;
@@ -893,9 +955,9 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace, f
           const d = Math.min(box.w, box.h);
           box = { x: box.x + (box.w - d) / 2, y: box.y + (box.h - d) / 2, w: d, h: d };
         }
-        // no piece over PIECE_MOST of the region: a bigger slot is shrunk round its centre
-        if (box.w * box.h > PIECE_MOST * regionArea) {
-          const f = Math.sqrt((PIECE_MOST * regionArea) / (box.w * box.h)) - 1e-6;
+        // no piece over its most of the region: a bigger slot is shrunk round its centre
+        if (box.w * box.h > pieceMost * regionArea) {
+          const f = Math.sqrt((pieceMost * regionArea) / (box.w * box.h)) - 1e-6;
           box = { x: box.x + (box.w * (1 - f)) / 2, y: box.y + (box.h * (1 - f)) / 2, w: box.w * f, h: box.h * f };
         }
         const covered = textBoxes.reduce((s, b) => s + overlapArea(b, box), 0);
@@ -913,6 +975,7 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace, f
           cx: lerp(cropFrom.x0, cropFrom.x1, frac(cropA + n * 0.7548776662)),
           cy: lerp(cropFrom.y0, cropFrom.y1, frac(cropB + n * 0.5698402910)),
           tint: pieces.length === tintAt,
+          ...underOf(swatchName, r()),
           depth: 0.7 + r() * 0.5,
           from: r() < 0.5 ? -1 : 1,
           seed: Math.floor(r() * 1e6),
@@ -963,11 +1026,6 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace, f
       }
     }
 
-    // the swatch: the section's (or the stanza's, after a pause), or the next one at every layout
-    if (prev && u.from - prev.to > STANZA_GAP) stanza++;
-    const label = sectionOf(sorted[ws[0].line], sections) ?? `stanza-${stanza}`;
-    if (!order.has(label)) order.set(label, order.size);
-    const swatchName = pins[label] ?? (o.swap === 'line' ? family[k % family.length] : family[order.get(label)! % family.length]);
     // the accent colour: only while it comes and goes at most MAX_A_SECOND times a second
     const add = [u.from, u.to];
     const accent = add.every(t => [...accentTimes, ...add].filter(x => x >= t - 1 + 1e-9 && x <= t + 1e-9).length <= MAX_A_SECOND);

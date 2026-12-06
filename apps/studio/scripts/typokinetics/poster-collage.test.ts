@@ -16,6 +16,11 @@ import {
   MAX_PASSES,
   ONE_WORD,
   PIECE_MOST,
+  PIECE_MOST_DEFAULT,
+  lightnessOf,
+  midTone,
+  UNDER_KEYS,
+  UNDER_LIGHT,
   PIECE_ZOOM,
   SWATCH_MOST,
   timeUnits,
@@ -250,7 +255,13 @@ for (const [look, options] of LOOKS) {
         const p = planOf(lines(), options, region);
         const area = region.width * region.height;
         for (const l of p.layouts) {
-          for (const piece of l.pieces) assert.ok(piece.w * piece.h <= PIECE_MOST * area + 1, `${name}: a ${l.template} piece covers ${((100 * piece.w * piece.h) / area).toFixed(0)} %`);
+          for (const piece of l.pieces) assert.ok(piece.w * piece.h <= PIECE_MOST_DEFAULT * area + 1, `${name}: a ${l.template} piece covers ${((100 * piece.w * piece.h) / area).toFixed(0)} %`);
+          // every print has a flat underlay: a palette colour at a mid tone, never the paper, never dark
+          for (const piece of l.pieces) {
+            assert.ok((UNDER_KEYS as readonly string[]).includes(piece.underFrom) && piece.under === midTone(l.swatch[piece.underFrom]), `${name}: an underlay not from the palette`);
+            assert.notEqual(piece.under.toLowerCase(), l.swatch.paper.toLowerCase(), `${name}: an underlay of the paper's colour`);
+            assert.ok(lightnessOf(piece.under) >= UNDER_LIGHT[0] - 0.01, `${name}: an underlay of lightness ${lightnessOf(piece.under).toFixed(2)}`);
+          }
           for (const piece of l.pieces) assert.ok(piece.zoom >= PIECE_ZOOM[0] && piece.zoom <= PIECE_ZOOM[1]);
           for (const b of l.blocks) {
             // a block comes with the first word that sits on it, never before
@@ -350,8 +361,25 @@ test('poster-collage: the pieces are crops from pieces.from, and two layouts in 
   assert.deepEqual(cropBox('0, 0, 1, 1', RIGHT, { width: 1920, height: 1080 }), { x0: 0, y0: 0, x1: 0.5, y1: 1 });
   assert.deepEqual(cropBox('0.2, 0.1, 0.4, 0.9', RIGHT, { width: 1920, height: 1080 }), { x0: 0.2, y0: 0.1, x1: 0.4, y1: 0.9 });
   assert.deepEqual(cropBox('0, 0, 1, 1', { x: 100, y: 0, width: 1720, height: 1080 }, { width: 1920, height: 1080 }), { x0: 0, y0: 0, x1: 1, y1: 1 });
+  // with no frame size: the whole frame; a region in the middle of the frame: the wider side beside it
+  assert.deepEqual(cropBox('0, 0, 1, 1', RIGHT), { x0: 0, y0: 0, x1: 1, y1: 1 });
+  assert.deepEqual(cropBox('0, 0, 1, 1', { x: 720, y: 0, width: 640, height: 1080 }, { width: 1920, height: 1080 }), { x0: 0, y0: 0, x1: 720 / 1920, y1: 1 });
+  assert.deepEqual(cropBox('0, 0, 1, 1', { x: 560, y: 0, width: 640, height: 1080 }, { width: 1920, height: 1080 }), { x0: 1200 / 1920, y0: 0, x1: 1, y1: 1 });
   const beside = plan({ lines, region: RIGHT, options: optionsOf({}), manifest: manifestOf(), fps: FPS, measure: STAND_IN_MEASURE, frame: { width: 1920, height: 1080 } } as Parameters<typeof plan>[0]);
   assert.ok(beside.layouts.flatMap(l => l.pieces).every(x => x.cx <= 0.5));
+});
+
+test('poster-collage: with a caller\'s pieces.from a piece may cover up to 0.22 of the region, with the default up to 0.14', () => {
+  for (const region of [RIGHT, SMALL, TALL]) {
+    const area = region.width * region.height;
+    const given = planOf(verse(), { pieces: { from: '0.1, 0.1, 0.5, 0.9' } }, region).layouts.flatMap(l => l.pieces);
+    const bare = planOf(verse(), {}, region).layouts.flatMap(l => l.pieces);
+    assert.ok(given.every(x => x.w * x.h <= PIECE_MOST * area + 1));
+    assert.ok(bare.every(x => x.w * x.h <= PIECE_MOST_DEFAULT * area + 1));
+    assert.ok(Math.max(...given.map(x => x.w * x.h)) > PIECE_MOST_DEFAULT * area, 'a given box lets a piece be bigger');
+  }
+  // every swatch gives a mid-tone underlay that is not its paper
+  for (const k of ['#161210', '#f4ead5', '#ffffff', '#0c0c0c']) assert.ok(lightnessOf(midTone(k)) >= UNDER_LIGHT[0] - 0.01 && lightnessOf(midTone(k)) <= UNDER_LIGHT[1] + 0.01);
 });
 
 test('poster-collage: in the demo-shaped bridge a two-word line is not joined to the next across its line break', () => {

@@ -35,8 +35,14 @@ const clipOf = (p: Piece): React.CSSProperties =>
 
 /** The pieces' fixed lift: a little brighter and crisper than the picture, so a piece reads as a print of it. No pixel is sampled. */
 export const LIFT = 'brightness(1.25) contrast(1.08) saturate(1.05)';
-/** A tinted piece: the picture in grey, lifted, then printed in the swatch's paper colour (a duotone by multiply). */
+/** A tinted piece: the picture in grey, lifted, so over its underlay it prints as a two-tone of the underlay and white. */
 const TINT = 'grayscale(1) brightness(1.4) contrast(1.15)';
+/**
+ * How a print sits on its underlay: `lighten`, so the picture's shadows take the underlay's colour and its lights stay
+ * the picture's. A crop of a near-black part reads as a flat scrap of coloured paper, never as a hole. The piece is
+ * isolated, so the blend never reaches the picture behind it.
+ */
+export const PRINT_BLEND = 'lighten';
 
 /** The contrast ratio of two #rrggbb colours (WCAG's relative luminance). */
 const contrast = (a: string, b: string) => {
@@ -73,16 +79,16 @@ const PieceView: React.FC<{ p: Piece; l: Layout; t: number; S: number; artwork?:
         transform: `translate(${d.x + slide}px, ${d.y}px) rotate(${p.turn}deg)`,
         background: sw.name === 'black' || sw.name === 'graphite' || sw.name === 'rust' ? '#f4f1ea' : sw.paper,
         overflow: 'hidden',
+        isolation: 'isolate',
         ...clipOf(p),
       }}
     >
-      <div style={{ position: 'absolute', left: border, top: border, width: iw, height: ih, overflow: 'hidden', ...clipOf(p) }}>
+      <div style={{ position: 'absolute', left: border, top: border, width: iw, height: ih, overflow: 'hidden', isolation: 'isolate', background: p.under, ...clipOf(p) }}>
         {artwork ? (
           // a still copy of another part of the picture than the one behind it, in its own colours (it does not follow
           // the cover's motion)
           <>
-            <div style={{ ...artworkFill(artwork, { width: W, height: H }, { x: ox, y: oy }), filter: p.tint ? TINT : LIFT }} />
-            {p.tint && <div style={{ position: 'absolute', inset: 0, background: sw.paper, mixBlendMode: 'multiply' }} />}
+            <div style={{ ...artworkFill(artwork, { width: W, height: H }, { x: ox, y: oy }), filter: p.tint ? TINT : LIFT, mixBlendMode: PRINT_BLEND }} />
           </>
         ) : (
           // no artwork: a piece of halftone paper, the same size and border
