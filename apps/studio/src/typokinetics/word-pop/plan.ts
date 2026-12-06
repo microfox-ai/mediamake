@@ -14,8 +14,6 @@ export const EARLY = 0.4;
 export const APART = 0.5;
 /** The least time a unit stands whole (every word at rest and at full strength), s. */
 export const WHOLE = 0.25;
-/** Two words joined only to read more calmly (not because they must) have at most this many letters together. */
-export const PAIR_LETTERS = 12;
 /** The most words a unit takes, whatever the singing. */
 export const MOST_WORDS = 4;
 /** How strong a later word of a unit is drawn before it lights (light mode). */
@@ -183,90 +181,78 @@ export const streamOf = (lines: LyricLine[]): Sung[] => {
 
 /**
  * How long a unit's entrance takes: the option, at most a third of its time on screen, and short enough to leave it
- * 0.25 s whole when it can; at least 2 frames.
+ * 0.25 s whole when it can; at least a frame (a cut, where the singing leaves no more).
  */
-const entranceOf = (o: Options, room: number, frame: number) => clamp(Math.min(o.pop.time, room / 3, room - WHOLE - 1.5 * frame), 2 * frame, o.pop.time);
+const entranceOf = (o: Options, room: number, frame: number) => clamp(Math.min(o.pop.time, room / 3, room - WHOLE - 1.5 * frame), frame, o.pop.time);
+
+/** A later word of a unit is never drawn more than this long before it is sung, s (the lead the build may run ahead). */
+export const AHEAD = 0.2;
+
+/** How late a unit may come in after its usual start when the unit before it needs the time to stand whole, s. */
+export const LATE = 0.06;
 
 /**
  * When each word of the words i..j stands lit (whole) as one unit, the unit's time ending at `limit`: the first word as
  * its entrance ends, each later one as it is sung, never before the word ahead of it; when the unit would then stand
- * whole under 0.25 s, the later words light earlier, down to the end of the entrance.
+ * whole under 0.25 s, the later words light earlier, down to the end of the entrance, but a later word is never drawn more
+ * than 0.2 s before it is sung (lit that early, it cuts in whole); with `keysWait` (later: light) a key word is lit no
+ * earlier than the lead every unit starts with (0.035 s before it is sung).
  */
-export const litsOf = (S: Sung[], i: number, j: number, start: number, pop: number, limit: number, frame: number): number[] => {
+export const litsOf = (S: Sung[], i: number, j: number, start: number, pop: number, limit: number, frame: number, keysWait = false): number[] => {
   const lits: number[] = [start + pop];
   for (let k = i + 1; k <= j; k++) lits.push(Math.max(lits[lits.length - 1], S[k].start));
   const aim = WHOLE + 1.5 * frame;
   if (limit - lits[lits.length - 1] < aim) {
     const to = Math.max(lits[0], limit - aim);
-    for (let k = 1; k < lits.length; k++) lits[k] = Math.max(lits[0], Math.min(lits[k], to));
+    for (let k = 1; k < lits.length; k++) {
+      const floor = S[i + k].key && keysWait ? S[i + k].start - LEAD : S[i + k].start - AHEAD;
+      lits[k] = Math.max(lits[0], lits[k - 1], Math.min(lits[k], Math.max(to, floor)));
+    }
   }
   return lits;
 };
 
-/** Letters in the words i..j. */
-const lettersIn = (S: Sung[], i: number, j: number) => S.slice(i, j + 1).reduce((n, w) => n + [...bare(w.text)].length, 0);
-
 /**
- * The units: runs of words shown together. A unit takes the next word while it would otherwise stand whole under 0.25 s
- * (across a line break too); inside a line it also takes a second short word while it is under a small target (0.25 s
- * whole and 0.1 s a word), the two together have at most 12 letters, neither is a key word, the next word
- * brings it closer to the target, and the rest of the line can still form units of its own. It never takes a word sung
- * 0.5 s or more after the one before, a word it would draw more than 0.4 s before it is sung, nor a fifth word. Before a
- * unit stops inside a line it looks one step ahead: when the rest of the line could not stand on its own, it takes the
- * next word.
+ * The units: runs of words shown together. A word that can stand whole 0.25 s by itself stands alone; words join only
+ * where they must to meet the time rules, crossing a line break when that is the only way. Of the ways to cut the song
+ * into units that each stand whole 0.25 s, it takes the one that leaves the most words alone, then the one whose shared
+ * screens are smallest, then the one that crosses the fewest line breaks. A unit never takes a word sung 0.5 s or more after the one before, a word
+ * it would draw more than 0.4 s before it is sung, nor a fifth word; where no cut gives a word its 0.25 s, the whole time
+ * gives way for that unit.
  */
 export const unitsOf = (S: Sung[], o: Options, frame = 1 / 30): [number, number][] => {
   const n = S.length;
   const startOf = (i: number) => Math.max(0, S[i].start - LEAD);
+  const aim = WHOLE + 1.5 * frame;
   const wholeOf = (i: number, j: number) => {
     const next = j + 1 < n ? startOf(j + 1) : Infinity;
     const start = startOf(i);
-    const lits = litsOf(S, i, j, start, entranceOf(o, next - start, frame), next, frame);
+    const lits = litsOf(S, i, j, start, entranceOf(o, next - start, frame), next, frame, o.later === 'light');
     return next - lits[lits.length - 1];
   };
-  const target = (k: number) => WHOLE + 0.1 * k;
-  const mayTake = (i: number, j: number) =>
-    j + 1 < n && j - i + 1 < MOST_WORDS && S[j + 1].start - S[j].start < APART - 1e-9 && S[j + 1].start - startOf(i) <= EARLY + 1e-9;
-  /** Whether the words from `from` to the end of their line can form units that each stand whole 0.25 s, within the line. */
-  const restForms = (from: number): boolean => {
-    let i = from;
-    while (i < n) {
-      let j = i;
-      while (!S[j].last && mayTake(i, j) && wholeOf(i, j) < WHOLE - 1e-9) j++;
-      if (wholeOf(i, j) < WHOLE - 1e-9) return false;
-      if (S[j].last) return true;
-      i = j + 1;
-    }
-    return true;
-  };
-  const units: [number, number][] = [];
-  let i = 0;
-  while (i < n) {
-    let j = i;
-    while (mayTake(i, j)) {
-      const whole = wholeOf(i, j);
-      const k = j - i + 1;
-      if (whole < WHOLE - 1e-9) {
-        j++;
-        continue;
+  // the unit i..j may grow back to word i: i and i+1 sung less than 0.5 s apart, and word j not 0.4 s after i's start
+  const joins = (i: number, j: number) => S[i + 1].start - S[i].start < APART - 1e-9 && S[j].start - startOf(i) <= EARLY + 1e-9;
+  // best[j]: the cost of cutting the words before j into units: most of all each moment a unit stands whole under its
+  // 0.25 s, then each word that shares the screen (so the most words stand alone), then each join (so shared screens hold
+  // as few words as they can), and a little for each line break a unit crosses
+  const best: number[] = [0];
+  const from: number[] = [0];
+  for (let j = 1; j <= n; j++) {
+    best[j] = Infinity;
+    for (let i = j - 1; i >= 0 && j - i <= MOST_WORDS; i--) {
+      if (i < j - 1 && !joins(i, j - 1)) break;
+      let breaks = 0;
+      for (let k = i; k < j - 1; k++) if (S[k].last) breaks++;
+      const size = j - i;
+      const cost = best[i] + 1e5 * Math.max(0, aim - wholeOf(i, j - 1)) + (size > 1 ? size + 0.1 * (size - 1) : 0) + 0.02 * breaks;
+      if (cost < best[j] - 1e-9) {
+        best[j] = cost;
+        from[j] = i;
       }
-      if (!S[j].last) {
-        if (!restForms(j + 1)) {
-          j++;
-          continue;
-        }
-        const deficit = target(k) - whole;
-        const closer = Math.max(0, target(k + 1) - wholeOf(i, j + 1)) < deficit;
-        if (k < 2 && deficit > 0 && closer && lettersIn(S, i, j + 1) <= PAIR_LETTERS && !S[j].key && !S[j + 1].key && (S[j + 1].last || restForms(j + 2))) {
-          j++;
-          continue;
-        }
-      }
-      break;
     }
-    units.push([i, j]);
-    i = j + 1;
   }
+  const units: [number, number][] = [];
+  for (let j = n; j > 0; j = from[j]) units.unshift([from[j], j - 1]);
   return units;
 };
 
@@ -387,16 +373,26 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   // 1. when each unit starts, is whole, and goes
   const read = (n: number) => 0.3 + 0.12 * n;
   const units: Unit[] = [];
+  // where no cut into units leaves one its 0.25 s whole, the next unit comes in up to LATE after its usual start instead
+  const late: number[] = ranges.map(() => 0);
   ranges.forEach(([i, j], u) => {
-    const start = startOf(i);
-    const next = ranges[u + 1] ? startOf(ranges[u + 1][0]) : Infinity;
+    const start = startOf(i) + late[u];
+    let next = ranges[u + 1] ? startOf(ranges[u + 1][0]) : Infinity;
     const stop = Math.min(S[j].line.end + CLEAR, S[j].end + CLEAR, songEnd, boundOf(S[j].line));
     if (stop <= start + 2 * frame) return;
-    const limit = Math.min(next, stop);
     const aim = WHOLE + 1.5 * frame;
-    // before a bound the entrance gives way down to 3 frames so the unit still stands whole its 0.25 s
-    const pop = stop < next ? Math.min(entranceOf(o, limit - start, frame), Math.max(3 * frame, limit - start - aim)) : entranceOf(o, limit - start, frame);
-    const lits = litsOf(S, i, j, start, Math.min(pop, limit - start), limit, frame);
+    const litsTo = (limit: number) => {
+      // before a bound the entrance gives way down to 3 frames so the unit still stands whole its 0.25 s
+      const pop = stop < next ? Math.min(entranceOf(o, limit - start, frame), Math.max(3 * frame, limit - start - aim)) : entranceOf(o, limit - start, frame);
+      return { pop, lits: litsOf(S, i, j, start, Math.min(pop, limit - start), limit, frame, o.later === 'light') };
+    };
+    let { pop, lits } = litsTo(Math.min(next, stop));
+    const lacking = WHOLE + frame / 2 - (next - lits[lits.length - 1]);
+    if (next < stop && lacking > 1e-9) {
+      late[u + 1] = Math.min(LATE, lacking, stop - next);
+      next += late[u + 1];
+      ({ pop, lits } = litsTo(Math.min(next, stop)));
+    }
     const whole = lits[lits.length - 1];
     const n = j - i + 1;
     const natural = Math.max(whole + read(n), Math.min(S[j].end, whole + SUSTAIN), S[j].last ? whole + LINE_TAIL : 0) + o.hold;
@@ -545,8 +541,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     };
     for (const unit of units) {
       if (!unit.words.some(w => w.key)) continue;
-      const on = Math.min(...unit.words.filter(w => w.key).map(w => (o.later === 'pop' ? w.lit : unit.start)));
-      const extra = [on, unit.gone];
+      const extra = [...unit.words.flatMap((w, k) => (w.key ? [k === 0 ? unit.start : o.later === 'light' ? w.lit - 2 * frame : w.lit] : [])), unit.gone];
       if (fits(extra)) {
         unit.keyColour = true;
         changes.push(...extra);
@@ -604,26 +599,35 @@ export const poseAt = (p: StylePlan, t: number): { pieces: Drawn[]; pills: Drawn
       let own = 1;
       if (k > 0) {
         if (o.later === 'light') {
-          // drawn dim from the unit's start (a key word never dimmer than its neighbours), lit as it is sung
-          strength = w.key ? 1 : lerp(DIM, 1, clamp((t - (w.lit - 2 * frame)) / (2 * frame)));
+          // drawn dim from the unit's start, a key word dimmed with its neighbours, each lit (and coloured) as it is sung
+          strength = lerp(DIM, 1, clamp((t - (w.lit - 2 * frame)) / (2 * frame)));
         } else {
-          // pops in on its own as it is sung
-          const len = Math.max(2 * frame, Math.min(u.pop, w.lit - u.start));
+          // pops in on its own as it is sung: its entrance never starts more than 0.2 s before it is sung
+          // (lit 0.2 s ahead to keep the unit whole its 0.25 s, it cuts in whole instead)
+          const len = Math.max(0, Math.min(u.pop, w.lit - u.start, w.lit - (w.sung - AHEAD)));
           const from = w.lit - len;
-          if (t < from) return;
-          const kk = (t - from) / len;
+          if (t < from - 1e-9) return;
+          const kk = len < 2 * frame ? 1 : (t - from) / len;
           if (kk < 1) {
-            strength = clamp((t - from + frame) / (0.4 * len + frame));
-            // its own overshoot, no more than the unit's (so it stays inside the region)
-            const peak = Math.min(1.1, u.peak);
-            own = o.entrance === 'pop' ? (kk < 0.55 ? lerp(0.72, peak, easeOut(kk / 0.55)) : lerp(peak, 1, easeInOut((kk - 0.55) / 0.45))) : 1;
-            if (o.entrance === 'fade') strength = easeOut((t - from + frame) / (len + frame));
+            // its own overshoot, no more than the unit's (so it stays inside the region), and none beside a key word or
+            // while the unit itself still pops (a key word is never the smallest on screen)
+            const plain = !w.key && (u.words.some(x => x.key) || t < u.start + u.pop);
+            const peak = plain ? 1 : Math.min(1.1, u.peak);
+            if (w.key) {
+              // a key word is never the dimmest or smallest on screen: at full strength at once, it swells and settles
+              own = o.entrance === 'pop' ? (kk < 0.55 ? lerp(1, peak, easeOut(kk / 0.55)) : lerp(peak, 1, easeInOut((kk - 0.55) / 0.45))) : 1;
+            } else {
+              strength = clamp((t - from + frame) / (0.4 * len + frame));
+              own = o.entrance === 'pop' ? (kk < 0.55 ? lerp(0.72, peak, easeOut(kk / 0.55)) : lerp(peak, 1, easeInOut((kk - 0.55) / 0.45))) : 1;
+              if (o.entrance === 'fade') strength = easeOut((t - from + frame) / (len + frame));
+            }
           }
         }
       }
       const opacity = pose.opacity * strength;
       if (opacity <= 1e-3) return;
-      const role: Drawn['role'] = w.key && u.keyColour && o.key === 'colour' ? 'key' : o.pill === 'colour' && k === current ? 'current' : 'word';
+      const lit = t >= w.lit - 2 * frame || k === 0;
+      const role: Drawn['role'] = w.key && lit && u.keyColour && o.key === 'colour' ? 'key' : o.pill === 'colour' && k === current ? 'current' : 'word';
       for (const pc of w.pieces) {
         // the unit scales about its centre; a word popping on its own about its own centre
         const wx = pc.x + pc.w / 2;
@@ -632,7 +636,7 @@ export const poseAt = (p: StylePlan, t: number): { pieces: Drawn[]; pills: Drawn
         const oy = cy + (wy - cy) * pose.scale;
         // never past the unit's own peak, which keeps every word inside the region
         const s = Math.min(pose.scale * own, Math.max(u.peak, pose.scale));
-        pieces.push({ unit: u.id, word: k, text: pc.text, x: ox - (pc.w * s) / 2, y: oy - (pc.size * s) / 2, w: pc.w * s, size: pc.size * s, opacity, scale: s, role, glow: w.key && u.keyColour && o.key === 'glow' });
+        pieces.push({ unit: u.id, word: k, text: pc.text, x: ox - (pc.w * s) / 2, y: oy - (pc.size * s) / 2, w: pc.w * s, size: pc.size * s, opacity, scale: s, role, glow: w.key && lit && u.keyColour && o.key === 'glow' });
       }
     });
     if (u.pill) {

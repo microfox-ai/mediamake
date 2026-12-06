@@ -32,8 +32,8 @@ export type Options = {
   /** The pop: how far past full size it overshoots (1.15 = 15 %), and the seconds it takes to settle. */
   pop: { scale: number; time: number };
   /**
-   * Words sung too close together to be read one by one share a screen: the later word is drawn dim and lights as it is
-   * sung, or pops in as it is sung.
+   * Words sung too close together to be read one by one share a screen: the later word pops in as it is sung, or is
+   * drawn dim ahead of the voice and lights as it is sung.
    */
   later: (typeof LATERS)[number];
   /** How key words (the marked words) stand out: a colour, a glow, a bigger pop and size, or not at all. */
@@ -55,7 +55,7 @@ export const DEFAULTS: Options = {
   position: 'centre',
   entrance: 'pop',
   pop: { scale: 1.15, time: 0.13 },
-  later: 'light',
+  later: 'pop',
   key: 'colour',
   pill: 'off',
   edge: 'shadow',

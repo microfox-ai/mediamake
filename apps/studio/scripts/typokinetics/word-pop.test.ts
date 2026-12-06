@@ -3,22 +3,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/word-pop/options.ts';
-import { boxesAt, coloursOf, FLOOR, KEY_CHANGES, MARGIN, plan, poseAt, STEP, trusted, unitPose, WHOLE, type StylePlan, type Unit } from '../../src/typokinetics/word-pop/plan.ts';
+import { AHEAD, boxesAt, coloursOf, FLOOR, KEY_CHANGES, LEAD, MARGIN, plan, poseAt, STEP, trusted, unitPose, WHOLE, type StylePlan, type Unit } from '../../src/typokinetics/word-pop/plan.ts';
 import { splitByScore } from '../../src/typokinetics/sections.ts';
 import type { Region } from '../../src/typokinetics/types.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // member → setting: the default (29d5 one white word at a time); a serif that fades (fd15); capitals with a glow and a
 // coloured key word (8070, 17bb); an outline pill of condensed capitals (b1e7, 20b6); a tiny word that fades (59c1);
-// small outlined capitals low down (6861); and the other ways the options reach (a word that pops in, the pill colour, a
-// bigger key word)
+// small outlined capitals low down (6861); and the other ways the options reach (a later word drawn dim ahead of the
+// voice, the pill colour, a bigger key word)
 const VARIANTS = [
   { font: 'DM Serif Display', entrance: 'fade' },
   { font: 'Archivo Black', caps: true, edge: 'glow', size: 100 },
   { font: 'Oswald', caps: true, pill: 'outline', size: 96 },
   { size: 48, entrance: 'fade', key: 'none' },
   { caps: true, size: 64, position: 'bottom', edge: 'outline' },
-  { later: 'pop', pill: 'colour', key: 'bigger' },
+  { later: 'light', pill: 'colour', key: 'bigger' },
 ];
 conform('word-pop', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
 
@@ -220,8 +220,8 @@ test('word-pop: a slow line with 2 s gaps: each word holds its reading time and 
   }
 });
 
-test('word-pop: words sung close together share a unit (two short words), the later one lighting as it is sung', () => {
-  const p = planOf([line('a', 'cape on, cross on a chain', 1, 3, [1, 1.28, 1.56, 1.86, 1.96, 2.04])]);
+test('word-pop: words sung close together share a unit (two short words), the later one lighting as it is sung (later: light)', () => {
+  const p = planOf([line('a', 'cape on, cross on a chain', 1, 3, [1, 1.28, 1.56, 1.86, 1.96, 2.04])], { later: 'light' });
   assert.ok(p.units.some(u => u.words.length >= 2));
   for (const u of p.units) assert.ok(u.words.length <= 4);
   const pair = p.units.find(u => u.words.length === 2 && !u.words[1].key)!;
@@ -324,4 +324,107 @@ test('word-pop: nothing is drawn after the song ends, and an option of the wrong
   assert.deepEqual(boxesAt(planOf(lines, { entrance: 'zoom' }), 2.5), boxesAt(planOf(lines), 2.5));
   const p = planOf([line('z', 'the end', 9.5, 9.9, [9.5, 9.7])], {}, REGION, manifestOf(10));
   assert.deepEqual(boxesAt(p, 10 - F), []);
+});
+
+// ---------------------------------------------------------------- fix round 1
+
+/** Verse 1 of the demo song (15.5-47.6 s): each line's start, end, word times and marked words; the words are stand-ins. */
+const VERSE: [number, number, number[], number[]][] = [[16.04,16.56,[16.04,16.4],[0]],[16.56,17.04,[16.56,16.84],[0]],[17.04,17.82,[17.04,17.34,17.44,17.52],[0]],[18.04,18.84,[18.04,18.26,18.54],[0,2]],[18.84,19.83,[18.84,18.92,19.04,19.34,19.42,19.56],[5]],[19.98,20.86,[19.98,20.3,20.44,20.54,20.7],[3]],[20.86,21.76,[20.86,21.02,21.28,21.42,21.54],[4]],[21.96,22.86,[21.96,22.04,22.24,22.44,22.56],[1,4]],[22.86,23.98,[22.86,22.96,23.26,23.4],[2,3]],[23.98,24.82,[23.98,24.06,24.34,24.45,24.57],[1]],[24.82,25.96,[24.82,24.94,25.04,25.32,25.4,25.48],[2]],[26.04,26.82,[26.04,26.46],[0]],[26.82,27.88,[26.82,26.9,27,27.22,27.4,27.5],[2]],[27.88,28.32,[27.88],[0]],[28.32,28.94,[28.32,28.44,28.57],[1,2]],[28.94,29.82,[28.94,29.04,29.34,29.44,29.54],[1]],[29.82,30.82,[29.82,29.92,30.02,30.13,30.5],[3]],[30.82,31.74,[30.82,30.9,31.02,31.2,31.3,31.54],[5]],[31.84,32.84,[31.84,31.94,32.2,32.54],[2,3]],[32.84,33.34,[32.84,32.9,33.08],[2]],[33.34,33.88,[33.34,33.4,33.5],[2]],[33.88,34.86,[33.88,34.04,34.34,34.47],[1,3]],[34.86,35.83,[34.86,34.94,35.02,35.22,35.33,35.56],[5]],[36.04,36.83,[36.04,36.34],[0,1]],[36.83,37.94,[36.83,37.04,37.59],[1]],[37.94,38.83,[37.94,38.2,38.46],[0,1]],[38.83,39.83,[38.83,39.04,39.3,39.44,39.52],[1,4]],[39.83,40.72,[39.83,39.96,40.28,40.4],[3]],[40.72,41.94,[40.72,40.94,41.08,41.45],[2]],[41.94,42.78,[41.94,42.04,42.28,42.4,42.54],[4]],[42.78,43.79,[42.78,42.92,43.02,43.28,43.4,43.5],[5]],[43.92,44.78,[43.92,44.1,44.32,44.42],[1,3]],[44.78,45.84,[44.78,44.9,45.08,45.26,45.38],[4]],[45.84,46.71,[45.84,45.92,46.06,46.14,46.26,46.43],[4,5]],[46.71,47.82,[46.71,46.9,47.02,47.2],[3]]];
+const verse = (): LyricLine[] =>
+  VERSE.map(([start, end, times, marks], i) => {
+    const texts = times.map((_, k) => ['we', 'run', 'before', 'thunder', 'on', 'a', 'night', 'glow'][(i + k) % 8]);
+    return line(`d${i}`, texts.join(' '), start, end, times, texts.map((w, k) => (marks.includes(k) ? `<b>${w}</b>` : w)).join(' '));
+  });
+const ALL_SONGS: Record<string, LyricLine[]> = { ...SONGS, 'the demo verse': verse() };
+/** The first frame each word of a unit is drawn. */
+const firstOf = (p: StylePlan, u: Unit, k: number) => frames(Math.max(0, u.start - 0.1), u.gone + 0.1).find(t => poseAt(p, t).pieces.some(d => d.unit === u.id && d.word === k)) ?? Infinity;
+
+test('word-pop (fix 1): with words popping in as sung (the default, and every look with later: pop), no word is drawn more than 0.2 s before it is sung', () => {
+  for (const given of LOOKS.filter(g => (g as { later?: string }).later !== 'light'))
+    for (const [name, lines] of Object.entries(ALL_SONGS)) {
+      const p = planOf(lines, given);
+      for (const u of p.units)
+        u.words.forEach((w, k) => {
+          const early = w.sung - firstOf(p, u, k);
+          assert.ok(early <= AHEAD + 1e-6, `${JSON.stringify(given)} ${name}: "${w.text}" drawn ${early.toFixed(3)} s before it is sung`);
+        });
+    }
+});
+
+test('word-pop (fix 1): on the demo verse every word is readable within 0.2 s of being sung and every unit whole 0.25 s, in every look', () => {
+  for (const given of LOOKS) {
+    const p = planOf(verse(), given);
+    for (const u of p.units) {
+      assert.ok(measured(p, u).wholeFor >= WHOLE - 1e-6, `${JSON.stringify(given)}: unit at ${u.start.toFixed(2)} whole ${measured(p, u).wholeFor.toFixed(2)} s`);
+      u.words.forEach((w, k) => assert.ok(readyAt(p, u, k) <= w.sung + 0.2 + 1e-6, `${JSON.stringify(given)}: "${w.text}" at ${w.sung} readable late`));
+    }
+  }
+});
+
+test('word-pop (fix 1): a word that can stand whole 0.25 s alone stands alone; on the demo verse at least 10 of its 146 words do', () => {
+  // 25 of the verse's words have the room alone (0.33 s to the next: 0.25 s whole, a frame of pop, the frame margin), but
+  // a word with no room of its own must join the next one, so the most any cut into units can leave alone is 12 (every cut
+  // tried, words joined only within the time rules); 10 leaves a margin of 2
+  const p = planOf(verse());
+  const words = p.units.flatMap(u => u.words);
+  assert.equal(words.length, 146);
+  const alone = p.units.filter(u => u.words.length === 1).length;
+  assert.ok(alone >= 10, `${alone} single-word units`);
+  for (const u of p.units) {
+    const next = p.units[p.units.indexOf(u) + 1];
+    if (u.words.length > 1 && next) assert.ok(u.words[1].sung - u.words[0].sung < 0.4, 'a unit joins a word it did not need');
+  }
+});
+
+test('word-pop (fix 1): later: light: a later key word waits at its neighbours strength and takes its colour only as it is sung', () => {
+  const lines = [line('a', 'cape on', 1, 2, [1, 1.12], 'cape <b>on</b>'), ...verse()];
+  const p = planOf(lines, { later: 'light' });
+  for (const u of p.units)
+    u.words.forEach((w, k) => {
+      if (!k || !w.key) return;
+      for (const t of frames(u.start + u.pop, w.lit - 2 * F)) {
+        const pcs = poseAt(p, t).pieces.filter(d => d.unit === u.id);
+        const mine = pcs.filter(d => d.word === k);
+        const others = pcs.filter(d => d.word !== k && u.words[d.word].lit - 2 * F > t);
+        for (const d of mine) {
+          assert.notEqual(d.role, 'key', `"${w.text}" coloured at ${t.toFixed(2)} s, before it is sung at ${w.sung}`);
+          for (const o of others) assert.ok(Math.abs(d.opacity - o.opacity) < 1e-6);
+          assert.ok(d.opacity < 0.5);
+        }
+      }
+      // it may take its colour with the lead every unit starts with (0.035 s), never earlier
+      assert.ok(w.lit >= w.sung - LEAD - 1e-6, `"${w.text}" lit before it is sung`);
+    });
+});
+
+test('word-pop (fix 1): a key word is never the dimmest or smallest on screen, its own entrance included', () => {
+  for (const given of LOOKS) {
+    const o = trusted(optionsOf(given));
+    if (o.later === 'light') continue;
+    const p = planOf(verse(), given);
+    for (const u of p.units)
+      for (const t of frames(u.start, u.gone)) {
+        const pcs = poseAt(p, t).pieces.filter(d => d.unit === u.id);
+        for (const k of pcs.filter(d => u.words[d.word].key))
+          for (const d of pcs.filter(d => !u.words[d.word].key)) assert.ok(k.opacity >= d.opacity - 1e-6 && k.size / u.words[k.word].pieces[0].size >= d.size / u.words[d.word].pieces[0].size - 1e-6, `${JSON.stringify(given)}: "${u.words[k.word].text}" below "${u.words[d.word].text}" at ${t.toFixed(2)} s`);
+      }
+  }
+});
+
+test('word-pop (fix 1): while a unit is whole nothing of it changes strength or colour; key colour changes stay at most 3 a second with every word popping', () => {
+  for (const given of LOOKS) {
+    const p = planOf(verse(), given);
+    for (const u of p.units) {
+      const base = poseAt(p, u.whole).pieces.filter(d => d.unit === u.id).map(d => `${d.opacity.toFixed(4)}${d.role}${d.glow}`);
+      for (const t of frames(u.whole, u.exit)) assert.deepEqual(poseAt(p, t).pieces.filter(d => d.unit === u.id).map(d => `${d.opacity.toFixed(4)}${d.role}${d.glow}`), base);
+    }
+    const changes: number[] = [];
+    let prev = '';
+    for (const t of frames(15, 49)) {
+      const now = poseAt(p, t).pieces.filter(d => d.role === 'key' || d.glow).map(d => `${d.unit}:${d.word}`).join();
+      if (now !== prev) changes.push(t);
+      prev = now;
+    }
+    for (const at of changes) assert.ok(changes.filter(x => x >= at && x < at + 1 - 1e-9).length <= KEY_CHANGES, `${JSON.stringify(given)}: key colour changes in the second from ${at.toFixed(2)}`);
+  }
 });
