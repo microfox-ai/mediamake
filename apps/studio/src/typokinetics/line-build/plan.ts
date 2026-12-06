@@ -17,12 +17,14 @@ export type PWord = { text: string; x: number; y: number; w: number; size: numbe
 /** A row of a line: where its words sit as a block (centre x) and how tall it is. */
 export type Row = { cx: number; y: number; h: number; words: number[] };
 /** A line as it is drawn: its words come in from `from`; it holds whole until `clearFrom` and has gone by `to`. */
-export type Screen = { id: string; words: PWord[]; rows: Row[]; size: number; from: number; clearFrom: number; to: number };
+export type Screen = { id: string; words: PWord[]; rows: Row[]; size: number; from: number; clearFrom: number; to: number; enterSeconds: number };
 export type StylePlan = { screens: Screen[]; options: Options };
 
 /** How a word stands at a moment: how much it shows, its scale, its blur (px), how far its row has swelled it out. */
 export type Pose = { word: PWord; screen: Screen; opacity: number; scale: number; blur: number; dx: number; bloom: number };
 
+/** How far through its entrance a word is at 0.9 strength, a share of the entrance's time, for each enter. */
+const HALF_LIFE: Record<string, number> = { pop: 0.27, fade: 0.81, blur: 0.45 };
 /** Rows sit this many times their size apart. */
 const PITCH = 1.2;
 /** Where a word's baseline sits in its box (a share of its size), so words of two sizes in a row share one baseline. */
@@ -249,20 +251,42 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       prev = w.from;
     });
     const first = placed[0].from;
-    const last = Math.max(...placed.map(w => w.from));
+    const baseFrom = placed.map(w => w.from);
     const sungEnd = Math.max(line.end, ...words.map(w => w.end));
-    let to = Math.max(last + readOf(words.length, o.hold), sungEnd) + fade;
     const next = sung[i + 1];
-    if (next) {
-      const nextAt = next.words[0].start;
-      const comes = Math.max(0, nextAt - o.lead);
-      // the next line is close: hold to its first word, so one pass clears this line and brings that one
-      if (comes > to && comes - to <= BRIDGE) to = comes;
-      to = Math.min(Math.max(to, last + MIN_WHOLE + fade), nextAt + LATE);
-    }
-    to = Math.min(Math.max(to, last + 0.05 + fade), songEnd);
-    handover = to;
-    screens.push({ id: line.id, words: placed, rows, size, from: first, clearFrom: Math.max(first, to - fade), to });
+    const seconds = (e: number, f: number, g: number) => {
+      // g pulls the later arrivals toward the first (1: as sung, 0: all together)
+      const froms = baseFrom.map(a => first + g * (a - first));
+      const last = Math.max(...froms);
+      // every word is at 0.9 strength or more from `settled` until the exit has taken a tenth
+      const settled = last + HALF_LIFE[o.enter] * e;
+      let to = Math.max(last + readOf(words.length, o.hold), sungEnd) + f;
+      if (next) {
+        const nextAt = next.words[0].start;
+        const comes = Math.max(0, nextAt - o.lead);
+        // the next line is close: hold to its first word, so one pass clears this line and brings that one
+        if (comes > to && comes - to <= BRIDGE) to = comes;
+        to = Math.min(Math.max(to, settled + MIN_WHOLE + 0.9 * f), nextAt + LATE);
+      }
+      to = Math.min(Math.max(to, last + 0.05 + f), songEnd);
+      return { froms, e, f, to, whole: to - 0.9 * f - settled };
+    };
+    // the fades and the gap between rows are upper bounds: a short line shortens its exit first, then its entrance
+    // fade, then the gap between rows, until it is whole (every word at 0.9 or more) for MIN_WHOLE
+    const eMin = Math.min(o.enterSeconds, 0.12);
+    const tries = [
+      [o.enterSeconds, fade, 1],
+      [o.enterSeconds, fade / 2, 1],
+      [o.enterSeconds, 0, 1],
+      [Math.max(eMin, o.enterSeconds * 0.6), 0, 1],
+      [Math.max(eMin, o.enterSeconds * 0.35), 0, 1],
+      [eMin, 0, 1],
+      ...(o.build === 'row' ? [[eMin, 0, 0.5], [eMin, 0, 0]] : []),
+    ].map(([e, f, g]) => seconds(e, f, g));
+    const pick = tries.find(t => t.whole >= MIN_WHOLE) ?? tries[tries.length - 1];
+    pick.froms.forEach((a, k) => (placed[k].from = a));
+    handover = pick.to;
+    screens.push({ id: line.id, words: placed, rows, size, from: first, clearFrom: Math.max(first, pick.to - pick.f), to: pick.to, enterSeconds: pick.e });
   });
   return { screens: screens.filter(s => s.to > s.from), options: o };
 };
@@ -277,7 +301,7 @@ const popScale = (p: number): number => {
 export const poseAt = (p: StylePlan, s: Screen, w: PWord, t: number): Pose | null => {
   const o = p.options;
   if (t <= w.from || t >= s.to) return null;
-  const k = o.enterSeconds > 0 ? clamp((t - w.from) / o.enterSeconds) : 1;
+  const k = s.enterSeconds > 0 ? clamp((t - w.from) / s.enterSeconds) : 1;
   let opacity = 1;
   let scale = 1;
   let blur = 0;
@@ -300,7 +324,7 @@ export const poseAt = (p: StylePlan, s: Screen, w: PWord, t: number): Pose | nul
     dx = (w.x + w.w / 2 - s.rows[w.row].cx) * (swell - 1);
     scale *= swell;
   }
-  const bloom = clamp((t - w.from) / Math.max(0.05, o.enterSeconds * 1.5));
+  const bloom = clamp((t - w.from) / Math.max(0.05, s.enterSeconds * 1.5));
   return { word: w, screen: s, opacity, scale, blur, dx, bloom: bloom * bloom * (3 - 2 * bloom) };
 };
 

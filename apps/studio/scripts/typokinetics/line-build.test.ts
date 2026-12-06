@@ -189,3 +189,42 @@ test('line-build: hero and bulge options merge one level deep', () => {
   assert.deepEqual(o.hero, { ...DEFAULTS.hero, glow: 0.2 });
   assert.deepEqual(o.bulge, { ...DEFAULTS.bulge, on: true });
 });
+
+/** The longest time, s, that every word of a screen is drawn at 0.9 strength or more. */
+const wholeFor = (p: ReturnType<typeof planOf>, index: number): number => {
+  const s = p.screens[index];
+  let run = 0;
+  let best = 0;
+  for (let t = s.from; t < s.to; t += 0.005) {
+    const poses = posesAt({ ...p, screens: [s] }, t);
+    if (poses.length === s.words.length && poses.every(x => x.opacity >= 0.9)) best = Math.max(best, (run += 0.005));
+    else run = 0;
+  }
+  return best;
+};
+
+test('line-build: on a fast verse every line is whole (all words at 0.9 or more) for 0.25 s, at the default and at every variant', () => {
+  const texts = ['a lure for the hollows', 'i said lets compete now', 'a hundred of them coming', 'and a menos in the sky', 'kurosaki swinging his sword'];
+  for (const options of [{}, ...VARIANTS, { build: 'row', rows: 'stack', enter: 'blur', enterSeconds: 1, exitSeconds: 1 }]) {
+    const lines: LyricLine[] = [];
+    let start = 2;
+    texts.forEach((t, i) => {
+      const l = line(`l${i}`, start, t, 0.17, 0.15);
+      lines.push(l);
+      start = l.end + 0.03;
+    });
+    const p = planOf(lines, options);
+    p.screens.forEach((_, i) => assert.ok(wholeFor(p, i) >= 0.25 - 0.011, `${JSON.stringify(options).slice(0, 50)}: line ${i} is whole for ${wholeFor(p, i).toFixed(3)} s`));
+  }
+});
+
+test('line-build: on a slow song a variant keeps its full fades, and the times are only upper bounds on a short line', () => {
+  const lines = [line('a', 2, 'first day i met him again', 0.5, 0.45), line('b', 10, 'one more time for me', 0.5, 0.45)];
+  const slow = planOf(lines, VARIANTS[0]);
+  for (const s of slow.screens) {
+    assert.equal(s.enterSeconds, 0.5);
+    assert.ok(Math.abs(s.to - s.clearFrom - 0.3) < 1e-9);
+  }
+  const quick = planOf([line('a', 2, 'first day i met him', 0.17, 0.15), line('b', 3.2, 'a lure for the hollows', 0.17, 0.15)], VARIANTS[0]);
+  assert.ok(quick.screens[0].enterSeconds < 0.5 || quick.screens[0].to - quick.screens[0].clearFrom < 0.3);
+});
