@@ -22,8 +22,8 @@ export const EARLY_JOIN = 0.4;
 export const NEVER_JOIN = 0.5;
 /** The most words a unit takes. */
 const MOST_WORDS = 4;
-/** A letter of the giant layer's spelled word gets at least this long, seconds; a faster unit shows the word. */
-export const LETTER_MIN = 0.3;
+/** A letter of the giant layer's spelled word gets at least this long, seconds (over a third of a second, so the letters keep the 3-a-second cap); a faster unit shows the word. */
+export const LETTER_MIN = 0.36;
 /** The margin before another part's next line, besides one frame: that part's first unit may start this early. */
 export const PART_MARGIN = 0.2;
 /** Seconds the last card of a stretch takes to slide out. */
@@ -40,7 +40,7 @@ export const FLOOR_SIZE = 0.045;
 const PITCH = 1.15;
 /** The most rows a unit's copy takes. */
 const MOST_ROWS = 3;
-/** At most this many brightness changes of the giant layer (flash cuts, blinks) start in any second. */
+/** At most this many changes of the giant layer (a push, a cut, a letter, a blink, an exit) start in any second. */
 export const CHANGES_A_SECOND = 3;
 /** A beat this far before a unit's first word, or this far after, may carry its arrival. */
 export const BEAT_BEFORE = 0.06;
@@ -444,28 +444,54 @@ export const plan = ({ lines, region, options, manifest, fps, measure: rawMeasur
     return { until, out, ends: true };
   });
 
-  // 5. the giant cards
+  // 5. the giant cards. The giant layer changes (a push, a cut, a letter, a blink, an exit) at most 3 times in any
+  // second: a unit that comes sooner than that keeps the giant word of the units before it (chosen again from all of
+  // them: the marked word, else the longest), which drifts on, while the caption keeps its own pace.
+  const changes: number[] = [];
+  /** Whether one more change at t keeps every 1-second window at 3 or fewer (with 2 frames to spare for how it is drawn). */
+  const fits = (t: number, more: number[] = []) => {
+    const all = [...changes, ...more, t].sort((a, b) => a - b);
+    for (let i = 0; i + CHANGES_A_SECOND < all.length; i++) if (all[i + CHANGES_A_SECOND] - all[i] < 1 + 2 * frame) return false;
+    return true;
+  };
+  const runs: number[][] = [];
+  timed.forEach((u, k) => {
+    const starts = k === 0 || spans[k - 1].ends;
+    if (starts || fits(u.show)) {
+      runs.push([k]);
+      changes.push(u.show);
+    } else runs[runs.length - 1].push(k);
+    if (spans[k].ends) changes.push(spans[k].until);
+  });
   const rand = (s: string) => rng(hash(s));
   const cards: Card[] = [];
-  timed.forEach((u, k) => {
-    const unitWords = words.slice(u.g.i, u.g.j + 1);
-    const key = unitWords.find(w => w.hero) ?? unitWords.reduce((a, w) => (graphemes(bareWord(w.text)).length > graphemes(bareWord(a.text)).length ? w : a));
-    const caps = (s: string) => (o.caps ? s.toUpperCase() : s);
+  const caps = (s: string) => (o.caps ? s.toUpperCase() : s);
+  for (const run of runs) {
+    const first = timed[run[0]];
+    const k = run[run.length - 1];
+    const runWords = words.slice(first.g.i, timed[k].g.j + 1);
+    const key = runWords.find(w => w.hero) ?? runWords.reduce((a, w) => (graphemes(bareWord(w.text)).length > graphemes(bareWord(a.text)).length ? w : a));
     let texts = [caps(bareWord(key.text))];
-    if (o.unit === 'phrase') texts = [caps(unitWords.map(w => w.text).join(' '))];
+    if (o.unit === 'phrase') texts = [caps(runWords.map(w => w.text).join(' '))];
     const until = spans[k].until;
     if (o.unit === 'letter') {
       const letters = graphemes(bareWord(key.text)).filter(c => /[\p{L}\p{N}]/u.test(c));
-      if (letters.length >= 2 && (until - u.show) / letters.length >= LETTER_MIN) texts = letters.map(caps);
+      const slot = (until - first.show) / letters.length;
+      const at = letters.slice(1).map((_, i) => first.show + (i + 1) * slot);
+      // spelled only where every letter gets its time and the letters keep the cap
+      if (letters.length >= 2 && slot >= LETTER_MIN && at.every((t, i) => fits(t, at.slice(0, i)))) {
+        texts = letters.map(caps);
+        changes.push(...at);
+      }
     }
-    const slot = (until - u.show) / texts.length;
-    const r = rand(`${shown[words[u.g.i].line].id}:${u.g.i}:${texts.join('')}`);
+    const slot = (until - first.show) / texts.length;
+    const r = rand(`${shown[words[first.g.i].line].id}:${first.g.i}:${texts.join('')}`);
     const corner = o.giant.place === 'corner';
     texts.forEach((text, i) => {
       const size = (o.giant.size * (corner ? 0.42 : 1) * across) / CAP;
       const len = measureGiant(text, size);
-      const from = u.show + i * slot;
-      const p = i === 0 ? u.pushTime : push ? Math.min(o.push, 0.4 * slot) : 0;
+      const from = first.show + i * slot;
+      const p = i === 0 ? first.pushTime : push ? Math.min(o.push, 0.4 * slot) : 0;
       // where it rests: a long word is cropped at both ends, showing its start more when it travels on towards it
       const f = 0.08 + 0.22 * r();
       let rest: number;
@@ -475,9 +501,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure: rawMeasur
       // across: the baseline at the band's far edge (the letters cropped on the other side), or a corner's
       const high = corner && r() < 0.5;
       const base = turned ? (high ? band.x + CAP * size * 0.8 : band.x + band.w) : high ? band.y + CAP * size * 0.8 : band.y + band.h;
-      const lastOfUnit = i === texts.length - 1;
+      const lastOfRun = i === texts.length - 1;
       cards.push({
-        id: `${u.g.i}:${i}`,
+        id: `${first.g.i}:${i}`,
         unit: k,
         text,
         size,
@@ -487,27 +513,16 @@ export const plan = ({ lines, region, options, manifest, fps, measure: rawMeasur
         p0: rest,
         from,
         arrive: from + p,
-        until: lastOfUnit ? until : from + slot,
-        out: lastOfUnit ? spans[k].out : from + slot,
+        until: lastOfRun ? until : from + slot,
+        out: lastOfRun ? spans[k].out : from + slot,
         outDelta: 0,
         cutOut: false,
-        ending: lastOfUnit && spans[k].ends,
+        ending: lastOfRun && spans[k].ends,
       });
     });
-  });
-  const startsStretch = (i: number) => i === 0 || cards[i - 1].ending;
-
-  // 6. the brightness cap: a cut-in that would make a 4th change of the giant layer in a second is pushed in instead,
-  // and a blink before a cut (strobe) is added only where it keeps the cap
-  const changes: number[] = [];
-  const room = (t: number, more = 1) => changes.filter(c => c > t - 1 + 1e-9 && c < t + 1 - 1e-9).length + more <= CHANGES_A_SECOND;
-  if (!push) {
-    cards.forEach((c, i) => {
-      if (startsStretch(i) || room(c.from)) changes.push(c.from);
-      else c.arrive = c.from + Math.min(0.15, 0.4 * (c.until - c.from));
-      if (c.ending) changes.push(c.until);
-    });
   }
+
+  const startsStretch = (i: number) => i === 0 || cards[i - 1].ending;
 
   // 7. how each card comes in (from the band's far edge, or right behind the card it pushes) and goes (with the card
   // that pushes it, faster if it must to leave the band; at once when the next cuts in; sliding out at a stretch's end)
@@ -541,7 +556,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure: rawMeasur
       if (!next || c.ending || next.arrive > next.from) return;
       const blink = Math.min(3 * frame, 0.3 * (next.from - c.arrive));
       const off = next.from - blink;
-      if (blink < 2 * frame - 1e-9 || off - c.arrive < WHOLE || !room(off) || !room(next.from)) return;
+      if (blink < 2 * frame - 1e-9 || off - c.arrive < WHOLE || !fits(off)) return;
       c.until = c.out = off;
       changes.push(off);
     });
@@ -592,6 +607,16 @@ export const echoesOf = (p: StylePlan, c: Card, pos: number, speed: number): { p
   const step = Math.min(0.5 * c.size, 0.06 * c.size + 0.03 * Math.abs(speed));
   return [1, 2, 3].map(k => ({ pos: pos - p.sign * k * step, opacity: [0.55, 0.35, 0.18][k - 1], keep: [1, 0.7, 0.4][k - 1] }));
 };
+
+/**
+ * The strip of the band an echo slice is drawn in, in frame pixels: `keep` of the band across the motion, centred,
+ * the band's whole length along it (upright: a band of rows; turned: a band of columns). The strip is not turned with
+ * the text: it is laid over the band as drawn.
+ */
+export const sliceOf = (p: Pick<StylePlan, 'band' | 'turned'>, keep: number): Band =>
+  p.turned
+    ? { x: p.band.x + (p.band.w * (1 - keep)) / 2, y: p.band.y, w: p.band.w * keep, h: p.band.h }
+    : { x: p.band.x, y: p.band.y + (p.band.h * (1 - keep)) / 2, w: p.band.w, h: p.band.h * keep };
 
 /** The copies drawn at song time t, each with how strong it is (1 whole, fading after `until` when nothing replaces it). */
 export const copiesAt = (p: StylePlan, t: number): { copy: Copy; opacity: number }[] =>

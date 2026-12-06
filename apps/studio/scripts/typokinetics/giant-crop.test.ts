@@ -22,6 +22,7 @@ import {
   PART_MARGIN,
   plan,
   safeMeasure,
+  sliceOf,
   WHOLE,
   type StylePlan,
 } from '../../src/typokinetics/giant-crop/plan.ts';
@@ -101,6 +102,7 @@ const FAST: Record<string, LyricLine[]> = {
   'one-word lines 0.2 s apart': verse(20, 1, 0.2, 0.2),
   'one-word lines 0.3 s apart': verse(20, 1, 0.3, 0.3),
   'a 0.12 s line': verse(1, 20, 0.12, 1),
+  'a word every 0.15 s': verse(1, 30, 0.15, 1),
 };
 
 /** Each unit as drawn: when its copy first shows, how long it is whole, its words' times. */
@@ -276,7 +278,8 @@ test('giant-crop: the flash handover and its strobe change the giant layer at mo
 });
 
 test('giant-crop: letter unit spells a slow word a letter at a time, and shows the word on a fast verse', () => {
-  const slow = planOf([sung('s', [1, 3], ['golden', 'night'], 1)], { unit: 'letter' });
+  // slow enough for a letter every 0.5 s (letters keep the 3-changes-a-second cap, so a letter needs over 1/3 s)
+  const slow = planOf([sung('s', [1, 4], ['golden', 'night'], 2)], { unit: 'letter' });
   assert.ok(slow.cards.filter(c => c.unit === 0).length >= 2, 'a slow unit is spelled');
   for (const c of slow.cards) assert.ok([...c.text].length === 1, `"${c.text}" is a letter`);
   const fast = planOf(FAST['a fast verse'], { unit: 'letter' });
@@ -376,4 +379,81 @@ test("giant-crop: in a score, a part's unit is gone before another part's next l
       }
     }
   }
+});
+
+/**
+ * The moments the giant layer changes, read from what is drawn: a card that was not drawn the frame before (pushed in,
+ * cut in, the next letter), and the frame the layer empties (an exit, a blink).
+ */
+const giantChanges = (p: StylePlan, to: number): number[] => {
+  const out: number[] = [];
+  let prev = new Set<string>();
+  for (const t of frames(0, to)) {
+    const now = new Set(giantAt(p, t).map(g => g.card.id));
+    if ([...now].some(id => !prev.has(id)) || (prev.size && !now.size)) out.push(t);
+    prev = now;
+  }
+  return out;
+};
+const mostInASecond = (changes: number[]) => Math.max(0, ...changes.map(c => changes.filter(x => x >= c && x < c + 1 - 1e-9).length));
+
+test('giant-crop: the giant layer changes at most 3 times in any second (push, cut, letter, blink or exit), counted from what is drawn', () => {
+  const inputs: [string, LyricLine[], Manifest][] = [
+    ['a chant 0.25 s a line', FAST['a chant 0.25 s a line'], manifestOf(200)],
+    ['a word every 0.15 s', FAST['a word every 0.15 s'], manifestOf(200)],
+    ...Object.entries(FAST).map(([name, lines]): [string, LyricLine[], Manifest] => [name, lines, manifestOf(200)]),
+    ...(demo ? [['the demo', demo.lyrics, demo] as [string, LyricLine[], Manifest]] : []),
+  ];
+  for (const look of [...LOOKS, { handover: 'flash', strobe: true }, { unit: 'letter', handover: 'flash', strobe: true }])
+    for (const [name, lines, manifest] of inputs) {
+      const p = planOf(lines, look, manifest);
+      const most = mostInASecond(giantChanges(p, Math.max(...lines.map(l => l.end)) + 3));
+      assert.ok(most <= CHANGES_A_SECOND, `${name} ${say(look)}: the giant layer changes ${most} times in a second`);
+    }
+});
+
+test('giant-crop: on a chant faster than 3 a second, a giant word is held across units, still a word of them, and drifts on', () => {
+  const lines = FAST['a chant 0.25 s a line'];
+  const p = planOf(lines);
+  assert.ok(p.cards.length < p.copies.length, 'every unit still has its own giant word');
+  // each giant word is a word sung while it shows, and the caption still changes with every unit
+  for (const c of p.cards) {
+    const sungThen = p.copies.filter(k => k.from < c.until && k.until > c.from).flatMap(k => k.rows.map(r => r.text.toUpperCase()));
+    assert.ok(sungThen.some(t => t.split(/\s+/).includes(c.text)), `"${c.text}" is not among ${JSON.stringify(sungThen)}`);
+  }
+  const held = p.cards.find(c => c.until - c.arrive > 0.4)!;
+  const a = giantAt(p, held.arrive + 0.05).find(g => g.card === held)!;
+  const b = giantAt(p, held.until - 0.05).find(g => g.card === held)!;
+  assert.notEqual(a.pos.toFixed(1), b.pos.toFixed(1), 'a held giant word sits frozen');
+});
+
+test('giant-crop: with rotation the echo slices are strips across the band as drawn, trailing behind the turned word', () => {
+  const lines = verse(3, 3, 0.45, 0.6);
+  const p = planOf(lines, { rotation: true, echo: true });
+  const strip = sliceOf(p, 0.4);
+  // turned: a column strip, the band's whole height, narrower than the band; upright: a row strip
+  assert.equal(strip.h, p.band.h);
+  assert.ok(Math.abs(strip.w - 0.4 * p.band.w) < 1e-6 && strip.x > p.band.x);
+  const upright = planOf(lines, { echo: true });
+  const row = sliceOf(upright, 0.4);
+  assert.equal(row.w, upright.band.w);
+  assert.ok(Math.abs(row.h - 0.4 * upright.band.h) < 1e-6);
+  // the echoes trail behind the turned word along its motion (down the band: behind is above), and what the strip
+  // keeps of an echo is inside the band
+  let seen = 0;
+  for (const t of frames(0, 5)) {
+    for (const g of giantAt(p, t)) {
+      for (const e of echoesOf(p, g.card, g.pos, g.speed)) {
+        assert.ok(e.pos < g.pos, `an echo at ${e.pos.toFixed(1)} is not behind the word at ${g.pos.toFixed(1)}`);
+        const b = giantBox(p, g.card, e.pos);
+        if (!b || e.keep === 1) continue;
+        const s = sliceOf(p, e.keep);
+        const x = Math.max(b.x, s.x);
+        const r = Math.min(b.x + b.w, s.x + s.w);
+        if (r > x) seen++;
+        assert.ok(x >= p.band.x - 1e-6 && r <= p.band.x + p.band.w + 1e-6);
+      }
+    }
+  }
+  assert.ok(seen > 0, 'no echo slice is ever drawn');
 });

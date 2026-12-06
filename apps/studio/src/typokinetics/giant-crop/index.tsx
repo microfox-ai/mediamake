@@ -9,7 +9,7 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, optionsOf, type Options } from './options';
-import { copiesAt, echoesOf, giantAt, plan, resolve, type Card, type StylePlan } from './plan';
+import { copiesAt, echoesOf, giantAt, plan, resolve, sliceOf, type Card, type StylePlan } from './plan';
 
 /** The style's own giant colour when neither the score nor the video gives one. */
 const RED = '#ff3b2f';
@@ -18,14 +18,19 @@ const RED = '#ff3b2f';
 const GiantText: React.FC<{ p: StylePlan; c: Card; pos: number; family: string; fill: string; opacity: number; clip?: string }> = ({ p, c, pos, family, fill, opacity, clip }) => {
   const style: React.CSSProperties = { fontFamily: family, fontSize: c.size, fill, opacity, whiteSpace: 'pre' };
   // the word starts at its low end upright; turned, it starts at the bottom of its span and reads up
-  return p.turned ? (
-    <text x={c.base} y={pos + c.len} transform={`rotate(-90 ${c.base.toFixed(2)} ${(pos + c.len).toFixed(2)})`} style={style} clipPath={clip}>
-      {c.text}
-    </text>
-  ) : (
-    <text x={pos} y={c.base} style={style} clipPath={clip}>
-      {c.text}
-    </text>
+  // the slice's clip sits on a group outside the turn, so it cuts the band as drawn, not the turned text's own frame
+  return (
+    <g clipPath={clip}>
+      {p.turned ? (
+        <text x={c.base} y={pos + c.len} transform={`rotate(-90 ${c.base.toFixed(2)} ${(pos + c.len).toFixed(2)})`} style={style}>
+          {c.text}
+        </text>
+      ) : (
+        <text x={pos} y={c.base} style={style}>
+          {c.text}
+        </text>
+      )}
+    </g>
   );
 };
 
@@ -71,15 +76,14 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             <rect x={band.x} y={band.y} width={band.w} height={band.h} />
           </clipPath>
           {/* the echo slices: each a narrower strip across the band */}
-          {[0.7, 0.4].map(keep => (
-            <clipPath key={keep} id={`${clipId}-${keep}`}>
-              {p.turned ? (
-                <rect x={band.x + (band.w * (1 - keep)) / 2} y={band.y} width={band.w * keep} height={band.h} />
-              ) : (
-                <rect x={band.x} y={band.y + (band.h * (1 - keep)) / 2} width={band.w} height={band.h * keep} />
-              )}
-            </clipPath>
-          ))}
+          {[0.7, 0.4].map(keep => {
+            const r = sliceOf(p, keep);
+            return (
+              <clipPath key={keep} id={`${clipId}-${keep}`}>
+                <rect x={r.x} y={r.y} width={r.w} height={r.h} />
+              </clipPath>
+            );
+          })}
         </defs>
         <g clipPath={`url(#${clipId})`}>
           {giants.flatMap(({ card, pos, speed }) =>
