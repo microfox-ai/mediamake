@@ -17,6 +17,7 @@ import {
   MAX_WORDS,
   plan,
   poseAt,
+  TURN_HOLD,
   TURN_RED,
   WHOLE,
   type StylePlan,
@@ -520,4 +521,60 @@ test('soft-fade: a value out of range or an unknown choice draws the default loo
     assert.ok(!seen.has(s), `${JSON.stringify(v)} draws the same as ${seen.get(s)}`);
     seen.set(s, JSON.stringify(v));
   }
+});
+
+/** How long word m of a phrase is drawn fully in its second colour at reading strength (every letter at 0.9 or more). */
+const fullColourFor = (p: StylePlan, u: Unit, m: number) => {
+  let n = 0;
+  for (let i = Math.floor(u.from * FPS) - 1; i <= Math.ceil(u.to * FPS) + 1; i++) {
+    const t = i / FPS;
+    const poses = u.pieces.filter(x => x.word === m).map(x => poseAt(p, u, x, t));
+    if (poses.every(x => x && x.alpha >= 0.9 && x.turn >= 0.99)) n++;
+  }
+  return n * FRAME;
+};
+
+/** The demo verse with two marked words in some lines (the first marked word sung well before the last). */
+const MARKED_VERSE: LyricLine[] = [
+  ...VERSE.slice(0, 4),
+  timedLine('m5', [18.04, 18.26, 18.54], ['Quincy', 'in', 'white'], 0.3, '<b>Quincy</b> in <b>white</b>'),
+  ...VERSE.slice(5, 8),
+  timedLine('m9', [21.96, 22.04, 22.24, 22.44, 22.56], ['A', 'lure', 'for', 'the', 'hollows,'], 0.3, 'A <b>lure</b> for the <b>hollows,</b>'),
+  VERSE[9],
+];
+
+test('soft-fade: the colour turn is seen: every word that turns holds its full second colour at reading strength 0.25 s or more, turns as it is sung (at most 0.2 s after), each marked word at its own time', () => {
+  const cases: [string, LyricLine[], unknown][] = [
+    ['the demo verse', VERSE, {}],
+    ['the demo verse, two marked words in a line', MARKED_VERSE, {}],
+    ['the demo verse as a quote (f4fab0f96b09)', VERSE, VARIANTS[0]],
+    ['the whole song', SONG_LINES, {}],
+    ...FAST_CASES.map(([name, lines]): [string, LyricLine[], unknown] => [name, lines, {}]),
+  ];
+  for (const [name, lines, options] of cases) {
+    const p = planOf(lines, options);
+    for (const u of p.units)
+      u.words.forEach((w, m) => {
+        const at = u.turnAt[m];
+        if (at === null) return;
+        assert.ok(at >= w.start - 1e-9 && at <= w.start + 0.2 + 1e-9, `${name}: "${w.text}" turns at ${at.toFixed(2)} s, sung at ${w.start} s`);
+        const held = fullColourFor(p, u, m);
+        assert.ok(held >= TURN_HOLD - 1e-6, `${name}: "${w.text}" (sung ${w.start} s) is fully turned for only ${held.toFixed(3)} s in ${label(u)}`);
+      });
+    // and a phrase never changes colour or brightness more than 3 times in a second for it
+    for (const u of p.units) {
+      const c = changesOf(p, u);
+      for (const t of c) assert.ok(c.filter(x => x >= t - 1e-9 && x < t + 1 - 1e-9).length <= CHANGES, `${name}: ${label(u)} changes too often (${c.map(x => x.toFixed(2)).join(' ')})`);
+    }
+  }
+  // two marked words with room: each turns at its own sung time; the first does not wait for the last
+  const two = planOf([timedLine('two', [1, 1.3, 1.6, 1.9], ['wake', 'up', 'to', 'reality'], 0.8, 'wake <b>up</b> to <b>reality</b>')]);
+  const tu = two.units.find(u => u.words.some(w => w.text === 'up'))!;
+  const ru = two.units.find(u => u.words.some(w => w.text === 'reality'))!;
+  assert.equal(tu.turnAt[tu.words.findIndex(w => w.text === 'up')], 1.3);
+  assert.equal(ru.turnAt[ru.words.findIndex(w => w.text === 'reality')], 1.9);
+  // on the demo verse, the lines that leave room show their turn (the rest leave under 0.4 s to the next line)
+  const p = planOf(VERSE);
+  const shown = p.units.flatMap(u => u.words.filter((_, m) => u.turnAt[m] !== null).map(w => w.text));
+  for (const word of ['decides!', 'chain,', 'rain,', 'bait,', 'compete",']) assert.ok(shown.includes(word), `"${word}" does not turn (${shown.join(' ')})`);
 });

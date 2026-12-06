@@ -14,7 +14,12 @@
 // - the handover fades through dark: when the next phrase comes before this one could fade alone, this one is gone by
 //   the time the next one's first word is PASS (0.4) into its fade (about a third of its strength), so two readable
 //   phrases are never on screen at once. Its fade shortens first (to two frames), then the next phrase starts late (up
-//   to 0.2 s after its word); lateness never grows along a run.
+//   to 0.2 s after its word); lateness never grows along a run, except after a line's end, where the next phrase may
+//   wait to give the end words their turn.
+// - the colour turn (the lead): each end (or marked) word starts to turn as it is sung and is turned TURN (0.1 s)
+//   later; it turns only where it then holds its full colour, whole, TURN_HOLD (0.25 s) before its phrase starts to
+//   leave. The phrase cut pays dearly for an end word it leaves without that room, so it holds the phrase or lets the
+//   next one wait where the song allows; where no cut can, the word keeps its colour rather than flash.
 // - words are joined into phrases over the whole song at once (a small search): a short line is one phrase; a long one
 //   is cut into two to four phrases (at its commas where it can); a phrase never joins words sung 0.5 s or more apart,
 //   and crosses a line break only when a phrase on either side would otherwise be whole for under 0.25 s.
@@ -49,7 +54,11 @@ const UP_LEAST = 0.12;
 /** A gap to the next phrase under this (beyond a full fade) is bridged: the phrase holds and hands over in one pass. */
 export const BRIDGE = 0.3;
 /** Seconds a word takes to turn its second colour. */
-export const TURN = 0.2;
+export const TURN = 0.1;
+/** A turned word holds its full second colour, whole, at least this long before its phrase starts to leave (else it does not turn). */
+export const TURN_HOLD = 0.25;
+/** What a phrase cut pays for each end (or marked) word it leaves no room to turn: the turn is the look's lead. */
+const TURN_LOST = 6;
 /** The smallest a word may be drawn, as a share of the region's shorter side. */
 export const FLOOR_SIZE = 0.045;
 /** At most this many colour or brightness changes of a phrase in any one second. */
@@ -237,7 +246,8 @@ export const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps
     let prev = -Infinity;
     for (let m = i; m <= j; m++) {
       const s = w[m].start;
-      let bm = Math.min(s + DONE, target);
+      // a word that turns is whole by the time its turn is done, so its colour holds from there
+      let bm = Math.min(s + (o.turn.on && w[m].turns ? Math.min(DONE, TURN) : DONE), target);
       bm = Math.max(bm, s - AHEAD, prev, from + 2 * frame);
       // whole within LATE of being sung, on the frame grid
       bm = Math.min(bm, Math.max(s + LATE - frame, from + 2 * frame));
@@ -295,17 +305,20 @@ export const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps
     return { end, to: Math.min(end + e, songEnd), hand: false };
   };
 
+  /** Whether a word sung at s and whole at bm, turning as it is sung, holds its full colour TURN_HOLD before `end`. */
+  const roomToTurn = (s: number, bm: number, end: number) => end - Math.max(s + TURN, bm) >= TURN_HOLD + frame - 1e-9;
   const textLength = (i: number, j: number) => w.slice(i, j + 1).reduce((s, x) => s + [...x.text].length, 0) + (j - i);
   const PUNCT = /[,.;:!?\u2014\u2013-]["'\u201d\u2019)]*$/u;
   /**
    * What a phrase costs: under 0.25 s whole is dear; short of its reading time, a fade away or up under EXIT_WANT,
    * lateness, line breaks crossed, cuts inside a line and long phrases cost a little.
    */
-  const costOf = (i: number, j: number, whole: number, late: number, exit: number, up: number, end: number) => {
+  const costOf = (i: number, j: number, whole: number, late: number, exit: number, up: number, end: number, b: number[]) => {
     const k = j - i + 1;
     let c = 0;
-    // the turn is the look's lead: a line's end word sung too near the fade to turn visibly costs
-    if (o.turn.on) for (let m = i; m <= j; m++) if (w[m].turns && w[m].start + TURN / 2 > end) c += 0.6;
+    // the turn is the look's lead: an end (or marked) word the cut leaves no room to hold its colour is dear
+    // (a phrase that runs on into the next line buys its end word no room: the next line's words would share its time)
+    if (o.turn.on) for (let m = i; m <= j; m++) if (w[m].turns && !(roomToTurn(w[m].start, b[m - i], end) && sameLine(m, j))) c += TURN_LOST;
     if (whole < WHOLE - 1e-9) c += 5 + 20 * (WHOLE - whole);
     c += 0.6 * Math.max(0, Math.min(readOf(i, j), 1) - whole);
     c += 2 * Math.max(0, EXIT_WANT - exit) + 5 * Math.max(0, UP_WANT - up) + 10 * Math.max(0, UP_LEAST - up);
@@ -332,17 +345,18 @@ export const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps
       for (let j = i; j < n && j - i < MAX_WORDS; j++) {
         if (j > i && w[j].start - w[j - 1].start >= MAX_GAP) break;
         // the next phrase may start late to give this one its time and its fade, never later than this one is late
-        // (lateness never grows); a later start than one that already gives both buys nothing
-        const most = j + 1 < n ? (l > 0 ? l : lates.length - 1) : 0;
+        // (lateness never grows), except after a line's end, where it may wait to give the end words their turn;
+        // a later start than one that already gives all that buys nothing
+        const most = j + 1 < n ? (l > 0 && !(o.turn.on && w[j].lastOfLine) ? l : lates.length - 1) : 0;
         const want = Math.min(readOf(i, j), 1);
         for (let nl = 0; nl <= most; nl++) {
           const e = endOf(i, j, from, lates[nl]);
           if (nl > 0 && !e.hand) break;
           const forms = formsTo(i, j, from, e.end);
           const whole = e.end - forms.whole;
-          const c = costOf(i, j, whole, lates[l], e.to - e.end, forms.b[0] - from, e.end) + best[j + 1][nl].cost;
+          const c = costOf(i, j, whole, lates[l], e.to - e.end, forms.b[0] - from, e.end, forms.b) + best[j + 1][nl].cost;
           if (c < out.cost) out = { cost: c, j, next: nl };
-          const turned = !o.turn.on || w.slice(i, j + 1).every(x => !x.turns || x.start + TURN / 2 <= e.end);
+          const turned = !o.turn.on || w.slice(i, j + 1).every((x, k) => !x.turns || (roomToTurn(x.start, forms.b[k], e.end) && sameLine(i + k, j)));
           if (!e.hand || (whole >= want - 1e-9 && e.to - e.end >= EXIT_WANT - 1e-9 && turned)) break;
         }
       }
@@ -384,9 +398,11 @@ export const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps
   });
   const kept = units.filter(u => u.to - u.from >= frame && u.from < songEnd);
 
-  // the colour turns: each end word as it is sung; a phrase changes colour or brightness at most 3 times in a second,
-  // and turns start at most 3 times in a second on screen, else the turn is left out (the word keeps its size)
-  const changesOk = (times: number[]) => {
+  // the colour turns: each end (or marked) word at its own sung time, when it can hold its full colour TURN_HOLD before
+  // its phrase starts to leave (else it does not turn, rather than flash); a phrase changes colour or brightness at most
+  // 3 times in a second, and turns start at most 3 times in a second on screen: where a word would break either, the
+  // later word turns and the earlier one does not
+  const capOk = (times: number[]) => {
     const s = [...new Set(times.map(t => Math.round(t * 1000)))].sort((x, y) => x - y);
     for (let a = 0; a < s.length; a++) if (s.filter(x => x >= s[a] && x < s[a] + 1000).length > CHANGES) return false;
     return true;
@@ -401,18 +417,16 @@ export const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps
     }
     const pulseChanges = u.pulse ? Array.from({ length: 2 * Math.round((u.pulse[1] - u.pulse[0]) / PULSE_PERIOD) }, (_, k) => u.pulse![0] + (k * PULSE_PERIOD) / 2) : [];
     if (!o.turn.on) continue;
-    const ix = u.words.map((x, m) => (x.turns ? m : -1)).filter(m => m >= 0);
-    if (!ix.length) continue;
     const base = [u.from, u.end, ...pulseChanges];
-    // the end words turn together or not at all: each before the phrase starts to fade (it may finish in the fade)
-    if (ix.some(m => u.words[m].start > u.end - 2 * frame)) continue;
-    let at: number[] = ix.map(m => u.words[m].start);
-    if (!changesOk([...base, ...at])) at = at.map(() => Math.max(...at));
-    if (!changesOk([...base, ...at])) continue;
-    const first = Math.min(...at);
-    if (turnStarts.filter(t => t > first - 1 && t <= first).length + new Set(at).size > CHANGES) continue;
-    turnStarts.push(...new Set(at));
-    ix.forEach((m, k) => (u.turnAt[m] = at[k]));
+    const chosen: number[] = [];
+    for (let m = u.words.length - 1; m >= 0; m--) {
+      const x = u.words[m];
+      if (!x.turns || !roomToTurn(x.start, u.b[m], u.end)) continue;
+      if (!capOk([...base, ...chosen, x.start]) || !capOk([...turnStarts, x.start])) continue;
+      chosen.push(x.start);
+      turnStarts.push(x.start);
+      u.turnAt[m] = x.start;
+    }
   }
   return kept;
 };
