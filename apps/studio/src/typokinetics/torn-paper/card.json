@@ -1,7 +1,7 @@
 {
   "id": "torn-paper",
   "name": "Torn Paper",
-  "about": "A phrase at a time in tall condensed capitals, centred in 1 to 3 rows of mixed sizes, the row with the marked word bigger. A strip of torn paper with ragged edges and a soft shadow crosses the region and hands one phrase over to the next in one pass: ahead of the strip the old phrase still stands, behind it the new one is left, and once it has gone only the words remain, with no paper behind them. The later rows of a phrase land as they are sung, on the beat when one is near. The marked word is red, and the first of a line gets a ring drawn round it after the strip has passed. A faint ghost of the key row drifts apart while the phrase holds, and a short phrase is repeated above and below in faint rows. A phrase with nothing after it is read, then a strip takes it off. Options give a second strip colour, the way the strips travel, repeat rows on every phrase or none, and a tear: a dark scrap comes to rest over the words and rips apart to show them, with dark type on a light picture.",
+  "about": "A phrase at a time in tall condensed capitals, centred in 1 to 3 rows of mixed sizes, the row with the marked word bigger. A strip of torn paper with ragged edges and a soft shadow crosses the region and hands one phrase over to the next in one pass: ahead of the strip the old phrase still stands, behind it the new one is left, and once it has gone only the words remain, with no paper behind them. The later rows of a phrase land as they are sung, on the beat when one is near. Very fast lines share one screen, each line landing as it is sung. The marked word is red, and the first of a line gets a ring drawn round it after the strip has passed. A faint ghost of the key row drifts apart while the phrase holds, and a short phrase is repeated above and below in faint rows. A phrase with nothing after it is read, then a strip takes it off. Options give a second strip colour, the way the strips travel, repeat rows on every phrase or none, and a tear: a dark scrap comes to rest over the words and rips apart to show them, with dark type on a light picture.",
   "from": "2026-12",
   "traits": {
     "unit": "phrase",
@@ -39,7 +39,7 @@
     { "name": "hero.ring", "type": "boolean", "default": true, "about": "A ring drawn round the first marked word of a line" },
     { "name": "repeat", "type": "choice", "default": "sparing", "choices": ["off", "sparing", "always"], "about": "The key row repeated above and below in faint rows: never, on short phrases (3 words or fewer), or on every phrase" },
     { "name": "ghost", "type": "boolean", "default": true, "about": "A faint copy of the key row behind it that drifts apart while the phrase holds" },
-    { "name": "jump", "type": "choice", "default": "rows", "choices": ["off", "rows"], "about": "Rows: a phrase's later rows land as they are sung (on the beat when one is near), when there is time to read it after. Off: the whole phrase comes with its strip" },
+    { "name": "jump", "type": "choice", "default": "rows", "choices": ["off", "rows"], "about": "Rows: a phrase's later rows land as they are sung (on the beat when one is near), when there is time to read it after. Off: the whole phrase comes with its strip. Very fast lines share one screen in every setting, each line landing as it is sung" },
     { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 10, "about": "Seconds added to the time a phrase stays to be read" }
   ],
   "references": { "pins": ["3fbf161a7c2e", "67d6fcf41491", "d920ab4a53c8"] }

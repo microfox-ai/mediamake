@@ -147,30 +147,57 @@ const firstDrawn = (p: StylePlan, i: number, lineAt?: number): number => {
 
 for (const [name, options] of [['the default', {}], ...VARIANTS.map((v, i) => [`variant ${i + 1}`, v] as const)] as const)
   test(`torn-paper (${name}): on fast runs lateness is capped at 0.2 s and never grows; fast lines join into one phrase`, () => {
-    const F = 1 / 30;
+    // the cap is 0.2 s; half a frame at 30 fps is allowed for rounding (the measure steps 1/240 s)
+    const F = 1 / 60;
     for (const [song, lines] of [
       ['chant 0.25', every(0.25, 2)],
       ['chant 0.3', every(0.3, 2)],
       ['one word 0.2', every(0.2, 1)],
       ['one word 0.3', every(0.3, 1)],
+      ['one word 0.15', every(0.15, 1, 60)],
       ['back to back', backToBack()],
     ] as const) {
       const p = planOf(lines, options);
       const late = p.units.map((u, i) => firstDrawn(p, i) - u.first);
       p.units.forEach((u, i) => {
         assert.ok(late[i] <= 0.2 + F, `${song}: ${u.id} first drawn ${late[i].toFixed(3)} s after it is sung`);
-        // no line of a phrase shows more than 0.2 s before it is sung
+        // every line of a phrase shows within 0.2 s of when it is sung, never more than 0.2 s before
         for (const at of new Set(u.words.map(w => w.lineAt))) {
           const d = firstDrawn(p, i, at);
-          assert.ok(!(d < at - 0.2 - F), `${song}: a line of ${u.id} shows ${(at - d).toFixed(3)} s before it is sung`);
+          assert.ok(d >= at - 0.2 - F, `${song}: a line of ${u.id} shows ${(at - d).toFixed(3)} s before it is sung`);
+          assert.ok(d <= at + 0.2 + F, `${song}: a line of ${u.id} shows ${(d - at).toFixed(3)} s after it is sung`);
         }
         if (!u.short) assert.ok(wholeFor(p, i) >= 0.25 - 0.009, `${song}: ${u.id} whole for ${wholeFor(p, i).toFixed(3)} s`);
       });
-      assert.ok(late[late.length - 1] <= late[2] + F, `${song}: lateness grows from ${late[2].toFixed(3)} to ${late[late.length - 1].toFixed(3)} s`);
-      if (song.startsWith('chant') || song.startsWith('one word')) {
+      // the last phrase no later than the third, give or take one frame at 30 fps
+      assert.ok(late[late.length - 1] <= late[2] + 1 / 30, `${song}: lateness grows from ${late[2].toFixed(3)} to ${late[late.length - 1].toFixed(3)} s`);
+      if (song.startsWith('chant') || (song.startsWith('one word') && song !== 'one word 0.15')) {
         assert.equal(p.units.filter(u => u.short).length, 0, `${song}: phrases short of a quarter second`);
         assert.ok(p.units.length < lines.length && p.units.every(u => u.rows.length <= 4), `${song}: ${p.units.length} phrases for ${lines.length} lines`);
       }
+    }
+  });
+
+/** `n` lines of `words` words `period` s apart, their words `step` s apart (lines overlap when step × words > period). */
+const overlapping = (n: number, period: number, words: number, step: number): LyricLine[] => {
+  const W = ['hey', 'ho', 'lets', 'go', 'up', 'now', 'right', 'here', 'run', 'far'];
+  return Array.from({ length: n }, (_, i) => line(`o${i}`, 3 + i * period, Array.from({ length: words }, (_, j) => W[(i * words + j) % W.length]).join(' '), step, step * 0.9));
+};
+
+for (const [name, options] of [['the default', {}], ...VARIANTS.map((v, i) => [`variant ${i + 1}`, v] as const)] as const)
+  test(`torn-paper (${name}): no word is ever lost: on lines that start faster than they are sung, every word is drawn whole`, () => {
+    for (const [song, lines] of [
+      ['five-word lines 0.3 s apart, words 0.3 s apart', overlapping(12, 0.3, 5, 0.3)],
+      ['three-word lines 0.25 s apart, words 0.25 s apart', overlapping(12, 0.25, 3, 0.25)],
+      ['one word 0.15', every(0.15, 1, 60)],
+    ] as const) {
+      const p = planOf(lines, options);
+      assert.deepEqual(p.units.flatMap(u => u.words.map(w => w.text)), lines.flatMap(l => l.text.toUpperCase().split(' ')), `${song}: words missing`);
+      p.units.forEach((u, i) => {
+        const w = wholeFor(p, i);
+        assert.ok(w > 0, `${song}: ${u.id} is never drawn whole`);
+        if (!u.short) assert.ok(w >= 0.25 - 0.009, `${song}: ${u.id} whole for ${w.toFixed(3)} s`);
+      });
     }
   });
 

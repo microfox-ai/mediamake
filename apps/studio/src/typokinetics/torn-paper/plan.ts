@@ -416,7 +416,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const wholeIf = (from: number, to: number): number => {
     const next = cut[to + 1]?.words[0].start ?? Infinity;
     const lastFirst = cut[to].words[0].start;
-    return from === to ? next - slam2 - lastFirst : next + JOIN_LATE - (lastFirst - ROW_EARLY) - 2 * slam2;
+    // a later line lands just before it is sung, or with the phrase when that comes late (by up to JOIN_LATE)
+    const lastLand = Math.max(lastFirst - ROW_EARLY, cut[from].words[0].start + JOIN_LATE);
+    return from === to ? next - slam2 - lastFirst : next + JOIN_LATE - lastLand - 2 * slam2;
   };
   const joinable = (li: number) => cut[li].pieces.length === 1;
   for (let li = 0; li < cut.length; ) {
@@ -449,11 +451,18 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       for (const [i, w] of lay.words.entries()) w.lineAt = lines[lineOf(i)].words[0].start;
       const rowTimes = lay.rows.map(r => words[r.words[0]].start);
       const forced: number[] = [];
+      // a line's own later rows jump in as sung only when the phrase still stands whole after them before the next
+      // arrives; else they come with their line (a line that starts before the last has been sung is never lost)
+      const nextFirst = cut[to + 1]?.words[0].start ?? Infinity;
       lay.rows.forEach((r, ri) => {
         const g = lineOf(r.words[0]);
         const startsLine = ri === 0 || lineOf(lay.rows[ri - 1].words[0]) !== g;
         const lineLand = ri === 0 ? -Infinity : lines[g].words[0].start - ROW_EARLY;
-        const land = ri === 0 ? -Infinity : startsLine ? lineLand : o.jump === 'rows' ? Math.max(forced[ri - 1], snapped(rowTimes[ri], beats)) : forced[ri - 1];
+        const jumpAt = snapped(rowTimes[ri], beats);
+        // (and never after the next line of the phrase, which would then come in late)
+        const nextLine = g + 1 < lines.length ? lines[g + 1].words[0].start - ROW_EARLY : Infinity;
+        const jumps = o.jump === 'rows' && jumpAt + 2 * slam2 + MIN_WHOLE <= nextFirst && jumpAt <= nextLine;
+        const land = ri === 0 ? -Infinity : startsLine ? lineLand : jumps ? Math.max(forced[ri - 1], jumpAt) : forced[ri - 1];
         forced.push(ri === 0 ? -Infinity : Math.max(land, forced[ri - 1] ?? -Infinity));
       });
       drafts.push({
@@ -602,7 +611,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         // a strip that would show the new phrase only after it is sung is too long here
         if (D * shares.appear > EARLY + 1e-9 && D !== tries[tries.length - 1]) continue;
         const lo = Math.max(0, lastEnd, d.first - EARLY, prev && linked ? prev.whole + MIN_WHOLE - D * shares.touch : -Infinity);
-        const hi = prev && linked ? d.first + LATE - D * shares.gone : Infinity;
+        // the old phrase is covered, and the new one first shows, no later than 0.2 s into the new one's time
+        const hi = Math.min(d.first + LATE - D * shares.appear, prev && linked ? d.first + LATE - D * shares.gone : Infinity);
         const ideal = Math.max(d.first - D * shares.whole, d.first - EARLY);
         let target = ideal;
         if (prev && linked) {
@@ -613,7 +623,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
           target = Math.min(Math.max(ideal, soft), share, d.first - D * shares.appear);
         }
         if (lo <= hi + 1e-9) {
-          chosen = { t0: Math.max(lo, Math.min(hi, target)), dur: D };
+          const t0 = Math.max(lo, Math.min(hi, target));
+          // a strip still passing when the next phrase is due would make that one late: a shorter one, then
+          if (next && t0 + D > next.first + LATE - 2 * slam2 && D !== tries[tries.length - 1]) continue;
+          chosen = { t0, dur: D };
           break;
         }
       }
@@ -621,9 +634,17 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       if (!chosen) {
         const D = tries[tries.length - 1];
         const lo = Math.max(0, lastEnd, d.first - EARLY);
-        const hi = d.first + LATE - D * shares.gone;
+        const hi = d.first + LATE - D * shares.appear;
         chosen = { t0: Math.max(lo, Math.min(hi, prev ? prev.whole + MIN_WHOLE - D * shares.touch : -Infinity)), dur: D };
-        if (prev) prev.short = true;
+        if (prev) {
+          prev.short = true;
+          // its words are never lost: rows that would land too late to be seen whole come in sooner
+          const by = chosen.t0 + D * shares.touch - 2 / fps;
+          if (prev.whole > by) {
+            for (const r of prev.rows) if (r.land > -Infinity && r.land + r.slam > by) r.land = Math.max(prev.from, by - r.slam);
+            prev.whole = Math.max(prev.from, ...prev.rows.map(r => (r.land > -Infinity ? r.land + r.slam : -Infinity)), passes[prev.arrive].t0 + passes[prev.arrive].dur * passes[prev.arrive].shares.whole);
+          }
+        }
       }
       const { t0, dur } = chosen;
       const k = addPass(key, made, t0, dur, old ? i - 1 : null, i);
