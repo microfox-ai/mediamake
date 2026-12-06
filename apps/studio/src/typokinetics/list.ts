@@ -45,6 +45,7 @@ export const TYPOKINETIC_IDS = [
   'torn-paper',
   'weight-wave',
   'word-conveyor',
+  'word-pop',
   'word-wall',
   'write-on',
 ] as const;
