@@ -16,12 +16,15 @@ import {
   FLOOR,
   framingAt,
   framingMove,
+  framingsOf,
   liveAt,
   MAX_EARLY,
   MAX_GAP,
   MAX_SCALE,
   MIN_CUT_GAP,
   MIN_MOVE,
+  PUSH_ROOM,
+  RECENT,
   TIGHT,
   ZOOM_MIN_MOVE,
   type Shot,
@@ -230,10 +233,23 @@ test('picture-cuts: on an ordinary verse every unit cuts the picture, and the wo
 
 /** Where a frame point lands under a cut (a point p goes to c + (p − c)·s). */
 const through = (cut: { scale: number; x: number; y: number }, x: number, y: number) => [cut.x + (x - cut.x) * cut.scale, cut.y + (y - cut.y) * cut.scale];
-/** The kept boxes the framing tests run on: the default, and a small one near the left edge (a subject's head). */
-const KEEPS: [string, Record<string, number> | undefined][] = [
-  ['the default kept box', undefined],
-  ['a small kept box near the left edge', { x0: 0.04, y0: 0.1, x1: 0.3, y1: 0.5 }],
+/**
+ * What a kept box can reach on the demo song (measured, round 4), the bars the variety test holds it to: the tight
+ * framings `framingsOf` gives it (`tightAll`), the distinct framings when it has few (`framings`), the fewest distinct
+ * tight framings a long song uses without and with the push (`tight`), and whether each side of the box's middle gets
+ * a tenth of the cropped framings without and with the push (`sides`). A bar a box cannot reach is not asserted for it:
+ * the card says so (a box on the frame's edge leaves few framings; the push uses some of the room).
+ */
+type Reach = { tightAll: number; framings?: number; tight: [number, number]; sides: [boolean, boolean]; noCropPush: boolean };
+/** The kept boxes the framing tests run on: the default, a small one near the left edge (a subject's head), the demo's archer, and the archer's box touching the frame's top edge. */
+const KEEPS: [string, Record<string, number> | undefined, Reach][] = [
+  ['the default kept box', undefined, { tightAll: 29, tight: [8, 8], sides: [true, true], noCropPush: true }],
+  ['a small kept box near the left edge', { x0: 0.04, y0: 0.1, x1: 0.3, y1: 0.5 }, { tightAll: 38, tight: [8, 8], sides: [true, true], noCropPush: true }],
+  // the archer of the demo: 74 framings in use (28 with the push), but few count as tight (1.24 or more of a 0.4 room)
+  ['a subject box round the archer', { x0: 0.02, y0: 0.06, x1: 0.45, y1: 0.62 }, { tightAll: 5, tight: [1, 1], sides: [true, false], noCropPush: true }],
+  // the same box with its top on the frame's edge: only foci on that edge keep it, 14 framings in all; with the crop off
+  // the push goes about the box's centre, where its top edge leaves no room
+  ['the archer box on the frame\'s top edge', { x0: 0.02, y0: 0, x1: 0.45, y1: 0.62 }, { tightAll: 5, framings: 14, tight: [2, 5], sides: [false, false], noCropPush: false }],
 ];
 const PUSHES: [string, Record<string, unknown>][] = [
   ['', {}],
@@ -271,8 +287,14 @@ for (const [keepName, keep] of KEEPS)
 
 const keyOf = (f: { scale: number; x: number; y: number }) => `${f.scale.toFixed(3)}@${f.x.toFixed(3)},${f.y.toFixed(3)}`;
 
-test(`picture-cuts: every cut is a new framing: never the same twice in a row, the far corner moving ${MIN_MOVE} of the frame or more (${ZOOM_MIN_MOVE} with the push) from how the last shot ended, the same kept box in frame; and on a long song many framings: 8 or more tight ones, none on more than a fifth of the shots, focus points over the frame`, () => {
-  for (const [keepName, keep] of KEEPS)
+/** The tight framings of a kept box, as the plan counts them: TIGHT of the room its framings leave, or more. */
+const tightOf = (keep: ReturnType<typeof resolve>['shot']['keep']) => {
+  const room = Math.max(...framingsOf(keep).map(f => f.top)) - 1;
+  return (f: { scale: number }) => f.scale >= 1 + TIGHT * room - 1e-9;
+};
+
+test(`picture-cuts: every cut is a new framing: never the same twice in a row, the far corner moving ${MIN_MOVE} of the frame or more (${ZOOM_MIN_MOVE} with the push) from how the last shot ended, the same kept box in frame; and on a long song as many framings as the box allows: the tight ones it has, none on more than a fifth of the shots, focus points over the frame where the box allows it`, () => {
+  for (const [keepName, keep, reach] of KEEPS)
     for (const [pushName, push] of PUSHES.filter(([, p]) => p.crop !== false))
       for (const [look, given] of LOOKS) {
         const shot = { ...((given as { shot?: object }).shot ?? {}), ...push, ...(keep && { keep }) };
@@ -290,21 +312,112 @@ test(`picture-cuts: every cut is a new framing: never the same twice in a row, t
             assert.ok(framingMove(now, was) >= floor - 1e-9, `${where}: the cut at ${shots[i].from.toFixed(2)} s moves the picture ${framingMove(now, was).toFixed(3)}`);
             assert.notEqual(shots[i - 1].look, shots[i].look, `${where}: the same look at ${shots[i].from.toFixed(2)} s`);
           }
+          // the kept box is never lost: every published framing's scale keeps it whole (the frame-by-frame check is above)
+          const box = o.shot.keep;
+          for (const s of shots) {
+            const ends = [framingAt(s, s.from, o), framingAt(s, Math.min(s.to, s.from + 10), o)];
+            for (const f of ends)
+              for (const [x, y] of [through(f, box.x0, box.y0), through(f, box.x1, box.y1)])
+                assert.ok(x >= -1e-9 && y >= -1e-9 && x <= 1 + 1e-9 && y <= 1 + 1e-9, `${where}: the shot at ${s.from.toFixed(2)} s loses the kept box`);
+          }
+          const isTight = tightOf(box);
+          const all = new Set(framingsOf(box).map(keyOf));
+          assert.equal(new Set(framingsOf(box).filter(isTight).map(keyOf)).size, reach.tightAll, `${where}: the tight framings the box has`);
+          if (reach.framings !== undefined) assert.equal(all.size, reach.framings, `${where}: the framings the box has`);
           if (song !== 'the demo song') continue;
           const uses = new Map<string, number>();
           for (const s of shots) uses.set(keyOf(s), (uses.get(keyOf(s)) ?? 0) + 1);
+          for (const k of uses.keys()) assert.ok(all.has(k), `${where}: a framing ${k} not among the box's`);
           const most = Math.max(...uses.values());
           assert.ok(most <= shots.length / 5, `${where}: one framing on ${most} of ${shots.length} shots`);
-          const room = Math.max(...shots.map(s => s.scale)) - 1;
-          const tight = new Set(shots.filter(s => s.scale >= 1 + TIGHT * room - 1e-9).map(keyOf));
-          assert.ok(tight.size >= 8, `${where}: ${tight.size} tight framings`);
-          const box = o.shot.keep;
+          // a box with few framings uses nearly all of them
+          if (reach.framings !== undefined) assert.ok(uses.size >= reach.framings - 3, `${where}: ${uses.size} of its ${reach.framings} framings in use`);
+          const tight = new Set(shots.filter(isTight).map(keyOf));
+          assert.ok(tight.size >= reach.tight[push.zoom ? 1 : 0], `${where}: ${tight.size} tight framings`);
+          if (!reach.sides[push.zoom ? 1 : 0]) continue;
           const [mx, my] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2];
           const cropped = shots.filter(s => s.scale > 1);
           for (const [side, f] of [['left', (s: Shot) => s.x < mx - 0.02], ['right', (s: Shot) => s.x > mx + 0.02], ['high', (s: Shot) => s.y < my - 0.02], ['low', (s: Shot) => s.y > my + 0.02]] as const)
             assert.ok(cropped.filter(f).length >= cropped.length * 0.1, `${where}: ${cropped.filter(f).length} of ${cropped.length} framings focus ${side} of the box's middle`);
         }
       }
+});
+
+/**
+ * Each cut's candidates, rebuilt from what the plan gives the video: the framings of the box (with the push, those
+ * with PUSH_ROOM to travel toward a third of the room), that the next cut can leave by the floor however far the push
+ * went, and that move the picture the floor or more from how the shot before ended. `fresh` leaves out the last
+ * RECENT shots' framings.
+ */
+const candidatesOf = (o: ReturnType<typeof resolve>, shots: Shot[]) => {
+  const framings = framingsOf(o.shot.keep);
+  const room = Math.max(...framings.map(f => f.top)) - 1;
+  const toward = (f: (typeof framings)[number]) => (f.scale < 1 + room / 2 ? Math.min(f.top, f.scale + room / 3) : Math.max(1, f.scale - room / 3));
+  const pushable = o.shot.zoom ? framings.filter(f => Math.abs(toward(f) - f.scale) >= PUSH_ROOM - 1e-9) : framings;
+  const floor = o.shot.zoom ? ZOOM_MIN_MOVE : MIN_MOVE;
+  const usable = pushable.filter(f => [f.scale, o.shot.zoom ? toward(f) : f.scale].every(scale => pushable.some(g => framingMove(g, { ...f, scale }) >= floor - 1e-9)));
+  return (i: number) => {
+    const was = framingAt(shots[i - 1], shots[i - 1].to, o);
+    const near = usable.filter(f => framingMove(f, was) >= floor - 1e-9);
+    const recent = shots.slice(Math.max(0, i - RECENT), i).map(keyOf);
+    return { near, recent, fresh: near.filter(f => !recent.includes(keyOf(f))) };
+  };
+};
+const VARIETY_RUNS = KEEPS.flatMap(([keepName, keep]) =>
+  PUSHES.filter(([, p]) => p.crop !== false).flatMap(([pushName, push]) =>
+    (
+      [
+        ['the verse', () => ({ lines: ordinaryVerse(), manifest: MANIFEST })],
+        ['the demo song', demoSong],
+      ] as const
+    ).map(([song, make]) => ({ where: `${keepName}${pushName}, ${song}`, o: resolve(optionsOf({ shot: { ...push, ...(keep && { keep }) } })), make })),
+  ),
+);
+
+test(`picture-cuts: a cut never takes a framing one of the last ${RECENT} shots used while another framing that clears the floor exists`, () => {
+  let tested = 0;
+  for (const { where, o, make } of VARIETY_RUNS) {
+    const { lines, manifest } = make();
+    const { shots } = cutsOf(lines, o, manifest);
+    const at = candidatesOf(o, shots);
+    for (let i = 1; i < shots.length; i++) {
+      const { near, recent, fresh } = at(i);
+      assert.ok(near.some(f => keyOf(f) === keyOf(shots[i])) || !near.length, `${where}: the cut at ${shots[i].from.toFixed(2)} s is not among the framings that clear the floor`);
+      // only cuts where a recent framing would have cleared the floor say anything about the rule
+      if (fresh.length && fresh.length < near.length) tested++;
+      if (fresh.length) assert.ok(!recent.includes(keyOf(shots[i])), `${where}: the cut at ${shots[i].from.toFixed(2)} s repeats ${keyOf(shots[i])} from the last ${RECENT} shots, with ${fresh.length} other framings clearing the floor`);
+    }
+  }
+  assert.ok(tested > 100, `${tested} cuts where a recent framing cleared the floor`);
+});
+
+test("picture-cuts: a tight shot's focus is on the side of the box's middle opposite the last tight shot's while such a candidate (or a wide one) clears the floor", () => {
+  let tested = 0;
+  for (const { where, o, make } of VARIETY_RUNS) {
+    const { lines, manifest } = make();
+    const { shots } = cutsOf(lines, o, manifest);
+    const at = candidatesOf(o, shots);
+    const box = o.shot.keep;
+    const [cx, cy] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2];
+    const isTight = tightOf(box);
+    const opposite = (f: { x: number; y: number }, last: { x: number; y: number }) =>
+      (f.x - cx) * (last.x - cx) < -1e-9 || (f.y - cy) * (last.y - cy) < -1e-9 || (Math.abs(last.x - cx) < 1e-9 && Math.abs(last.y - cy) < 1e-9 && (f.x !== cx || f.y !== cy));
+    let lastTight = isTight(shots[0]) ? shots[0] : undefined;
+    for (let i = 1; i < shots.length; i++) {
+      const s = shots[i];
+      if (lastTight && isTight(s)) {
+        const { near, fresh } = at(i);
+        const choices = fresh.length ? fresh : near;
+        const allowed = choices.filter(f => !isTight(f) || opposite(f, lastTight!));
+        if (allowed.length) {
+          tested++;
+          assert.ok(opposite(s, lastTight), `${where}: the tight shot at ${s.from.toFixed(2)} s (focus ${s.x.toFixed(2)}, ${s.y.toFixed(2)}) is on the last tight shot's side (${lastTight.x.toFixed(2)}, ${lastTight.y.toFixed(2)}), with ${allowed.length} framings opposite or wide`);
+        }
+      }
+      if (isTight(s)) lastTight = s;
+    }
+  }
+  assert.ok(tested > 50, `${tested} tight shots with a choice`);
 });
 
 test('picture-cuts: with a small kept box, the tightest framings close in on it (focus inside it), and none leaves it', () => {
@@ -396,8 +509,9 @@ for (const [pushName, push] of PUSHES.slice(1).concat([[', pushing in, with a fl
     }
   });
 
-for (const [keepName, keep] of KEEPS)
-  for (const [pushName, push] of PUSHES.slice(1).concat([[', pushing in, with a flash', { zoom: true, flash: true }]]))
+for (const [keepName, keep, reach] of KEEPS)
+  // with the crop off the push goes about the box's centre: a box on the frame's edge leaves it no room there
+  for (const [pushName, push] of PUSHES.slice(1).concat([[', pushing in, with a flash', { zoom: true, flash: true }]]).filter(([, p]) => reach.noCropPush || p.crop !== false))
     test(`picture-cuts: ${keepName}${pushName}: every shot's push is ${ZOOM_RATE} a second over its first 0.4 s (0.048 or so), in or out, for the default and every variant, on every case`, () => {
       for (const [look, given] of LOOKS) {
         const options = { ...given, shot: { ...((given as { shot?: object }).shot ?? {}), ...push, ...(keep && { keep }) } };
