@@ -24,11 +24,11 @@ const FLOOR = 0.045;
 const SHORT_ROW = 1.25;
 /** Partitions of a set into rows tried before the plan settles for a simple one. */
 const TRIES = 4000;
-/** With the inside 'cycle', a new crop this often (about 3 a second at most). */
+/** With the move 'cycle', a new piece this often (about 3 a second at most). */
 export const CYCLE = 0.35;
-/** With the inside 'pan': the copy inside the letters is this much bigger, and travels this part of the frame a second. */
+/** With the move 'pan': the box inside the letters is this much bigger than cover, and drifts this part of the frame a second (no further than keeps it covering the set). */
 const PAN = { scale: 1.3, speed: 0.045 };
-/** With the inside 'zoom': the copy starts this much bigger and grows this much a second, up to the most. */
+/** With the move 'zoom': the box starts this much bigger than cover and grows this much a second, up to the most. */
 const ZOOM = { from: 1.08, rate: 0.09, most: 1.5 };
 /** With `reveal`, the picture fades into a row's letters over this long once it has landed. */
 export const REVEAL = 0.4;
@@ -53,7 +53,7 @@ export type Row = {
   accent: boolean;
 };
 /** A set as drawn: its rows, the box round them, the circle's centre and the radius that covers the region. */
-export type Screen = SetTime & { rows: Row[]; cx: number; cy: number; reach: number; seed: number };
+export type Screen = SetTime & { rows: Row[]; box: { x: number; y: number; w: number; h: number }; cx: number; cy: number; reach: number; seed: number };
 export type StylePlan = { screens: Screen[]; o: Options; region: Region; songEnd: number };
 
 /** The room kept free inside each edge of the region, where RegionClip fades. */
@@ -221,7 +221,7 @@ export const plan = ({ lines, region, options, manifest, measure, metrics = STAN
         [region.x + region.width, region.y + region.height],
       ].map(([px, py]) => Math.hypot(px - cx, py - cy)),
     );
-    return { ...s, rows, cx, cy, reach, seed };
+    return { ...s, rows, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, cx, cy, reach, seed };
   });
   return { screens, o, region, songEnd: timing.songEnd };
 };
@@ -261,65 +261,135 @@ export const rowsAt = (p: StylePlan, t: number): { screen: Screen; rows: { row: 
   };
 };
 
+/** A rectangle in frame pixels. */
+export type Rect = { x: number; y: number; w: number; h: number };
+/** Where the copy of the picture inside the letters lies: the frame-aligned picture scaled by `scale` from the frame's origin, then moved by (tx, ty) frame pixels. */
+export type Copy = { scale: number; tx: number; ty: number };
+
+/** The scale and move that lay box b (frame pixels) over rect r as cover, b's middle on r's middle moved by (dx, dy). */
+const fit = (b: Rect, r: Rect, grow = 1, dx = 0, dy = 0): Copy => {
+  const scale = Math.max(r.w / b.w, r.h / b.h) * grow;
+  return { scale, tx: r.x + r.w / 2 + dx - scale * (b.x + b.w / 2), ty: r.y + r.h / 2 + dy - scale * (b.y + b.h / 2) };
+};
+
+/** The `from` box in frame pixels. */
+export const fromRect = (o: Options, frame: { width: number; height: number }): Rect => {
+  const f = o.inside.from;
+  return { x: f.x0 * frame.width, y: f.y0 * frame.height, w: (f.x1 - f.x0) * frame.width, h: (f.y1 - f.y0) * frame.height };
+};
+
+/** With the move 'cycle', the piece of the `from` box shown in step k of a set (a seeded box 0.55 to 0.8 of it, its shape kept). */
+export const pieceOf = (s: Screen, from: Rect, step: number): Rect => {
+  const c = rng(s.seed + 101 * (step + 1));
+  const k = 0.55 + 0.25 * c();
+  const w = from.w * k;
+  const h = from.h * k;
+  return { x: from.x + (from.w - w) * c(), y: from.y + (from.h - h) * c(), w, h };
+};
+
+/** With the move 'cycle', which step a set is on at t (a new piece every CYCLE s from the set's start). */
+export const stepAt = (s: Screen, t: number) => Math.floor(Math.max(0, t - s.from) / CYCLE);
+
 /**
- * What the picture inside the letters does at t, as a copy of the frame-aligned picture: scaled by `scale` round the
- * frame point (fx, fy) (each 0 to 1 of the frame), then moved by (dx, dy) parts of the frame. 'still' is the picture
- * as it lies behind; 'pan' a bigger copy travelling slowly one way (a seeded way a set); 'zoom' a slow push in round the
- * set's middle; 'cycle' a new seeded crop every CYCLE s. The copy always covers the frame.
+ * Where the copy of the picture inside the letters lies at t, a pure function of the set and t. 'still': the picture
+ * as it lies behind (no move). 'pan', 'zoom' and 'cycle' fit the `from` box of the picture over the set's own box as
+ * cover, so the piece reads across the stack as one image, each row showing its slice: 'pan' a little bigger, drifting
+ * one seeded way and back no further than keeps the box covering the set; 'zoom' a slow push in round the set's middle;
+ * 'cycle' a new seeded piece of the box every CYCLE s (under 3 a second). Each always covers the set's box.
  */
-export const insideAt = (s: Screen, o: Options, region: Region, t: number): { scale: number; fx: number; fy: number; dx: number; dy: number } => {
+export const copyAt = (s: Screen, o: Options, frame: { width: number; height: number }, t: number): Copy => {
+  const move = o.inside.move;
+  if (move === 'still') return { scale: 1, tx: 0, ty: 0 };
+  const from = fromRect(o, frame);
   const age = Math.max(0, t - s.from);
-  const r = rng(s.seed + 7);
-  if (o.inside === 'pan') {
-    const angle = r() * Math.PI * 2;
-    const room = (PAN.scale - 1) / 2 / PAN.scale;
-    const life = Math.max(0.5, goneAt(s) - s.from);
-    const travel = Math.min(PAN.speed * life, 1.6 * room);
-    const k = age / life - 0.5;
-    return { scale: PAN.scale, fx: 0.5, fy: 0.5, dx: Math.cos(angle) * travel * k, dy: Math.sin(angle) * travel * k };
-  }
-  if (o.inside === 'zoom') {
-    const fx = clamp(s.cx / Math.max(1, region.x * 2 + region.width) || 0.5);
-    return { scale: Math.min(ZOOM.most, ZOOM.from + ZOOM.rate * age), fx, fy: 0.5, dx: 0, dy: 0 };
-  }
-  if (o.inside === 'cycle') {
-    const step = Math.floor(age / CYCLE);
-    const c = rng(s.seed + 101 * (step + 1));
-    return { scale: 1.5 + 0.6 * c(), fx: 0.2 + 0.6 * c(), fy: 0.2 + 0.6 * c(), dx: 0, dy: 0 };
-  }
-  return { scale: 1, fx: 0.5, fy: 0.5, dx: 0, dy: 0 };
+  if (move === 'cycle') return fit(pieceOf(s, from, stepAt(s, t)), s.box);
+  if (move === 'zoom') return fit(from, s.box, Math.min(ZOOM.most, ZOOM.from + ZOOM.rate * age));
+  // pan: the box a little bigger than cover, its middle drifting from one side of its room to the other over the set
+  const base = fit(from, s.box, PAN.scale);
+  const roomX = Math.max(0, (base.scale * from.w - s.box.w) / 2);
+  const roomY = Math.max(0, (base.scale * from.h - s.box.h) / 2);
+  const angle = rng(s.seed + 7)() * Math.PI * 2;
+  const life = Math.max(0.5, goneAt(s) - s.from);
+  const reach = (PAN.speed * Math.max(frame.width, frame.height) * life) / 2;
+  const u = clamp(age / life) * 2 - 1;
+  const dx = clamp(Math.cos(angle) * reach * u, -roomX, roomX);
+  const dy = clamp(Math.sin(angle) * reach * u, -roomY, roomY);
+  return fit(from, s.box, PAN.scale, dx, dy);
+};
+
+/** The part of the frame the picture's copy lies over at t (the frame-aligned picture moved by `copyAt`). */
+export const copyRect = (c: Copy, frame: { width: number; height: number }): Rect => ({ x: c.tx, y: c.ty, w: c.scale * frame.width, h: c.scale * frame.height });
+
+/** The floor tint's lightness: about a third, lighter than the dimmed picture behind and darker than a solid row. */
+export const FLOOR_LIGHT = 0.3;
+/** The floor tint's most saturation, so it reads as a deep tone of the colour and not the colour. */
+const FLOOR_SATURATION = 0.6;
+/** The hue of the floor when its colour cannot be read: a deep red. */
+const FLOOR_HUE = 6;
+
+/** A colour's hue and saturation (0 to 360, 0 to 1) from #rgb, #rrggbb(aa) or rgb(); undefined for another form. */
+const hueOf = (colour: string): { h: number; s: number } | undefined => {
+  const c = colour.trim();
+  let rgb: number[] | undefined;
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(c)?.[1];
+  if (hex && (hex.length === 3 || hex.length === 4)) rgb = [0, 1, 2].map(i => parseInt(hex[i] + hex[i], 16) / 255);
+  else if (hex && (hex.length === 6 || hex.length === 8)) rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const fn = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(c);
+  if (!rgb && fn) rgb = [fn[1], fn[2], fn[3]].map(v => clamp(Number(v) / 255));
+  if (!rgb || rgb.some(v => !Number.isFinite(v))) return undefined;
+  const [r, g, b] = rgb;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return { h: FLOOR_HUE, s: 0 };
+  const sat = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s: clamp(sat) };
 };
 
 /**
- * Where the copy of the picture inside the letters lies at t: scaled by `scale` from the frame's origin, then moved by
- * (tx, ty) frame pixels. With `light` (the brightest part of the picture, as parts of the frame, read once from the
- * picture by the scene), a moving copy ('pan', 'zoom', 'cycle') is aimed so that its light lies under the set's
- * middle: on a dark picture the windows then show its light, not the dark piece behind them. 'still' always shows the
- * piece behind. The copy always covers the region.
+ * The floor tint under the picture inside every window letter: a deep tone (lightness FLOOR_LIGHT) of `colour` (the
+ * `floor` option, else the hero colour). Over it the picture is blended 'screen', so a dark part of the picture shows
+ * the tint and never black.
  */
-export const copyAt = (
-  s: Screen,
-  o: Options,
-  region: Region,
-  frame: { width: number; height: number },
+export const floorOf = (colour: string): { css: string; lightness: number } => {
+  const hs = hueOf(colour) ?? { h: FLOOR_HUE, s: 0.7 };
+  const sat = Math.min(FLOOR_SATURATION, hs.s);
+  return { css: `hsl(${hs.h.toFixed(1)}, ${(sat * 100).toFixed(1)}%, ${(FLOOR_LIGHT * 100).toFixed(1)}%)`, lightness: FLOOR_LIGHT };
+};
+
+/** The circle's content (the windows' copy over the floor) eases out over this long at the circle's end. */
+export const CIRCLE_FADE = 0.15;
+
+/**
+ * Everything the scene draws at t, worked out here so it is tested without a page: the rows that show (each window with
+ * its floor tint), the copy of the picture they show, and the circle, whose content is that same copy over the same
+ * floor, at full strength until the last CIRCLE_FADE s of its opening, when it eases out onto the picture behind.
+ */
+export const drawAt = (
+  p: StylePlan,
   t: number,
-  light?: { x: number; y: number } | null,
-): { scale: number; tx: number; ty: number } => {
-  const m = insideAt(s, o, region, t);
-  const W = frame.width;
-  const H = frame.height;
-  let tx = m.dx * W + m.fx * W * (1 - m.scale);
-  let ty = m.dy * H + m.fy * H * (1 - m.scale);
-  if (light && o.inside !== 'still') {
-    // the light under the set's middle, the copy's own move on top
-    const jitter = o.inside === 'cycle' ? { x: (m.fx - 0.5) * 0.3, y: (m.fy - 0.5) * 0.3 } : { x: 0, y: 0 };
-    tx = s.cx - m.scale * (light.x + jitter.x) * W + m.dx * W;
-    ty = s.cy - m.scale * (light.y + jitter.y) * H + m.dy * H;
-  }
-  // never leave a piece of the region uncovered
-  tx = clamp(tx, region.x + region.width - m.scale * W, region.x);
-  ty = clamp(ty, region.y + region.height - m.scale * H, region.y);
-  return { scale: m.scale, tx, ty };
+  frame: { width: number; height: number },
+  colours: { accent?: string; hero?: string; word?: string } = {},
+  fallback = '#ff4a36',
+) => {
+  const live = rowsAt(p, t);
+  if (!live) return undefined;
+  const s = live.screen;
+  const accent = p.o.colour || colours.accent || colours.hero || fallback;
+  const floor = floorOf(p.o.floor || accent);
+  const copy = copyAt(s, p.o, frame, t);
+  const radius = radiusAt(s, t);
+  const end = s.circle ? s.circle.s + s.circle.d : Infinity;
+  const fade = clamp((end - t) / CIRCLE_FADE);
+  return {
+    screen: s,
+    accent,
+    rows: live.rows.map(r => ({ ...r, floor: r.row.solid ? undefined : floor })),
+    copy,
+    circle: radius > 0 ? { cx: s.cx, cy: s.cy, radius, copy, floor, strength: fade * fade * (3 - 2 * fade) } : undefined,
+  };
 };
 
 /**

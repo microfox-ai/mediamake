@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/picture-in-letters/options.ts';
-import { boxesAt, copyAt, edgeOf, goneAt, insideAt, plan, radiusAt, rowsAt, strengthAt, type StylePlan } from '../../src/typokinetics/picture-in-letters/plan.ts';
+import { boxesAt, copyAt, copyRect, CYCLE, drawAt, edgeOf, floorOf, goneAt, pieceOf, plan, radiusAt, rowsAt, stepAt, strengthAt, type StylePlan } from '../../src/typokinetics/picture-in-letters/plan.ts';
 import { CIRCLE, darkAt, EARLY, NEVER_JOIN, pictureOf, PASS_CAP, timingOf } from '../../src/typokinetics/picture-in-letters/timing.ts';
 import { rng } from '../../src/typokinetics/random.ts';
 import { pictureState } from '../../src/typokinetics/score.ts';
@@ -16,15 +16,15 @@ import { conform, STAND_IN_MEASURE } from './conformance.ts';
 // setting table in the report.
 const VARIANTS: Record<string, unknown>[] = [
   // 68bb5e1aa797: one huge word, a new crop of the picture inside the letters about three times a second, cut
-  { inside: 'cycle', windows: 'all', exit: 'cut', perRow: 1 },
+  { inside: { move: 'cycle' }, windows: 'all', exit: 'cut', perRow: 1 },
   // 7c846bcd80ab: giant words, black-and-white picture inside, solid rows between, a slow push in
-  { inside: 'zoom', windows: 'alternate', mono: true },
+  { inside: { move: 'zoom' }, windows: 'alternate', mono: true },
   // 45406606dcfc and 89da4eb4c99b: the letters land solid, then the picture shows through them; cut
-  { reveal: true, windows: 'all', inside: 'still', exit: 'cut' },
+  { reveal: true, windows: 'all', inside: { move: 'still' }, exit: 'cut' },
   // 86da37ea1ac5: the plain knockout, the same piece of the picture as behind, cut
-  { inside: 'still', exit: 'cut' },
+  { inside: { move: 'still' }, exit: 'cut' },
   // 29baa7f328f8 and 7dcd0d178940: one word a row, every row a window, a slow push in
-  { perRow: 1, windows: 'all', inside: 'zoom' },
+  { perRow: 1, windows: 'all', inside: { move: 'zoom' } },
   // every row solid (no windows), in the reference's wide heavy face
   { windows: 'none', font: 'Archivo Black', caps: false },
 ];
@@ -280,48 +280,131 @@ test('picture-in-letters: the dimmed picture is never left on while no row is up
   }
 });
 
-test('picture-in-letters: the picture inside the letters moves slowly (pan, zoom), holds (still) or changes crop at most 3 times a second (cycle), always covering the frame', () => {
-  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 2)];
-  for (const inside of ['pan', 'zoom', 'still', 'cycle'] as const) {
-    const p = planOf(lines, { inside });
-    const [s] = p.screens;
-    let changes = 0;
-    let prev = insideAt(s, p.o, REGION, s.from);
-    for (const t of frames(s.from, goneAt(s))) {
-      const now = insideAt(s, p.o, REGION, t);
-      assert.ok(now.scale >= 1);
-      // covering: the copy's shift is never more than its extra size allows
-      assert.ok(Math.abs(now.dx) <= (now.scale - 1) / 2 + 1e-9 && Math.abs(now.dy) <= (now.scale - 1) / 2 + 1e-9);
-      const step = Math.hypot(now.dx - prev.dx, now.dy - prev.dy) + Math.abs(now.scale - prev.scale);
-      if (inside === 'pan' || inside === 'zoom') assert.ok(step < 0.01, `the ${inside} jumps at ${t.toFixed(2)} s`);
-      if (step > 0.01) changes++;
-      prev = now;
+const MOVES = ['pan', 'zoom', 'still', 'cycle'] as const;
+const FRAME = { width: 1920, height: 1080 };
+/** The archer's box of the demo picture, and a small box near a corner. */
+const BOXES = [undefined, { x0: 0.02, y0: 0, x1: 0.45, y1: 0.75 }, { x0: 0.8, y0: 0.85, x1: 0.98, y1: 1 }];
+const covers = (outer: { x: number; y: number; w: number; h: number }, inner: { x: number; y: number; w: number; h: number }) =>
+  outer.x <= inner.x + 1e-6 && outer.y <= inner.y + 1e-6 && outer.x + outer.w >= inner.x + inner.w - 1e-6 && outer.y + outer.h >= inner.y + inner.h - 1e-6;
+
+test('picture-in-letters: pan, zoom and cycle fit the from box over the set\'s box and always cover it, with the default box and a caller\'s; still is the picture behind', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 2), sung('b', [5, 5.2, 5.4, 5.6, 5.8, 6], ['hold', 'the', 'line', 'and', 'never', 'fall'], 0.5)];
+  for (const region of [REGION, FULL, SMALL, TALL])
+    for (const move of MOVES)
+      for (const from of BOXES) {
+        const p = planOf(lines, { inside: { move, ...(from && { from }) } }, manifestOf(12), region);
+        for (const s of p.screens) {
+          // the set's box is the rows' box
+          assert.ok(s.rows.every(r => covers(s.box, r)));
+          for (const t of frames(s.from, goneAt(s), FPS)) {
+            const c = copyAt(s, p.o, FRAME, t);
+            if (move === 'still') {
+              assert.deepEqual(c, { scale: 1, tx: 0, ty: 0 });
+              continue;
+            }
+            // the from box (the piece shown), as it lies over the frame at t, covers the whole set
+            const f = p.o.inside.from;
+            const box = { x: c.tx + c.scale * f.x0 * 1920, y: c.ty + c.scale * f.y0 * 1080, w: c.scale * (f.x1 - f.x0) * 1920, h: c.scale * (f.y1 - f.y0) * 1080 };
+            if (move !== 'cycle') assert.ok(covers(box, s.box), `${move} ${JSON.stringify(from)} leaves the set uncovered at ${t.toFixed(2)} s`);
+            // the copy of the picture covers the set's box at every moment, whatever the move
+            assert.ok(covers(copyRect(c, FRAME), s.box), `${move} ${JSON.stringify(from)} leaves the set bare at ${t.toFixed(2)} s`);
+          }
+        }
+      }
+  // a caller's box lands on the set: its middle lies under the set's middle
+  const p = planOf(lines, { inside: { move: 'zoom', from: BOXES[1] } }, manifestOf(12));
+  const [s] = p.screens;
+  const c = copyAt(s, p.o, FRAME, s.from);
+  const mx = c.tx + c.scale * ((0.02 + 0.45) / 2) * 1920;
+  const my = c.ty + c.scale * (0.75 / 2) * 1080;
+  assert.ok(Math.abs(mx - (s.box.x + s.box.w / 2)) < 1 && Math.abs(my - (s.box.y + s.box.h / 2)) < 1);
+});
+
+test('picture-in-letters: pan and zoom move slowly and smoothly; cycle shows pieces of the from box and changes at most 3 times a second', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 4)];
+  for (const move of MOVES)
+    for (const from of BOXES) {
+      const p = planOf(lines, { inside: { move, ...(from && { from }) } });
+      const [s] = p.screens;
+      const changes: number[] = [];
+      let prev = copyAt(s, p.o, FRAME, s.from);
+      for (const t of frames(s.from, goneAt(s))) {
+        const now = copyAt(s, p.o, FRAME, t);
+        // the point of the picture under the set's middle (parts of the frame), and the scale's change
+        const under = (c: typeof now) => [(s.box.x + s.box.w / 2 - c.tx) / c.scale / 1920, (s.box.y + s.box.h / 2 - c.ty) / c.scale / 1080];
+        const [ax, ay] = under(prev);
+        const [bx, by] = under(now);
+        const step = Math.hypot(bx - ax, by - ay) + Math.abs(now.scale - prev.scale) / prev.scale;
+        if (move === 'pan' || move === 'zoom') assert.ok(step < 0.01, `the ${move} jumps at ${t.toFixed(2)} s`);
+        if (step > 1e-9 && move === 'cycle') changes.push(t);
+        prev = now;
+      }
+      if (move === 'still') assert.deepEqual(prev, { scale: 1, tx: 0, ty: 0 });
+      if (move === 'cycle') {
+        assert.ok(changes.length >= 2);
+        for (const t of changes) assert.ok(changes.filter(x => x >= t && x < t + 1 - 1e-9).length <= 3, `more than 3 changes in the second from ${t.toFixed(2)} s`);
+        // every piece lies inside the from box
+        const f = p.o.inside.from;
+        for (let k = 0; k < 12; k++) {
+          const piece = pieceOf(s, { x: f.x0 * 1920, y: f.y0 * 1080, w: (f.x1 - f.x0) * 1920, h: (f.y1 - f.y0) * 1080 }, k);
+          assert.ok(covers({ x: f.x0 * 1920, y: f.y0 * 1080, w: (f.x1 - f.x0) * 1920, h: (f.y1 - f.y0) * 1080 }, piece));
+        }
+        assert.ok(1 / CYCLE <= 3 && stepAt(s, s.from + 2 * CYCLE + 0.01) === 2);
+      }
+      if (move !== 'still') assert.notDeepEqual(copyAt(s, p.o, FRAME, s.from), copyAt(s, p.o, FRAME, s.from + 1));
     }
-    if (inside === 'still') assert.equal(changes, 0);
-    if (inside === 'cycle') assert.ok(changes >= 1 && changes <= 3 * (goneAt(s) - s.from) + 1);
-    if (inside !== 'still') assert.notDeepEqual(insideAt(s, p.o, REGION, s.from), insideAt(s, p.o, REGION, s.from + 1));
+});
+
+test('picture-in-letters: every window row has a floor tint of about 0.3 lightness, lighter than the dimmed picture and darker than a solid row; solid rows have none', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 0.5, { htmlText: 'into the <b>burning</b> sky' })];
+  for (const look of LOOKS)
+    for (const colours of [{}, { accent: '#2d6bff' }, { hero: '#fff' }, { accent: 'rgb(255, 200, 0)' }, { accent: 'gold' }]) {
+      const p = planOf(lines, look);
+      for (const t of frames(1, goneAt(p.screens[0]), 10)) {
+        const d = drawAt(p, t, FRAME, colours);
+        if (!d) continue;
+        for (const r of d.rows) {
+          if (r.row.solid) assert.equal(r.floor, undefined);
+          else {
+            assert.ok(r.floor, `window row "${r.row.text}" has no floor`);
+            assert.ok(r.floor.lightness >= 0.25 && r.floor.lightness <= 0.35);
+            assert.match(r.floor.css, /^hsl\([\d.]+, [\d.]+%, 30\.0%\)$/);
+          }
+        }
+      }
+    }
+  // the floor option sets its hue, held to the same lightness
+  assert.equal(floorOf('#ffffff').lightness, 0.3);
+  assert.match(floorOf('#2d6bff').css, /^hsl\(22\d\./);
+  assert.ok(0.3 > DEFAULTS.dim.brightness * 0.5 && 0.3 < 0.5);
+});
+
+test('picture-in-letters: the circle carries the windows\' content (the same copy over the same floor) and eases out over its last 0.15 s', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 0.4), sung('b', [6, 6.3], ['and', 'back'], 0.4)];
+  for (const look of [{}, { inside: { move: 'cycle', from: BOXES[1] } }, { inside: { move: 'still' } }, { inside: { move: 'zoom' }, floor: '#22aa66' }]) {
+    const p = planOf(lines, look);
+    const [s] = p.screens;
+    assert.ok(s.circle, 'the set has no circle');
+    let seen = 0;
+    for (const t of frames(s.circle.s, goneAt(s))) {
+      const d = drawAt(p, t, FRAME, { accent: '#ff4a36' });
+      if (!d?.circle) continue;
+      seen++;
+      assert.deepEqual(d.circle.copy, copyAt(s, p.o, FRAME, t));
+      assert.deepEqual(d.circle.copy, d.copy);
+      assert.deepEqual(d.circle.floor, floorOf(p.o.floor || '#ff4a36'));
+      for (const r of d.rows) if (r.floor) assert.deepEqual(r.floor, d.circle.floor);
+      const left = s.circle.s + s.circle.d - t;
+      if (left >= 0.15 - 1e-6) assert.ok(d.circle.strength > 1 - 1e-6, `the circle fades early at ${t.toFixed(2)} s`);
+      else assert.ok(d.circle.strength < 1 && d.circle.strength >= 0);
+    }
+    assert.ok(seen > 5);
   }
 });
 
-test('picture-in-letters: the copy inside the letters always covers the region; aimed at the picture\'s light it puts that light under the set', () => {
-  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 2)];
-  const frame = { width: 1920, height: 1080 };
-  for (const region of [REGION, FULL, SMALL, TALL])
-    for (const inside of ['pan', 'zoom', 'still', 'cycle'] as const)
-      for (const light of [null, { x: 0.3, y: 0.4 }, { x: 0.02, y: 0.98 }]) {
-        const p = planOf(lines, { inside }, manifestOf(10), region);
-        const [s] = p.screens;
-        for (const t of frames(s.from, goneAt(s), 10)) {
-          const c = copyAt(s, p.o, region, frame, t, light);
-          assert.ok(c.tx <= region.x + 1e-6 && c.ty <= region.y + 1e-6, `${inside} leaves the region's top left bare`);
-          assert.ok(c.tx + c.scale * frame.width >= region.x + region.width - 1e-6 && c.ty + c.scale * frame.height >= region.y + region.height - 1e-6, `${inside} leaves the region's bottom right bare`);
-          if (inside === 'still') assert.deepEqual(c, { scale: 1, tx: 0, ty: 0 });
-        }
-      }
-  const p = planOf(lines, {}, manifestOf(10), REGION);
-  const [s] = p.screens;
-  const c = copyAt(s, p.o, REGION, frame, s.from + 0.5 * (goneAt(s) - s.from), { x: 0.3, y: 0.4 });
-  assert.ok(Math.abs(c.tx + c.scale * 0.3 * 1920 - s.cx) < 0.1 * 1920, 'the light is not near the set\'s middle');
+test('picture-in-letters: nothing is read from the picture\'s pixels', () => {
+  const scene = fs.readFileSync(path.join(import.meta.dirname, '../../src/typokinetics/picture-in-letters/index.tsx'), 'utf8');
+  for (const word of ['getImageData', 'delayRender', 'new Image', 'drawImage', 'useEffect']) assert.ok(!scene.includes(word), `index.tsx uses ${word}`);
 });
 
 test('picture-in-letters: each look gives a plan of its own', () => {
@@ -336,7 +419,7 @@ test('picture-in-letters: each look gives a plan of its own', () => {
 test('picture-in-letters: a wrong option falls back to the default look', () => {
   const lines = [sung('a', [1, 1.3, 1.6], ['hold', 'the', 'line'], 0.4)];
   const base = JSON.stringify(planOf(lines).screens);
-  for (const bad of [{ windows: 'sideways' }, { inside: 7 }, { exit: 'boom' }, { perRow: 'two' }, { dim: { brightness: -3 } }, { font: '' }])
+  for (const bad of [{ windows: 'sideways' }, { inside: 7 }, { inside: { from: { x0: 0.9, x1: 0.1 } } }, { inside: { move: 'spin' } }, { floor: 'not a colour!' }, { exit: 'boom' }, { perRow: 'two' }, { dim: { brightness: -3 } }, { font: '' }])
     assert.equal(JSON.stringify(planOf(lines, bad).screens), base, JSON.stringify(bad));
 });
 

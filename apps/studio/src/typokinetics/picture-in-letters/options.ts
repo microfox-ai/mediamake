@@ -3,8 +3,10 @@ import { mergeOptions } from '../options.ts';
 
 /** Which rows are windows onto the picture: every row but the hero, every row, every other row, or none (all solid). */
 export type Windows = 'all-but-hero' | 'all' | 'alternate' | 'none';
-/** What the picture inside the letters does: a slow pan of a bigger copy, a slow push in, the same piece as behind, or a new crop about three times a second. */
+/** What the picture inside the letters does: a slow drift, a slow push in, a new piece of it about three times a second, or the piece behind the letters. */
 export type Inside = 'pan' | 'zoom' | 'still' | 'cycle';
+/** A box of the picture, as parts of the frame (0 to 1), the picture lying as the video's cover lays it. */
+export type Box = { x0: number; y0: number; x1: number; y1: number };
 /** How a row set leaves when there is room: a circle opens from its middle onto the full picture, or it is cut. */
 export type Exit = 'circle' | 'cut';
 
@@ -21,8 +23,15 @@ export type Options = {
   caps: boolean;
   /** Which rows are windows: 'all-but-hero', 'all', 'alternate' or 'none'. */
   windows: Windows;
-  /** The picture inside the letters: 'pan', 'zoom', 'still' or 'cycle'. */
-  inside: Inside;
+  /**
+   * The picture inside the letters. `move`: 'pan', 'zoom' or 'cycle' fit the `from` box of the picture over the row
+   * set's own box (as cover), so the piece reads across the stack as one image, and move it slowly; 'still' shows the
+   * piece of the picture that lies behind the letters, frame for frame. `from`: the box of the picture they show
+   * (parts of the frame; the whole frame by default).
+   */
+  inside: { move: Inside; from: Box };
+  /** The deep tone under the picture inside every window letter; empty takes the hero colour, held to about 0.3 lightness. */
+  floor: string;
   /** The picture inside the letters in black and white. */
   mono: boolean;
   /** The letters land solid, and the picture fades into them just after. */
@@ -47,7 +56,8 @@ export const DEFAULTS: Options = {
   weight: 400,
   caps: true,
   windows: 'all-but-hero',
-  inside: 'pan',
+  inside: { move: 'pan', from: { x0: 0, y0: 0, x1: 1, y1: 1 } },
+  floor: '',
   mono: false,
   reveal: false,
   exit: 'circle',
@@ -60,7 +70,8 @@ export const DEFAULTS: Options = {
 };
 
 /**
- * The defaults with a score's options over them, one level deep (`dim` merges field by field). It only merges: a value
+ * The defaults with a score's options over them, one level deep (`dim` and `inside` merge field by field; an
+ * `inside.from` given replaces the box, and timing.ts fills a side it leaves out from the default). It only merges: a value
  * of the wrong kind, an unknown choice or one out of range is checked in timing.ts (`trusted`), which falls back to the
  * default's behaviour and never throws.
  */

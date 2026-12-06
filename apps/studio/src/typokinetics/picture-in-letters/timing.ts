@@ -5,7 +5,7 @@
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import type { PictureState } from '../types.ts';
-import { DEFAULTS, EXITS, INSIDES, WINDOWS, type Options } from './options.ts';
+import { DEFAULTS, EXITS, INSIDES, WINDOWS, type Box, type Options } from './options.ts';
 
 /** The timing is worked out at this rate whatever the video's, so the picture and the drawing always agree. */
 export const TIMING_FPS = 30;
@@ -55,16 +55,31 @@ const within = (v: number, a: number, b: number, d: number) => (Number.isFinite(
 const pick = <T extends string>(list: readonly T[], v: unknown, d: T): T => ((list as readonly string[]).includes(v as string) ? (v as T) : d);
 const isColour = (v: string) => v === '' || /^(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|[a-z]+)$/i.test(v.trim());
 
+/**
+ * The `from` box as the plan trusts it: a side left out or not a number is the default's, each held to 0..1; a box
+ * under 0.05 of the frame wide or high, or turned inside out, is the whole frame.
+ */
+export const boxOf = (given: unknown): Box => {
+  const d = DEFAULTS.inside.from;
+  const g = (given && typeof given === 'object' ? given : {}) as Record<string, unknown>;
+  const side = (k: keyof Box) => (typeof g[k] === 'number' && Number.isFinite(g[k]) ? clamp(g[k] as number) : d[k]);
+  const box = { x0: side('x0'), y0: side('y0'), x1: side('x1'), y1: side('y1') };
+  return box.x1 - box.x0 >= 0.05 && box.y1 - box.y0 >= 0.05 ? box : { ...d };
+};
+
 /** The options as the plan trusts them: a value of the wrong kind, an unknown choice or one out of range gives the default. */
 export const trusted = (given: unknown): Options => {
-  const o = likeDefaults(DEFAULTS, given);
+  // the inside given as a word alone is its move
+  const g = given && typeof given === 'object' ? (given as Record<string, unknown>) : {};
+  const o = likeDefaults(DEFAULTS, typeof g.inside === 'string' ? { ...g, inside: { move: g.inside } } : given);
   const d = DEFAULTS;
   return {
     ...o,
     font: o.font.trim() ? o.font : d.font,
     weight: within(o.weight, 100, 900, d.weight),
     windows: pick(WINDOWS, o.windows, d.windows),
-    inside: pick(INSIDES, o.inside, d.inside),
+    inside: { move: pick(INSIDES, o.inside.move, d.inside.move), from: boxOf(o.inside.from) },
+    floor: isColour(o.floor) ? o.floor.trim() : d.floor,
     exit: pick(EXITS, o.exit, d.exit),
     perRow: Math.round(within(o.perRow, 1, 3, d.perRow)),
     dim: { brightness: within(o.dim.brightness, 0.1, 1, d.dim.brightness), saturate: within(o.dim.saturate, 0, 1.5, d.dim.saturate) },
