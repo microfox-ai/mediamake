@@ -18,7 +18,7 @@ const VARIANTS = [
   // 1c5a677c1477: rough green brush patches
   { shape: 'brush', colour: '#2f7d3a', rim: 'none' },
   // 31fdabb419eb: cream circles roll in, meet and carry the line; they part to bring the next
-  { shape: 'circles', colour: '#f6f1dc', rim: 'none', rest: true, font: 'Playfair Display', weight: 500, swap: { when: 'off' } },
+  { shape: 'circles', colour: '#f6f1dc', rim: 'none', rest: true, font: 'Playfair Display', weight: 500, swap: { when: 'off', tone: 'never' } },
   // ca63632e2518: a curtain of cartoon clouds closes and parts
   { shape: 'clouds', colour: '#f6c22e', rim: '#5a3d12' },
   // 53efe24c0c64: black beams cut across from a point, condensed credits
