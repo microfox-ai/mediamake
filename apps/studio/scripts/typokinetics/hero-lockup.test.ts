@@ -313,3 +313,41 @@ test('hero-lockup: a chant of two-word lines 0.5 s apart: every lockup whole at 
     for (const k of p.lockups) assert.ok(wholeFor(p, k) >= 0.3 - 1 / 120, `${JSON.stringify(options)}: ${k.id} whole ${wholeFor(p, k).toFixed(3)} s`);
   }
 });
+
+test('hero-lockup: apart, a two-word line 0.7 s long with a 2 s gap after it gives the key word its own card, each whole its reading time', () => {
+  // sung as a chant is: the key word held, the small word short at the end
+  const chant = (id: string, start: number, text: string): LyricLine => {
+    const [w1, w2] = text.split(' ');
+    return { id, start, end: start + 0.7, text, words: [{ text: w1, start, end: start + 0.6 }, { text: w2, start: start + 0.6, end: start + 0.7 }] } as unknown as LyricLine;
+  };
+  const lines = [chant('a', 1, 'draw it!'), chant('b', 3.7, 'hold it!')];
+  const p = planOf(lines, { split: 'apart' });
+  const own = p.lockups.filter(k => k.lineId === 'a');
+  assert.deepEqual(
+    own.map(k => k.pieces.map(x => x.text).join('|')),
+    ['DRAW', 'IT!'],
+  );
+  assert.ok(own[0].pieces[0].hero, 'the key word alone on its card');
+  for (const k of own) assert.ok(wholeFor(p, k) >= readOf(1) - 1 / 60, `${k.id} whole ${wholeFor(p, k).toFixed(3)} s`);
+  // the same line with the next one 0.03 s after its last word joins into one lockup
+  const tight = [chant('a', 1, 'draw it!'), chant('b', 1.73, 'hold it!')];
+  assert.equal(planOf(tight, { split: 'apart' }).lockups.filter(k => k.lineId === 'a').length, 1);
+});
+
+test('hero-lockup: a long line followed by a pause keeps its last phrase as its own lockup when every piece has its reading time', () => {
+  // the first phrase sung slowly, the last one quickly at the very end of the line, then a 1.5 s pause
+  const ws = 'and I keep running through the burning night'.split(' ');
+  const times = [1, 1.4, 1.8, 2.2, 2.6, 2.7, 2.8, 2.9];
+  const l = { id: 'a', start: 1, end: 3, text: ws.join(' '), words: ws.map((text, i) => ({ text, start: times[i], end: times[i] + 0.09 })) } as unknown as LyricLine;
+  const p = planOf([l, line('b', 4.5, 5.5, 'until the morning')]);
+  const own = p.lockups.filter(k => k.lineId === 'a');
+  assert.equal(own.length, 2, own.map(k => k.pieces.map(x => x.text).join('|')).join(' / '));
+  own.forEach(k => {
+    const words = k.pieces.flatMap(x => x.text.split(' ')).length;
+    assert.ok(wholeFor(p, k) >= readOf(words) - 1 / 60, `${k.id} whole ${wholeFor(p, k).toFixed(3)} s against ${readOf(words).toFixed(2)} s`);
+  });
+  // the last phrase is judged on the pause after it, not on the line's end: it holds past the line
+  assert.ok(own[1].exitFrom > l.end, 'it holds past the line into the pause');
+  // with the next line close behind, the same line is one lockup
+  assert.equal(planOf([l, line('b', 3.03, 4, 'until the morning')]).lockups.filter(k => k.lineId === 'a').length, 1);
+});

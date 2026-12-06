@@ -43,6 +43,16 @@ export const LATITUDE = 0.2;
 export const readOf = (words: number) => 0.3 + 0.12 * words;
 /** The pass in for a lockup with `gap` seconds to its next: the option, at most a third of that gap, at least 2 frames. */
 const passFor = (o: { pass: number }, gap: number, fps: number) => Math.max(2 / fps, Math.min(o.pass, gap / 3));
+
+/**
+ * When a lockup that is whole from `whole` starts to leave: as the next lockup arrives (`nextAt`) when that comes before
+ * its solo hold is over, else at the end of its solo hold (its reading time, at least a second, never long after its
+ * line's `end`). The join decision and the exit both use it, so a piece is never judged on a time it would not get.
+ */
+export const leaveAt = (whole: number, read: number, end: number, nextAt: number, o: { hold: number; pass: number }): number => {
+  const ideal = Math.min(Math.max(end, whole + Math.max(1, read)) + o.hold, Math.max(end, whole + read) + 1.5 + o.hold);
+  return nextAt < ideal + o.pass ? nextAt : ideal;
+};
 /** Most words in a phrase lockup (a joined one may hold more). */
 const MAX_WORDS = 5;
 /** Rows of small words sit this many times their size apart. */
@@ -327,7 +337,12 @@ export const plan = (input: HeroInput): StylePlan => {
 
   type Draft = { id: string; lineId: string; laid: Laid; sung: number; end: number; read: number; seed: number };
   const drafts: Draft[] = [];
-  for (const line of shown) {
+  /** When a line's first word is sung (its word times, else its start). */
+  const firstSung = (l: LyricLine) => Math.max(l.start, Number.isFinite(l.words?.[0]?.start) ? l.words[0].start : l.start);
+  shown.forEach((line, li) => {
+    // the next line's first lockup comes no earlier than its first word, and may be pushed up to LATITUDE after it
+    const nextLine = shown[li + 1];
+    const nextLineAt = nextLine ? firstSung(nextLine) + LATITUDE : Infinity;
     const raw = line.text.split(/\s+/).filter(Boolean);
     const n = raw.length;
     const disp = raw.map(w => {
@@ -344,12 +359,16 @@ export const plan = (input: HeroInput): StylePlan => {
       return last;
     });
     let cards = cardsOf(raw, marks, o);
-    // a line is cut only where each piece gets its reading time whole (from its first word, past its pass in, to the
-    // next piece's first word or the line's end); a piece that does not joins its neighbour (the next, or the one before
-    // for the last)
+    // a line is cut only where each piece gets its reading time whole: from its first word past its pass in, to where
+    // it really leaves (leaveAt: the next piece's first word, or for the last piece the next line's first lockup or its
+    // own solo hold); a piece that does not joins its neighbour (the next, or the one before for the last)
     const short = (k: number) => {
-      const gap = (k + 1 < cards.length ? sungAt[cards[k + 1].a] : line.end) - sungAt[cards[k].a];
-      return gap < readOf(cards[k].b - cards[k].a) + passFor(o, gap, fps);
+      const sung = sungAt[cards[k].a];
+      const last = k + 1 >= cards.length;
+      const nextAt = last ? nextLineAt : sungAt[cards[k + 1].a];
+      const read = readOf(cards[k].b - cards[k].a);
+      const whole = sung + (o.handover === 'cut' ? 0 : passFor(o, nextAt - sung, fps));
+      return leaveAt(whole, read, last ? line.end : nextAt, nextAt, o) - whole < read - 1e-9;
     };
     for (let guard = 0; guard < 200 && cards.length > 1; guard++) {
       const k = cards.findIndex((_, i) => short(i));
@@ -367,7 +386,7 @@ export const plan = (input: HeroInput): StylePlan => {
       const end = k + 1 < cards.length ? sungAt[cards[k + 1].a] : line.end;
       drafts.push({ id: `${line.id}:${c.a}`, lineId: line.id, laid, sung: Math.max(0, sungAt[c.a]), end, read: readOf(c.b - c.a), seed: hash(`${line.id}|${c.a}|${line.text}`) });
     });
-  }
+  });
   drafts.sort((a, b) => a.sung - b.sung);
   // two lockups sung together (overlapping lines): the later one in the list stands for both
   const kept = drafts.filter((d, i) => !(drafts[i + 1] && drafts[i + 1].sung - d.sung < 1 / fps));
@@ -411,17 +430,17 @@ export const plan = (input: HeroInput): StylePlan => {
     const a = at[i];
     const whole = a + lens[i];
     const nextAt = i + 1 < kept.length ? at[i + 1] : Infinity;
-    const ideal = Math.min(Math.max(d.end, whole + Math.max(1, d.read)) + o.hold, Math.max(d.end, whole + d.read) + 1.5 + o.hold);
     let inPass: Pass | null = handIn ?? (cut ? null : passOf(a, lens[i], d.seed));
     if (inPass && inPass.from < 0) inPass = null;
     let exitFrom: number;
     let outPass: Pass | null;
-    if (nextAt < ideal + o.pass) {
+    const leave = leaveAt(whole, d.read, d.end, nextAt, o);
+    if (leave === nextAt) {
       exitFrom = Math.max(a + 1 / fps, nextAt);
       outPass = cut ? null : passOf(exitFrom, lens[i + 1], kept[i + 1].seed);
       handIn = outPass;
     } else {
-      exitFrom = ideal;
+      exitFrom = leave;
       outPass = cut ? null : passOf(exitFrom, o.pass, d.seed + 1);
       handIn = null;
     }
