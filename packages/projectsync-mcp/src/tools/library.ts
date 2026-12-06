@@ -186,4 +186,54 @@ export function registerLibraryTools(server: McpServer, client: MediamakeClient)
       return json({ saved: true, ref: saved.ref, created: saved.created, changed: saved.changed, warnings: saved.warnings, entry: saved.entry });
     }),
   );
+
+  server.registerTool(
+    'save_library_config',
+    {
+      title: "Change a Library collection's config",
+      description:
+        "Change what is true of a whole collection (get_library_config shows it): only the fields given change, null clears one, a key no field names is kept as an other detail. A media field takes a file on this computer (`files`), uploaded to the space's storage. NEVER save without the person's yes: call it first without `yes`; nothing is saved, and the answer has the one sentence to ask (\"Change the config of the Songs collection of the … space (cloud)?\") with each change. Call again with `yes: true` only after they agree. Never guess a link: only what you were given or opened. The space's owner and its admins only: editors change entries, not the config.",
+      inputSchema: {
+        projectId,
+        collection: slug("A collection's id"),
+        fields: z.record(z.string(), z.unknown()).optional().describe('The config fields to set, by key. null empties one'),
+        files: z
+          .array(z.object({ field: z.string().min(1).max(80).describe('A media field of the config (artistPhoto)'), path: z.string().describe('The file on this computer') }))
+          .max(10)
+          .optional(),
+        rev: z.number().int().optional().describe("The config's revision you read, so a change made meanwhile is not overwritten"),
+        yes: z.boolean().optional().describe('True only after the person agreed to the sentence a call without it gave'),
+        place: z.string().max(60).optional(),
+      },
+      annotations: WRITE,
+    },
+    safe(async ({ projectId, collection, fields, files, rev, yes, place }) => {
+      const local = await mapLimit(files ?? [], 3, async file => {
+        const abs = resolve(file.path);
+        const info = await stat(abs).catch(() => null);
+        if (!info?.isFile()) throw new Error(`Not a file: ${file.path}`);
+        return { field: file.field, abs, name: basename(abs), size: info.size, sha256: await sha256File(abs) };
+      });
+      const values: Record<string, unknown> = { ...(fields ?? {}) };
+      for (const file of local) values[file.field] = { sha256: file.sha256, name: file.name };
+      const body = { action: 'config', space: projectId, collection, fields: values, ...(rev !== undefined && { rev }) };
+      if (!yes) {
+        const dry = await ask(() => client.post(ROUTE, { ...body, dry: true }));
+        return json({ saved: false, ask: dry.ask, changes: dry.changes, warnings: dry.warnings, next: 'Nothing was saved. Show the person the sentence and what would change, and call again with yes: true only after they agree.' });
+      }
+      if (local.length) {
+        const started = await ask(() => client.post<{ uploads: { sha256: string; uploadUrl: string; headers: Record<string, string> }[] }>(`${ROUTE}/files`, { action: 'start', space: projectId, files: local.map(f => ({ sha256: f.sha256, size: f.size, name: f.name })) }));
+        await mapLimit(started.uploads, 3, async upload => {
+          const file = local.find(f => f.sha256 === upload.sha256);
+          if (!file) return;
+          await putFile(upload.uploadUrl, file.abs, file.size, upload.headers).catch(error => {
+            throw new Error(`Storage refused ${file.name} (${(error as Error).message}). Nothing was changed: call again.`);
+          });
+        });
+        await ask(() => client.post(`${ROUTE}/files`, { action: 'finish', space: projectId, sha256s: local.map(f => f.sha256), ...(place && { device: place }) }));
+      }
+      const saved = await ask(() => client.post(ROUTE, body));
+      return json(saved);
+    }),
+  );
 }

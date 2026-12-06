@@ -18,7 +18,7 @@ export const LIBRARY_SCHEMA = 'mediamake.cloud-library/v1';
 
 /* ---------- templates ---------- */
 
-export const FIELD_KINDS = ['text', 'longtext', 'choice', 'date', 'number', 'tags', 'links', 'playlists', 'parts', 'group'] as const;
+export const FIELD_KINDS = ['text', 'longtext', 'choice', 'date', 'number', 'tags', 'links', 'playlists', 'parts', 'group', 'media'] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export const FILE_TYPES = ['audio', 'video', 'image', 'text', 'json', 'document', 'other'] as const;
@@ -78,6 +78,12 @@ export interface Template {
   slots: TemplateSlot[];
   /** How an AI fills this collection: Markdown, given with the collection's overview. */
   guide: string;
+  /**
+   * The collection's config: what belongs to the whole collection, not to one entry (a songs
+   * collection's artist and the artist's store links). The same kinds as entries' fields, plus
+   * `media` (a file the space stores). Left out: every collection gets CONFIG_FIELDS.
+   */
+  config?: TemplateField[];
   /** Field keys an earlier version had and this one dropped: a collection made from that version no longer shows them (its entries keep their values). */
   retired?: string[];
 }
@@ -99,7 +105,18 @@ export interface SongPart {
   what?: string;
   energy?: string;
 }
-export type FieldValue = string | number | string[] | StoreLink[] | PlaylistLink[] | SongPart[] | Record<string, string | string[]>;
+/**
+ * A media field's value: a file uploaded to the space's storage (its SHA-256 and name; a page is
+ * given a fresh link to it each time it reads, since a stored link would expire), or an https link.
+ */
+export interface MediaValue {
+  sha256?: string;
+  url?: string;
+  name: string;
+  size?: number;
+  contentType?: string;
+}
+export type FieldValue = string | number | string[] | StoreLink[] | PlaylistLink[] | SongPart[] | Record<string, string | string[]> | MediaValue;
 
 /** A file in a slot: the bytes are `library_files`' (by sha256), this is its place in one entry. */
 export interface SlotFile {
@@ -164,10 +181,22 @@ export interface CollectionRecord {
   columns?: string[];
   /** The lists that learn: list name → value → how often it was used. */
   learned: Record<string, Record<string, number>>;
+  /** What belongs to the whole collection (Template.config): changed by the space's owner and admins only. */
+  config?: CollectionConfig;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
   deletedAt?: string;
+}
+
+/** A collection's config as it is kept: its values, the keys no config field names, and its history. */
+export interface CollectionConfig {
+  fields: Record<string, FieldValue>;
+  extra: Record<string, unknown>;
+  rev: number;
+  updatedAt: string;
+  updatedBy: string;
+  history: HistoryLine[];
 }
 
 export const HISTORY_KEPT = 100;
@@ -331,6 +360,33 @@ function cleanLinks(raw: unknown, label: string, known: Record<string, number> |
   return out;
 }
 
+/**
+ * A media value as it is kept: a stored file by its SHA-256 (the store checks the space has it and
+ * adds its size and type), or an https link. A bare string is a link, or a SHA-256.
+ */
+export function cleanMedia(raw: unknown, label: string, warnings: string[]): MediaValue | undefined {
+  if (raw == null || raw === '') return undefined;
+  const row = (typeof raw === 'string' ? (SHA256.test(raw.trim().toLowerCase()) ? { sha256: raw } : { url: raw }) : raw) as Record<string, unknown>;
+  if (typeof row !== 'object' || Array.isArray(row)) return undefined;
+  const sha256 = text(row.sha256, 64).toLowerCase();
+  const url = text(row.url, 2000);
+  if (sha256) {
+    if (!SHA256.test(sha256)) {
+      warnings.push(`${label}: "${sha256}" is not a SHA-256, so the file was left out`);
+      return undefined;
+    }
+    return { sha256, name: text(row.name, 200) || sha256.slice(0, 12) };
+  }
+  if (url) {
+    if (!/^https:\/\/[^\s"'<>]{4,2000}$/.test(url)) {
+      warnings.push(`${label}: a link to a file starts with https://, so "${url}" was left out`);
+      return undefined;
+    }
+    return { url, name: text(row.name, 200) || decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || 'file').slice(0, 200) };
+  }
+  return undefined;
+}
+
 function cleanField(field: TemplateField, raw: unknown, learned: CollectionRecord['learned'], warnings: string[]): FieldValue | undefined {
   const known = field.learns ? learned[field.learns] : undefined;
   switch (field.kind) {
@@ -388,6 +444,8 @@ function cleanField(field: TemplateField, raw: unknown, learned: CollectionRecor
       }
       return parts.length ? parts : undefined;
     }
+    case 'media':
+      return cleanMedia(raw, field.label, warnings);
     case 'group': {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
       const out: Record<string, string | string[]> = {};
@@ -445,6 +503,7 @@ function fieldLine(field: TemplateField, value: FieldValue): string {
     return `${field.label}: ${[...byPlatform].map(([platform, count]) => `${platform} (${count})`).join(', ')}`;
   }
   if (field.kind === 'parts') return `${field.label}: ${(value as SongPart[]).map(part => (part.start != null ? `${part.name} ${clock(part.start)}` : part.name)).join(', ')}`;
+  if (field.kind === 'media') return `${field.label}: ${(value as MediaValue).name}`;
   if (field.kind === 'group') return `${field.label}: ${Object.entries(value as Record<string, string | string[]>).map(([key, v]) => `${key} ${Array.isArray(v) ? v.join(', ') : v}`).join('; ').slice(0, 300)}`;
   if (Array.isArray(value)) return `${field.label}: ${(value as string[]).join(', ')}`;
   return `${field.label}: ${value}`;

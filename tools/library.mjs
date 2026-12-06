@@ -61,6 +61,14 @@
  *   mm library trash <collection>/<entry> [--yes]
  *   mm library rename <collection> "<new name>" [--yes]         its name, by the space's owner (its id stays)
  *   mm library prefs <collection> --file=<prefs.md> [--yes]    the owner's preferences for whoever fills it
+ *   mm library config <collection>          the collection's config: what is true of every entry (a songs
+ *                                            collection's artist, the artist's photo and store links). Read it
+ *                                            before filling an entry; a shared collection's too.
+ *   mm library config <collection> [--set <field>=<value>]… [--json=<config.json>] [--file <field>=<path>]…
+ *        [--rev=<n>] [--yes]                 changes it, by the space's owner or an admin: only the fields named
+ *                                            change (--set <field>= clears one). --file uploads a picture or any
+ *                                            file for a media field. Without --yes nothing is saved: it prints
+ *                                            the one sentence to ask the person.
  *   mm library headshot <collection> <picture file or https link> [--yes]   the picture on the collection's card
  *   mm library headshot <collection> --clear [--yes]                         takes it off
  *   mm library usage [--days=30] [--all]     what you used and its estimated cost (--all: admins, everyone's)
@@ -800,6 +808,75 @@ async function prefs(env, [collection], flags) {
   return 0;
 }
 
+async function config(env, [collection], flags) {
+  if (!SLUG.test(String(collection ?? ''))) throw new Error('Which collection? mm library config <collection>');
+  const space = await spaceFor(env, flags);
+  const changing = listOf(flags.set).length || listOf(flags.file).length || typeof flags.json === 'string';
+  if (!changing) {
+    const read = await api(env, 'GET', query({ space: space.id, config: collection }));
+    if (flags.json === true) return console.log(JSON.stringify(read, null, 2)), 0;
+    console.log(`The config of ${read.name} (${read.collection}) in the ${space.name} space${read.shared ? `, shared by ${read.shared.by}` : ''}:\n`);
+    let group = '';
+    for (const field of read.fields) {
+      if (field.group !== group) console.log(`${group ? '\n' : ''}## ${(group = field.group)}`);
+      const value = read.config.fields[field.key];
+      console.log(`- ${field.label} (${field.key}, ${field.kind}): ${configLine(field, value)}`);
+    }
+    const extra = Object.entries(read.config.extra ?? {});
+    if (extra.length) console.log(`\n## Other details\n${extra.map(([key, value]) => `- ${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('\n')}`);
+    console.log(read.canChange ? `\nChange it: mm library config ${collection} --set <field>=<value> (a dry run, then --yes).` : '\nOnly the owner and the admins of its space change it.');
+    return 0;
+  }
+  const fields = { ...(typeof flags.json === 'string' ? JSON.parse(fs.readFileSync(flags.json, 'utf8')) : {}), ...fieldsFrom(listOf(flags.set)) };
+  const local = [];
+  for (const file of listOf(flags.file).map(pair => {
+    const at = pair.indexOf('=');
+    if (at < 1) throw new Error(`--file takes <field>=<path>, not "${pair}"`);
+    return { key: pair.slice(0, at).trim(), path: path.resolve(pair.slice(at + 1)) };
+  })) {
+    const stat = fs.statSync(file.path, { throwIfNoEntry: false });
+    if (!stat?.isFile()) throw new Error(`No file at ${file.path}`);
+    const one = { key: file.key, path: file.path, name: path.basename(file.path), size: stat.size, sha256: await sha256Of(file.path) };
+    local.push(one);
+    fields[one.key] = { sha256: one.sha256, name: one.name };
+  }
+  const rev = flags.rev !== undefined && Number.isInteger(Number(flags.rev)) ? Number(flags.rev) : undefined;
+  const body = { action: 'config', space: space.id, collection, fields, ...(rev !== undefined && { rev }) };
+  if (!flags.yes) {
+    const dry = await api(env, 'POST', '', { ...body, dry: true });
+    if (flags.json === true) return console.log(JSON.stringify(dry, null, 2)), 0;
+    console.log(dry.ask);
+    for (const warning of dry.warnings) console.log(`  ! ${warning}`);
+    for (const file of local) console.log(`  ↑ ${file.name} (${sizeOf(file.size)}) goes up to the ${space.name} space's storage`);
+    console.log('\nNothing was saved. Show the person the lines above, and after they agree: add --yes.');
+    return 0;
+  }
+  if (local.length) {
+    const started = await api(env, 'POST', '/files', { action: 'start', space: space.id, files: local.map(f => ({ sha256: f.sha256, size: f.size, name: f.name })) });
+    for (const upload of started.uploads) {
+      const file = local.find(f => f.sha256 === upload.sha256);
+      const res = await fetch(upload.uploadUrl, { method: 'PUT', headers: { ...upload.headers, 'Content-Length': String(file.size) }, body: Readable.toWeb(fs.createReadStream(file.path)), duplex: 'half', signal: AbortSignal.timeout(60 * 60 * 1000) });
+      if (!res.ok) throw new Error(`Storage refused ${file.name} (${res.status}). Nothing was changed: run it again.`);
+    }
+    await api(env, 'POST', '/files', { action: 'finish', space: space.id, sha256s: local.map(f => f.sha256), device: placeName(env) });
+  }
+  const saved = await api(env, 'POST', '', body);
+  if (flags.json === true) return console.log(JSON.stringify(saved, null, 2)), 0;
+  console.log(saved.saved ? `✔ The config of ${collection} in the ${space.name} space is saved (${saved.changes.length} ${saved.changes.length === 1 ? 'change' : 'changes'}, revision ${saved.rev}).` : `Nothing to change in the config of ${collection}.`);
+  for (const warning of saved.warnings) console.log(`  ! ${warning}`);
+  return 0;
+}
+
+/** A config value in one line, for `mm library config`. */
+export function configLine(field, value) {
+  if (value === undefined || value === null || value === '') return 'not set';
+  if (field.kind === 'media') return value.url ? `${value.name} (${value.url})` : value.name;
+  if (field.kind === 'links' && Array.isArray(value)) return value.map(link => `${link.platform} ${link.url}`).join(', ');
+  if (Array.isArray(value)) return value.join(', ');
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value).replace(/\s+/g, ' ');
+}
+
 async function headshot(env, [collection, source], flags) {
   if (!SLUG.test(String(collection ?? ''))) throw new Error('Which collection? mm library headshot <collection> <picture file or https link>');
   const space = await spaceFor(env, flags);
@@ -974,6 +1051,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       return trash(env, rest, flags);
     case 'rename':
       return rename(env, rest, flags);
+    case 'config':
+      return config(env, rest, flags);
     case 'prefs':
       return prefs(env, rest, flags);
     case 'headshot':

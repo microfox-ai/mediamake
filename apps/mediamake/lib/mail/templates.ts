@@ -146,14 +146,19 @@ export function membershipChangedMail(to: string, change: MembershipChange): Mai
 }
 
 /** Someone was given a cloud project, or invited to one before they have an account. */
-export function projectSharedMail(to: string, input: { project: string; by: string; role: 'editor' | 'viewer'; url: string; hasAccount: boolean }): Mail {
-  const can = input.role === 'editor' ? 'open everything in it, and add or change its productions, releases, media and brand kit' : 'open and download everything in it';
+export function projectSharedMail(to: string, input: { project: string; by: string; role: 'admin' | 'editor' | 'viewer'; url: string; hasAccount: boolean }): Mail {
+  const can =
+    input.role === 'admin'
+      ? 'open everything in it, add or change its productions, releases, media and brand kit, and look after its Library collections’ config'
+      : input.role === 'editor'
+        ? 'open everything in it, and add or change its productions, releases, media and brand kit'
+        : 'open and download everything in it';
   return layout({
     to,
     subject: `${input.by} shared ${input.project} with you on MediaMake`,
     heading: `You were added to ${input.project}`,
     lines: [
-      `${input.by} shared the project ${input.project} with you as ${input.role === 'editor' ? 'an editor' : 'a viewer'}: you can ${can}.`,
+      `${input.by} shared the project ${input.project} with you as ${input.role === 'admin' ? 'an admin' : input.role === 'editor' ? 'an editor' : 'a viewer'}: you can ${can}.`,
       input.hasAccount
         ? 'It is on your Spaces page now, with the one line that sets it up on your computer. Project spaces open with a Plus membership or above.'
         : `Make a MediaMake account with this address (${to}) and the project is on your Spaces page. Project spaces open with a Plus membership or above.`,

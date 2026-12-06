@@ -32,6 +32,9 @@ export const libraryApi = {
   /** Deletes a collection with its entries. The space's owner, with its name typed. */
   deleteCollection: (space: string, collection: string, confirm: string) => call<{ deleted: true; name: string; entries: number }>('/api/library', post({ action: 'delete-collection', space, collection, confirm })),
   setPrefs: (space: string, collection: string, prefs: string) => call<object>('/api/library', post({ action: 'prefs', space, collection, prefs })),
+  /** A collection's config: only the keys sent change, null or "" clears one. The space's owner and admins. */
+  setConfig: (space: string, collection: string, fields: Record<string, unknown>, rev?: number) =>
+    call<{ saved: boolean; ask: string; changes: { what: string }[]; warnings: string[]; rev: number }>('/api/library', post({ action: 'config', space, collection, fields, rev })),
   setHeadshot: (space: string, collection: string, picture: { sha256?: string; url?: string }) => call<object>('/api/library', post({ action: 'headshot', space, collection, ...picture })),
   /** The grid's columns for everyone in the space (an empty list: the template's). Owners and editors. */
   setColumns: (space: string, collection: string, columns: string[]) => call<{ ok: true; columns: string[] }>('/api/library', post({ action: 'columns', space, collection, columns })),

@@ -5,7 +5,7 @@ import { BotIcon, DownloadIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, Trash
 import { toast } from 'sonner';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { EntryRecord, FieldValue, PlaylistLink, SongPart, StoreLink } from '@/lib/cloud-library';
+import type { EntryRecord, FieldValue, MediaValue, PlaylistLink, SongPart, StoreLink } from '@/lib/cloud-library';
 import { openable, releaseLinkOf } from '@/lib/cloud-library/distrokid';
 import { canChange, clock, dayText, formatBytes, groupRows, valueLine, type CollectionView, type EntryAnswer, type FieldView, type SpaceView } from '@/lib/cloud-library/view';
 import { ShareNotesCard } from './share-dialog';
@@ -20,8 +20,9 @@ import { EntryDialog } from './entry-dialog';
 const button = 'inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50';
 const link = 'font-medium underline underline-offset-4 hover:text-foreground';
 
-function Value({ field, value }: { field: FieldView; value: FieldValue | undefined }) {
+export function Value({ field, value }: { field: FieldView; value: FieldValue | undefined }) {
   if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) return <p className="text-sm text-muted-foreground">Not set</p>;
+  if (field.kind === 'media') return <MediaValueView value={value as MediaValue} />;
   if (field.kind === 'longtext') return <p className="max-h-96 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-sm leading-relaxed">{String(value)}</p>;
   if (field.kind === 'tags')
     return (
@@ -95,6 +96,23 @@ function Value({ field, value }: { field: FieldView; value: FieldValue | undefin
       </ul>
     );
   return <p className="text-sm">{valueLine(field.kind, value)}</p>;
+}
+
+/** A media value: a picture shown small, any other file as a link (a stored one's link is fresh for an hour). */
+export function MediaValueView({ value }: { value: MediaValue }) {
+  const image = /^image\//.test(value.contentType ?? '') || /\.(png|jpe?g|webp|gif|avif)$/i.test(value.name);
+  if (!value.url) return <p className="text-sm">{value.name}</p>;
+  return image ? (
+    <a href={value.url} target="_blank" rel="noopener noreferrer" className="inline-flex flex-col gap-1">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={value.url} alt={value.name} className="size-28 rounded-lg border object-cover" />
+      <span className="text-xs text-muted-foreground">{value.name}</span>
+    </a>
+  ) : (
+    <a href={value.url} target="_blank" rel="noopener noreferrer" className={`${link} text-sm`}>
+      {value.name}
+    </a>
+  );
 }
 
 function Files({ space, collection, entry }: { space: SpaceView; collection: CollectionView; entry: EntryRecord }) {

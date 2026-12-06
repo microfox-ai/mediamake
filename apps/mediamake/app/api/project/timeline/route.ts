@@ -36,7 +36,7 @@ interface TimelineDocument {
   lastClientId?: string;
 }
 
-type ProjectRole = 'owner' | 'editor' | 'viewer';
+type ProjectRole = 'owner' | 'admin' | 'editor' | 'viewer';
 
 // Returns the role of `clientId` on the given project, or null if no access.
 async function getProjectRole(db: any, projectId: string, clientId: string): Promise<ProjectRole | null> {

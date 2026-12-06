@@ -14,7 +14,7 @@
  * - `failed`: it failed MAX_FAILURES times and waits for a person to look.
  * - `cancelled`: no longer wanted (a newer version replaced it, or someone cancelled it).
  */
-import type { ProjectRole } from '@/lib/editor/project-access';
+import { canWrite, type ProjectRole } from '@/lib/editor/project-access';
 import { needLabel } from './cloud-setup';
 import { keyInfo, needList } from './places';
 import { accessView, placeHas, type PlaceRecord } from './register';
@@ -200,7 +200,7 @@ export interface TodoActor {
  * not finished before it has one.
  */
 export function applyTodoAsk(todo: TodoRecord, actor: TodoActor, ask: TodoAsk, now = new Date()): TodoRecord | { error: string } {
-  if (actor.role !== 'owner' && actor.role !== 'editor') return { error: "Only the project's owners and editors work its to-dos" };
+  if (!canWrite(actor.role)) return { error: "Only the project's owners and editors work its to-dos" };
   const at = now.toISOString();
   const state = stateNow(todo, now.getTime(), actor.onProject);
   const mine = state === 'claimed' && todo.claim?.by === actor.clientId;

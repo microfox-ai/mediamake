@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { allCollections, canChange, DEFAULT_VIEW, filtersOf, folderFields, libraryHref, listQuery, sheetColumns, spaceFor, viewOf, type CollectionView, type EntryAnswer, type EntryRow, type LibraryView, type SpaceOverview, type SpaceView, type TemplateCard } from '@/lib/cloud-library/view';
 import { libraryApi } from './api';
 import { CollectionCard } from './collection-card';
+import { CollectionConfig } from './collection-config';
 import { CollectionSettings } from './collection-settings';
 import { DeviceLibrary, computersHref } from './device-library';
 import { EntryDialog } from './entry-dialog';
@@ -271,6 +272,7 @@ export function LibraryPage() {
   const folder = collectionSlug && !entrySlug ? params.get('f') : null;
   // a collection's Settings tab (its name, deleting it), beside its entries
   const settingsParam = !!collectionSlug && !entrySlug && params.get('t') === 'settings';
+  const configParam = !!collectionSlug && !entrySlug && params.get('t') === 'config';
 
   const [spaces, setSpaces] = React.useState<SpaceOverview[] | null>(null);
   const [templates, setTemplates] = React.useState<TemplateCard[]>([]);
@@ -367,7 +369,8 @@ export function LibraryPage() {
   // Settings is its owner's, and never there for a collection another space shares
   const maySettings = !!collection && !collection.shared && space?.role === 'owner';
   const settings = settingsParam && maySettings;
-  const listing = !!spaceId && !entrySlug && !settingsParam && (!!collectionSlug || !!q.trim());
+  const configTab = configParam && !!collection;
+  const listing = !!spaceId && !entrySlug && !settingsParam && !configParam && (!!collectionSlug || !!q.trim());
   React.useEffect(() => {
     if (!listing || !spaceId) {
       setRows(null);
@@ -483,7 +486,7 @@ export function LibraryPage() {
         {space && computers && <DeviceLibrary space={space} deviceId={params.get('d')} />}
         {space && !computers && (
           <>
-            {!entrySlug && !settings && (
+            {!entrySlug && !settings && !configTab && (
               <div className="flex items-center gap-2">
                 <div className="relative min-w-0 flex-1">
                   <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -535,7 +538,7 @@ export function LibraryPage() {
                     </>
                   )}
                 </nav>
-                {!entrySlug && !settings && filters && (
+                {!entrySlug && !settings && !configTab && filters && (
                   <div className="flex flex-wrap items-center gap-2">
                     {filters.choices.map(field => (
                       <Select key={field.key} value={where[field.key] || ANY} onValueChange={value => setWhere(current => ({ ...current, [field.key]: value === ANY ? '' : value }))}>
@@ -606,16 +609,18 @@ export function LibraryPage() {
               </div>
             )}
 
-            {collection && maySettings && !entrySlug && (
-              <Tabs value={settings ? 'settings' : 'entries'} onValueChange={value => router.push(`${libraryHref({ space: space.id, collection: collection.slug })}${value === 'settings' ? '&t=settings' : ''}`)}>
+            {collection && !entrySlug && (
+              <Tabs value={settings ? 'settings' : configTab ? 'config' : 'entries'} onValueChange={value => router.push(`${libraryHref({ space: space.id, collection: collection.slug })}${value === 'entries' ? '' : `&t=${value}`}`)}>
                 <TabsList>
                   <TabsTrigger value="entries" className="capitalize">
                     {collection.noun}s
                   </TabsTrigger>
-                  <TabsTrigger value="settings">Settings</TabsTrigger>
+                  <TabsTrigger value="config">Config</TabsTrigger>
+                  {maySettings && <TabsTrigger value="settings">Settings</TabsTrigger>}
                 </TabsList>
               </Tabs>
             )}
+            {collection && configTab && <CollectionConfig space={space} collection={collection} onSaved={reload} />}
             {collection && settings && <CollectionSettings space={space} collection={collection} onRenamed={reload} onDeleted={() => (reload(), router.replace(libraryHref({ space: space.id })))} />}
 
             {/* an entry */}

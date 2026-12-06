@@ -131,6 +131,7 @@ describe('registry skills', () => {
     assert.deepEqual(skill.install?.requires, [
       { type: 'repo', repo: 'microfox-ai/mediamake', why: 'The skill works in the MediaMake repo: its apps, scripts and brand kits' },
       { type: 'item', id: 'skill/revise-image' },
+      { type: 'item', id: 'skill/use-design-principles' },
     ]);
     assert.deepEqual(
       skill.install?.uses?.map(u => [u.id, u.need]),
@@ -158,7 +159,7 @@ describe('registry skills', () => {
     assert.ok(plan.ok);
     assert.deepEqual(
       plan.steps.filter(s => !s.forChoices).map(s => ('id' in s ? s.id : s.repo)),
-      ['microfox-ai/mediamake', 'skill/revise-image', 'skill/pack-brand-kit'],
+      ['microfox-ai/mediamake', 'skill/revise-image', 'skill/use-design-principles', 'skill/pack-brand-kit'],
     );
     assert.deepEqual(
       plan.choices.map(c => [c.id, c.available]),

@@ -58,7 +58,7 @@ export interface FillAsk {
 }
 
 /** A group's keys are free, so a structured answer cannot hold one: a person fills those. */
-export const fillable = (field: FillField) => field.kind !== 'group';
+export const fillable = (field: FillField) => field.kind !== 'group' && field.kind !== 'media';
 
 const link = z.object({ platform: z.string(), url: z.string() });
 const kindSchema = (field: FillField): z.ZodType => {

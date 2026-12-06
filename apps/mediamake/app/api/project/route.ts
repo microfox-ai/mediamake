@@ -15,7 +15,7 @@ interface ProjectDocument {
   personal?: boolean;
   displayName: string;
   tags?: string[];
-  sharedWith?: Array<{ clientId: string; role: 'editor' | 'viewer'; grantId?: string; addedAt: string }>;
+  sharedWith?: Array<{ clientId: string; role: 'admin' | 'editor' | 'viewer'; grantId?: string; addedAt: string }>;
   /** The channel or brand's kit; read and written through /api/project/brand-kit. */
   brandKit?: BrandKit;
   createdAt: Date;
