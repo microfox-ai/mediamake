@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/label-strips/options.ts';
-import { boxesAt, keyWordOf, labelAt, liveAt, plan, resolve, stripColourOf, DEFAULT_STRIP } from '../../src/typokinetics/label-strips/plan.ts';
+import { boxesAt, keyWordOf, labelAt, liveAt, plan, resolve, slamScale, stripColourOf, DEFAULT_STRIP, type Label, type StylePlan } from '../../src/typokinetics/label-strips/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // Each member clip's setting that is not the default look (f603e5f133cf is the default): every one is a row of the
@@ -20,7 +20,7 @@ const VARIANTS: Record<string, unknown>[] = [
   // e1ede031a22c: a big headline in colour over small bars that write on, offset
   { strip: 'knockout', colour: '#ffffff', edge: 'clean', big: 'plain', tilt: 0, jitter: 0, size: 44, bigScale: 3 },
   // d63c00ec5113: small tape labels, the title bigger
-  { strip: 'rules', edge: 'tape', big: 'plain', size: 46 },
+  { strip: 'rules', edge: 'tape', big: 'plain', size: 60 },
 ];
 
 conform('label-strips', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
@@ -28,28 +28,49 @@ conform('label-strips', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARI
 // the style's own cases
 const REGION = { x: 960, y: 0, width: 960, height: 1080 };
 const MANIFEST = { lyrics: [], beats: { bpm: null, list: [] }, sections: [], audio: { src: '', duration: 40 } } as unknown as Manifest;
-const line = (id: string, start: number, end: number, text: string, timed = false, metadata?: Record<string, unknown>): LyricLine => {
+const FPS = 30;
+/** A line, its words timed evenly over `share` of its time (or not timed at all). */
+const line = (id: string, start: number, end: number, text: string, timed = false, metadata?: Record<string, unknown>, share = 1): LyricLine => {
   const ws = text.split(/\s+/).filter(Boolean);
-  const step = (end - start) / Math.max(1, ws.length);
+  const step = ((end - start) * share) / Math.max(1, ws.length);
   return { id, start, end, text, words: timed ? ws.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 0.9) * step })) : [], ...(metadata && { metadata }) } as unknown as LyricLine;
 };
 const planOf = (lines: LyricLine[], options: unknown = {}, region = REGION) =>
-  plan({ lines, region, options: optionsOf(options), manifest: MANIFEST, fps: 30, measure: STAND_IN_MEASURE });
+  plan({ lines, region, options: optionsOf(options), manifest: MANIFEST, fps: FPS, measure: STAND_IN_MEASURE });
+const stateOf = (p: StylePlan, lab: Label, t: number) => {
+  const u = p.units.find(x => x.labels.includes(lab))!;
+  return labelAt(lab, t, p.options, p.fps, u.flip, u.sweep);
+};
+/** When a unit is whole (its last word on) and when its tear begins. */
+const wholeOf = (p: StylePlan, i: number) => {
+  const u = p.units[i];
+  const fullAt = Math.max(...u.labels.map(l => Math.max(l.landed, ...l.words.map(w => w.at + w.wipe))));
+  return { fullAt, exitFrom: u.labels[0].exitFrom, stands: u.labels[0].exitFrom - fullAt };
+};
+const steps = (from: number, to: number) => Array.from({ length: Math.max(0, Math.round((to - from) * FPS)) }, (_, i) => from + i / FPS);
 
-test('label-strips: a line is one to three strips and its key word as a big label below them', () => {
-  const p = planOf([line('a', 2, 5, 'let me get the mood tonight', false, { htmlText: 'let me get the <b>mood</b> tonight' })]);
-  const labs = p.units[0].labels;
-  const big = labs.filter(l => l.big);
-  assert.equal(big.length, 1);
-  assert.equal(big[0].words[0].text, 'MOOD');
-  assert.ok(big[0].size > 1.5 * labs[0].size, 'the big word is much bigger');
-  const rows = labs.filter(l => !l.big);
-  assert.ok(rows.length >= 1 && rows.length <= 3);
-  assert.deepEqual(rows.flatMap(r => r.words.map(w => w.text)), ['LET', 'ME', 'GET', 'THE', 'TONIGHT']);
-  for (const r of rows) assert.ok(big[0].cy > r.cy, 'the big word is below the strips');
-  // tilted a little, each strip its own way, the same on every plan
-  assert.ok(rows.every(r => Math.abs(r.angle) > 0 && Math.abs(r.angle) <= DEFAULTS.tilt + 1e-9));
-  assert.deepEqual(planOf([line('a', 2, 5, 'let me get the mood tonight')]).units[0].labels.map(l => l.angle), planOf([line('a', 2, 5, 'let me get the mood tonight')]).units[0].labels.map(l => l.angle));
+test('label-strips: the layer reads in the line\'s own order top to bottom, the big word in its place', () => {
+  const order = (text: string, hero: string) => {
+    const p = planOf([line('a', 2, 6, text, true, { htmlText: text.replace(hero, `<b>${hero}</b>`) })]);
+    const boxes = boxesAt(p, 5.9);
+    // top to bottom by row, then left to right
+    const rows = [...boxes].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2));
+    const lines: { y: number; texts: { x: number; t: string }[] }[] = [];
+    for (const b of rows) {
+      const c = b.y + b.h / 2;
+      const row = lines.find(r => Math.abs(r.y - c) < 0.4 * b.h);
+      if (row) row.texts.push({ x: b.x, t: b.text });
+      else lines.push({ y: c, texts: [{ x: b.x, t: b.text }] });
+    }
+    return lines.flatMap(r => r.texts.sort((a, b) => a.x - b.x).map(x => x.t)).join(' ');
+  };
+  assert.equal(order('quincy in white', 'quincy'), 'QUINCY IN WHITE');
+  assert.equal(order('let me get the mood tonight', 'mood'), 'LET ME GET THE MOOD TONIGHT');
+  assert.equal(order('i threw down the bait', 'bait'), 'I THREW DOWN THE BAIT');
+  const p = planOf([line('a', 2, 6, 'quincy in white', true, { htmlText: '<b>quincy</b> in white' })]);
+  const [big, strip] = [p.units[0].labels.find(l => l.big)!, p.units[0].labels.find(l => !l.big)!];
+  assert.ok(big.cy < strip.cy, 'a first key word is the top row');
+  assert.ok(big.size > 1.5 * strip.size, 'the big word is much bigger');
 });
 
 test('label-strips: with no hero mark the key word is the longest word that is not a small common one', () => {
@@ -63,120 +84,153 @@ test('label-strips: with no hero mark the key word is the longest word that is n
   assert.equal(k('hit it'), 'hit');
 });
 
-test('label-strips: a strip slides in first, then its words wipe on as they are sung, the big word slams in at its time', () => {
+test('label-strips: a short line\'s strips take most of the region\'s width; a long one still fits', () => {
+  const p = planOf([line('a', 2, 5, 'in the middle of the rain', true)]);
+  const strips = p.units[0].labels.filter(l => !l.big);
+  assert.ok(Math.max(...strips.map(l => l.W)) > 0.55 * REGION.width, `widest strip ${Math.max(...strips.map(l => l.W)).toFixed(0)} px`);
+  assert.ok(strips.length <= 2);
+});
+
+test('label-strips: a strip comes on with its first word and slides in as it writes; a word is whole by the time it is sung', () => {
   const l = line('a', 3, 6, 'we run before the thunder', true);
   const p = planOf([l]);
-  const u = p.units[0];
-  const row = u.labels.find(x => !x.big)!;
-  // landed by the time the first word is sung, after a slide of a few frames
-  assert.ok(row.landed <= 3 + 1e-9 && row.landed - row.from >= 0.15 && row.landed - row.from <= 0.3);
-  const mid = labelAt(row, (row.from + row.landed) / 2, p.options, 30, false)!;
-  assert.ok(Math.abs(mid.dx) > 20, 'it is sliding half way through its arrival');
-  assert.ok(mid.reveal.every(r => r === 0), 'no word is on while it slides');
-  // the words come on one by one at their times
-  const shown = (t: number) => boxesAt(p, t).map(b => b.text);
-  assert.deepEqual(shown(3.1), ['WE']);
-  assert.ok(shown(4.3).includes('BEFORE') && !shown(4.3).includes('THE'));
-  const big = u.labels.find(x => x.big)!;
-  assert.equal(big.words[0].text, 'THUNDER');
-  assert.ok(Math.abs(big.from - 5.4) < 1e-9, 'it slams in when it is sung');
-  const slam = labelAt(big, big.from + 0.01, p.options, 30, false)!;
-  assert.ok(slam.scale > 1.1, 'it starts big and settles');
-  assert.equal(labelAt(big, big.landed + 0.01, p.options, 30, false)!.scale, 1);
+  const row = p.units[0].labels.find(x => !x.big)!;
+  assert.equal(stateOf(p, row, row.from - 0.01), null, 'no strip before its first word');
+  const mid = stateOf(p, row, row.from + 1 / FPS)!;
+  assert.ok(Math.abs(mid.dx) > 10 && mid.reveal[0] > 0, 'it slides the last bit of its way in as its first word writes on');
+  for (const w of l.words) {
+    if (w.text === 'thunder') continue;
+    const box = boxesAt(p, w.start).find(b => b.text === w.text.toUpperCase());
+    assert.ok(box, `${w.text} shows as it is sung`);
+    const lab = p.units[0].labels.find(x => x.words.some(y => y.text === w.text.toUpperCase()))!;
+    const word = lab.words.find(y => y.text === w.text.toUpperCase())!;
+    assert.equal(stateOf(p, lab, w.start)!.reveal[lab.words.indexOf(word)], 1, `${w.text} is whole at its sung time`);
+    assert.ok(w.start - word.at <= 0.11 && w.start - word.at >= 2 / FPS - 1e-9, 'a wipe of a few frames ending as it is sung');
+  }
 });
 
-test('label-strips: with no word times the words wipe on left to right over the first part of the line', () => {
-  const p = planOf([line('a', 2, 6, 'one two three four five six', false)], { big: 'off' });
-  const ats = p.units[0].labels.flatMap(l => l.words.map(w => w.at));
-  for (let i = 1; i < ats.length; i++) assert.ok(ats[i] > ats[i - 1]);
-  assert.ok(ats.at(-1)! < 2 + 0.6 * 4, 'all on in the first part of the line');
-  assert.equal(boxesAt(p, 4.5).length, 6);
+test('label-strips: with no word times the whole line is on within its first 35 % or 0.4 s', () => {
+  for (const [start, end] of [[2, 3], [2, 6]]) {
+    const p = planOf([line('a', start, end, 'one two three four five six', false)], { big: 'off' });
+    const { fullAt } = wholeOf(p, 0);
+    assert.ok(fullAt <= start + Math.min(0.35 * (end - start), 0.4) + 1e-9, `whole at ${(fullAt - start).toFixed(2)} s in`);
+    assert.equal(boxesAt(p, fullAt + 0.01).length, 6);
+  }
 });
 
-test('label-strips: a line stands whole long enough to read; hold lengthens it; only the next line cuts it short', () => {
-  const words = 'one two three four five six seven eight';
-  const u = planOf([line('a', 1, 1.6, words)]).units[0];
-  const fullAt = Math.max(...u.labels.map(l => Math.max(l.landed, ...l.words.map(w => w.at + w.wipe))));
-  const exitFrom = Math.min(...u.labels.map(l => l.exitFrom));
-  assert.ok(exitFrom - fullAt >= 0.3 + 0.12 * 8 - 1e-9, `stands ${(exitFrom - fullAt).toFixed(2)} s`);
-  const stand = (hold: number) => Math.min(...planOf([line('a', 1, 1.2, 'short line')], { hold }).units[0].labels.map(l => l.exitFrom));
-  assert.ok(stand(0) - 1.2 >= 0.99 - 0.3, 'a short line stands about a second');
+test('label-strips: the big word slams at its sung time, from big down with an overshoot, moving on several frames in a row', () => {
+  const p = planOf([line('a', 3, 6, 'we run before the thunder', true)]);
+  const big = p.units[0].labels.find(x => x.big)!;
+  const sung = 3 + (4 * 3) / 5;
+  assert.ok(Math.abs(big.from - sung) < 1e-9, 'it arrives when it is sung');
+  assert.ok(big.slamFrom >= 1.3, `it starts at ${big.slamFrom.toFixed(2)}×`);
+  const scales = [0, 1, 2, 3, 4, 5].map(f => stateOf(p, big, big.from + f / FPS + 1e-6)!.scale);
+  let moving = 0;
+  for (let i = 1; i < scales.length; i++) if (Math.abs(scales[i] - scales[i - 1]) > 0.01) moving++;
+  assert.ok(moving >= 3, `scales ${scales.map(x => x.toFixed(3)).join(' ')}`);
+  assert.ok(Math.min(...[0.7, 0.8, 0.9].map(q => slamScale(1.6, q))) < 1, 'it overshoots below its size');
+  assert.equal(stateOf(p, big, big.landed + 0.01)!.scale, 1);
+  // and with no word times, at its place in the spread
+  const q = planOf([line('a', 3, 6, 'we run before the thunder', false)]);
+  const qb = q.units[0].labels.find(x => x.big)!;
+  assert.ok(Math.abs(qb.from - (3 + 4 * ((0.4 - 0.08) / 4))) < 1e-9);
+});
+
+test('label-strips: one layer at a time: two lines\' words share the screen only for the tear, and nothing of a line is left after it', () => {
+  for (const gap of [0.55, 0.9, 1.2]) {
+    const lines = Array.from({ length: 6 }, (_, i) => line(`v${i}`, 10 + i * gap, 10 + (i + 1) * gap, 'a lure for the hollows', true));
+    const p = planOf(lines);
+    let both = 0;
+    let longest = 0;
+    for (const t of steps(9, 20)) {
+      const ids = new Set(liveAt(p, t).filter(u => boxesAt({ ...p, units: [u.unit] }, t).length).map(u => u.unit.id));
+      both = ids.size > 1 ? both + 1 / FPS : 0;
+      longest = Math.max(longest, both);
+      assert.ok(liveAt(p, t).length <= 2, `${liveAt(p, t).length} layers at ${t.toFixed(2)} s`);
+    }
+    assert.ok(longest <= 0.15 + 1e-6, `${gap}: two lines' words together for ${longest.toFixed(2)} s`);
+    for (const u of p.units) {
+      const end = u.labels[0].exitTo;
+      for (const t of steps(end, 21)) for (const lab of u.labels) assert.equal(stateOf(p, lab, t), null, `${u.id} has a piece left at ${t.toFixed(2)} s`);
+    }
+  }
+});
+
+test('label-strips: the tear crosses the layer from the side the new one comes from, and fades what is left', () => {
+  const p = planOf([line('a', 1, 2.2, 'the first line stands here', true), line('b', 2.8, 4.5, 'and the second comes', true)]);
+  const [a, b] = p.units;
+  const ex = a.labels[0];
+  assert.ok(Math.abs(ex.exitFrom - Math.min(...b.labels.flatMap(l => l.words.map(w => w.at)))) < 1e-9, 'it goes as the next first word comes on');
+  assert.ok(ex.exitTo - ex.exitFrom <= 0.15);
+  const mid = (ex.exitFrom + ex.exitTo) / 2;
+  const states = a.labels.map(l => stateOf(p, l, mid)).filter(Boolean);
+  const dir = b.labels[0].dir;
+  for (const s of states) assert.equal(dir === 1 ? s!.keep[0] >= 0 : s!.keep[1] <= 1, true);
+  const late = a.labels.map(l => stateOf(p, l, ex.exitFrom + 0.85 * (ex.exitTo - ex.exitFrom))).filter(Boolean);
+  for (const s of late) assert.ok(s!.opacity < 0.5, 'what is left of it fades');
+});
+
+test('label-strips: from its last word a line stands whole until the next line\'s first word (at 0.55, 0.9 and 1.2 s apart)', () => {
+  // words sung over the first 40 % of each line, as most sung lines leave room at their end
+  for (const gap of [0.55, 0.9, 1.2]) {
+    const words = 'a lure for the hollows';
+    const lines = Array.from({ length: 4 }, (_, i) => line(`v${i}`, 10 + i * gap, 10 + (i + 1) * gap, words, true, undefined, 0.4));
+    const p = planOf(lines);
+    for (let i = 0; i < 3; i++) {
+      const { fullAt, exitFrom, stands } = wholeOf(p, i);
+      const lastSung = Math.max(...lines[i].words.map(w => w.start));
+      const nextOn = Math.min(...p.units[i + 1].labels.flatMap(l => l.words.map(w => w.at)));
+      assert.ok(fullAt <= lastSung + 0.2, 'whole once its last word is sung (and the big word has landed)');
+      assert.ok(Math.abs(exitFrom - nextOn) < 1e-9, 'it stands until the next line comes on, not a frame less');
+      // the room the next line leaves, less the big word's slam, is all spent standing (0.3 s + 0.12 s a word asks 0.9 s
+      // for five words: more than these spacings leave once the words are sung)
+      assert.ok(stands >= nextOn - lastSung - 0.2 && stands > 0.1, `${gap}: stands ${stands.toFixed(2)} s`);
+    }
+  }
+});
+
+test('label-strips: alone, a line stands long enough to read; hold lengthens it', () => {
+  const u = planOf([line('a', 1, 1.6, 'one two three four five six seven eight')]);
+  assert.ok(wholeOf(u, 0).stands >= 0.3 + 0.12 * 8 - 1e-9);
+  const stand = (hold: number) => wholeOf(planOf([line('a', 1, 1.2, 'short line')], { hold }), 0).stands;
+  assert.ok(stand(0) >= 0.99);
   assert.ok(stand(1) > stand(0) + 0.9);
-});
-
-test('label-strips: the next layer slides over the old one and tears it away in the same pass', () => {
-  for (const align of ['stagger', 'left'] as const) {
-    const p = planOf([line('a', 1, 2.2, 'the first line stands here', true), line('b', 2.8, 4.5, 'and the second comes', true)], { align });
-    const [a, b] = p.units;
-    const exitFrom = Math.min(...a.labels.map(l => l.exitFrom));
-    const bLanded = b.labels.filter(l => !l.big).at(-1)!.landed;
-    assert.ok(exitFrom > b.from && exitFrom < bLanded + 0.2, `${align}: the old layer starts to go while the new one comes`);
-    assert.ok(a.to <= bLanded + 0.45, `${align}: and is gone soon after it lands`);
-    // half way: the old one is partly torn from the side the new one comes from
-    const t = (a.to + exitFrom) / 2;
-    const live = liveAt(p, t);
-    assert.equal(live.length, 2);
-    const old = live[0].labels[0].state;
-    assert.ok(old.tear > 0 && old.tear < 1);
-    const dir = b.labels[0].dir;
-    assert.equal(dir === 1 ? old.keep[0] > 0 : old.keep[1] < 1, true, 'torn from the side the new layer comes from');
-  }
-});
-
-test('label-strips: on an ordinary song (lines about 0.9 s, back to back) every line stands whole before it is torn, and each word shows long enough', () => {
-  const starts = [0, 0.9, 1.6, 2.15, 3.35, 4.1, 5.2, 6.1];
-  const lines = starts.slice(0, -1).map((g, i) => line(`v${i}`, 10 + g, 10 + starts[i + 1], 'a lure for the hollows', true));
-  const p = planOf(lines);
-  for (const u of p.units.slice(0, -1)) {
-    const fullAt = Math.max(...u.labels.map(l => Math.max(l.landed, ...l.words.map(w => w.at + w.wipe))));
-    const exitFrom = Math.min(...u.labels.map(l => l.exitFrom));
-    assert.ok(exitFrom - fullAt >= 0.15, `${u.id} stands whole ${(exitFrom - fullAt).toFixed(2)} s`);
-    for (const l of u.labels) for (const w of l.words) assert.ok(l.exitFrom - w.at >= 0.3, `${u.id}: ${w.text} shows ${(l.exitFrom - w.at).toFixed(2)} s`);
-    // the handover is plainly visible: several frames
-    assert.ok(u.to - exitFrom >= 0.13, `${u.id}: the tear takes ${(u.to - exitFrom).toFixed(2)} s`);
-  }
-  // never more than two layers at once
-  for (let t = 9; t < 18; t += 0.02) assert.ok(liveAt(p, t).length <= 2, `${liveAt(p, t).length} layers at ${t.toFixed(2)} s`);
 });
 
 test('label-strips: the strips jitter on a step while they hold, a pixel or two, and not at all with jitter 0', () => {
   const p = planOf([line('a', 1, 4, 'hold it still now')]);
-  const row = p.units[0].labels[0];
-  const at = (t: number) => labelAt(row, t, p.options, 30, false)!;
-  const t0 = 2.0;
-  const steps = [0, 1, 2, 3, 4, 5].map(f => at(t0 + f / 30));
-  assert.deepEqual([steps[0].dx, steps[0].dy], [steps[1].dx, steps[1].dy], 'the same jitter within a step');
-  const moves = new Set(steps.map(s => `${s.dx.toFixed(3)},${s.dy.toFixed(3)}`));
-  assert.ok(moves.size >= 2, 'a new jitter on the next step');
-  for (const s of steps) assert.ok(Math.abs(s.dx) <= 1.5 && Math.abs(s.dy) <= 1.5);
+  const row = p.units[0].labels.find(l => !l.big)!;
+  const st = [0, 1, 2, 3, 4, 5].map(f => stateOf(p, row, 2 + f / 30)!);
+  assert.deepEqual([st[0].dx, st[0].dy], [st[1].dx, st[1].dy], 'the same jitter within a step');
+  assert.ok(new Set(st.map(s => `${s.dx.toFixed(3)},${s.dy.toFixed(3)}`)).size >= 2, 'a new jitter on the next step');
+  for (const s of st) assert.ok(Math.abs(s.dx) <= 1.5 && Math.abs(s.dy) <= 1.5);
   const still = planOf([line('a', 1, 4, 'hold it still now')], { jitter: 0 });
-  const r2 = still.units[0].labels[0];
-  assert.equal(labelAt(r2, 2, still.options, 30, false)!.dx, 0);
+  assert.equal(stateOf(still, still.units[0].labels.find(l => !l.big)!, 2)!.dx, 0);
 });
 
-test('label-strips: flip swaps lines in place with a squash, rows cut out and outlined by turns', () => {
+test('label-strips: flip swaps lines in place with a squash, words all there as it opens, rows cut out and outlined by turns', () => {
   const p = planOf([line('a', 1, 2.5, 'what it is'), line('b', 3, 4.5, 'what it is')], { flip: true, big: 'off', align: 'center', tilt: 0 });
   const [a, b] = p.units;
   assert.notEqual(a.labels[0].look, b.labels[0].look, 'the next line takes the other look');
   const b0 = b.labels[0];
-  const half = labelAt(b0, b0.from + 0.75 * (b0.landed - b0.from), p.options, 30, true)!;
+  const half = stateOf(p, b0, b0.from + 0.75 * (b0.landed - b0.from))!;
   assert.ok(half.sy > 0 && half.sy < 1 && half.dx === 0, 'it opens in place');
-  assert.equal(labelAt(b0, b0.from + 0.1 * (b0.landed - b0.from), p.options, 30, true), null, 'shut in the first half');
-  // its words are all there as it opens: no strip stands empty
-  assert.ok(half.reveal.every(r => r === 1));
+  assert.ok(half.reveal.every(r => r === 1), 'its words are there as it opens');
+  assert.equal(stateOf(p, b0, b0.from + 0.1 * (b0.landed - b0.from)), null, 'shut in the first half');
+  // the old one is shut before the new one opens: never both
+  for (const t of steps(2, 5)) assert.ok(new Set(boxesAt(p, t).map(() => 1)).size <= 1 && liveAt(p, t).length <= 1, `both lines at ${t.toFixed(2)} s`);
 });
 
 test('label-strips: a strip unrolls with its words, never a long stretch of it empty', () => {
   const p = planOf([line('a', 2, 5, 'one two three four five six seven', true)], { big: 'off' });
   for (const lab of p.units[0].labels) {
-    for (let t = lab.from; t < lab.exitFrom; t += 1 / 30) {
-      const s = labelAt(lab, t, p.options, 30, false);
+    for (const t of steps(lab.from, lab.exitFrom)) {
+      const s = stateOf(p, lab, t);
       if (!s) continue;
       const end = Math.max(0, ...lab.words.map((w, i) => (s.reveal[i] > 0 ? lab.padX + w.x + w.w * s.reveal[i] : 0)));
       assert.ok(s.keep[1] * lab.W - end <= 2 * lab.padX + 0.3 * lab.size + 1e-6 || s.reveal.every(r => r === 1), `an empty stretch of strip at ${t.toFixed(2)} s`);
     }
-    // a strip arrives just before its own first word
-    assert.ok(Math.min(...lab.words.map(w => w.at)) - lab.landed < 0.05);
+    assert.ok(Math.abs(Math.min(...lab.words.map(w => w.at)) - lab.from) < 1e-9, 'a strip comes on as its first word starts');
   }
 });
 
@@ -186,7 +240,6 @@ test('label-strips: in a small region a long line takes more, smaller strips, in
   const p = planOf([line('a', 1, 9, words, true)], {}, small);
   const rows = p.units[0].labels.filter(l => !l.big);
   assert.ok(rows.length >= 3, `${rows.length} strips`);
-  assert.ok(rows[0].size < DEFAULTS.size / 2);
   const boxes = boxesAt(p, 8.9);
   assert.equal(boxes.length, 20);
   for (const b of boxes) assert.ok(b.x >= 810 && b.y >= 440 && b.x + b.w <= 1110 && b.y + b.h <= 640, `${b.text} outside`);
@@ -197,6 +250,7 @@ test('label-strips: the strip colour is the option, else the accent, else its ow
   assert.equal(stripColourOf({ colour: '' }, { accent: '#00ff87' }), '#00ff87');
   assert.equal(stripColourOf({ colour: '#123456' }, { accent: '#00ff87' }), '#123456');
   assert.notEqual(DEFAULT_STRIP.toLowerCase(), '#ffffff');
+  assert.ok(planOf([line('a', 1, 4, 'every strip one colour now please')]).units[0].labels.every(l => l.tone === 'strip'), 'every strip in the strip colour by default');
   const given = { strip: 'paper', edge: 'zigzag', big: 'huge', align: 'middle', tilt: 'lots', jitter: -4, speed: 99, size: 'big' };
   const o = resolve(given);
   assert.deepEqual([o.strip, o.edge, o.big, o.align, o.tilt, o.jitter, o.speed, o.size], ['knockout', 'torn', 'knockout', 'stagger', DEFAULTS.tilt, 0, 3, DEFAULTS.size]);

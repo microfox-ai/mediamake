@@ -55,8 +55,8 @@ export type Options = {
 };
 
 export const DEFAULTS: Options = {
-  size: 76,
-  bigScale: 2.4,
+  size: 120,
+  bigScale: 2,
   font: 'Oswald',
   weight: 600,
   bigFont: 'Anton',
@@ -66,7 +66,7 @@ export const DEFAULTS: Options = {
   edge: 'torn',
   big: 'knockout',
   colour: '',
-  mix: true,
+  mix: false,
   flip: false,
   align: 'stagger',
   tilt: 2.5,

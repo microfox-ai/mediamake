@@ -42,7 +42,7 @@ const stripPath = (lab: Label): string => {
 const keepPath = (lab: Label, s: LabelState): string => {
   const { W, H } = lab;
   const r = rng(hash(`${lab.seed}|tear`));
-  const ragged = (x: number) => Array.from({ length: 9 }, (_, i) => [x + (r() - 0.5) * 0.25 * H, -H + (i * 3 * H) / 8] as const);
+  const ragged = (x: number) => Array.from({ length: 9 }, (_, i) => [x + (r() - 0.5) * 0.12 * H, -H + (i * 3 * H) / 8] as const);
   const L = s.keep[0] > 0 ? ragged(s.keep[0] * W) : [[-W, -H] as const, [-W, 2 * H] as const];
   const R = s.keep[1] < 1 ? ragged(s.keep[1] * W) : [[2 * W, -H] as const, [2 * W, 2 * H] as const];
   const pts = [...R, ...[...L].reverse()];

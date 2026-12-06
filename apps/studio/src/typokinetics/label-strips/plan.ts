@@ -1,10 +1,11 @@
-// label-strips's plan: each line as one to three small label strips stacked with a slight stagger and tilt, and its key
-// word as a big label below. Worked out once from the lines; pure, with no JSX, so it is tested in node with a stand-in
-// measure. index.tsx draws `liveAt(plan, t)`.
+// label-strips's plan: each line as one to three label strips stacked with a slight stagger and tilt, and its key word
+// as a big label, all in the line's own order top to bottom. Worked out once from the lines; pure, with no JSX, so it is
+// tested in node with a stand-in measure. index.tsx draws `liveAt(plan, t)`.
 //
-// A strip slides in from a side, then its words wipe on as they are sung. The big word slams in at its own time. While
-// a line holds, its strips jitter a pixel or two on a step. The next line's strips slide over it and, in the same pass,
-// tear the old ones away from the side they come from (with `flip`, the next line squashes in over the old in place).
+// A strip slides in from a side and its words wipe on, each done by the time it is sung. The big word slams in at its
+// own time. While a line holds, its strips jitter a pixel or two on a step. One layer is on screen: as the next line's
+// first word comes on, the old layer is torn away whole in a few frames from the side the new one slides in from (with
+// `flip`, the old squashes shut and the new opens in its place).
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
@@ -47,22 +48,28 @@ export type Label = {
   tearDir: 1 | -1;
   /** How far it slides in, px. */
   dist: number;
+  /** The big word's scale as its slam begins (as much as its room in the region allows, up to SLAM_FROM). */
+  slamFrom: number;
   from: number;
   landed: number;
   exitFrom: number;
   exitTo: number;
 };
-export type Unit = { id: string; lineId: string; from: number; to: number; flip: boolean; labels: Label[] };
+/** A line as it is drawn: its labels, and the frame-x span its tear sweeps across. */
+export type Unit = { id: string; lineId: string; from: number; to: number; flip: boolean; labels: Label[]; sweep: { x0: number; x1: number } };
 export type StylePlan = { units: Unit[]; options: Options; fps: number };
 /** A plan's input, with the big word's own measure (its own font); the strips' measure is used when there is none. */
 export type StripsInput = PlanInput<Options> & { measureBig?: Measure };
 
-/** The big word starts this much bigger and settles: the slam. Its room is kept for it. */
-export const SLAM = 1.16;
-/** Seconds a word starts to wipe on before it is sung. */
-const LEAD = 0.06;
-/** Seconds a staggered line stands whole, at least, before the next layer tears it away (when the next line lets it). */
-const WHOLE = 0.3;
+/** The room kept round the big word for its slam, as a scale; it slams from as much as SLAM_FROM where it has the room. */
+export const SLAM = 1.35;
+export const SLAM_FROM = 1.6;
+/** The big word overshoots to this scale before it settles. */
+const SLAM_DIP = 0.94;
+/** Degrees of extra turn the big word settles out of as it slams. */
+const SLAM_TURN = 2;
+/** How far a strip slides in as it writes on, as a share of its size. */
+const SLIDE = 0.45;
 /** Frames between two jitter steps. */
 const JITTER_STEP = 3;
 /** Most turn of a strip while it jitters, degrees, at the default jitter. */
@@ -149,37 +156,46 @@ const turned = (W: number, H: number, deg: number) => {
 /** The most a strip W wide with words `size` tall is tilted: never so much that its ends rise or fall more than 0.6 × the size. */
 const tiltCap = (W: number, size: number, tilt: number) => Math.min(tilt, (Math.asin(clamp((0.6 * size) / Math.max(1, W))) * 180) / Math.PI);
 
+type RowGeom = { idx: number[]; tw: number; W: number; H: number; padX: number; padY: number; aw: number; ah: number };
 type Geom = {
   size: number;
-  rows: { idx: number[]; tw: number; W: number; H: number; padX: number; padY: number; aw: number; ah: number }[];
+  /** The strips before the key word and after it (indices into their own word lists). */
+  before: RowGeom[];
+  after: RowGeom[];
   big: { B: number; tw: number; W: number; H: number; padX: number; padY: number; aw: number; ah: number } | null;
   gap: number;
-  gapBig: number;
   dec: number;
   stag: number;
   totalH: number;
   fits: boolean;
 };
 
-/** Each row and the big word laid out at strip size `s`, with the room each takes (turned, jittering, the big word at its slam). */
-const geomAt = (s: number, rest: string[], key: string | null, o: Options, box: { width: number; height: number }, measure: Measure, measureBig: Measure): Geom => {
+/**
+ * The strips (the words before the key word, and those after it, each wrapped on their own) and the big word laid
+ * out at strip size `s`, with the room each takes (turned, jittering, the big word with room for its slam).
+ */
+const geomAt = (s: number, pre: string[], post: string[], key: string | null, o: Options, box: { width: number; height: number }, measure: Measure, measureBig: Measure): Geom => {
   const padX = 0.32 * s;
   const padY = 0.22 * s;
   const H = s + 2 * padY;
   const jit = o.jitter + 1;
   // what is drawn past the strip's own rectangle: the tape across an end, or the outline's stroke
   const dec = o.edge === 'tape' ? 0.42 * s : 0.06 * s + 1;
-  const stag = o.align === 'stagger' ? 0.12 * box.width : 0;
-  const textMax = box.width - stag - 2 * (padX + dec + jit) - 0.12 * H;
-  const idx = rest.length ? wrap(rest, Math.max(1, textMax), s, measure) : [];
+  const stag = o.align === 'stagger' ? 0.1 * box.width : 0;
+  // a strip slides in by SLIDE × its size as it writes on: room is kept for that at each side
+  const slide = SLIDE * s;
+  const textMax = box.width - stag - 2 * (padX + dec + jit + slide) - 0.12 * H;
   let fits = true;
-  const rows = idx.map(r => {
-    const tw = measure(r.map(k => rest[k]).join(' '), s);
-    if (tw > textMax) fits = false;
-    const W = tw + 2 * padX;
-    const a = turned(W + 2 * dec, H + 2 * dec, tiltCap(W, s, o.tilt) + (o.jitter > 0 ? JITTER_TURN : 0));
-    return { idx: r, tw, W, H, padX, padY, aw: a.w + 2 * jit, ah: a.h + 2 * jit };
-  });
+  const rowsOf = (words: string[]): RowGeom[] =>
+    (words.length ? wrap(words, Math.max(1, textMax), s, measure) : []).map(r => {
+      const tw = measure(r.map(k => words[k]).join(' '), s);
+      if (tw > textMax) fits = false;
+      const W = tw + 2 * padX;
+      const a = turned(W + 2 * dec, H + 2 * dec, tiltCap(W, s, o.tilt) + (o.jitter > 0 ? JITTER_TURN : 0));
+      return { idx: r, tw, W, H, padX, padY, aw: a.w + 2 * (jit + slide), ah: a.h + 2 * jit };
+    });
+  const before = rowsOf(pre);
+  const after = rowsOf(post);
   let big: Geom['big'] = null;
   if (key !== null) {
     const bigAt = (B: number) => {
@@ -195,36 +211,51 @@ const geomAt = (s: number, rest: string[], key: string | null, o: Options, box: 
     // a long big word is made smaller until it fits the width
     for (let i = 0; i < 40 && big.aw > box.width && big.B > 2; i++) big = bigAt(big.B * Math.min(0.97, (0.99 * box.width) / big.aw));
     if (big.aw > box.width) fits = false;
+    // the big word stays plainly the big one: a long key word that had to shrink makes the strips smaller too
+    if (big.B < Math.min(o.bigScale, 1.6) * s - 1e-9) fits = false;
   }
-  const gap = 0.12 * s;
-  const gapBig = 0.16 * s;
-  const totalH = rows.reduce((h, r) => h + r.ah, 0) + gap * Math.max(0, rows.length - 1) + (big ? big.ah + (rows.length ? gapBig : 0) : 0);
+  const gap = 0.14 * s;
+  const parts = [...before.map(r => r.ah), ...(big ? [big.ah] : []), ...after.map(r => r.ah)];
+  const totalH = parts.reduce((h, v) => h + v, 0) + gap * Math.max(0, parts.length - 1);
   if (totalH > box.height) fits = false;
-  for (const r of rows) if (r.aw + stag > box.width + 1e-6) fits = false;
-  return { size: s, rows, big, gap, gapBig, dec, stag, totalH, fits };
+  for (const r of [...before, ...after]) if (r.aw + stag > box.width + 1e-6) fits = false;
+  return { size: s, before, after, big, gap, dec, stag, totalH, fits };
 };
 
-/** The size at which the line fits the box: as big as it can be up to the option, in at most three strips while the strips are not under half the size. */
-const fitLine = (rest: string[], key: string | null, o: Options, box: { width: number; height: number }, measure: Measure, measureBig: Measure): Geom => {
+/**
+ * The size at which the line fits the box: as big as it can be up to the option, in at most two strips while the strips
+ * are over 0.6 of the size, three while over 0.4, then as many as it takes.
+ */
+const fitLine = (pre: string[], post: string[], key: string | null, o: Options, box: { width: number; height: number }, measure: Measure, measureBig: Measure): Geom => {
   let s = Math.min(o.size, box.height);
-  let g = geomAt(s, rest, key, o, box, measure, measureBig);
-  for (let i = 0; i < 120 && s > 2; i++) {
-    if (g.fits && (g.rows.length <= 3 || s <= 0.5 * o.size)) return g;
-    s *= 0.94;
-    g = geomAt(s, rest, key, o, box, measure, measureBig);
+  let g = geomAt(s, pre, post, key, o, box, measure, measureBig);
+  for (let i = 0; i < 160 && s > 2; i++) {
+    const n = g.before.length + g.after.length;
+    if (g.fits && (n <= 2 || (n <= 3 && s <= 0.6 * o.size) || s <= 0.4 * o.size)) return g;
+    s *= 0.95;
+    g = geomAt(s, pre, post, key, o, box, measure, measureBig);
   }
   return g;
 };
 
 const teethOf = (r: () => number, depth: number) => Array.from({ length: 5 }, () => depth * (0.15 + 0.85 * r()));
 
+/** The timing constants of a plan, from the options and the frame rate. */
+const timesOf = (o: Options, fps: number) => ({
+  slideT: clamp(0.15 / o.speed, 3 / fps, 0.5),
+  wipeT: Math.max(2 / fps, 0.1 / o.speed),
+  slamT: Math.max(4 / fps, 0.16 / o.speed),
+  tearT: clamp(0.13 / o.speed, 3 / fps, 0.4),
+});
+
 /**
- * A unit for each line with text. Its strips slide in a little before it is sung (one after another, a few frames
- * apart), its words wipe on as sung (word times) or left to right over the first part of its time (none), its key word
- * slams in below at its own time. It holds, whole, at least long enough to read (and about a second for a short line)
- * when the next line allows; then the next line's strips slide over and tear it away in the same pass, or it is torn
- * away by itself. Nothing is left long after a line ends. Word times are not needed. An option of the wrong kind falls
- * back to its default.
+ * A unit for each line with text, read top to bottom in its own order: the strips before its key word, the key word as a
+ * big label, the strips after it. Each strip slides in just before its own first word; each word wipes on in a few frames
+ * that end as it is sung (word times), or the line's words wipe on left to right within its first 35 % or 0.4 s (none).
+ * The key word slams in at its own time. From its last word the line stands whole and still (bar the jitter) until the
+ * next line's first word comes on, then it is torn away whole in a few frames, from the side the new strips come from,
+ * as they write on: one layer at a time. With no line close behind it stands long enough to read (about a second for a
+ * short line), never long after it ends. Word times are not needed. An option of the wrong kind falls back to its default.
  */
 export const plan = (input: StripsInput): StylePlan => {
   const { lines, region, options, manifest, fps, measure } = input;
@@ -234,130 +265,148 @@ export const plan = (input: StripsInput): StylePlan => {
   const box = { x: region.x + edge, y: region.y + edge, width: Math.max(1, region.width - 2 * edge), height: Math.max(1, region.height - 2 * edge) };
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
-  const slideT = clamp(0.22 / o.speed, 3 / fps, 0.6);
-  const rowGap = 0.05 / o.speed;
-  const wipeT = Math.max(2 / fps, 0.14 / o.speed);
-  const slamT = Math.max(2 / fps, 0.12 / o.speed);
-  const exitT = clamp(0.3 / o.speed, 3 / fps, 0.7);
+  const { slideT, wipeT, slamT, tearT } = timesOf(o, fps);
 
-  type Laid = { line: LyricLine; labels: Label[]; from: number; span: number; firstAt: number; fullAt: number; read: number; dir: 1 | -1 };
+  type Laid = { line: LyricLine; labels: Label[]; from: number; textAt: number; fullAt: number; read: number; dir: 1 | -1 };
   const laid: Laid[] = shown.map((line, li) => {
     const seed = hash(`${line.id}|${line.text}`);
     const r = rng(seed);
     const raw = line.text.split(/\s+/).filter(Boolean);
+    const n = raw.length;
     const disp = raw.map(w => (o.caps ? w.toLocaleUpperCase() : w));
     const k = o.big === 'off' ? -1 : keyWordOf(line, raw);
-    const restIdx = raw.map((_, i) => i).filter(i => i !== k);
-    const rest = restIdx.map(i => disp[i]);
-    const g = fitLine(rest, k >= 0 ? disp[k] : null, o, box, measure, measureBig);
+    const preIdx = raw.map((_, i) => i).filter(i => k < 0 || i < k);
+    const postIdx = k < 0 ? [] : raw.map((_, i) => i).filter(i => i > k);
+    const g = fitLine(
+      preIdx.map(i => disp[i]),
+      postIdx.map(i => disp[i]),
+      k >= 0 ? disp[k] : null,
+      o,
+      box,
+      measure,
+      measureBig,
+    );
     const s = g.size;
 
-    // when each word is sung: its own time, else the line's words spread over the first part of its time
+    // when each word wipes on and for how long: done as it is sung (word times), else the line's words one after another
+    // within its first 35 % or 0.4 s
     const dur = Math.max(0, line.end - line.start);
-    const timed = line.words?.length === raw.length && line.words.every(w => Number.isFinite(w.start));
-    const step = Math.min(0.35, (0.5 * dur) / Math.max(1, raw.length));
-    const at = raw.map((_, i) => (timed ? line.words[i].start : line.start + i * step));
-    const firstAt = Math.min(...at);
-
-    const nRows = g.rows.length;
-    const span = slideT + Math.max(0, nRows - 1) * rowGap;
-    const from = Math.max(0, firstAt - slideT);
+    const timed = line.words?.length === n && line.words.every(w => Number.isFinite(w.start));
+    const span = Math.min(0.35 * dur, 0.4);
+    const wipe = timed ? wipeT : Math.max(2 / fps, span / Math.max(1, n));
+    const step = n > 1 ? Math.max(0, span - wipe) / (n - 1) : 0;
+    const sungAt = raw.map((_, i) => (timed ? line.words[i].start : line.start + i * step));
+    const at = sungAt.map(t => (timed ? t - wipe : t));
     const dir: 1 | -1 = (seed + li) % 2 === 0 ? 1 : -1;
 
-    // the block: rows stacked with their stagger, the big word below; set in the box with a little seeded play
-    const offs = g.rows.map(() => (o.align === 'stagger' ? g.stag * r() : 0));
-    const blockW = Math.max(0, ...g.rows.map((row, i) => row.aw + offs[i]), g.big ? g.big.aw : 0);
+    // the block, top to bottom in the line's order; set in the box with a little seeded play
+    type Part = { kind: 'row'; row: RowGeom; idx: number[] } | { kind: 'big' };
+    const parts: Part[] = [
+      ...g.before.map(row => ({ kind: 'row' as const, row, idx: row.idx.map(q => preIdx[q]) })),
+      ...(g.big && k >= 0 ? [{ kind: 'big' as const }] : []),
+      ...g.after.map(row => ({ kind: 'row' as const, row, idx: row.idx.map(q => postIdx[q]) })),
+    ];
+    const offs = parts.map(() => (o.align === 'stagger' ? g.stag * r() : 0));
+    const awOf = (p: Part) => (p.kind === 'row' ? p.row.aw : g.big!.aw);
+    const ahOf = (p: Part) => (p.kind === 'row' ? p.row.ah : g.big!.ah);
+    const blockW = Math.max(0, ...parts.map((p, i) => awOf(p) + (p.kind === 'row' ? offs[i] : 0)));
     const x0 = o.align === 'stagger' ? box.x + (box.width - blockW) * (0.15 + 0.7 * r()) : o.align === 'left' ? box.x : box.x + (box.width - blockW) / 2;
-    // staggered lines take turns high and low in the box, so a line still standing as the next arrives is not under it
-    const y0 = box.y + (box.height - g.totalH) * (o.align === 'stagger' ? (li % 2 === 0 ? 0.05 + 0.25 * r() : 0.7 + 0.25 * r()) : 0.5);
+    const y0 = box.y + (box.height - g.totalH) * (o.align === 'stagger' ? 0.3 + 0.4 * r() : 0.5);
     const sign = r() < 0.5 ? -1 : 1;
     const labels: Label[] = [];
     let y = y0;
-    g.rows.forEach((row, i) => {
-      const left = o.align === 'center' ? x0 + (blockW - row.aw) / 2 : x0 + offs[i];
-      const cap = tiltCap(row.W, s, o.tilt);
-      const angle = cap * (i % 2 === 0 ? sign : -sign) * (0.55 + 0.45 * r());
-      const words: Word[] = row.idx.map((ri, j) => {
-        const wi = restIdx[ri];
-        const before = j ? measure(`${row.idx.slice(0, j).map(q => rest[q]).join(' ')} `, s) : 0;
-        return { text: disp[wi], x: before, w: measure(disp[wi], s), at: at[wi], wipe: wipeT };
-      });
-      // a strip slides in just before its own first word (all together when the line flips in place), so no strip
-      // waits empty for its words
-      const rowAt = Math.min(...row.idx.map(ri => at[restIdx[ri]]));
-      const lf = o.flip ? from + i * rowGap : Math.max(from + i * rowGap, rowAt - LEAD - slideT);
-      const lr = rng(hash(`${seed}|row|${i}`));
-      labels.push({
-        key: `${line.id}-r${i}`,
-        big: false,
-        words,
-        size: s,
-        W: row.W,
-        H: row.H,
-        padX: row.padX,
-        padY: row.padY,
-        cx: left + row.aw / 2,
-        cy: y + row.ah / 2,
-        angle,
-        look: o.flip ? ((li + i) % 2 === 0 ? 'knockout' : 'outline') : o.strip,
-        tone: o.mix && !o.flip && (i + seed) % 2 === 1 ? 'word' : 'strip',
-        edge: o.edge,
-        tapeEnd: lr() < 0.5 ? -1 : 1,
-        teeth: { left: teethOf(lr, 0.16 * row.H), right: teethOf(lr, 0.16 * row.H) },
-        seed: hash(`${seed}|jit|${i}`),
-        dir,
-        tearDir: dir,
-        dist: Math.min(0.45 * region.width, row.W + 0.1 * region.width),
-        from: lf,
-        landed: lf + slideT,
-        exitFrom: Infinity,
-        exitTo: Infinity,
-      });
-      // a word cannot wipe on before its strip has landed
-      // a word wipes on a moment before it is sung, never before its strip has landed; a line that flips in place shows
-      // all its words as its strips open, so no strip stands empty
-      for (const w of words) {
-        w.at = o.flip ? lf + slideT / 2 : Math.max(w.at - LEAD, lf + slideT);
-        if (o.flip) w.wipe = 0;
+    parts.forEach((part, pi) => {
+      const aw = awOf(part);
+      const ah = ahOf(part);
+      if (part.kind === 'row') {
+        const { row, idx } = part;
+        const left = o.align === 'center' ? x0 + (blockW - aw) / 2 : x0 + offs[pi];
+        const angle = tiltCap(row.W, s, o.tilt) * (pi % 2 === 0 ? sign : -sign) * (0.55 + 0.45 * r());
+        const words: Word[] = idx.map((wi, j) => {
+          const xBefore = j ? measure(`${idx.slice(0, j).map(q => disp[q]).join(' ')} `, s) : 0;
+          return { text: disp[wi], x: xBefore, w: measure(disp[wi], s), at: at[wi], wipe };
+        });
+        // a strip comes on with its first word and slides the last bit of its way in as it writes on, so there is never
+        // a strip with nothing on it (all of a flipping line's strips open together, words and all)
+        const lf = o.flip ? Math.max(0, Math.min(...at) - slideT) : Math.max(0, Math.min(...words.map(w => w.at)));
+        for (const w of words) {
+          w.at = o.flip ? lf + slideT / 2 : Math.max(w.at, lf);
+          if (o.flip) w.wipe = 0;
+        }
+        const lr = rng(hash(`${seed}|row|${pi}`));
+        labels.push({
+          key: `${line.id}-r${pi}`,
+          big: false,
+          words,
+          size: s,
+          W: row.W,
+          H: row.H,
+          padX: row.padX,
+          padY: row.padY,
+          cx: left + aw / 2,
+          cy: y + ah / 2,
+          angle,
+          look: o.flip ? ((li + pi) % 2 === 0 ? 'knockout' : 'outline') : o.strip,
+          tone: o.mix && !o.flip && (pi + seed) % 2 === 1 ? 'word' : 'strip',
+          edge: o.edge,
+          tapeEnd: lr() < 0.5 ? -1 : 1,
+          teeth: { left: teethOf(lr, 0.16 * row.H), right: teethOf(lr, 0.16 * row.H) },
+          seed: hash(`${seed}|jit|${pi}`),
+          dir,
+          tearDir: dir,
+          dist: SLIDE * s,
+          slamFrom: 1,
+          from: lf,
+          landed: lf + slideT,
+          exitFrom: Infinity,
+          exitTo: Infinity,
+        });
+      } else {
+        const b = g.big!;
+        const left = o.align === 'center' ? x0 + (blockW - aw) / 2 : o.align === 'left' ? x0 : x0 + (blockW - aw) * r();
+        const angle = tiltCap(b.W, b.B, o.tilt * 0.8) * -sign * (0.5 + 0.5 * r());
+        const cx = left + aw / 2;
+        const cy = y + ah / 2;
+        // it slams from as big as its room in the box allows (turned a little more as it starts), up to SLAM_FROM
+        const rest = turned(b.W + 2 * g.dec, b.H + 2 * g.dec, Math.abs(angle) + SLAM_TURN + JITTER_TURN);
+        const jit = o.jitter + 1;
+        const room = Math.min((Math.min(cx - box.x, box.x + box.width - cx) - jit) / (rest.w / 2), (Math.min(cy - box.y, box.y + box.height - cy) - jit) / (rest.h / 2));
+        const slamAt = Math.max(0, sungAt[k]);
+        const lr = rng(hash(`${seed}|big`));
+        labels.push({
+          key: `${line.id}-big`,
+          big: true,
+          words: [{ text: disp[k], x: 0, w: b.tw, at: slamAt, wipe: 0 }],
+          size: b.B,
+          W: b.W,
+          H: b.H,
+          padX: b.padX,
+          padY: b.padY,
+          cx,
+          cy,
+          angle,
+          look: o.big === 'plain' ? 'plain' : 'knockout',
+          tone: 'strip',
+          edge: o.edge,
+          tapeEnd: lr() < 0.5 ? -1 : 1,
+          teeth: { left: teethOf(lr, 0.12 * b.H), right: teethOf(lr, 0.12 * b.H) },
+          seed: hash(`${seed}|jit|big`),
+          dir,
+          tearDir: dir,
+          dist: 0,
+          slamFrom: clamp(room, 1, SLAM_FROM),
+          from: slamAt,
+          landed: slamAt + slamT,
+          exitFrom: Infinity,
+          exitTo: Infinity,
+        });
       }
-      y += row.ah + g.gap;
+      y += ah + g.gap;
     });
-    if (g.big && k >= 0) {
-      const b = g.big;
-      if (nRows) y += g.gapBig - g.gap;
-      const left = o.align === 'center' ? x0 + (blockW - b.aw) / 2 : o.align === 'left' ? x0 : x0 + (blockW - b.aw) * r();
-      const cap = tiltCap(b.W, b.B, o.tilt * 0.8);
-      const lr = rng(hash(`${seed}|big`));
-      const slamAt = Math.max(at[k], from + 0.5 * slideT);
-      labels.push({
-        key: `${line.id}-big`,
-        big: true,
-        words: [{ text: disp[k], x: 0, w: b.tw, at: slamAt, wipe: 0 }],
-        size: b.B,
-        W: b.W,
-        H: b.H,
-        padX: b.padX,
-        padY: b.padY,
-        cx: left + b.aw / 2,
-        cy: y + b.ah / 2,
-        angle: cap * -sign * (0.5 + 0.5 * r()),
-        look: o.big === 'plain' ? 'plain' : 'knockout',
-        tone: 'strip',
-        edge: o.edge,
-        tapeEnd: lr() < 0.5 ? -1 : 1,
-        teeth: { left: teethOf(lr, 0.12 * b.H), right: teethOf(lr, 0.12 * b.H) },
-        seed: hash(`${seed}|jit|big`),
-        dir,
-        tearDir: dir,
-        dist: 0,
-        from: slamAt,
-        landed: slamAt + slamT,
-        exitFrom: Infinity,
-        exitTo: Infinity,
-      });
-    }
+    const from = Math.min(...labels.map(l => l.from));
+    const textAt = Math.min(...labels.map(l => Math.min(...l.words.map(w => w.at))));
     const fullAt = Math.max(from, ...labels.map(l => Math.max(l.landed, ...l.words.map(w => w.at + w.wipe))));
-    return { line, labels, from, span, firstAt, fullAt, read: 0.3 + 0.12 * raw.length, dir };
+    return { line, labels, from, textAt, fullAt, read: 0.3 + 0.12 * n, dir };
   });
 
   const units: Unit[] = [];
@@ -369,37 +418,30 @@ export const plan = (input: StripsInput): StylePlan => {
     let exitFrom: number;
     let to: number;
     let tearDir = l.dir;
-    if (next && next.from < ideal + exitT) {
-      // the next layer slides over this one and tears it away in one pass. A staggered line sits clear of the next
-      // (high, then low), so it may stand a little into the next line's arrival: whole for a moment after its last word,
-      // and torn as the next line's first word comes on. Stacked in one place (left, center, flip), it goes as the next comes.
-      const late = o.align === 'stagger' && !o.flip ? Math.min(l.fullAt + WHOLE, next.firstAt + 0.18) : -Infinity;
-      exitFrom = Math.max(next.from + (o.flip ? 0 : 0.35 * slideT), late, l.from + 2 / fps);
-      to = exitFrom + Math.max(o.flip ? 3 / fps : 0.2, next.span);
-      // never three layers at once: gone by the time the one after next arrives
-      const after = laid[i + 2];
-      if (after) {
-        to = Math.min(to, Math.max(after.from, exitFrom + 3 / fps));
-        exitFrom = Math.min(exitFrom, to - 3 / fps);
-      }
+    if (o.flip && next && next.textAt < ideal + tearT) {
+      // flipping: it squashes shut in the first half of the next line's opening
+      exitFrom = Math.max(l.from + 2 / fps, next.textAt - slideT / 2);
+      to = Math.max(exitFrom + 2 / fps, next.textAt);
+    } else if (next && next.textAt < ideal + tearT) {
+      // the next line's first word comes on: this layer is torn away whole, in a few frames
+      exitFrom = Math.max(l.from + 2 / fps, next.textAt);
+      to = exitFrom + tearT;
       tearDir = next.dir;
     } else {
       exitFrom = ideal;
-      to = ideal + exitT;
+      to = ideal + 1.5 * tearT;
     }
     to = Math.min(to, songEnd);
     if (to - l.from < 2 / fps) return;
     exitFrom = Math.min(exitFrom, to);
-    const n = l.labels.length;
-    const E = to - exitFrom;
-    // labels tear one after another inside the exit, the first first
-    const each = n > 1 ? 0.7 * E : E;
-    l.labels.forEach((lab, j) => {
-      lab.exitFrom = exitFrom + (n > 1 ? (j * (E - each)) / (n - 1) : 0);
-      lab.exitTo = Math.min(to, lab.exitFrom + each);
+    const x0 = Math.min(...l.labels.map(b => b.cx - b.W / 2));
+    const x1 = Math.max(...l.labels.map(b => b.cx + b.W / 2));
+    for (const lab of l.labels) {
+      lab.exitFrom = exitFrom;
+      lab.exitTo = to;
       lab.tearDir = tearDir;
-    });
-    units.push({ id: l.line.id, lineId: l.line.id, from: l.from, to, flip: o.flip, labels: l.labels });
+    }
+    units.push({ id: l.line.id, lineId: l.line.id, from: l.from, to, flip: o.flip, labels: l.labels, sweep: { x0, x1 } });
   });
   return { units, options: o, fps };
 };
@@ -415,19 +457,25 @@ const jitterAt = (lab: Label, t: number, o: Options, fps: number) => {
   return { dx: (2 * r() - 1) * o.jitter, dy: (2 * r() - 1) * o.jitter, da: (2 * r() - 1) * JITTER_TURN * Math.min(1, o.jitter / 1.5) };
 };
 
-/** A label's state at song time t, or null when it does not show. */
-export const labelAt = (lab: Label, t: number, o: Options, fps: number, flip: boolean): LabelState | null => {
+/** The big word's scale through its slam (p from 0 to 1): from its start down past 1 to a small overshoot, then settled. */
+export const slamScale = (from: number, p: number): number =>
+  p >= 1 ? 1 : p < 0.65 ? from + (SLAM_DIP - from) * easeOut(p / 0.65) : SLAM_DIP + (1 - SLAM_DIP) * easeOut((p - 0.65) / 0.35);
+
+/** A label's state at song time t, or null when it does not show. `sweep` is its line's span that the tear crosses. */
+export const labelAt = (lab: Label, t: number, o: Options, fps: number, flip: boolean, sweep?: { x0: number; x1: number }): LabelState | null => {
   if (t < lab.from || t >= lab.exitTo) return null;
   const j = jitterAt(lab, t, o, fps);
   let dx = j.dx;
+  let angle = lab.angle + j.da;
   let sy = 1;
   let scale = 1;
   let opacity = 1;
   const inSpan = lab.landed - lab.from;
   if (lab.big) {
     const p = inSpan > 0 ? clamp((t - lab.from) / inSpan) : 1;
-    scale = 1 + (SLAM - 1) * (1 - easeOut(p));
-    opacity = clamp(p / 0.3);
+    scale = slamScale(lab.slamFrom, p);
+    angle += (lab.angle >= 0 ? 1 : -1) * SLAM_TURN * (1 - easeOut(p));
+    opacity = clamp(p / 0.25);
   } else if (flip) {
     // squashes open in the second half of its arrival, as the line before squashes shut in the first half
     const p = inSpan > 0 ? clamp((t - lab.from - inSpan / 2) / (inSpan / 2)) : 1;
@@ -441,22 +489,30 @@ export const labelAt = (lab: Label, t: number, o: Options, fps: number, flip: bo
   let tear = 0;
   if (t >= lab.exitFrom) {
     const span = lab.exitTo - lab.exitFrom;
+    const q = span > 0 ? clamp((t - lab.exitFrom) / span) : 1;
     if (flip && !lab.big) {
-      sy *= 1 - easeIn(span > 0 ? clamp((t - lab.exitFrom) / (span / 2)) : 1);
+      sy *= 1 - easeIn(q);
     } else {
-      tear = span > 0 ? easeIn(clamp((t - lab.exitFrom) / span)) : 1;
-      keep = lab.tearDir === 1 ? [tear, 1] : [0, 1 - tear];
+      // one tear front crosses the whole layer from its side; what is left fades out from the start of the pass, so no piece
+      // of a strip is left standing
+      tear = q;
+      const x0 = sweep?.x0 ?? lab.cx - lab.W / 2;
+      const x1 = sweep?.x1 ?? lab.cx + lab.W / 2;
+      const front = lab.tearDir === 1 ? x0 + q * (x1 - x0) : x1 - q * (x1 - x0);
+      const cut = clamp((front - (lab.cx - lab.W / 2)) / lab.W);
+      keep = lab.tearDir === 1 ? [cut, 1] : [0, cut];
+      opacity *= 1 - easeOut(q);
     }
   }
-  const reveal = lab.words.map(w => (t < w.at ? 0 : w.wipe > 0 ? clamp((t - w.at) / w.wipe) : 1));
+  const reveal = lab.words.map(w => (t < w.at ? 0 : w.wipe > 0 && t < w.at + w.wipe - 1e-9 ? clamp((t - w.at) / w.wipe) : 1));
   if (!lab.big && !flip && reveal.some(r => r < 1)) {
-    // a strip unrolls with its words: a short tab while it slides in, then as long as the words wiped on so far, so
-    // no stretch of strip waits empty for its words
-    const end = Math.max(0.3 * lab.size, ...lab.words.map((w, i) => (reveal[i] > 0 ? w.x + w.w * reveal[i] : 0)));
+    // a strip unrolls with its words: as long as the words wiped on so far, so no stretch of strip waits empty
+    if (reveal.every(r => r <= 0)) return null;
+    const end = Math.max(...lab.words.map((w, i) => (reveal[i] > 0 ? w.x + w.w * reveal[i] : 0)));
     keep = [keep[0], Math.min(keep[1], (2 * lab.padX + end) / lab.W)];
   }
   if (sy < 0.02 || keep[1] - keep[0] < 0.01 || opacity <= 0) return null;
-  return { dx, dy: j.dy, angle: lab.angle + j.da, scale, sy, opacity, reveal, keep, tear };
+  return { dx, dy: j.dy, angle, scale, sy, opacity, reveal, keep, tear };
 };
 
 /** What shows at song time t: each live unit's labels with their states. */
@@ -466,7 +522,7 @@ export const liveAt = (p: StylePlan, t: number): { unit: Unit; labels: { label: 
     .map(unit => ({
       unit,
       labels: unit.labels.flatMap(label => {
-        const state = labelAt(label, t, p.options, p.fps, unit.flip);
+        const state = labelAt(label, t, p.options, p.fps, unit.flip, unit.sweep);
         return state ? [{ label, state }] : [];
       }),
     }))
