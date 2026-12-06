@@ -255,8 +255,9 @@ const demo = () => {
   const picture = (opt('picture') ?? 'dark') as Picture;
   if (picture !== 'dark' && picture !== 'light') fail('--picture is dark or light: what the picture is as it comes.');
   try {
-    const { dir, made } = makeDemo({ projects: DIRS.projects, base, id: id!, picture });
+    const { dir, made, notes } = makeDemo({ projects: DIRS.projects, base, id: id!, picture });
     console.log(made ? `Made ${dir}: ${base} with its lyrics playing ${id} alone (picture ${picture}).` : `${dir} is already there: left alone.`);
+    for (const note of notes ?? []) console.log(`Note: ${note}`);
     console.log(`Next: mm typo contact ${id} --project=typo-${id} --from=<seconds>`);
   } catch (e) {
     fail((e as Error).message);

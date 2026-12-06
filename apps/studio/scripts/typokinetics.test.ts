@@ -17,7 +17,7 @@ import { scoreHits, scorePicture, scoreWantsPicture, styleIds, type StyleTable }
 import { styleLoader } from '../src/typokinetics/load.ts';
 import { storyboardLook } from '../src/mediamake/look.ts';
 import { checkShelf, keepBeside, newStyle, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
-import { makeDemo, plainSlug, repointDemo } from './typo-demo.ts';
+import { makeDemo, NO_COVER_NOTE, plainSlug, repointDemo } from './typo-demo.ts';
 import { burstFrame, busiestSecond, contactFrames, frameDiffs, songTimeLabel } from './typo-contact.ts';
 import { mergeOptions } from '../src/typokinetics/options.ts';
 import { KINETIC_DEFAULTS, kineticOptions } from '../src/typokinetics/kinetic/options.ts';
@@ -856,7 +856,8 @@ test('mm typo demo: --base is a plain slug; a demo is made whole or not at all, 
   fs.chmodSync(locked, 0o644);
   fs.rmSync(locked);
   const made = makeDemo({ projects, base: 'typo-base', id: 'one', picture: 'light' });
-  assert.deepEqual(made, { dir: path.join(projects, 'typo-one'), made: true });
+  // the base has no COVER: the demo is made, with a note that a cut will not show
+  assert.deepEqual(made, { dir: path.join(projects, 'typo-one'), made: true, notes: [NO_COVER_NOTE] });
   assert.match(fs.readFileSync(path.join(made.dir, 'video/index.tsx'), 'utf8'), /default: 'one'/);
   assert.deepEqual(fs.readdirSync(projects).sort(), ['typo-base', 'typo-one']);
   fs.writeFileSync(path.join(made.dir, 'mine.txt'), 'kept');

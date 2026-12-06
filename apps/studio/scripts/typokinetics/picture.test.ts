@@ -18,7 +18,7 @@ import { pictureOf as newLookPicture } from '../../src/typokinetics/new-look-per
 import { DEFAULTS as TEMPLATE_DEFAULTS, optionsOf as templateOptionsOf } from '../../src/typokinetics/_template/options.ts';
 import { boxesAt as templateBoxesAt, plan as templatePlan } from '../../src/typokinetics/_template/plan.ts';
 import { conform, pictureProblems } from './conformance.ts';
-import { repointDemo } from '../typo-demo.ts';
+import { NO_BEHIND_NOTE, NO_COVER_NOTE, repointDemo } from '../typo-demo.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -390,4 +390,68 @@ test('coverMotionAt (what useCoverMotion runs each frame): no score is the camer
     }
     assert.ok(cutting(1.2) && !cutting(2.5), 'the test style cuts in the first half of its line only');
   }
+});
+
+// the lyrics layer's scene, read to the first comma at bracket depth 0, whatever shape the layer has
+const balanced = (text: string) => {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "'" || c === '"' || c === '`') {
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
+    } else if ('{[('.includes(c)) depth++;
+    else if ('}])'.includes(c) && --depth < 0) return false;
+  }
+  return depth === 0;
+};
+const baseWith = (lyricsLayer: string) => `import { TypeScore } from '@mediamake/engine/typokinetics';
+const SLUG = 'typo-base';
+const COVER: CoverBackdropProps = { image: 'cutout/plate.png' };
+const SCORE: TypeScore = { default: 'comet-streak' };
+const TS: SceneComponent = props => <TypeScore {...props} score={SCORE} region={REGION} />;
+export default defineProject({
+  id: SLUG,
+  layers: [
+    layer({ scene: Cover, at: 'all', props: COVER }),
+    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { cover: COVER } }),
+    ${lyricsLayer}
+  ],
+});
+`;
+const demoOf = (index: string) => repointDemo({ index, manifest: '{}' }, { base: 'typo-base', slug: 'typo-x', id: 'x', picture: 'dark' });
+const BEHIND = (scene: string) => `layer({ scene: ${scene}, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n    layer({ scene: ShakeSubject`;
+
+test('repointDemo: the behind layer takes the lyrics scene whole, on one line or several, nested commas and all', () => {
+  const shapes: [string, string][] = [
+    ["layer({\n      scene: withCameraType(TS, CAMERA, CHANTS, SHAKE),\n      at: 'all',\n      props: {},\n    }),", 'withCameraType(TSBehind, CAMERA, CHANTS, SHAKE)'],
+    ["layer({ scene: TS, at: 'all', props: {} }),", 'TSBehind'],
+    ["layer({ scene: withCameraType(TS, CAMERA, CHANTS, SHAKE), at: 'all', props: {} }),", 'withCameraType(TSBehind, CAMERA, CHANTS, SHAKE)'],
+    [
+      "layer({ scene: wrap(TS, { a: 1, b: [2, 3] }, (p, q) => ({ ...p, q }), 'x, y'), at: 'all', props: {} }),",
+      "wrap(TSBehind, { a: 1, b: [2, 3] }, (p, q) => ({ ...p, q }), 'x, y')",
+    ],
+  ];
+  for (const [layer, scene] of shapes) {
+    const base = baseWith(layer);
+    assert.ok(balanced(base));
+    const out = demoOf(base);
+    assert.ok(out.index.includes(BEHIND(scene)), `${layer}\n---\n${out.index}`);
+    assert.equal(out.index.match(/lyrics: the styles behind the cut-out/g)?.length, 1);
+    assert.ok(balanced(out.index), out.index);
+    assert.match(out.index, /const TSBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="behind" \/>;/);
+    assert.equal(out.notes, undefined);
+  }
+});
+
+test('repointDemo: a lyrics layer it cannot read is left alone, with a note; a base with no COVER gets a note on cuts', () => {
+  // unbalanced: the wrapper's parenthesis never closes
+  const base = baseWith("layer({ scene: withCameraType(TS, CAMERA, at: 'all', props: {} }),");
+  const out = demoOf(base);
+  assert.doesNotMatch(out.index, /Behind/);
+  assert.doesNotMatch(out.index, /layer="front"/);
+  assert.deepEqual(out.notes, [NO_BEHIND_NOTE]);
+  const noCover = demoOf(baseWith("layer({ scene: TS, at: 'all', props: {} }),").replace(/COVER/g, 'PLATE'));
+  assert.deepEqual(noCover.notes, [NO_COVER_NOTE]);
+  assert.doesNotMatch(noCover.index, /typeScore/);
+  assert.ok(noCover.index.includes(BEHIND('TSBehind')));
 });
