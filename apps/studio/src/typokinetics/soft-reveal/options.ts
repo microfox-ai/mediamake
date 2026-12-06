@@ -29,8 +29,6 @@ export type Options = {
   hold: number;
   /** Seconds the front starts before the line is sung. */
   lead: number;
-  /** Tie the front to the word times, so it travels with the voice. */
-  follow: boolean;
 };
 
 export const DEFAULTS: Options = {
@@ -45,7 +43,6 @@ export const DEFAULTS: Options = {
   blur: 0.28,
   hold: 0,
   lead: 0.1,
-  follow: false,
 };
 
 /**

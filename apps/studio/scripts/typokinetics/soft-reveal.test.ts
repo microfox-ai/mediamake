@@ -11,7 +11,6 @@ export const VARIANTS = [
   { front: 'fade', direction: 'rtl', align: 'right', caps: false, font: 'Inter', weight: 500, sweep: { width: 0.45 } }, // 598d1a74c397: a plain line fades in from its right end, soft mask
   { front: 'mask', caps: false, font: 'Playfair Display', weight: 800 }, // 56e307b72a02: a serif word drawn in by a moving cut
   { front: 'mask', sweep: { width: 1.2, in: 0.8, out: 0.8 } }, // 4e65935682f1: one wide feathered edge over the whole line
-  { follow: true }, // the front travels with the voice
   { direction: 'rtl' },
 ];
 
@@ -126,16 +125,6 @@ test('soft-reveal: right to left sweeps from the right end, and the fade front d
   assert.ok(Math.max(...live.map(x => x.piece.x)) >= Math.max(...s.pieces.map(x => x.x)) - 1e-6, 'the right end is');
 });
 
-test('soft-reveal: follow ties the front to the word times and finishes at most 0.2 s after the last word begins', () => {
-  const line = timed('a', 3, 'one two three four five six', 0.5);
-  const p = planOf([line], { follow: true });
-  const s = p.screens[0];
-  assert.ok(s.enter.t.at(-1)! <= line.words.at(-1)!.start + 0.2 + 1e-6, `${s.enter.t.at(-1)} against ${line.words.at(-1)!.start}`);
-  // it is capped to the same time as the default's front: it never pushes the line late
-  assert.ok(s.enter.t.at(-1)! - s.enter.t[0] <= 0.45 + 1e-6);
-  assert.notDeepEqual(s.enter.t, planOf([line]).screens[0].enter.t);
-});
-
 // the fast cases: every line whole, no line early or late, no old letter near a new one at a handover
 const CASES: Record<string, () => LyricLine[]> = {
   'a fast verse, 0.2 s a word, back to back': () => backToBack(6, 'we run before the thunder calls', 0.2),
@@ -245,3 +234,47 @@ test('soft-reveal: each variant gives a different plan', () => {
   const plans = [{}, ...VARIANTS].map(v => JSON.stringify(planOf(lines, v)));
   assert.equal(new Set(plans).size, plans.length);
 });
+
+// lines too close for the sweeps: lateness has a hard cap, and never grows
+for (const gap of [0.3, 0.25])
+  for (const [look, given] of LOOKS)
+    test(`soft-reveal (${look}): 12 one-word lines ${gap} s apart: none starts more than 0.2 s late, lateness does not grow, every line shows at near full strength once`, () => {
+      const lines = Array.from({ length: 12 }, (_, i) => timed(`w${i}`, 5 + i * gap, 'hey', gap * 0.8));
+      const p = planOf(lines, given);
+      const frame = 1 / 60;
+      const late = p.screens.map((s, i) => s.enter.t[0] - lines[i].start);
+      late.forEach((v, i) => assert.ok(v <= 0.2 + frame, `line ${i} starts ${v.toFixed(2)} s late`));
+      assert.ok(late[11] <= late[2] + frame, `lateness grows: ${late[2].toFixed(2)} then ${late[11].toFixed(2)}`);
+      lines.forEach((l, i) => {
+        let full = false;
+        for (let t = l.start - 0.3; t < l.start + 1; t += frame) {
+          const live = piecesAt(p, t).filter(x => x.screen.id === l.id);
+          if (live.length === p.screens[i].pieces.length && live.every(x => x.alpha >= 0.9)) full = true;
+        }
+        assert.ok(full, `${l.id} is never at near full strength`);
+      });
+    });
+
+test('soft-reveal: an entrance never ends more than 0.2 s after the line\'s last word begins (two frames at the least)', () => {
+  const lines = [timed('a', 4, 'one two three', 0.3), timed('b', 5, 'x', 0.3), timed('c', 5.3, 'y', 0.3)];
+  const p = planOf(lines);
+  p.screens.forEach((s, i) => assert.ok(s.enter.t.at(-1)! <= lines[i].words.at(-1)!.start + 0.2 + 0.07, `${s.id} ends ${s.enter.t.at(-1)}`));
+});
+
+for (const front of ['blur', 'mask'])
+  test(`soft-reveal (${front}): two rows handing over to one: no old and new letter closer than a letter height on screen`, () => {
+    const lines = [timed('a', 4, 'we run before the thunder calls', 0.3), timed('b', 6.2, 'light it', 0.3)];
+    const p = planOf(lines, { front });
+    assert.equal(p.screens[0].rows.length, 2);
+    assert.equal(p.screens[1].rows.length, 1);
+    const gap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+      Math.hypot(Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)), Math.max(0, a.y - (b.y + b.h), b.y - (a.y + a.h)));
+    for (let t = 5.5; t < 7.5; t += 1 / 60) {
+      const live = piecesAt(p, t);
+      for (const o of live.filter(x => x.screen === p.screens[0] && x.alpha > 0.1))
+        for (const n of live.filter(x => x.screen === p.screens[1] && x.alpha > 0.1)) {
+          const d = gap({ ...o.piece, h: o.screen.size }, { ...n.piece, h: n.screen.size });
+          assert.ok(d >= n.screen.size, `at ${t.toFixed(3)} s "${o.piece.text}" and "${n.piece.text}" are ${d.toFixed(0)} px apart`);
+        }
+    }
+  });

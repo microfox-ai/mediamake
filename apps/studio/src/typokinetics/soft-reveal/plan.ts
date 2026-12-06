@@ -45,7 +45,6 @@ export const trusted = (options: unknown): Options => {
     blur: clamp(o.blur, 0, 1),
     hold: clamp(o.hold, 0, 5),
     lead: clamp(o.lead, 0, 0.2),
-    follow: o.follow,
   };
 };
 
@@ -241,29 +240,13 @@ const LEAST = 0.067;
 const rangeOf = (width: number, ...ps: Prep[]): [number, number] => [Math.min(...ps.map(p => p.uMin)) - width / 2, Math.max(...ps.map(p => p.uMax)) + width / 2];
 
 /**
- * The front that brings `next` in from t0 over `d` seconds. With `follow` it keeps to the line's word times, scaled
- * to fit: it is through the line at most 0.2 s after the last word begins and by t0 + d at the latest, so a line is
- * never pushed late by it.
+ * The front that brings `next` in from t0 over `d` seconds, over the line (and the old line it takes out, if any).
+ * It never ends later than 0.2 s after the line's last word begins, unless two frames are all it can have.
  */
-const entrySweep = (next: Prep, old: Prep | null, t0: number, d: number, o: Options, width: number): Sweep => {
+const entrySweep = (next: Prep, old: Prep | null, t0: number, d: number, width: number): Sweep => {
   const [p0, p1] = rangeOf(width, next, ...(old ? [old] : []));
-  if (!o.follow) return sweepOf(t0, d, p0, p1, width);
-  const first = next.wordT[0];
   const lastStart = next.wordT[next.wordT.length - 1];
-  const lastDur = next.line.words?.length === next.wordT.length ? next.line.words[next.wordT.length - 1].end - lastStart : 0.2;
-  const natural = Math.max(0.01, lastStart - first + clamp(lastDur, 0.08, 0.2));
-  const dur = Math.max(LEAST, Math.min(Math.max(natural, Math.min(d, natural * 2)), lastStart + 0.2 - t0, d));
-  const k = dur / natural;
-  const t: number[] = [t0];
-  const u: number[] = [Math.min(p0, next.wordU[0] - width / 2)];
-  next.wordT.forEach((w, i) => {
-    const tt = Math.max(t[t.length - 1] + 0.004, t0 + (w - first) * k);
-    t.push(tt);
-    u.push(Math.max(u[u.length - 1], Math.min(next.wordU[i], p1)));
-  });
-  t.push(Math.max(t[t.length - 1] + 0.004, t0 + dur));
-  u.push(p1);
-  return { t, u, width };
+  return sweepOf(t0, Math.max(LEAST, Math.min(d, lastStart + 0.2 - t0)), p0, p1, width);
 };
 
 /**
@@ -272,8 +255,8 @@ const entrySweep = (next: Prep, old: Prep | null, t0: number, d: number, o: Opti
  * and it has cleared the line when the entering front is about a third of the way along. `enterAt` is when the
  * entering front starts, `x0` when the exit starts (a little before it).
  */
-const passOf = (next: Prep, old: Prep, enterAt: number, d: number, o: Options, width: number, tau: number): { enter: Sweep; exit: Sweep } => {
-  const enter = entrySweep(next, old, enterAt, d, o, width);
+const passOf = (next: Prep, old: Prep, enterAt: number, d: number, width: number, tau: number): { enter: Sweep; exit: Sweep } => {
+  const enter = entrySweep(next, old, enterAt, d, width);
   const [p0, p1] = rangeOf(width, next, old);
   const base = exitBase(p0, p1, width, d);
   const x0 = enterAt - tau;
@@ -282,7 +265,7 @@ const passOf = (next: Prep, old: Prep, enterAt: number, d: number, o: Options, w
   const u: number[] = [];
   for (let at = x0; at < end + 1e-9; at += 1 / 120) {
     t.push(at);
-    u.push(at < enterAt ? frontAt(base.sweep, at - x0) : Math.max(frontAt(base.sweep, at - x0), frontAt(enter, at) + LEAD * width));
+    u.push(at < enterAt || next.rows.length !== old.rows.length ? frontAt(base.sweep, at - x0) : Math.max(frontAt(base.sweep, at - x0), frontAt(enter, at) + LEAD * width));
   }
   for (let i = 1; i < u.length; i++) u[i] = Math.max(u[i], u[i - 1]);
   return { enter, exit: { t, u, width } };
@@ -294,9 +277,11 @@ const exitBase = (p0: number, p1: number, width: number, d: number) => {
   return { sweep: sweepOf(0, dur, p0, p1 + LEAD * width, width), d: dur };
 };
 /** How long before the entering front starts the exit starts: the time the exit takes to get LEAD edge widths ahead. */
-const headStart = (next: Prep, old: Prep, d: number, o: Options, width: number): number => {
+const headStart = (next: Prep, old: Prep, d: number, width: number): number => {
   const [p0, p1] = rangeOf(width, next, old);
   const base = exitBase(p0, p1, width, d);
+  // rows that differ (two rows going to one) stand in different places on screen: the old line is gone before the new begins
+  if (next.rows.length !== old.rows.length) return base.d + 0.03;
   for (let at = 0; at <= base.d; at += 1 / 240) if (frontAt(base.sweep, at) >= p0 + LEAD * width) return at;
   return base.d;
 };
@@ -323,7 +308,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const alone = (i: number, at: number): Sweep => {
     const p = preps[i];
     const w = widthOf(o, p);
-    return entrySweep(p, null, at, Math.max(LEAST, Math.min(p.din, endBy(i - 1) - at)), o, w);
+    return entrySweep(p, null, at, Math.max(LEAST, Math.min(p.din, endBy(i - 1) - at)), w);
   };
   let enter = preps.length ? alone(0, Math.max(0, preps[0].line.start - o.lead)) : null;
   preps.forEach((cur, i) => {
@@ -344,10 +329,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       // the sweeps shorten (down to two frames) before the next line starts later than 0.2 s
       for (const k of [1, 0.75, 0.5, 0.35, 0.2, 0]) {
         const d = Math.max(LEAST, next.din * k);
-        const tau = headStart(next, cur, d, o, width);
+        const tau = headStart(next, cur, d, width);
         const h = Math.max(next.line.start - 0.2, whole + 0.25 + tau, Math.min(Math.max(next.line.start - o.lead, whole + cur.read + o.hold + tau), hi));
         const dd = Math.max(LEAST, Math.min(d, endBy(i) - h));
-        pass = passOf(next, cur, Math.max(0, h), dd, o, width, tau);
+        pass = passOf(next, cur, Math.max(0, Math.min(h, hi)), dd, width, tau);
         if (h <= hi + 1e-9 && h + dd <= endBy(i) + 1e-9) break;
       }
       nextEnter = pass!.enter;
