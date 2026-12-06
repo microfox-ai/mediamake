@@ -707,7 +707,7 @@ const shareIn = (r: Region, x0: number, y0: number, x1: number, y1: number) => {
   const h = Math.max(0, Math.min(y1, r.y + r.height) - Math.max(y0, r.y));
   return clamp((w * h) / a);
 };
-/** A word left behind shows whole or not at all: full from 97.5 % inside the region, gone below 89.5 %. */
+/** A word left behind shows whole or not at all: full from 97.5 % inside the region's faded edge, gone below 89.5 %. */
 const edgeFactor = (share: number) => clamp((share - 0.895) / 0.08);
 
 /**
@@ -722,7 +722,9 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
   const cam = cameraAt(p, t)!;
   const F = p.F;
   const pad = 0.08 * p.minSide;
-  const r = p.region;
+  // (inside means inside the band where RegionClip fades the region's edge)
+  const e = edgeOf(p.region);
+  const r = { x: p.region.x + e, y: p.region.y + e, width: p.region.width - 2 * e, height: p.region.height - 2 * e };
   // each plane's place before the camera, and its words' corners
   const geo = list.map(({ index }) => {
     const u = p.units[index];
