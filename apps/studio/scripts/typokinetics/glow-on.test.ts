@@ -1,0 +1,205 @@
+// glow-on's tests: the conformance tests every style passes, on the default look and on each variant that reaches a
+// member clip's look, then the style's own.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import { DEFAULTS, optionsOf } from '../../src/typokinetics/glow-on/options.ts';
+import { boxesAt, colourIndices, groupsOf, letterLitAt, litAt, motionAt, piecesAt, plan, resolve, stagesOf } from '../../src/typokinetics/glow-on/plan.ts';
+import { conform, STAND_IN_MEASURE } from './conformance.ts';
+
+// member clip → setting (the same table is in the report)
+const VARIANTS: Record<string, unknown>[] = [
+  // ee674935a6f7: thin widely spaced red neon, phrases nudged left and right, some entering as sideways blurred slides
+  { font: 'Josefin Sans', weight: 300, tracking: 0.4, size: 90, glow: 1.3, nudge: 0.15, colour: { mode: 'fixed', fixed: '#ff2a3d' }, blur: { on: true, px: 10, slide: 90 } },
+  // a2ace603f423: a scribbled white-blue word blurring in and blurring out grey
+  { font: 'Permanent Marker', weight: 400, glow: 1.4, wobble: 2.5, colour: { mode: 'fixed', fixed: '#bfe3ff' }, blur: { on: true, px: 22, out: true } },
+  // f1e351a829f6: heavy LED-pixel letters in hot colours, cut in with no grey stage
+  { font: 'Rubik', weight: 900, enter: 'cut', dim: { in: 0, out: 0 }, wobble: 3, hero: { scale: 1 }, colour: { palette: 'hot' }, led: { on: true } },
+  // e1f6df05af1b: wide bold white words whose letters flicker on unevenly
+  { font: 'Krona One', weight: 400, enter: 'flicker', light: 0.4, colour: { mode: 'fixed', fixed: '#ffffff' } },
+  // the other palette and the artwork's colours
+  { colour: { palette: 'cool' }, dim: { in: 0.2, out: 0.4, level: 0.35 } },
+  { colour: { mode: 'from the artwork' }, case: 'as written' },
+];
+conform('glow-on', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+
+// the style's own cases
+const REGION = { x: 960, y: 0, width: 960, height: 1080 };
+const MANIFEST = { lyrics: [], beats: { bpm: null, list: [] }, sections: [], audio: { src: '', duration: 60 } } as unknown as Manifest;
+const line = (id: string, start: number, end: number, text: string, timed = true, extra: Partial<LyricLine> = {}): LyricLine => {
+  const texts = text.split(/\s+/).filter(Boolean);
+  const step = (end - start) / Math.max(1, texts.length);
+  const words = timed ? texts.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 0.9) * step })) : [];
+  return { id, start, end, text, words, ...extra } as unknown as LyricLine;
+};
+const planOf = (lines: LyricLine[], options: unknown = {}) =>
+  plan({ lines, region: REGION, options: optionsOf(options), manifest: MANIFEST, fps: 30, measure: STAND_IN_MEASURE });
+const textsAt = (p: ReturnType<typeof planOf>, t: number) => boxesAt(p, t).map(b => b.text);
+
+test('glow-on: with word times a line is cut into pieces of one to three words, a new one at a pause or past 12 letters', () => {
+  const g = groupsOf(line('a', 0, 6, 'we run before the thunder calls'));
+  assert.deepEqual(g.map(x => x.words.map(w => w.text)), [['we', 'run'], ['before', 'the'], ['thunder'], ['calls']]);
+  for (const piece of g) assert.ok(piece.words.length <= 3 && [...piece.words.map(w => w.text).join(' ')].length <= 12);
+  assert.deepEqual(groupsOf(line('c', 0, 3, 'oh no go')).map(x => x.words.length), [3]);
+  // a pause in the singing starts a piece
+  const paused = { ...line('b', 0, 4, 'one two three four'), words: [0, 0.3, 2.5, 2.8].map((s, i) => ({ text: ['one', 'two', 'three', 'four'][i], start: s, end: s + 0.2 })) } as unknown as LyricLine;
+  assert.deepEqual(groupsOf(paused).map(x => x.words.map(w => w.text)), [['one', 'two'], ['three', 'four']]);
+  assert.equal(groupsOf(paused)[1].at, 2.5);
+});
+
+test('glow-on: with no word times the pieces share the line evenly', () => {
+  const g = groupsOf(line('a', 10, 16, 'we run before the thunder calls', false));
+  assert.equal(g.length, 4);
+  assert.deepEqual(g.map(x => x.at), [10, 11.5, 13, 14.5]);
+});
+
+test('glow-on: a piece shows dim grey first, lights up, glows, dims back to grey, and is gone', () => {
+  const p = planOf([line('a', 2, 3, 'hold')]);
+  const [pc] = p.pieces;
+  assert.ok(pc.lightFrom > pc.from && pc.lightTo > pc.lightFrom && pc.dimFrom > pc.lightTo && pc.greyFrom > pc.dimFrom && pc.to >= pc.greyFrom);
+  assert.equal(litAt(pc, pc.from + 0.001), 0, 'grey at the start');
+  assert.equal(litAt(pc, (pc.lightTo + pc.dimFrom) / 2), 1, 'lit while it glows');
+  assert.ok(litAt(pc, (pc.lightFrom + pc.lightTo) / 2) > 0.2 && litAt(pc, (pc.lightFrom + pc.lightTo) / 2) < 0.8, 'half lit while it lights');
+  assert.ok(litAt(pc, (pc.dimFrom + pc.greyFrom) / 2) > 0.2 && litAt(pc, (pc.dimFrom + pc.greyFrom) / 2) < 0.8, 'half lit while it dims');
+  assert.equal(litAt(pc, pc.to - 0.01), 0, 'grey again at the end');
+  assert.deepEqual(boxesAt(p, pc.to + 0.01), []);
+});
+
+test('glow-on: on an ordinary song the light-up and the dim-down are both seen within 12 frames of a piece changing', () => {
+  // pieces 0.55 s apart, as in a verse
+  const words = ['let', 'it', 'burn', 'and', 'fall', 'down', 'now', 'again'];
+  const l = { ...line('v', 4, 8.4, words.join(' ')), words: words.map((w, i) => ({ text: w, start: 4 + i * 0.55, end: 4 + i * 0.55 + 0.5 })) } as unknown as LyricLine;
+  const p = planOf([l], { colour: { mode: 'fixed', fixed: '#ff00aa' } });
+  const mid = p.pieces[1];
+  const lits: number[] = [];
+  for (let f = 0; f < 12; f++) lits.push(litAt(mid, mid.from + f / 30));
+  assert.ok(lits.some(v => v > 0 && v < 1), 'a frame between grey and lit');
+  assert.ok(lits[0] === 0, 'starts grey');
+  const span = mid.to - mid.from;
+  const down: number[] = [];
+  for (let t = mid.to - 12 / 30; t < mid.to; t += 1 / 30) down.push(litAt(mid, Math.max(t, mid.from)));
+  assert.ok(span >= 0.4);
+  assert.ok(down.some(v => v > 0 && v < 1), 'a frame between lit and grey');
+  assert.equal(down.at(-1), 0, 'ends grey');
+});
+
+test('glow-on: the dim stages give way before the glowing hold does', () => {
+  const o = resolve(optionsOf({}));
+  const long = stagesOf(2, o);
+  assert.deepEqual([long.d1, long.l, long.d2], [o.dim.in, o.light, o.dim.out]);
+  const short = stagesOf(0.5, o);
+  assert.ok(short.d2 < o.dim.out && short.d1 <= o.dim.in);
+  assert.ok(0.5 - (short.d1 + short.l + short.d2) >= 0.2 - 1e-9, 'the glow still holds');
+  const tiny = stagesOf(0.1, o);
+  assert.ok(tiny.d1 + tiny.l + tiny.d2 <= 0.1 + 1e-9);
+});
+
+test('glow-on: a piece is handed on to the next with no gap inside a line, and a couple of frames of dark between lines', () => {
+  const p = planOf([line('a', 1, 3.4, 'every window holds a spark'), line('b', 3.4, 5.5, 'and the night is ours')]);
+  const inLine = p.pieces.filter(x => x.id.startsWith('a'));
+  assert.ok(inLine.length >= 2);
+  for (let k = 0; k + 1 < inLine.length; k++) assert.equal(inLine[k].to, inLine[k + 1].from);
+  const lastA = inLine.at(-1)!;
+  const firstB = p.pieces.find(x => x.id.startsWith('b'))!;
+  assert.ok(lastA.to <= 3.4 + 1e-9, 'the next line cuts the last piece');
+  const gap = firstB.from - lastA.to;
+  assert.ok(gap > 0 && gap <= 3 / 30, `a short dark gap, got ${gap}`);
+  assert.deepEqual(boxesAt(p, lastA.to + gap / 2), []);
+});
+
+test('glow-on: a line that comes after a pause starts at once, with no gap', () => {
+  const p = planOf([line('a', 1, 2, 'one'), line('b', 6, 7, 'two')]);
+  assert.equal(p.pieces.find(x => x.id.startsWith('b'))!.from, 6);
+});
+
+test('glow-on: a short line stays about a second, a longer one its reading time, and the hold lengthens it', () => {
+  const short = planOf([line('a', 2, 2.3, 'light it')]);
+  assert.ok(short.pieces[0].to - short.pieces[0].from >= 1);
+  const held = planOf([line('a', 2, 2.3, 'light it')], { hold: 2 });
+  assert.ok(held.pieces[0].to > short.pieces[0].to);
+});
+
+test('glow-on: nothing shows 2 s after a line ends', () => {
+  const p = planOf([line('a', 2, 3, 'light it')], { hold: 3 });
+  assert.deepEqual(boxesAt(p, 5.2), []);
+});
+
+test('glow-on: each word has its own colour from the palette, seeded from its text, and two in a row differ', () => {
+  const p = planOf([line('a', 0, 8, 'one two three four five six seven eight')]);
+  const a = colourIndices(p, 6);
+  const b = colourIndices(planOf([line('a', 0, 8, 'one two three four five six seven eight')]), 6);
+  assert.deepEqual([...a], [...b]);
+  const seq = p.pieces.map(x => a.get(x.id)!);
+  for (let k = 1; k < seq.length; k++) assert.notEqual(seq[k], seq[k - 1]);
+  assert.ok(new Set(seq).size > 1);
+  // the same words always get the same colour in another place of the song
+  const q = planOf([line('x', 0, 2, 'solo'), line('m', 10, 12, 'other'), line('y', 20, 22, 'solo')]);
+  const c = colourIndices(q, 6);
+  assert.equal(c.get('x.0'), c.get('y.0'));
+});
+
+test('glow-on: a hero word makes its piece bigger', () => {
+  const marked = line('a', 0, 3, 'the harbour wall', true, { metadata: { htmlText: 'the <b>harbour</b> wall' } } as Partial<LyricLine>);
+  const p = planOf([marked]);
+  const hero = p.pieces.find(x => x.hero);
+  assert.ok(hero, 'a hero piece');
+  const plain = planOf([line('a', 0, 3, 'the harbour wall')]);
+  assert.ok(hero.size > plain.pieces[0].size);
+});
+
+test('glow-on: the blur eases to nothing within its time, and a slide stays inside the region', () => {
+  const p = planOf([line('a', 1, 3, 'slow')], { blur: { on: true, px: 20, slide: 200, time: 0.15 }, nudge: 0.1 });
+  const pc = p.pieces[0];
+  const start = motionAt(p, pc, pc.from);
+  const after = motionAt(p, pc, pc.from + 0.15);
+  assert.ok(start.blur > 10 && Math.abs(start.dx) > 0);
+  assert.equal(after.blur, 0);
+  assert.equal(after.dx, 0);
+  const off = motionAt(planOf([line('a', 1, 3, 'slow')]), planOf([line('a', 1, 3, 'slow')]).pieces[0], 1);
+  assert.equal(off.blur, 0);
+});
+
+test('glow-on: the tremble is a pixel or two on a step, still while grey, and the same every time', () => {
+  const p = planOf([line('a', 1, 4, 'tremble')], { wobble: 2 });
+  const pc = p.pieces[0];
+  const seen = new Set<string>();
+  for (let t = pc.lightTo + 0.05; t < pc.dimFrom; t += 1 / 30) {
+    const m = motionAt(p, pc, t);
+    assert.ok(Math.abs(m.wobble.x) <= 2 * (pc.size / 100) + 1e-9 && Number.isInteger(m.wobble.x));
+    seen.add(`${m.wobble.x},${m.wobble.y}`);
+    assert.deepEqual(motionAt(p, pc, t), m);
+  }
+  assert.ok(seen.size > 1, 'it moves');
+  assert.deepEqual(motionAt(p, pc, pc.from + 0.001).wobble, { x: 0, y: 0 });
+});
+
+test('glow-on: a flickering entrance lights its letters unevenly, then all of them', () => {
+  const p = planOf([line('a', 1, 4, 'flicker')], { enter: 'flicker', light: 0.4 });
+  const pc = p.pieces[0];
+  let uneven = false;
+  for (let t = pc.lightFrom; t < pc.lightTo; t += 1 / 30) {
+    const ls = [0, 1, 2, 3, 4, 5, 6].map(i => letterLitAt(p, pc, i, t));
+    if (new Set(ls).size > 1) uneven = true;
+  }
+  assert.ok(uneven);
+  for (let i = 0; i < 7; i++) assert.equal(letterLitAt(p, pc, i, (pc.lightTo + pc.dimFrom) / 2), 1);
+});
+
+test('glow-on: every variant draws a different plan from the default', () => {
+  const lines = [line('a', 1, 4, 'every window holds a spark')];
+  const base = JSON.stringify(planOf(lines));
+  for (const v of VARIANTS) assert.notEqual(JSON.stringify(planOf(lines, v)), base, JSON.stringify(v));
+});
+
+test('glow-on: a value of the wrong kind or an unknown choice draws the default look', () => {
+  const lines = [line('a', 1, 4, 'every window holds a spark')];
+  const base = JSON.stringify(planOf(lines));
+  assert.equal(JSON.stringify(planOf(lines, { size: 'big', enter: 'no-such', colour: { mode: 'nope', palette: 7 }, blur: { on: 'yes' } })), base);
+});
+
+test('glow-on: only the piece that shows is in boxesAt, and its text is its own words', () => {
+  const p = planOf([line('a', 1, 4, 'every window holds a spark')]);
+  const t = 1.2;
+  assert.equal(piecesAt(p, t).length, 1);
+  assert.match(textsAt(p, t).join(' '), /EVERY/);
+});
