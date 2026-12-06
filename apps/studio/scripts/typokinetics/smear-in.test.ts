@@ -33,11 +33,11 @@ const planOf = (lines: LyricLine[], options: unknown = {}, manifest = MANIFEST, 
   plan({ lines, region, options: optionsOf(options), manifest, fps: 30, measure: STAND_IN_MEASURE });
 
 test('smear-in: one word a screen, held until the next arrives (a hard cut in the same spot)', () => {
-  const p = planOf([line('a', 2, 4, 'one two three four')]);
+  const p = planOf([line('a', 2, 8, 'one two three four')]);
   assert.deepEqual(p.units.map(u => u.rows[0].text), ['ONE', 'TWO', 'THREE', 'FOUR']);
-  for (let t = 2; t < 4.4; t += 0.02) assert.ok(boxesAt(p, t).length >= 1, `nothing at ${t.toFixed(2)} s`);
+  for (let t = 2; t < 8; t += 0.02) assert.ok(boxesAt(p, t).length >= 1, `nothing at ${t.toFixed(2)} s`);
   const a = boxesAt(p, 2.4)[0];
-  const b = boxesAt(p, 3.0)[0];
+  const b = boxesAt(p, 4.0)[0];
   // the same spot (the middle of the region), whatever the word
   assert.ok(Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < 40);
   assert.equal(boxesAt(p, 1.99).length, 0);
@@ -55,32 +55,52 @@ test('smear-in: the smear sharpens over several frames, then the word holds shar
   for (let t = u.spec.from + u.spec.enterTime; t < u.spec.exitFrom - 0.01; t += 0.02) assert.ok(phaseAt(u.spec, t, 1)!.s < 1e-6);
 });
 
-test('smear-in: the smear takes at most a third of a short unit, and a short word joins its neighbour', () => {
-  // 0.15 s a word: they join so each screen is up 0.25 s or more
-  const fast = line('f', 1, 2.5, 'a b c d e f g h i j');
-  const p = planOf([fast]);
-  assert.ok(p.units.length < 10);
-  for (const u of p.units) {
-    assert.ok(u.rows[0].text.split(' ').length <= 3, `${u.rows[0].text} joins more than 3 words`);
-    assert.ok(u.spec.exitFrom - u.spec.from >= 0.2, `"${u.rows[0].text}" is sharp for ${(u.spec.exitFrom - u.spec.from).toFixed(2)} s`);
-    assert.ok(u.spec.enterTime <= (u.spec.exitFrom - u.spec.from) / 3 + 1e-9);
+/** What is drawn: the units with their sharp time (from the end of the smear-in to the cut or the smear-off). */
+const sharpOf = (p: ReturnType<typeof planOf>) => p.units.map(u => ({ u, sharp: u.spec.exitFrom - u.spec.from - u.spec.enterTime, time: u.spec.to - u.spec.from }));
+
+const fastVerse = () => [
+  line('v1', 1, 4.6, 'walking down the street at night under glass and chrome'),
+  line('v2', 4.7, 7.8, 'every window holds a spark and the city sings alone'),
+];
+
+test('smear-in: a fast verse (0.2 to 0.4 s a word) gives every unit its smear-in plus 0.25 s sharp, at most a third smeared', () => {
+  const p = planOf(fastVerse());
+  for (const { u, sharp, time } of sharpOf(p)) {
+    assert.ok(sharp >= 0.25 - 1e-9, `"${u.rows.map(r => r.text).join(' ')}" is sharp for ${sharp.toFixed(2)} s`);
+    assert.ok(u.spec.enterTime <= time / 3 + 1e-9, 'the smear-in is more than a third of the unit');
   }
-  const all = p.units.map(u => u.rows[0].text.replace(/ /g, '')).join('');
-  assert.equal(all, 'ABCDEFGHIJ');
+  const all = p.units.flatMap(u => u.rows.map(r => r.text)).join(' ').replace(/\s+/g, ' ');
+  assert.equal(all, 'WALKING DOWN THE STREET AT NIGHT UNDER GLASS AND CHROME EVERY WINDOW HOLDS A SPARK AND THE CITY SINGS ALONE');
 });
 
-test('smear-in: the old word smears off in the frames in which the next smears in; it is not carved from its reading time', () => {
-  const p = planOf([line('a', 2, 4, 'one two three four')]);
-  const [one, two] = p.units;
-  assert.equal(one.spec.exitFrom, two.spec.from);
-  assert.ok(one.spec.to - one.spec.exitFrom <= 3 / 30 + 1e-9);
-  assert.ok(one.spec.exitFrom - one.spec.from >= 0.3, 'read time of the first word');
+test('smear-in: a line at 0.12 s a word, back to back, still gives each unit 0.25 s sharp; words join, even more than 3', () => {
+  const words = Array.from({ length: 16 }, (_, i) => `w${i}`).join(' ');
+  const p = planOf([line('a', 1, 1 + 16 * 0.12, words), line('b', 1 + 16 * 0.12 + 0.03, 6, 'and then the next line starts at once')]);
+  assert.ok(p.units.some(u => u.rows.map(r => r.text).join(' ').split(' ').length > 3), 'no unit joins more than 3 words');
+  for (const { u, sharp } of sharpOf(p)) assert.ok(sharp >= 0.25 - 1e-9, `"${u.rows.map(r => r.text).join(' ')}" is sharp for ${sharp.toFixed(3)} s`);
+});
+
+test('smear-in: at any time only one unit has boxes (a hard cut at each handover, no word smears off under the next)', () => {
+  const p = planOf(fastVerse());
+  for (let t = 0.5; t < 9; t += 1 / 60) {
+    const live = liveAt(p, t);
+    assert.ok(live.length <= 1, `${live.length} units at ${t.toFixed(3)} s`);
+  }
+  const [a, b] = p.units;
+  assert.equal(a.spec.to, b.spec.from);
+  assert.equal(boxesAt(p, a.spec.to - 1e-6).length > 0, true);
+  assert.equal(phaseAt(a.spec, a.spec.to, 1), null);
+});
+
+test('smear-in: a slow word keeps its reading time sharp, and a word is read for 0.3 s plus 0.12 s a word when the song allows', () => {
+  const p = planOf([line('a', 1, 5, 'one two three four')]);
+  for (const { u, sharp } of sharpOf(p)) assert.ok(sharp >= 0.3 + 0.12 * u.rows[0].text.split(' ').length - 1e-9, `"${u.rows[0].text}" sharp ${sharp.toFixed(2)} s`);
 });
 
 test('smear-in: a unit with no next one holds for its reading time, then smears away', () => {
   const p = planOf([line('a', 2, 2.5, 'solo')]);
   const u = p.units[0];
-  assert.ok(u.spec.exitFrom - u.spec.from >= 0.9, `holds ${u.spec.exitFrom - u.spec.from} s`);
+  assert.ok(u.spec.exitFrom - u.spec.from - u.spec.enterTime >= 0.9 - 1e-9, `holds ${u.spec.exitFrom - u.spec.from} s`);
   assert.ok(u.spec.to > u.spec.exitFrom);
   assert.deepEqual(boxesAt(p, u.spec.to + 0.01), []);
   const longer = planOf([line('a', 2, 2.5, 'solo')], { hold: 2 }).units[0];
@@ -163,4 +183,25 @@ test('smear-in: a value of the wrong kind or an unknown choice plans the default
   assert.equal(o.rays, true);
   assert.equal(o.hold, 0);
   assert.doesNotThrow(() => planOf([line('a', 1, 2, 'fine')], given));
+});
+
+test('smear-in: with every other word marked at 0.3 s a word, no second holds more than 3 colour changes; a slow stretch keeps the gold', () => {
+  const texts = Array.from({ length: 24 }, (_, i) => `w${i}`);
+  const html = texts.map((w, i) => (i % 2 ? `<b>${w}</b>` : w)).join(' ');
+  const lines = [line('a', 1, 1 + 24 * 0.3, texts.join(' '), { htmlText: html })];
+  for (const options of [{ join: 0 }, {}]) {
+    const p = planOf(lines, options);
+    const changes: number[] = [];
+    p.units.forEach((u, k) => {
+      if (k > 0 && u.gold !== p.units[k - 1].gold) changes.push(u.spec.from);
+    });
+    for (let t = 0; t < 10; t += 0.05) assert.ok(changes.filter(c => c > t && c <= t + 1).length <= 3, `more than 3 colour changes from ${t.toFixed(2)} s (${JSON.stringify(options)})`);
+    // the hero's longer smear stays whether or not it is gold
+    const plain = p.units.find(x => !x.hero);
+    if (plain) for (const u of p.units) if (u.hero) assert.ok(u.trail > plain.trail);
+  }
+  const fast = planOf(lines, { join: 0 });
+  assert.ok(fast.units.some(u => u.hero && !u.gold), 'the cap never held a hero word back');
+  const slow = planOf([line('s', 1, 9, 'a b c d e f g h', { htmlText: 'a <b>b</b> c d <b>e</b> f g h' })]);
+  assert.ok(slow.units.filter(u => u.hero).every(u => u.gold), 'a slow stretch loses its gold');
 });

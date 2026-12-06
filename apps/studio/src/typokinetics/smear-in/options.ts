@@ -27,7 +27,7 @@ export type Options = {
     length: number;
     /** Frames the smear takes to sharpen into the word (a short word gets less). */
     frames: number;
-    /** Frames the old word takes to smear off as the next one arrives. */
+    /** Frames the last word of a line takes to smear away (a word followed by another is cut by it). */
     exitFrames: number;
     /** Copies of the word that make the smear. */
     copies: number;
@@ -46,7 +46,7 @@ export type Options = {
   wobble: number;
   /** Seconds a word stays sharp when no next word comes to replace it. */
   hold: number;
-  /** The shortest time a word stays up, seconds: faster words join with their neighbour (2 or 3 at most). */
+  /** The shortest time a word stays sharp after its smear-in, seconds: faster words join with their neighbours until they can be read. */
   join: number;
   /** How much longer, harder and brighter a hero word (a `<b>` mark in the line) smears; 1 for the same as any word. */
   hero: number;

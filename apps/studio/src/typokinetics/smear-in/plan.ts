@@ -19,6 +19,8 @@ export type Unit = {
   /** The unit's text before any move, centred in the region. */
   block: { x: number; y: number; w: number; h: number };
   hero: boolean;
+  /** Whether it takes the hero colour: a hero word does, unless that would change the colour more than 3 times a second. */
+  gold: boolean;
   /** How far the word itself slides while it smears, px. */
   slide: number;
   /** How long the trail of copies is, px. */
@@ -33,8 +35,6 @@ const PITCH = 1.15;
 const BEAT_SNAP = 0.08;
 /** A word whose next word comes this much after it has been read leaves by its own smear instead of being cut. */
 const BIG_GAP = 0.8;
-/** Most words that join into one screen. */
-const MAX_JOIN = 3;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const within = (v: number, a: number, b: number, fallback: number) => (Number.isFinite(v) ? clamp(v, a, b) : fallback);
@@ -105,12 +105,16 @@ const timedWords = (line: LyricLine, n: number): { start: number; end: number }[
   });
 };
 
-type Draft = { id: string; lineId: string; texts: string[]; hero: boolean; at: number; end: number; words: number };
+type Draft = { id: string; lineId: string; texts: string[]; hero: boolean; at: number; end: number; words: number; avail: number };
+
+/** The smear-in's time for a unit that is up for `time` seconds: the wanted frames, at most a third of it, never under a frame. */
+const enterOf = (wanted: number, time: number, fps: number) => Math.max(1 / fps, Math.min(wanted, time / 3));
 
 /**
- * A unit for each word of a line (words that would be up for less than `join` seconds join with a neighbour, three at
- * most), or one for the whole line. Each shows from its own time (moved onto a beat within 0.08 s) until the next
- * unit arrives, which smears it off in the frames in which it smears in. A unit with no next one soon holds for its
+ * A unit for each word of a line, or one for the whole line. Words join (more than 3 when the song is that fast, up to
+ * the line) until the unit is sharp for at least `join` seconds after its smear-in, and for its reading time (0.3 s
+ * and 0.12 s a word) when the song allows. Each shows from its own time (moved onto a beat within 0.08 s) until the
+ * next unit arrives and cuts it (a hard cut: no two words show at once). A unit with no next one soon holds for its
  * reading time and then smears away. A line cuts off the line before it. A line with no text is left out; word times
  * are not needed (a line with none gets its words spread over it). An option of the wrong kind falls back to its default.
  */
@@ -129,12 +133,18 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     return Math.max(0, best);
   };
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
+  const wantedEnter = o.smear.frames / fps;
+  /** The sharp time a unit of n words is asked for. */
+  const need = (n: number) => (o.join <= 0 ? 0 : Math.max(o.join, 0.3 + 0.12 * n));
+  /** The least sharp time, joining or not: the smear-in drops to 2 frames to get it. */
+  const floor = o.join <= 0 ? 0 : Math.min(o.join, 0.25);
+  const sharpOf = (time: number) => time - enterOf(wantedEnter, time, fps);
 
   // 1. what shows at once, and when it arrives
   const drafts: Draft[] = [];
   const sizes = new Map<string, number>();
   const rowsOf = new Map<string, string[][]>();
-  shown.forEach(line => {
+  shown.forEach((line, li) => {
     const raw = line.text.split(/\s+/).filter(Boolean);
     const times = timedWords(line, raw.length);
     const heroes = heroWords(line);
@@ -142,15 +152,32 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     // a line whose words are all marked has no hero
     const anyHero = marked.some(Boolean) && !marked.every(Boolean);
     const caps = (s: string) => (o.caps ? s.toLocaleUpperCase() : s);
+    // when the next line's first word arrives: it cuts this line's last unit
+    const nextLine = shown[li + 1];
+    const nextLineAt = nextLine ? snap(timedWords(nextLine, nextLine.text.split(/\s+/).filter(Boolean).length)[0].start) : Infinity;
+    /** How long the unit of words i..j can be up: until the next unit, the last until the next line cuts it. */
+    const timeOf = (i: number, j: number) => (j + 1 < raw.length ? times[j + 1].start - times[i].start : nextLineAt - times[i].start);
+    const fits = (i: number, j: number) => {
+      const time = timeOf(i, j);
+      return sharpOf(time) >= need(j - i + 1) - 1e-9;
+    };
     const groups: { i: number; j: number }[] = [];
     if (o.show === 'line') groups.push({ i: 0, j: raw.length - 1 });
     else {
       let i = 0;
       while (i < raw.length) {
         let j = i;
-        while (j + 1 < raw.length && j - i + 1 < MAX_JOIN && times[j + 1].start - times[i].start < o.join) j++;
+        while (j + 1 < raw.length && !fits(i, j)) j++;
         groups.push({ i, j });
         i = j + 1;
+      }
+      // a last unit too short for its sharp time joins the one before it
+      while (groups.length > 1) {
+        const last = groups[groups.length - 1];
+        const time = timeOf(last.i, last.j);
+        if (sharpOf(time) >= floor - 1e-9 && sharpOf(time) >= Math.min(need(last.j - last.i + 1), 0.25) - 1e-9) break;
+        groups.pop();
+        groups[groups.length - 1].j = last.j;
       }
     }
     const made: Draft[] = groups.map(({ i, j }, k) => ({
@@ -161,18 +188,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       at: times[i].start,
       end: j === raw.length - 1 ? Math.max(line.end, times[j].end) : times[j].end,
       words: j - i + 1,
+      avail: timeOf(i, j),
     }));
-    // arrivals move onto beats, always later than the unit before and earlier than the next
+    // arrivals move onto beats, but never so that a unit loses the time it was given
     made.forEach((d, k) => {
       const s = snap(d.at);
       const prev = made[k - 1]?.at ?? -Infinity;
-      const next = made[k + 1]?.at ?? Infinity;
-      if (s > prev + 2 / fps && s < next - 2 / fps) d.at = s;
+      const next = made[k + 1]?.at ?? (nextLineAt === Infinity ? Infinity : nextLineAt);
+      const margin = 0.375;
+      if (s !== d.at && s - prev >= Math.min(margin, d.at - prev) && next - s >= Math.min(margin, next - d.at)) d.at = s;
       else d.at = Math.max(0, d.at);
     });
-    // one size for the line: every unit of it fits the box at that size, so words do not change size one to the next
+    // one size for the line: every unit of it fits the box at that size (a long unit wraps into rows)
     let size = Math.min(o.size, box.height * 0.8);
-    const unitRows = (sz: number) => made.map(d => (o.show === 'line' ? wrap(d.texts, box.width, sz, measure) : [d.texts.join(' ')]));
+    const unitRows = (sz: number) => made.map(d => wrap(d.texts, box.width, sz, measure));
     let rows = unitRows(size);
     const tooBig = () => rows.some(r => Math.max(...r.map(x => measure(x, size))) > box.width || (r.length - 1) * size * PITCH + size > box.height);
     while (tooBig() && size > 4) {
@@ -198,7 +227,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   };
   const kept = drafts.filter(d => d.at < cutoffOf(d.lineId)).sort((a, b) => a.at - b.at);
 
-  // 3. when each one is up
+  // 3. when each one is up: from its arrival until the next arrives (a hard cut), or by its own smear-off
   const units: Unit[] = [];
   let side = 1;
   kept.forEach((d, k) => {
@@ -207,25 +236,23 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const hero = d.hero;
     const amp = hero ? o.hero : 1;
     const nextAt = next ? next.at : Infinity;
-    const readTime = 0.3 + 0.12 * d.words;
-    const enterWanted = (o.smear.frames * amp) / fps;
-    // the smear takes at most a third of the time the next unit leaves it
-    const enterTime = Math.max(1 / fps, Math.min(enterWanted, (nextAt - d.at) / 3, (cutoff - d.at) / 3));
-    const own = Math.max(d.end, d.at + enterTime + Math.max(readTime, o.hold));
-    const exitWanted = o.smear.exitFrames / fps;
+    const room = Math.min(nextAt, cutoff) - d.at;
+    let enterTime = enterOf((o.smear.frames * amp) / fps, room, fps);
+    // a unit that would miss its sharp time smears in over 2 frames at most
+    if (room - enterTime < floor) enterTime = Math.min(enterTime, 2 / fps);
+    const own = Math.max(d.end, d.at + enterTime + Math.max(0.3 + 0.12 * d.words, o.hold));
     let exitFrom: number;
     let to: number;
     if (nextAt <= own + BIG_GAP) {
-      // the next one arrives: the old one smears off in the frames in which it smears in
+      // the next one arrives and cuts this one
       exitFrom = nextAt;
-      to = nextAt + Math.min(exitWanted, Math.max(1 / fps, (nextAt - d.at - enterTime) / 2 + 1 / fps));
+      to = nextAt;
     } else {
       exitFrom = own;
-      to = own + exitWanted;
+      to = own + o.smear.exitFrames / fps;
     }
-    to = Math.min(to, cutoff + exitWanted, songEnd);
-    exitFrom = Math.min(exitFrom, to - 1 / fps);
-    if (exitFrom < d.at + enterTime) exitFrom = Math.min(to - 1 / fps, d.at + enterTime);
+    to = Math.min(to, cutoff, songEnd);
+    exitFrom = Math.min(exitFrom, to);
     if (to - d.at < 2 / fps) return;
     const sz = sizes.get(d.lineId) ?? o.size;
     const lineUnits = rowsOf.get(d.lineId)!;
@@ -246,10 +273,29 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       size: sz,
       block,
       hero,
+      gold: false,
       slide: Math.min(reach, margin),
       trail: Math.min(sz * 1.2 * o.smear.length * amp, region.width / 2),
       spec: { from: d.at, to, enterTime, exitFrom, exitTime: Math.max(1 / fps, to - exitFrom), side: dirSide as 1 | -1, seed: hash(d.id) },
     });
+  });
+
+  // 4. which hero words take the hero colour: no more than 3 whole-word colour changes in any second
+  const changes: number[] = [];
+  const valid = (c: number[]) => c.every((t, m) => m + 3 >= c.length || c[m + 3] - t >= 1);
+  let prevGold = false;
+  units.forEach((u, k) => {
+    let gold = false;
+    if (u.hero) {
+      const tentative = [...changes];
+      if (!prevGold) tentative.push(u.spec.from);
+      const following = units[k + 1];
+      if (following && !following.hero) tentative.push(following.spec.from);
+      gold = valid(tentative);
+    }
+    if (gold !== prevGold) changes.push(u.spec.from);
+    u.gold = gold;
+    prevGold = gold;
   });
   return { units, options: o };
 };

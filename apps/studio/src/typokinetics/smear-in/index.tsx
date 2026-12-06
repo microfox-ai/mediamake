@@ -160,12 +160,13 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
     <RegionClip region={region} edge={edgeOf(region, o)}>
       {live.map(({ unit, phase }) => {
         // a hero word takes the video's hero colour, else the style's own
-        const word = unit.hero ? (colours?.hero ?? o.heroColour) : (colours?.word ?? '#ffffff');
-        const glow = unit.hero ? (colours?.hero ?? o.heroColour) : o.glow.colour;
+        const word = unit.gold ? (colours?.hero ?? o.heroColour) : (colours?.word ?? '#ffffff');
+        const glow = unit.gold ? (colours?.hero ?? o.heroColour) : o.glow.colour;
         return <Word key={unit.id} unit={unit} phase={phase} look={{ family: font.family, o, word, glow }} />;
       })}
     </RegionClip>
   );
 };
 
-export default { Scene, defaults: DEFAULTS } satisfies Typokinetic<Options>;
+// white type with a glow needs a dark picture under it
+export default { Scene, defaults: DEFAULTS, picture: () => () => 'dark' } satisfies Typokinetic<Options>;
