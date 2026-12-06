@@ -1,7 +1,7 @@
 {
   "id": "smear-in",
   "name": "Smear In",
-  "about": "One word a screen slams in from the side as a horizontal motion-blur smear that sharpens into the word within a few frames, then holds sharp and glowing (white with a violet glow) with thin light streaks and a slight wobble. The next word cuts it away in the same spot; the last word of a line smears away after it has been read. Marked (hero) words smear longer and are gold, as long as that does not change the colour more than 3 times a second. The smear is drawn by the style from a row of offset copies of the word. Words too fast to read join, up to the whole line.",
+  "about": "One word a screen slams in from the side as a horizontal motion-blur smear that sharpens into the word within a few frames, then holds sharp and glowing (white with a violet glow) with thin light streaks and a slight wobble. The next word cuts it away in the same spot; the last word of a line smears away after it has been read. Words too fast to read join into short units of two or three. Marked (hero) words smear longer and are gold, as long as gold does not appear or leave more than 3 times a second. The smear is drawn by the style from a row of offset copies of the word.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
@@ -206,7 +206,7 @@
       "default": 0.25,
       "min": 0,
       "max": 1,
-      "about": "The shortest time a word stays sharp after its smear-in, seconds; faster words join with their neighbours until they can be read (0 never joins)"
+      "about": "The shortest time a word stays sharp after its smear-in, seconds; faster words join with their neighbours into short units of two or three (0 never joins)"
     },
     {
       "name": "hero",
@@ -220,7 +220,7 @@
       "name": "heroColour",
       "type": "colour",
       "default": "#ffd75e",
-      "about": "A hero word's colour (gold by default) when the video gives none; other words are white with the glow colour"
+      "about": "A marked word's colour (gold by default) when the video gives none; the other words are white with the glow colour"
     },
     {
       "name": "beats",

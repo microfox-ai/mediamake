@@ -203,5 +203,56 @@ test('smear-in: with every other word marked at 0.3 s a word, no second holds mo
   const fast = planOf(lines, { join: 0 });
   assert.ok(fast.units.some(u => u.hero && !u.gold), 'the cap never held a hero word back');
   const slow = planOf([line('s', 1, 9, 'a b c d e f g h', { htmlText: 'a <b>b</b> c d <b>e</b> f g h' })]);
-  assert.ok(slow.units.filter(u => u.hero).every(u => u.gold), 'a slow stretch loses its gold');
+  assert.ok(slow.units.filter(u => u.hero).every(u => u.gold), 'a slow stretch keeps its gold: a marked word was held back');
+});
+
+const demoVerse = () =>
+  [
+    ['CROSS ON A CHAIN, FIRST', 16.1, 17.0],
+    ['in the middle of rain', 17.4, 18.3],
+    ['first day I met him', 19.4, 20.3],
+    ['I threw down the bait', 20.8, 21.7],
+  ].map(([text, a, b], i) => line(`d${i}`, a as number, b as number, text as string));
+
+test('smear-in: on a demo-like verse (5 words in 0.9 s) a line is 2 or 3 units, never the whole line, each sharp for 0.25 s', () => {
+  const p = planOf(demoVerse());
+  for (const id of ['d0', 'd1', 'd2', 'd3']) {
+    const mine = p.units.filter(u => u.lineId === id);
+    assert.ok(mine.length >= 2 && mine.length <= 3, `${id} is ${mine.length} units: ${mine.map(u => u.rows.map(r => r.text).join(' ')).join(' | ')}`);
+  }
+  for (const { u, sharp } of sharpOf(p)) assert.ok(sharp >= 0.25 - 1e-9, `"${u.rows[0].text}" sharp ${sharp.toFixed(2)} s`);
+});
+
+test('smear-in: a line at 0.12 s a word has only as many units as the sharp floor needs; a slow line is a word a unit', () => {
+  const fast = planOf([line('a', 1, 1 + 12 * 0.12, Array.from({ length: 12 }, (_, i) => `w${i}`).join(' ')), line('z', 4, 6, 'later line')]);
+  const mine = fast.units.filter(u => u.lineId === 'a');
+  // every unit but one could not have given up a word and still kept 0.25 s sharp: joining two neighbours would leave the floor met too
+  const inLine = sharpOf(fast).filter(x => x.u.lineId === 'a');
+  // all but the last unit (which holds for its reading time) are only as long as the floor needs
+  for (const { u, sharp } of inLine.slice(0, -1)) assert.ok(sharp >= 0.25 - 1e-9 && sharp < 0.25 + 0.12 * 3, `"${u.rows[0].text}" sharp ${sharp.toFixed(2)}`);
+  assert.ok(mine.length >= 3);
+  const slow = planOf([line('s', 1, 7, 'one two three four five six')]);
+  assert.equal(slow.units.length, 6);
+});
+
+test('smear-in: in a unit of 3 words with one marked, only the marked word takes the hero colour', () => {
+  const p = planOf([line('a', 1, 2, 'in the harbour tonight', { htmlText: 'in the <b>harbour</b> tonight' })]);
+  const u = p.units.find(x => x.hero)!;
+  assert.ok(u && u.gold);
+  const words = u.rows.flatMap(r => r.text.split(' ').map((w, k) => [w, r.marks[k]] as const));
+  assert.ok(words.length >= 2);
+  assert.deepEqual(words.filter(([, m]) => m).map(([w]) => w), ['HARBOUR']);
+});
+
+test('smear-in: gold appears or leaves no more than 3 times in any second', () => {
+  const texts = Array.from({ length: 30 }, (_, i) => `w${i}`);
+  const html = texts.map((w, i) => (i % 2 ? `<b>${w}</b>` : w)).join(' ');
+  const p = planOf([line('a', 1, 1 + 30 * 0.25, texts.join(' '), { htmlText: html })], { join: 0 });
+  const gold = p.units.map(u => u.gold && u.rows.some(r => r.marks.some(Boolean)));
+  const at: number[] = [];
+  p.units.forEach((u, k) => {
+    if (k > 0 && gold[k] !== gold[k - 1]) at.push(u.spec.from);
+  });
+  for (let t = 0; t < 10; t += 0.05) assert.ok(at.filter(c => c > t && c <= t + 1).length <= 3);
+  assert.ok(at.length > 0 && p.units.some(u => u.hero && !u.gold));
 });

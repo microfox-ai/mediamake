@@ -9,7 +9,7 @@ import { DIRECTIONS, DEFAULTS, type Options } from './options.ts';
 import { phaseAt, type Phase, type Spec } from './smear.ts';
 
 /** One row of a unit's text, placed in its block (px from the block's top left). */
-export type Row = { text: string; x: number; y: number; w: number };
+export type Row = { text: string; x: number; y: number; w: number; /** Which of the row's words are marked (hero) words. */ marks: boolean[] };
 /** What shows at once: a word (or 2 or 3 short ones), or a whole line. */
 export type Unit = {
   id: string;
@@ -19,7 +19,7 @@ export type Unit = {
   /** The unit's text before any move, centred in the region. */
   block: { x: number; y: number; w: number; h: number };
   hero: boolean;
-  /** Whether it takes the hero colour: a hero word does, unless that would change the colour more than 3 times a second. */
+  /** Whether its marked words take the hero colour: they do, unless that would make gold appear or leave more than 3 times a second. */
   gold: boolean;
   /** How far the word itself slides while it smears, px. */
   slide: number;
@@ -105,7 +105,7 @@ const timedWords = (line: LyricLine, n: number): { start: number; end: number }[
   });
 };
 
-type Draft = { id: string; lineId: string; texts: string[]; hero: boolean; at: number; end: number; words: number; avail: number };
+type Draft = { id: string; lineId: string; texts: string[]; hero: boolean; marks: boolean[]; at: number; end: number; words: number; avail: number };
 
 /** The smear-in's time for a unit that is up for `time` seconds: the wanted frames, at most a third of it, never under a frame. */
 const enterOf = (wanted: number, time: number, fps: number) => Math.max(1 / fps, Math.min(wanted, time / 3));
@@ -134,10 +134,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   };
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const wantedEnter = o.smear.frames / fps;
-  /** The sharp time a unit of n words is asked for. */
-  const need = (n: number) => (o.join <= 0 ? 0 : Math.max(o.join, 0.3 + 0.12 * n));
   /** The least sharp time, joining or not: the smear-in drops to 2 frames to get it. */
   const floor = o.join <= 0 ? 0 : Math.min(o.join, 0.25);
+  /** The small target a unit is joined toward when it is under it: the sharp floor and 0.1 s a word. */
+  const target = (n: number) => (o.join <= 0 ? 0 : o.join + 0.1 * n);
   const sharpOf = (time: number) => time - enterOf(wantedEnter, time, fps);
 
   // 1. what shows at once, and when it arrives
@@ -157,9 +157,23 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const nextLineAt = nextLine ? snap(timedWords(nextLine, nextLine.text.split(/\s+/).filter(Boolean).length)[0].start) : Infinity;
     /** How long the unit of words i..j can be up: until the next unit, the last until the next line cuts it. */
     const timeOf = (i: number, j: number) => (j + 1 < raw.length ? times[j + 1].start - times[i].start : nextLineAt - times[i].start);
-    const fits = (i: number, j: number) => {
-      const time = timeOf(i, j);
-      return sharpOf(time) >= need(j - i + 1) - 1e-9;
+    /** How sharp the unit of words i..j can be. */
+    const sharpAt = (i: number, j: number) => sharpOf(timeOf(i, j));
+    /** The words from i to the end in units that each just get their sharp floor, the last merged back when it cannot; null when some unit cannot. */
+    const floorGroups = (from: number) => {
+      const out: { i: number; j: number }[] = [];
+      let i = from;
+      while (i < raw.length) {
+        let j = i;
+        while (j + 1 < raw.length && sharpAt(i, j) < floor - 1e-9) j++;
+        out.push({ i, j });
+        i = j + 1;
+      }
+      while (out.length > 1 && sharpAt(out[out.length - 1].i, out[out.length - 1].j) < floor - 1e-9) {
+        const last = out.pop()!;
+        out[out.length - 1].j = last.j;
+      }
+      return out.every(g => sharpAt(g.i, g.j) >= floor - 1e-9) ? out : null;
     };
     const groups: { i: number; j: number }[] = [];
     if (o.show === 'line') groups.push({ i: 0, j: raw.length - 1 });
@@ -167,15 +181,29 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       let i = 0;
       while (i < raw.length) {
         let j = i;
-        while (j + 1 < raw.length && !fits(i, j)) j++;
+        while (j + 1 < raw.length) {
+          const sharp = sharpAt(i, j);
+          const n = j - i + 1;
+          // (a) too short to be sharp for its floor: it takes the next word
+          if (sharp < floor - 1e-9) {
+            j++;
+            continue;
+          }
+          // (b) under its small target (units joined this way stop at 3 words), and the next word brings it closer, and the rest of the line still forms its own units
+          const deficit = target(n) - sharp;
+          if (n < 3 && deficit > 0 && Math.max(0, target(n + 1) - sharpAt(i, j + 1)) < deficit && (j + 2 >= raw.length || floorGroups(j + 1))) {
+            j++;
+            continue;
+          }
+          break;
+        }
         groups.push({ i, j });
         i = j + 1;
       }
-      // a last unit too short for its sharp time joins the one before it
+      // a last unit too short for its sharp floor joins the one before it
       while (groups.length > 1) {
         const last = groups[groups.length - 1];
-        const time = timeOf(last.i, last.j);
-        if (sharpOf(time) >= floor - 1e-9 && sharpOf(time) >= Math.min(need(last.j - last.i + 1), 0.25) - 1e-9) break;
+        if (sharpAt(last.i, last.j) >= floor - 1e-9) break;
         groups.pop();
         groups[groups.length - 1].j = last.j;
       }
@@ -185,6 +213,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       lineId: line.id,
       texts: raw.slice(i, j + 1).map(caps),
       hero: anyHero && marked.slice(i, j + 1).some(Boolean),
+      marks: marked.slice(i, j + 1).map(m => anyHero && m),
       at: times[i].start,
       end: j === raw.length - 1 ? Math.max(line.end, times[j].end) : times[j].end,
       words: j - i + 1,
@@ -269,7 +298,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     units.push({
       id: d.id,
       lineId: d.lineId,
-      rows: rowTexts.map((text, r) => ({ text, x: (bw - rowW[r]) / 2, y: r * sz * PITCH, w: rowW[r] })),
+      rows: rowTexts.map((text, r) => {
+        const before = rowTexts.slice(0, r).reduce((n, t) => n + t.split(' ').length, 0);
+        return { text, x: (bw - rowW[r]) / 2, y: r * sz * PITCH, w: rowW[r], marks: d.marks.slice(before, before + text.split(' ').length) };
+      }),
       size: sz,
       block,
       hero,

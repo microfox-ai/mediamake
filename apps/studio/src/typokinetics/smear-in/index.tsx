@@ -15,10 +15,14 @@ import { DEFAULTS, type Options } from './options';
 import { edgeOf, liveAt, plan, resolve, type Unit } from './plan';
 import type { Phase } from './smear';
 
-type Look = { family: string; o: Options; word: string; glow: string };
+type Look = { family: string; o: Options; word: string; glow: string; heroColour: string };
+
+/** The glow around letters of a colour: the same at every moment, scaled from the size. */
+const glowOf = (g: string, size: number, k: number) =>
+  [`0 0.03em 0.12em rgba(0,0,0,0.5)`, k > 0 ? `0 0 ${(size * 0.06 * k).toFixed(1)}px ${g}, 0 0 ${(size * 0.2 * k).toFixed(1)}px ${g}, 0 0 ${(size * 0.45 * k).toFixed(1)}px ${g}` : ''].filter(Boolean).join(', ');
 
 /** The rows of a unit as text, in one colour. */
-const Rows: React.FC<{ unit: Unit; look: Look; colour: string; style?: React.CSSProperties }> = ({ unit, look, colour, style }) => (
+const Rows: React.FC<{ unit: Unit; look: Look; colour: string; style?: React.CSSProperties; hero?: { colour: string; glow: number } }> = ({ unit, look, colour, style, hero }) => (
   <div style={{ position: 'absolute', inset: 0, ...style }}>
     {unit.rows.map((row, i) => (
       <div
@@ -40,7 +44,7 @@ const Rows: React.FC<{ unit: Unit; look: Look; colour: string; style?: React.CSS
           transform: look.o.slant ? `skewX(${-look.o.slant}deg)` : undefined,
         }}
       >
-        {row.text}
+        {hero ? row.text.split(' ').map((w, k) => <React.Fragment key={k}>{k ? ' ' : ''}{row.marks[k] ? <span style={{ color: hero.colour, textShadow: glowOf(hero.colour, unit.size, hero.glow) }}>{w}</span> : w}</React.Fragment>) : row.text}
       </div>
     ))}
   </div>
@@ -82,7 +86,7 @@ const Word: React.FC<{ unit: Unit; phase: Phase; look: Look }> = ({ unit, phase,
   // a steady glow: the same at every moment of the hold
   const k = o.glow.strength * (unit.hero ? 1 + 0.5 * (amp - 1) : 1);
   const g = look.glow;
-  const shadow = [`0 0.03em 0.12em rgba(0,0,0,0.5)`, k > 0 ? `0 0 ${(size * 0.06 * k).toFixed(1)}px ${g}, 0 0 ${(size * 0.2 * k).toFixed(1)}px ${g}, 0 0 ${(size * 0.45 * k).toFixed(1)}px ${g}` : ''].filter(Boolean).join(', ');
+  const shadow = glowOf(g, size, k);
   const copies = s > 0.005 ? Array.from({ length: N - 1 }, (_, n) => n + 1) : [];
   return (
     <div
@@ -133,6 +137,7 @@ const Word: React.FC<{ unit: Unit; phase: Phase; look: Look }> = ({ unit, phase,
         unit={unit}
         look={look}
         colour={look.word}
+        hero={unit.gold ? { colour: look.heroColour, glow: k } : undefined}
         style={{ transform: `translateX(${slideX.toFixed(1)}px)`, opacity: alpha, filter: s > 0.01 ? `blur(${(s * size * 0.05).toFixed(1)}px)` : undefined, textShadow: shadow }}
       />
     </div>
@@ -159,10 +164,11 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   return (
     <RegionClip region={region} edge={edgeOf(region, o)}>
       {live.map(({ unit, phase }) => {
-        // a hero word takes the video's hero colour, else the style's own
-        const word = unit.gold ? (colours?.hero ?? o.heroColour) : (colours?.word ?? '#ffffff');
-        const glow = unit.gold ? (colours?.hero ?? o.heroColour) : o.glow.colour;
-        return <Word key={unit.id} unit={unit} phase={phase} look={{ family: font.family, o, word, glow }} />;
+        // only a marked word takes the hero colour: the video's, else the style's own
+        const word = colours?.word ?? '#ffffff';
+        const glow = o.glow.colour;
+        const heroColour = colours?.hero ?? o.heroColour;
+        return <Word key={unit.id} unit={unit} phase={phase} look={{ family: font.family, o, word, glow, heroColour }} />;
       })}
     </RegionClip>
   );
