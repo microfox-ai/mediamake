@@ -31,7 +31,7 @@ export function apiConfig(env: NodeJS.ProcessEnv = process.env) {
 
 /** Builds the MediaMake Spaces MCP server (it was ProjectSync; its id stays `projectsync`): the MediaMake API with a MediaMake key, and files on this computer. */
 export function createServer(client = new MediamakeClient(apiConfig())) {
-  const server = new McpServer({ name: 'projectsync', title: 'MediaMake Spaces', version: '0.6.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'projectsync', title: 'MediaMake Spaces', version: '0.7.0' }, { instructions: INSTRUCTIONS });
   registerBrandKitTools(server, client);
   registerProjectTools(server, client);
   registerProductionTools(server, client);

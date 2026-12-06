@@ -20,7 +20,7 @@ const TOOLS = [
   'list_media', 'search_media', 'get_media', 'upload_media', 'delete_media',
   'list_shared_assets', 'download_shared_assets', 'share_assets', 'unshare_assets', 'set_shared_limit',
   'list_todos', 'post_todo', 'claim_todo', 'finish_todo', 'where_it_runs',
-  'list_library', 'search_library', 'get_library_entry', 'read_library_entry', 'fetch_library_files', 'library_made_from', 'save_library_entry',
+  'list_library', 'search_library', 'get_library_entry', 'read_library_entry', 'fetch_library_files', 'library_made_from', 'save_library_entry', 'get_library_config', 'save_library_config',
 ];
 
 async function connect(baseUrl = 'http://ps.test') {
@@ -470,6 +470,11 @@ describe('the Cloud Library against a stand-in MediaMake', () => {
       }
       const body = raw.length ? JSON.parse(raw.toString()) : undefined;
       seen.push({ method: req.method!, path: url.pathname + url.search, body });
+      if (url.pathname === '/api/library' && req.method === 'POST' && body?.action === 'config') {
+        if (body.dry) return send({ saved: false, ask: 'Change the config of the Songs collection of the Sample Space space (cloud)?\nArtist name: (empty) → Sample Artist', changes: [{ what: 'artistName', to: 'Sample Artist' }], warnings: [], rev: 0 });
+        return send({ saved: true, ask: '', changes: [{ what: 'artistName', to: 'Sample Artist' }], warnings: [], rev: 1 });
+      }
+      if (url.pathname === '/api/library' && url.searchParams.get('config')) return send({ collection: 'songs', name: 'Songs', fields: [{ key: 'artistName' }], config: { fields: { artistName: 'Sample Artist' }, extra: {}, rev: 1 }, canChange: true });
       if (url.pathname === '/api/library') {
         if (!url.searchParams.get('space')) return send({ spaces: [{ space: { id: 'p1', name: 'Sample Space' }, collections: [{ slug: 'songs', entries: 1 }] }], templates: [] });
         return send({ space: { id: 'p1', name: 'Sample Space' }, collections: [{ slug: 'songs', guide: 'Never guess an ISRC.', fields: [{ key: 'title' }], slots: [{ key: 'master' }] }] });
@@ -578,6 +583,26 @@ describe('the Cloud Library against a stand-in MediaMake', () => {
     await project({ 'stems.zip': 'zip' });
     await call({ entry: 'sample-song', files: [{ slot: 'stems', path: join(dir, 'stems.zip'), madeFrom: { slot: 'master', tool: 'demucs', settings: 'htdemucs' } }], yes: true });
     expect(seen.at(-1)!.body.files[0].madeFrom).toEqual({ sha256: sha('riff'), tool: 'demucs', params: 'htdemucs' });
+  });
+
+  it("reads a collection's config, and changes it only after the person's yes", async () => {
+    await project({ 'artist.jpg': 'jpeg' });
+    const client = await connect(base);
+    const call = async (name: string, args: Record<string, unknown>) => text(await client.callTool({ name, arguments: { projectId: 'p1', collection: 'songs', ...args } }));
+
+    expect((await call('get_library_config', {})).config.fields.artistName).toBe('Sample Artist');
+    expect(seen.at(-1)?.path).toBe('/api/library?space=p1&config=songs');
+
+    const asked = await call('save_library_config', { fields: { artistName: 'Sample Artist' }, files: [{ field: 'artistPhoto', path: join(dir, 'artist.jpg') }] });
+    expect(asked.saved).toBe(false);
+    expect(asked.ask).toMatch(/^Change the config of the Songs collection/);
+    expect(seen.at(-1)?.body).toMatchObject({ action: 'config', dry: true, fields: { artistName: 'Sample Artist', artistPhoto: { sha256: sha('jpeg'), name: 'artist.jpg' } } });
+    expect(stored.size).toBe(0);
+
+    const saved = await call('save_library_config', { fields: { artistName: 'Sample Artist' }, files: [{ field: 'artistPhoto', path: join(dir, 'artist.jpg') }], rev: 0, yes: true });
+    expect(saved.saved).toBe(true);
+    expect(stored.get(sha('jpeg'))?.toString()).toBe('jpeg');
+    expect(seen.at(-1)?.body).toEqual({ action: 'config', space: 'p1', collection: 'songs', fields: { artistName: 'Sample Artist', artistPhoto: { sha256: sha('jpeg'), name: 'artist.jpg' } }, rev: 0 });
   });
 
   it('names what private details a file carries, never the value', () => {

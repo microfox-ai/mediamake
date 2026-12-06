@@ -147,7 +147,9 @@ once per computer):
   isn't. If the repo hasn't invited them yet, it says who invites and what to
   check, and the same line works once they are invited.
 
-Only the owner and editors of a project can make its space or share into it.
+Only the owner, admins and editors of a project can make its space or share into it. An admin is an
+editor who also looks after what belongs to the whole space, such as a Library collection's config
+(docs/library.md › The config); the roles are Owner, Admin, Editor and Viewer.
 
 ### How it stays the same
 

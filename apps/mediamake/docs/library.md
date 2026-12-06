@@ -72,6 +72,31 @@ yet.
 
 A new template is one more entry in `TEMPLATES`.
 
+## The config: what belongs to the whole collection
+
+Some details are true of every entry and live once, at the collection's root: a songs collection's
+artist, the artist's description and photo, the artist's store pages and socials, the usual label,
+language and genres. That is the collection's **config** (`lib/cloud-library/config.ts`).
+
+- **Its fields** come from the template's `config` (Songs: Artist name, Artist description, Artist
+  photo, DistroKid artist name, Artist store links, Social links, Record label, Language, Genres).
+  A template without one gets `CONFIG_FIELDS` (About this collection, Links). They are the same kinds
+  as an entry's, plus `media`: a file uploaded to the space's storage like any file and kept by its
+  SHA-256 and name (a reader gets a fresh link to it each time, so no link expires in the record), or
+  an https link. Nothing is required, and a key no field names is kept as an "other detail".
+- **Who changes it**: the space's owner and its **admins**, a project role between owner and editor
+  (an admin does what an editor does, and also this). Editors change entries, not the config. A
+  shared collection's config is read where it is shared and changed only in its own space.
+- **Who reads it**: everyone who can open the collection. It is in the overview of the space
+  (`config`, `configFields`) and at the end of the guide ("This collection's config"), so whoever fills
+  an entry reads it first. An entry's own value wins over it.
+- **Saving** keeps a history (the last 100 changes), takes `rev` so a change made meanwhile is not
+  overwritten, and from Claude asks first: `mm library config <collection> --set …` and
+  `save_library_config` print the one sentence ("Change the config of the Songs collection of the …
+  space (cloud)?") with each change, and save only with `--yes` / `yes: true` after the person agrees.
+- **The page**: a Config tab beside the entries and Settings, one card a group, Edit config opens a
+  dialog (a media field uploads at once; Other details takes a name and a value).
+
 ## The DistroKid link
 
 A song is linked to its release on DistroKid by `distrokid.link` in its DistroKid details: the release
@@ -168,8 +193,9 @@ key works the same.
 | Route | |
 | --- | --- |
 | `GET /api/library` | The spaces whose Library the account can open, and the templates |
-| `GET /api/library?space=` | One space's collections in full, with guide and preferences |
-| `POST /api/library` | `new-collection` from a template, the owner's `prefs`, `headshot` (a stored picture's `sha256`, an https `url`, neither to remove it), `columns` (the grid's, for everyone in the space), and for the space's owner only `rename` (`name`; the id stays) and `delete-collection` (`confirm`: its name, typed) |
+| `GET /api/library?space=` | One space's collections in full, with guide, preferences and config |
+| `GET /api/library?space=&config=<collection>` | One collection's config (a shared one's too): its fields, values, last changes and whether the caller may change it |
+| `POST /api/library` | `new-collection` from a template, the owner's `prefs`, `headshot` (a stored picture's `sha256`, an https `url`, neither to remove it), `config` (`fields`, `rev`, `dry`; the space's owner and admins), `columns` (the grid's, for everyone in the space), and for the space's owner only `rename` (`name`; the id stays) and `delete-collection` (`confirm`: its name, typed) |
 | `POST /api/library/fill` | Claude's suggestion for an entry's fields from the files dropped on its form. Saves nothing |
 | `GET /api/library/entries?space=&ref=` | One entry in full |
 | `GET /api/library/entries?q=…` | A search, with a space or over every space the account can open. Each hit carries its card, its short fields (`facts`) and its filled slots (`has`). `limit` (10, at most 200) and `offset` page it. `where=` takes a field, a group's key (`distrokid.link=`) or an extra value |
@@ -440,9 +466,11 @@ same routes as `mm library`:
 | `fetch_library_files` | An entry's files into a folder, each checked against its SHA-256. A file there that differs is not replaced unless asked |
 | `library_made_from` | What was already made from an exact file, before paying again |
 | `save_library_entry` | Without `yes`: saves nothing and answers with the sentence to ask, what would change and the private details found. With `yes: true`, after the person agreed: uploads the files and saves |
+| `get_library_config` | A collection's config: what is true of every entry |
+| `save_library_config` | Change the config, by the space's owner or an admin. Without `yes` it saves nothing and answers with the sentence to ask; a media field takes a file on this computer |
 
-The hosted mm-use connector (`/mcp/use`) has the five that only read: `list_library`, `search_library`,
-`get_library_entry`, `read_library_entry` and `library_made_from` (by SHA-256, since it cannot read a
+The hosted mm-use connector (`/mcp/use`) has the six that only read: `list_library`, `search_library`,
+`get_library_entry`, `get_library_config`, `read_library_entry` and `library_made_from` (by SHA-256, since it cannot read a
 file). They are one module, `packages/mediamake-mcp/src/tools/library.ts`.
 
 Sharing a collection, starting one from a template, the trash, preferences and a computer's report

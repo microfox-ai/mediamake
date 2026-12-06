@@ -341,6 +341,10 @@ upload, download and search is counted. The media library above stays the comput
   with what would change, and add `--yes` only after they agree. The same for `new`, `rename`, `trash` and `prefs`.
 - Never guess an ISRC, a release date or a link, and never a credit you were not given. Nothing in a
   template is required: leave a field empty.
+- What is true of a whole collection (a songs collection's artist, photo and store links) is its
+  config: read it first (`mm library config <collection>`, `get_library_config`) and never copy it into
+  each entry. Only the space's owner and its admins change it, the same way as a save: the sentence
+  first, `--yes` (`yes: true`) after they agree.
 - When a save stops on private details in a file, tell the user what was found. `--private-ok` only on
   their word. Never a key or a password in a field or a file.
 - A song has one master, one lyrics and one transcript. Replacing one is the owner's decision.

@@ -385,7 +385,11 @@ export const libraryDB = {
     for (const [key, media] of configMedia(doc.template, cleaned.fields)) {
       if (!media.sha256) continue;
       const file = await db.collection<FileRecord>(FILES).findOne({ space: space.id, sha256: media.sha256, state: 'stored' }, noId);
-      if (!file) return fail(`${key}: upload the file first (/api/library/files), then name it by its sha256`);
+      if (!file) {
+        // a dry run comes before the upload: the question names the file all the same
+        if (ask.dry) continue;
+        return fail(`${key}: upload the file first (/api/library/files), then name it by its sha256`);
+      }
       cleaned.fields[key] = { sha256: media.sha256, name: media.name && media.name !== media.sha256.slice(0, 12) ? media.name : file.name, size: file.size, contentType: file.contentType };
     }
     const at = new Date().toISOString();

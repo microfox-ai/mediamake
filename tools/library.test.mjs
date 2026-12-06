@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { foundLine, shareLine, cachePath, cardOfItem, inputFolder, takenNote, entryLines, fieldsFrom, filesFrom, itemsFrom, listOf, madeFromOf, overviewLines, parseArgs, pickSpace, privateDetails, reportLines, sha256Of, sizeOf } from './library.mjs';
+import { configLine, foundLine, shareLine, cachePath, cardOfItem, inputFolder, takenNote, entryLines, fieldsFrom, filesFrom, itemsFrom, listOf, madeFromOf, overviewLines, parseArgs, pickSpace, privateDetails, reportLines, sha256Of, sizeOf } from './library.mjs';
 
 test('arguments: positionals, repeated flags and switches', () => {
   const { args, flags } = parseArgs(['save', 'songs', 'nakama', '--set', 'title=Nakama! = fun', '--set', 'use=Released', '--file', 'master=a b.wav', '--project=Get Into Zone', '--yes', '--has=transcript', '--has=stems']);
@@ -421,4 +421,11 @@ test('a hit found by meaning says where in the entry, with its time in the song'
   assert.equal(foundLine({ card: 'x' }), '');
   assert.equal(foundLine({ found: { what: 'transcript', text: 'the sea\nis grey', from: 65, to: 95 } }), '\nfound in transcript at 1:05: "the sea is grey"');
   assert.equal(foundLine({ found: { what: 'lyrics', text: 'far away' } }), '\nfound in lyrics: "far away"');
+});
+
+test('a config value reads in one line', () => {
+  assert.equal(configLine({ kind: 'text' }, undefined), 'not set');
+  assert.equal(configLine({ kind: 'links' }, [{ platform: 'Spotify', url: 'https://open.spotify.com/artist/1' }]), 'Spotify https://open.spotify.com/artist/1');
+  assert.equal(configLine({ kind: 'media' }, { name: 'artist.jpg', url: 'https://s3.example.com/a' }), 'artist.jpg (https://s3.example.com/a)');
+  assert.equal(configLine({ kind: 'longtext' }, 'Two\nlines'), 'Two lines');
 });

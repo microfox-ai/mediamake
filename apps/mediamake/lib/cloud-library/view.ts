@@ -52,6 +52,17 @@ export interface CollectionView {
   shared?: { by: string; from: string; collection: string; role: ShareRole };
   /** The grid's columns as the space chose them, in order (./index CollectionRecord `columns`). */
   columns?: string[];
+  /** The fields of its config (./config): what belongs to the whole collection. */
+  configFields?: FieldView[];
+  /** Its config's values, read with the space in full (a stored file's link is fresh for an hour). */
+  config?: ConfigView;
+}
+export interface ConfigView {
+  fields: Record<string, FieldValue>;
+  extra: Record<string, unknown>;
+  rev: number;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 export interface SpaceView {
   id: string;
