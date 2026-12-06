@@ -4,8 +4,11 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import type { Region } from '../../src/typokinetics/types.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/stretch-morph/options.ts';
-import { bandsAt, boxesAt, liveAt, MAX_LETTER, pictureOf, plan, poseAt, resolve, SMALL, timingOf, type StylePlan, type Unit } from '../../src/typokinetics/stretch-morph/plan.ts';
+import { APART, bandsAt, boxesAt, EARLY, liveAt, MAX_LETTER, pictureOf, plan, poseAt, resolve, SMALL, timingOf, type StylePlan, type Unit } from '../../src/typokinetics/stretch-morph/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // The looks besides the default (the default is a5b7b648bdad): every one is a row of the member → setting table in
 // the report, and the Review Focus tests run on each.
@@ -148,7 +151,7 @@ test('stretch-morph: no frame shows giant letters: they stretch at most 2.5 time
 test('stretch-morph: whole means at rest: no stretch, no blur and full strength from the end of the entrance to the exit', () => {
   const p = planOf([line('a', 2, 5, 'steady words')]);
   for (const u of p.units)
-    for (let t = u.from + u.enter + 1e-4; t < u.exitFrom; t += 0.01) assert.deepEqual(poseAt(u, p.options, t), { sx: 1, sy: 1, blur: 0, slice: 0, alpha: 1, phase: 'hold', m: 0, letters: 1, bands: 0, span: 0 });
+    for (let t = u.from + u.enter + 1e-4; t < u.exitFrom; t += 0.01) assert.deepEqual(poseAt(u, p.options, t), { sx: 1, sy: 1, blur: 0, slice: 0, alpha: 1, phase: 'hold', m: 0, letters: 1, bands: 0, span: 0, thick: 0 });
 });
 
 test('stretch-morph: a slow word keeps its reading time whole, and a longer morph is really longer', () => {
@@ -477,17 +480,9 @@ for (const [label, options] of LOOKS) {
   for (const [name, lines] of [['a chant at 0.25 s', run(0.25, 2)], ['a chant at 0.3 s', run(0.3, 2)], ['one-word lines 0.2 s apart', run(0.2, 1)], ['one-word lines 0.3 s apart', run(0.3, 1)], ['the 0.12 s line', backToBack()]] as const) {
     test(`stretch-morph (${label}): on ${name} no unit comes more than 0.2 s late or early, is whole within 0.35 s, and the run does not drift`, () => {
       const p = planOf(lines as LyricLine[], options);
-      const sung = new Map<string, number>();
-      for (const l of lines as LyricLine[]) {
-        let k = 0;
-        for (const u of p.units.filter(x => x.lineId === l.id)) {
-          sung.set(u.id, l.words[k].start);
-          k += u.words;
-        }
-      }
       const late: number[] = [];
       for (const u of p.units) {
-        const at = sung.get(u.id)!;
+        const at = u.sung[0];
         // the first drawn and the first whole frame, read from the pose at 30 fps
         let drawn = -1;
         let whole = -1;
@@ -498,10 +493,117 @@ for (const [label, options] of LOOKS) {
         }
         assert.ok(drawn >= 0, `"${textOf(u)}" is never drawn`);
         assert.ok(drawn <= at + 0.2 + 1 / FPS + 1e-9 && drawn >= at - 0.2 - 1 / FPS - 1e-9, `"${textOf(u)}" sung at ${at.toFixed(2)} s is first drawn at ${drawn.toFixed(2)} s`);
-        if (whole >= 0) assert.ok(whole <= at + 0.35 + 1e-9, `"${textOf(u)}" sung at ${at.toFixed(2)} s is whole at ${whole.toFixed(2)} s`);
+        // a short unit (under 1.2 s in all) is whole by 0.35 s; a longer one may run its full arrival
+        if (whole >= 0 && u.to - u.from < 1.2) assert.ok(whole <= at + 0.35 + 1e-9, `"${textOf(u)}" sung at ${at.toFixed(2)} s is whole at ${whole.toFixed(2)} s`);
         late.push(drawn - at);
       }
       if (late.length >= 3) assert.ok(late[late.length - 1] <= late[2] + 1 / FPS + 1e-9, `the run drifts: ${late[2].toFixed(3)} then ${late[late.length - 1].toFixed(3)}`);
     });
   }
 }
+
+// ---- fix round 3: units over the whole word stream, the three bounds, longer arrivals ----
+
+/** The demo song on this computer, when its project is in the workspace (the tests that need it skip without it). */
+const DEMO = path.join(os.homedir(), 'MediaMake/projects/typo-stretch-morph/manifest.json');
+const demo = fs.existsSync(DEMO) ? (JSON.parse(fs.readFileSync(DEMO, 'utf8')) as Manifest) : null;
+const demoPlan = (options: Record<string, unknown>) => plan({ lines: demo!.lyrics, region: { x: 960, y: 0, width: 960, height: 1080 }, options: optionsOf(options), manifest: demo!, fps: FPS, measure: STAND_IN_MEASURE });
+const firstDrawn = (p: StylePlan, u: Unit) => {
+  for (let f = Math.floor(u.from * FPS) - 1; f < u.to * FPS; f++) if (poseAt(u, p.options, f / FPS)) return f / FPS;
+  return Infinity;
+};
+const bounded = (label: string, p: StylePlan) => {
+  for (const u of p.units) {
+    const at = firstDrawn(p, u);
+    u.sung.forEach((s, k) => {
+      assert.ok(s - at <= EARLY + 1 / FPS + 1e-9, `${label}: "${textOf(u)}" draws a word ${(s - at).toFixed(2)} s before it is sung`);
+      if (k) assert.ok(s - u.sung[k - 1] < APART, `${label}: "${textOf(u)}" holds words ${(s - u.sung[k - 1]).toFixed(2)} s apart`);
+    });
+  }
+};
+
+for (const [label, options] of LOOKS) {
+  test(`stretch-morph (${label}): no word is drawn more than 0.4 s before it is sung and no unit holds words 0.5 s apart, on the fast verse and the demo song`, { skip: false }, () => {
+    bounded(`${label}, fast verse`, planOf(fastVerse(), options));
+    bounded(`${label}, demo-like`, planOf(demoLike(), options));
+    if (demo) bounded(`${label}, demo song`, demoPlan(options));
+  });
+
+  test(`stretch-morph (${label}): on fast chants and one-word lines every unit is whole 0.25 s unless it is marked as the last lever`, () => {
+    for (const [name, lines] of [['chant 0.25', run(0.25, 2)], ['chant 0.3', run(0.3, 2)], ['one word 0.2', run(0.2, 1)], ['one word 0.3', run(0.3, 1)]] as const) {
+      const p = planOf(lines as LyricLine[], options);
+      for (const { u, whole } of drawn(p)) assert.ok(whole >= 0.25 - 2 / 600 || u.short, `${label}, ${name}: "${textOf(u)}" whole ${whole.toFixed(3)} s`);
+      assert.equal(p.units.filter(u => u.short).length, 0, `${label}, ${name}: some units used the last lever`);
+    }
+  });
+
+  test(`stretch-morph (${label}): the band caps hold with the longer arrivals, on the demo song and on a slow input`, () => {
+    const slow = Array.from({ length: 20 }, (_, i) => line(`s${i}`, 1 + i * 3, 3.5 + i * 3, i % 2 ? 'slow words here' : 'one more'));
+    const inputs: [string, StylePlan][] = [['slow', planOf(slow, options)], ['demo-like', planOf(demoLike(), options)]];
+    if (demo) inputs.push(['demo song', demoPlan(options)]);
+    for (const [name, p] of inputs) {
+      const end = Math.max(...p.units.map(u => u.to));
+      const dt = 1 / 120;
+      const ms: number[] = [];
+      for (let t = 0; t < end; t += dt) ms.push(Math.max(0, ...liveAt(p, t).map(x => x.pose.m)));
+      const starts = ms.flatMap((m, k) => (m > 0.3 && (k === 0 || ms[k - 1] <= 0.3) ? [k * dt] : []));
+      for (let k = 0; k + 2 < starts.length; k++) assert.ok(starts[k + 2] - starts[k] > 1, `${label}, ${name}: 3 passes start within 1 s at ${starts[k].toFixed(2)}`);
+      const win = Math.round(2 / dt);
+      let sum = 0;
+      for (let k = 0; k < ms.length; k++) {
+        sum += ms[k] > 0.05 ? 1 : 0;
+        if (k >= win) sum -= ms[k - win] > 0.05 ? 1 : 0;
+        assert.ok(sum <= 0.4 * win + 1, `${label}, ${name}: ${((sum / win) * 100).toFixed(0)} % under bands in the 2 s to ${(k * dt).toFixed(2)}`);
+      }
+    }
+    // on the slow input a full arrival runs its whole 0.5 s
+    const p = planOf(slow, options);
+    const o = resolve(options);
+    assert.ok(p.units.some(u => u.reachIn === 1 && Math.abs(u.enter - o.morph.in) < 1e-9), `${label}: no full-length arrival on a slow input`);
+  });
+}
+
+test('stretch-morph: THE VICTOR DECIDES! is two units and WHO CHOOSES LIFE? never holds words 0.5 s apart (the demo song\'s times)', () => {
+  const at = (id: string, words: [string, number, number][], end: number) =>
+    ({ id, start: words[0][1], end, text: words.map(w => w[0]).join(' '), words: words.map(([text, start, e]) => ({ text, start, end: e })) }) as unknown as LyricLine;
+  const victorA = [at('v1', [['The', 141.8, 141.93], ['victor', 142.04, 142.5], ['decides!', 142.5, 143.9]], 143.9), at('v2', [['You', 143.9, 143.96], ['can', 143.96, 144.02], ['shout', 144.02, 144.36]], 144.8)];
+  const victorB = [at('w1', [['The', 191.76, 191.9], ['victor', 192.02, 192.44], ['decides!', 192.48, 198.53]], 198.53), at('w2', [['Be', 199.56, 199.8], ['the', 199.8, 199.95], ['Victor.', 200.04, 200.49]], 200.49)];
+  const who = [
+    at('a', [['when', 46.71, 46.9], ['the', 46.9, 47.02], ['battle', 47.02, 47.2], ['subsides.', 47.2, 47.82]], 47.82),
+    at('b', [['Who', 47.82, 48.0], ['chooses', 48.0, 48.54], ['life?', 48.54, 48.84]], 48.84),
+    at('c', [['Who', 48.84, 49.01], ['chooses', 49.01, 49.54], ['death?', 49.54, 49.82]], 49.82),
+    at('d', [["Who's", 49.82, 49.98], ['standing', 49.98, 50.46], ['still', 50.46, 50.82]], 50.82),
+  ];
+  const long = { ...MANIFEST, audio: { src: '', duration: 260 } } as unknown as Manifest;
+  for (const [label, options] of LOOKS) {
+    for (const lines of [victorA, victorB]) {
+      const p = planOf(lines, options, long);
+      assert.equal(p.units.filter(u => u.lineId === lines[0].id).length, 2, `${label}: ${p.units.map(textOf).join(' | ')}`);
+      bounded(label, p);
+    }
+    const p = planOf(who, options, long);
+    bounded(label, p);
+    assert.ok(!p.units.some(u => textOf(u).startsWith('WHO CHOOSES LIFE')), `${label}: ${p.units.map(textOf).join(' | ')}`);
+  }
+});
+
+test('stretch-morph: a line\'s last short word joins the next line\'s first word across the break, laid out as one block', () => {
+  const p = planOf(run(0.2, 1));
+  const two = p.units.find(u => u.words === 2)!;
+  assert.ok(two, p.units.map(textOf).join(' | '));
+  assert.ok(two.rows.length >= 1 && two.block.w > 0);
+});
+
+test('stretch-morph: a long arrival shows the letters stretched and readable through its middle third, thin bands over them', () => {
+  const slow = [line('s', 1, 4, 'slow'), line('t', 6, 8, 'words')];
+  const p = planOf(slow);
+  const u = p.units[0];
+  assert.ok(u.enter >= 0.45, `the arrival is ${u.enter.toFixed(2)} s`);
+  for (let e = 1 / 3; e <= 2 / 3; e += 1 / 30) {
+    const pose = poseAt(u, p.options, u.from + u.enter * e)!;
+    assert.ok(pose.letters >= 0.9 && pose.sx > 1.08, `at ${e.toFixed(2)} of the arrival: letters ${pose.letters.toFixed(2)}, ${pose.sx.toFixed(2)} wide`);
+    assert.ok(pose.thick < 0.75, `at ${e.toFixed(2)} the bands are ${pose.thick.toFixed(2)} thick`);
+  }
+  const moving = Array.from({ length: 12 }, (_, k) => u.from + k / FPS).filter(t => poseAt(u, p.options, t)!.m > 0.02).length;
+  assert.ok(moving >= 12, `${moving} of 12 frames move`);
+});

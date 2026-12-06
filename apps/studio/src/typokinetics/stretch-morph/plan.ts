@@ -31,6 +31,10 @@ export type Unit = {
   /** How far it stretches as it comes in, and as it goes: 1 a full morph (bands across the region), SMALL a short squash inside its own box. */
   reachIn: number;
   reachOut: number;
+  /** When each of its words is sung. */
+  sung: number[];
+  /** Whether its whole time gave way under the floor (the last lever: no neighbour could join it). */
+  short: boolean;
   /** How far its letters stretch along the axis at the most in a full morph: up to MAX_LETTER, and never much past the region (the bands carry the rest). */
   room: number;
 };
@@ -51,6 +55,8 @@ export type Pose = {
   /** How strongly the bands show, 0 to 1, and how far they reach from the letters to across the region, 0 to 1. */
   bands: number;
   span: number;
+  /** How thick the bands are, 0.3 (thin lines over stretched letters) to 1 (full bars at the stretched end). */
+  thick: number;
 };
 /** A band or oval of a full morph, in frame pixels: a rounded bar filled with the ink, or an oval ring (`ring` its line's width). */
 export type Band = { x: number; y: number; w: number; h: number; r: number; ring: number; alpha: number };
@@ -67,6 +73,12 @@ const FLOOR = 0.045;
 export const SMALL = 0.28;
 /** Letters are never stretched past this along the axis: the bands carry the rest of the stretch. */
 export const MAX_LETTER = 2.5;
+/** A unit never takes a word sung this long or more after the word before it. */
+export const APART = 0.5;
+/** A unit never takes a word it would draw more than this long before it is sung. */
+export const EARLY = 0.4;
+/** A full arrival runs its whole length (up to morph.in) only while the unit keeps this long whole after it. */
+const LONG_WHOLE = 0.6;
 /** A full morph is a pass of a big graphic across the region: at most 2 start in any second, they start at least this far apart, and they cover at most this share of any 2 seconds. */
 const PASS_GAP = 0.55;
 const PASS_COVER = 0.38;
@@ -115,17 +127,21 @@ export const edgeOf = (region: Region): number => Math.max(2, Math.min(region.wi
  * gets at least 2 frames, a short handover none, and a short arrival a third of the full one. The morph lengths are
  * upper bounds that give way to the song: the stretch-away shortens first, then the unstretch (to 2 frames if it must,
  * and never more than a third of the unit). The whole time is the reading time (0.3 s and 0.12 s a word) when the
- * song allows, at least `floor` when it can be had. A unit is whole by `WHOLE_BY` after its first word is sung, so the
- * unstretch also ends by then (`late`: how far after that word the unit arrives, its beat snap). The grouping (with
- * both full, the longest) and the drawing both use this.
+ * song allows, at least `floor` when it can be had. A full arrival runs up to `morph.in` while the unit keeps 0.6 s whole
+ * after it; a short unit (under about 1.2 s in all) is whole by `WHOLE_BY` after its first word is sung instead (`late`:
+ * how far after that word the unit arrives, its beat snap). The grouping (with both full, the longest) and the drawing
+ * both use this.
  */
-/** A unit is whole at most this long after its first word is sung. */
+/** A short unit (under about 1.2 s in all) is whole at most this long after its first word is sung. */
 export const WHOLE_BY = 0.35;
 
 export const timingOf = (time: number, words: number, full: { in: boolean; out: boolean }, o: Pick<Options, 'morph'>, fps: number, floor: number, late = 0) => {
   const read = 0.3 + 0.12 * words;
-  const by = Math.max(2 / fps, WHOLE_BY - Math.max(0, late) - 1 / fps);
-  let enter = Math.max(1 / fps, Math.min(full.in ? o.morph.in : Math.min(o.morph.in, 4 / fps), time / 3, by));
+  const outPlan = full.out ? o.morph.out : 0;
+  // a short unit (under about 1.2 s in all) is whole by WHOLE_BY after its first word and gives the entrance a third of
+  // its time at the most; a longer one runs the full arrival while it keeps LONG_WHOLE whole after it
+  const short = Math.min(time / 3, Math.max(2 / fps, WHOLE_BY - Math.max(0, late) - 1 / fps));
+  let enter = Math.max(1 / fps, full.in ? Math.min(o.morph.in, Math.max(short, time - outPlan - LONG_WHOLE)) : Math.min(o.morph.in, 4 / fps, time / 3));
   let exit = full.out && o.morph.out > 0 ? Math.min(o.morph.out, Math.max(2 / fps, time - enter - read)) : 0;
   if (time - enter - exit < floor) exit = Math.max(0, Math.min(exit, time - enter - floor));
   if (time - enter - exit < floor) enter = Math.min(enter, Math.max(2 / fps, time - floor - exit));
@@ -196,12 +212,13 @@ const greedy = (words: string[], k: number, width: (s: string) => number): strin
   return rows;
 };
 
-type Draft = { id: string; lineId: string; texts: string[]; at: number; sung: number; end: number; words: number };
+type Draft = { id: string; lineId: string; texts: string[]; at: number; sung: number; times: number[]; end: number; words: number };
 
 /**
- * A unit for each word of a line, the word filling the region. Words join into short units of 2 or 3 (more only when
- * the song is that fast) where a word alone could not stay whole for `join` seconds, or is under a small target
- * (0.25 s whole and 0.1 s a word) and taking the next word brings it closer. Each unit arrives at its word's time
+ * A unit for each word, the word filling the region, planned over the song's whole word stream. Words join into short
+ * units of 2 or 3 where a word alone could not stay whole for `join` seconds (across a line break too), or, inside a
+ * line, is under a small target (0.25 s whole and 0.1 s a word) and taking the next word brings it closer; a unit never
+ * takes a word sung 0.5 s or more after the one before it, nor one it would draw more than 0.4 s early. Each unit arrives at its word's time
  * (moved onto a beat within 0.08 s) as stretched bands that unstretch into the word, holds whole, and stretches away
  * into bands just before the next unit arrives; a unit with no next one soon holds for its reading time and then
  * stretches away. A line cuts off the line before it. Every other unit takes the other ink, unless that would change
@@ -231,76 +248,96 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const wholeOf = (time: number, n: number) => timingOf(time, n, { in: true, out: true }, o, fps, floor).whole;
   const caps = (s: string) => (o.caps ? s.toLocaleUpperCase() : s);
 
-  // 1. what fills the region at once, and when it arrives
-  const drafts: Draft[] = [];
+  // 1. the song's word stream: every line's words in order, a word sung at or after the next line's first word left out
+  // (the next line cuts it off)
+  type Sung = { text: string; start: number; end: number; lineId: string; last: boolean; lineEnd: number };
+  const stream: Sung[] = [];
+  const timesOf = (l: LyricLine) => timedWords(l, l.text.split(/\s+/).filter(Boolean).length);
   shown.forEach((line, li) => {
     const raw = line.text.split(/\s+/).filter(Boolean);
     const times = timedWords(line, raw.length);
-    const nextLine = shown[li + 1];
-    const nextLineAt = nextLine ? snap(timedWords(nextLine, nextLine.text.split(/\s+/).filter(Boolean).length)[0].start) : Infinity;
-    /** How long the unit of words i..j can be up: until the next word, the last until the next line. */
-    const timeOf = (i: number, j: number) => (j + 1 < raw.length ? times[j + 1].start - times[i].start : nextLineAt - times[i].start);
-    const wholeAt = (i: number, j: number) => wholeOf(timeOf(i, j), j - i + 1);
-    /** Whether the words from `from` to the end can form units that each get the floor. */
-    const restForms = (from: number) => {
-      let i = from;
-      const out: { i: number; j: number }[] = [];
-      while (i < raw.length) {
-        let j = i;
-        while (j + 1 < raw.length && wholeAt(i, j) < floor - 1e-9) j++;
-        out.push({ i, j });
-        i = j + 1;
+    const cut = shown[li + 1] ? timesOf(shown[li + 1])[0].start : Infinity;
+    let pushed = 0;
+    raw.forEach((text, k) => {
+      const prev = stream[stream.length - 1];
+      if (times[k].start < cut && (!prev || times[k].start >= prev.start)) {
+        stream.push({ text: caps(text), start: times[k].start, end: times[k].end, lineId: line.id, last: false, lineEnd: line.end });
+        pushed++;
       }
-      while (out.length > 1 && wholeAt(out[out.length - 1].i, out[out.length - 1].j) < floor - 1e-9) out[out.length - 2].j = out.pop()!.j;
-      return out.every(g => wholeAt(g.i, g.j) >= floor - 1e-9);
-    };
-    const groups: { i: number; j: number }[] = [];
-    let i = 0;
-    while (i < raw.length) {
+    });
+    if (pushed) stream[stream.length - 1].last = true;
+  });
+  const N = stream.length;
+  /** How long the unit of words i..j can be up: until the next word sung, wherever it is. */
+  const timeOf = (i: number, j: number) => (j + 1 < N ? stream[j + 1].start : Infinity) - stream[i].start;
+  const wholeAt = (i: number, j: number) => wholeOf(timeOf(i, j), j - i + 1);
+  /** The bounds that hold whatever the stop rule says: the next word is under 0.5 s after the one before it, and it would not be drawn more than 0.4 s early. */
+  const mayTake = (i: number, j: number) =>
+    j + 1 < N && stream[j + 1].start - stream[j].start < APART - 1e-9 && stream[j + 1].start - stream[i].start <= EARLY + 1e-9;
+  /** Whether the words from `from` to the end of their line can form units that each get the floor. */
+  const restForms = (from: number) => {
+    let i = from;
+    while (i < N) {
       let j = i;
-      while (j + 1 < raw.length) {
-        const whole = wholeAt(i, j);
-        const n = j - i + 1;
-        // too short to be whole for the floor: it takes the next word
-        if (whole < floor - 1e-9) {
-          j++;
-          continue;
-        }
-        // under its small target (units joined this way stop at 3 words), the next word brings it closer, and the rest of the line still forms its own units
-        const deficit = target(n) - whole;
-        // words 0.5 s or more apart are never joined this way
-        if (n < 3 && deficit > 0 && times[j + 1].start - times[j].start < 0.5 && Math.max(0, target(n + 1) - wholeAt(i, j + 1)) < deficit && (j + 2 >= raw.length || restForms(j + 1))) {
-          j++;
-          continue;
-        }
-        break;
-      }
-      groups.push({ i, j });
+      while (!stream[j].last && mayTake(i, j) && wholeAt(i, j) < floor - 1e-9) j++;
+      if (wholeAt(i, j) < floor - 1e-9) return false;
+      if (stream[j].last) return true;
       i = j + 1;
     }
-    // a last unit too short for its floor joins the one before it
-    while (groups.length > 1 && wholeAt(groups[groups.length - 1].i, groups[groups.length - 1].j) < floor - 1e-9) groups[groups.length - 2].j = groups.pop()!.j;
-    const made: Draft[] = groups.map(({ i, j }, k) => ({
-      id: `${line.id}:${k}`,
-      lineId: line.id,
-      texts: raw.slice(i, j + 1).map(caps),
-      at: times[i].start,
-      sung: times[i].start,
-      end: j === raw.length - 1 && Number.isFinite(line.end) ? Math.max(line.end, times[j].end) : times[j].end,
+    return true;
+  };
+  // 2. the units, over the whole stream: a unit takes the next word while it would be whole under the floor (across a
+  // line break too), or, inside a line, while it is under its small target and the word brings it closer, and the rest
+  // of the line still forms its own units; never past the two bounds. A word that cannot take the next stands alone and
+  // gives way (its entrance to 2 frames, then its whole time).
+  const drafts: Draft[] = [];
+  const count = new Map<string, number>();
+  let i = 0;
+  while (i < N) {
+    let j = i;
+    while (mayTake(i, j)) {
+      const whole = wholeAt(i, j);
+      const n = j - i + 1;
+      if (whole < floor - 1e-9) {
+        j++;
+        continue;
+      }
+      const deficit = target(n) - whole;
+      if (!stream[j].last && n < 3 && deficit > 0 && Math.max(0, target(n + 1) - wholeAt(i, j + 1)) < deficit && (stream[j + 1].last || restForms(j + 1))) {
+        j++;
+        continue;
+      }
+      break;
+    }
+    const lineId = stream[i].lineId;
+    const k = count.get(lineId) ?? 0;
+    count.set(lineId, k + 1);
+    const words = stream.slice(i, j + 1);
+    const lastW = stream[j];
+    drafts.push({
+      id: `${lineId}:${k}`,
+      lineId,
+      texts: words.map(w => w.text),
+      at: stream[i].start,
+      sung: stream[i].start,
+      times: words.map(w => w.start),
+      end: lastW.last && Number.isFinite(lastW.lineEnd) ? Math.max(lastW.lineEnd, lastW.end) : lastW.end,
       words: j - i + 1,
-    }));
-    // arrivals move onto beats, but never so that a unit loses much of the time it was given
-    made.forEach((d, k) => {
-      const s = snap(d.at);
-      const prev = made[k - 1]?.at ?? -Infinity;
-      const next = made[k + 1]?.at ?? nextLineAt;
-      const margin = 0.375;
-      d.at = s !== d.at && s - prev >= Math.min(margin, d.at - prev) && next - s >= Math.min(margin, next - d.at) ? s : Math.max(0, d.at);
     });
-    drafts.push(...made);
+    i = j + 1;
+  }
+  // arrivals move onto beats, but never so that a unit loses much of the time it was given, nor so that its last word
+  // is drawn more than 0.4 s early
+  drafts.forEach((d, k) => {
+    const s = snap(d.at);
+    const prev = drafts[k - 1]?.at ?? -Infinity;
+    const next = drafts[k + 1]?.at ?? Infinity;
+    const margin = 0.375;
+    const ok = s !== d.at && s - prev >= Math.min(margin, d.at - prev) && next - s >= Math.min(margin, next - d.at) && d.times[d.times.length - 1] - s <= EARLY + 1e-9;
+    d.at = ok ? s : Math.max(0, d.at);
   });
 
-  // 2. a line cuts off the line before it
+  // 3. a line cuts off the line before it
   const firstAt = new Map<string, number>();
   for (const d of drafts) if (!firstAt.has(d.lineId)) firstAt.set(d.lineId, d.at);
   const order = shown.map(l => l.id);
@@ -313,7 +350,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   };
   const kept = drafts.filter(d => d.at < cutoffOf(d.lineId)).sort((a, b) => a.at - b.at);
 
-  // 3. when each is up
+  // 4. when each is up
   type Slot = { d: Draft; time: number; touching: boolean; full: boolean; soloOut: boolean };
   const slots: Slot[] = [];
   kept.forEach((d, k) => {
@@ -403,7 +440,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     }
   }
 
-  // 4. where each unit's words sit at rest
+  // 5. where each unit's words sit at rest
   const units: Unit[] = [];
   slots.forEach(({ d, time }, k) => {
     const { enter, exit } = timingAt(k);
@@ -428,11 +465,13 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       slices: Array.from({ length: o.slices }, () => rand() * 2 - 1),
       reachIn: slots[k].full ? 1 : SMALL,
       reachOut: exit > 0 ? 1 : 0,
-      room: Math.min(MAX_LETTER, Math.max(1.1, (o.axis === 'horizontal' ? region.width / bw : region.height / bh) * 1.1)),
+      sung: d.times,
+      short: time - enter - exit < floor - 1e-9,
+      room: Math.min(MAX_LETTER, Math.max(1.1, (o.axis === 'horizontal' ? region.width / bw : region.height / bh) * 1.3)),
     });
   });
 
-  // 5. the inks: every other unit takes the other one, unless the colour would change more than 3 times in a second
+  // 6. the inks: every other unit takes the other one, unless the colour would change more than 3 times in a second
   // (a change lands with a full morph at most twice a second, as full morphs do)
   const changes: number[] = [];
   const fits = (more: number[]) => {
@@ -468,12 +507,15 @@ const smooth = (a: number, b: number, v: number) => {
  * and flatten a little across it, then fade under clean bands and ovals that grow out of them to span the region.
  */
 const fullShape = (m: number, o: Options, room: number) => ({
-  along: 1 + (room - 1) * Math.min(1, o.morph.stretch) * smooth(0, 0.6, m),
-  across: 1 - 0.3 * m,
-  letters: 1 - 0.8 * smooth(0.4, 0.9, m),
-  bands: smooth(0.15, 0.6, m),
-  span: smooth(0.2, 1, m),
-});
+  // the letters stretch first and stay readable through the middle of the morph, thin bands running over them; past
+  // about 0.7 the bands thicken and reach across the region, and the letters fade under them
+  along: 1 + (room - 1) * Math.min(1, o.morph.stretch) * smooth(0, 0.5, m),
+  across: 1 - 0.25 * smooth(0.3, 1, m),
+  letters: 1 - smooth(0.7, 0.95, m),
+  bands: smooth(0.15, 0.7, m),
+  span: smooth(0.35, 1, m),
+  thick: 0.3 + 0.7 * smooth(0.55, 0.95, m),
+})
 
 /**
  * A unit's look at song time t, or null when it is not on screen. A full arrival starts as bands and ovals across the
@@ -489,13 +531,13 @@ export const poseAt = (u: Unit, o: Options, t: number): Pose | null => {
     horizontal ? { sx: along, sy: across, ...rest } : { sx: across, sy: along, ...rest };
   const full = (m: number, phase: 'in' | 'out', alpha: number) => {
     const f = fullShape(m, o, u.room);
-    return set(f.along, f.across, { blur: 0.004 * m, slice: m, alpha, phase, m, letters: f.letters, bands: f.bands, span: f.span });
+    return set(f.along, f.across, { blur: 0.004 * m, slice: m, alpha, phase, m, letters: f.letters, bands: f.bands, span: f.span, thick: f.thick });
   };
   if (t < u.from + u.enter) {
     const e = clamp((t - u.from) / Math.max(1e-6, u.enter));
     if (u.reachIn < 1) {
       const m = SMALL * (1 - e) * (1 - e);
-      return set(1 - m, 1, { blur: 0, slice: m, alpha: 1, phase: 'in', m, letters: 1, bands: 0, span: 0 });
+      return set(1 - m, 1, { blur: 0, slice: m, alpha: 1, phase: 'in', m, letters: 1, bands: 0, span: 0, thick: 0 });
     }
     return full(Math.pow(1 - e, IN_CURVE), 'in', 1);
   }
@@ -503,7 +545,7 @@ export const poseAt = (u: Unit, o: Options, t: number): Pose | null => {
     const q = clamp((t - u.exitFrom) / Math.max(1e-6, u.to - u.exitFrom));
     return full(q * q, 'out', 1);
   }
-  return { sx: 1, sy: 1, blur: 0, slice: 0, alpha: 1, phase: 'hold', m: 0, letters: 1, bands: 0, span: 0 };
+  return { sx: 1, sy: 1, blur: 0, slice: 0, alpha: 1, phase: 'hold', m: 0, letters: 1, bands: 0, span: 0, thick: 0 };
 };
 
 /**
@@ -522,17 +564,17 @@ export const bandsAt = (p: StylePlan, u: Unit, t: number): Band[] => {
   const rowH = u.size * o.tall;
   const out: Band[] = [];
   if (o.axis === 'horizontal') {
-    const reach = p.region.width * 1.15;
     for (const r of u.rows) {
+      const reach = Math.max(p.region.width * 1.15, r.w * u.room * 1.05);
       const h = rowH * pose.sy;
       const top = my + (block.y + r.y - my) * pose.sy;
       const len = r.w * pose.sx + (reach - r.w * pose.sx) * pose.span;
       const x = mx - len / 2;
-      const bar = h * 0.15;
+      const bar = h * 0.15 * pose.thick;
       out.push({ x, y: top, w: len, h: bar, r: bar / 2, ring: 0, alpha: pose.bands });
       out.push({ x, y: top + h - bar, w: len, h: bar, r: bar / 2, ring: 0, alpha: pose.bands });
       const ovalH = h * 0.5;
-      out.push({ x: x + len * 0.04, y: top + (h - ovalH) / 2, w: len * 0.92, h: ovalH, r: ovalH / 2, ring: h * 0.11, alpha: pose.bands });
+      out.push({ x: x + len * 0.04, y: top + (h - ovalH) / 2, w: len * 0.92, h: ovalH, r: ovalH / 2, ring: h * 0.11 * pose.thick, alpha: pose.bands });
       for (let k = 1; k <= o.echoes; k++) {
         const thin = bar * Math.pow(0.7, k);
         const a = pose.bands * (1 - k / (o.echoes + 1)) * 0.8;
@@ -541,14 +583,14 @@ export const bandsAt = (p: StylePlan, u: Unit, t: number): Band[] => {
       }
     }
   } else {
-    const reach = p.region.height * 1.15;
+    const reach = Math.max(p.region.height * 1.15, rowH * u.room * 1.05);
     for (const r of u.rows) {
       const letters = [...r.text].filter(ch => ch.trim());
       if (!letters.length) continue;
       const step = (r.w * pose.sx) / letters.length;
       const left = mx + (block.x + r.x - mx) * pose.sx;
       const len = rowH * pose.sy + (reach - rowH * pose.sy) * pose.span;
-      const w = step * 0.42;
+      const w = step * 0.42 * pose.thick;
       letters.forEach((_, i) => out.push({ x: left + (i + 0.5) * step - w / 2, y: my - len / 2, w, h: len, r: w / 2, ring: 0, alpha: pose.bands }));
     }
   }
