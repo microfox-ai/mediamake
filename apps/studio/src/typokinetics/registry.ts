@@ -13,6 +13,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'echo-stack': () => import('./echo-stack/index.tsx'),
   'glitch-cut': () => import('./glitch-cut/index.tsx'),
   'kinetic': () => import('./kinetic/index.tsx'),
+  'label-strips': () => import('./label-strips/index.tsx'),
   'letter-scatter': () => import('./letter-scatter/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
