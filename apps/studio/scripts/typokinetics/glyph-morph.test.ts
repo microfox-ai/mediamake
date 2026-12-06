@@ -456,19 +456,14 @@ for (const look of LOOKS) {
         const l = lookAt(p, t);
         if (l) life.set(l.glyph.id, (life.get(l.glyph.id) ?? 0) + FRAME);
       }
-      const stretchOf = (t: number) => {
-        // the stretch of captions handing over to each other that holds t
-        let a = p.screens.findIndex(s => t >= s.from && t < s.to);
-        let b = a;
-        while (a > 0 && Math.abs(p.screens[a - 1].to - p.screens[a].from) < 1e-6) a--;
-        while (b + 1 < p.screens.length && Math.abs(p.screens[b].to - p.screens[b + 1].from) < 1e-6) b++;
-        return p.screens[b].to - p.screens[a].from;
-      };
+      // since fix round 2 a letter lives inside its word's caption: GLYPH_MIN holds where that caption is long enough
+      const captionOf = (g: (typeof p.glyphs)[number]) => p.screens[g.key.screen].to - p.screens[g.key.screen].from;
       for (const g of p.glyphs.filter(x => x.from >= v.from && x.to <= v.to)) {
         const lived = life.get(g.id) ?? 0;
-        if (stretchOf(g.from) >= GLYPH_MIN) assert.ok(lived >= GLYPH_MIN - 2 * FRAME, `${what}: ${g.text} at ${g.from.toFixed(2)} lives ${lived.toFixed(2)} s`);
+        if (captionOf(g) >= GLYPH_MIN) assert.ok(lived >= GLYPH_MIN - 2 * FRAME, `${what}: ${g.text} at ${g.from.toFixed(2)} lives ${lived.toFixed(2)} s`);
         // a full change of shape: its first step reaches its shape before the letter dissolves, and is seen there
         const s = g.steps[0];
+        if (!s && captionOf(g) < GLYPH_MIN) continue;
         assert.ok(s, `${what}: ${g.text} at ${g.from.toFixed(2)} never morphs`);
         assert.ok(s.at + s.dur <= g.to - g.exit + 1e-6, `${what}: ${g.text} dissolves before its shape is full`);
         const l = lookAt(p, s.at + s.dur - 1e-4)!;
@@ -546,4 +541,75 @@ test('glyph-morph: at its largest size the caption rises in inside the region', 
         }
       }
     }
+});
+
+// --- fix round 2: the letter's word is in the caption beside it ---
+
+const DEMO_PARTS: Record<string, [number, number]> = { verse: [13.5, 47.563], 'chorus-1': [47.563, 63.99], whole: [0, 1e9] };
+for (const look of LOOKS) {
+  const name = JSON.stringify(look);
+  test(`glyph-morph ${name}: the letter's word is in the caption on screen for at least 80 % of its life (drawn frames), sung while it is up, never of a caption already gone`, () => {
+    const cases: [string, LyricLine[], number[], number, number][] = [
+      ...Object.entries(FAST).map(([k, v]) => [k, v, [], 0, endOf(v)] as [string, LyricLine[], number[], number, number]),
+      ...(demo ? Object.entries(DEMO_PARTS).map(([k, [a, b]]) => [`demo ${k}`, demo.lyrics, demo.beats.list.map(x => x.t), a, b] as [string, LyricLine[], number[], number, number]) : []),
+    ];
+    for (const [what, lines, beats, from, to] of cases) {
+      const p = planOf(lines, look, manifestOf(endOf(lines), beats));
+      for (const g of p.glyphs.filter(x => x.from >= from && x.from < to)) {
+        const s = p.screens[g.key.screen];
+        const w = s.words[g.key.word];
+        assert.ok(s.from <= g.from + 1e-9 && g.from < s.to, `${what}: ${g.text} at ${g.from.toFixed(2)} takes "${w.text}" of a caption gone at ${s.to.toFixed(2)}`);
+        assert.ok(w.at < g.to && w.end > g.from, `${what}: "${w.text}" (${w.at.toFixed(2)}–${w.end.toFixed(2)}) is not sung while ${g.text} is up (${g.from.toFixed(2)}–${g.to.toFixed(2)})`);
+        let up = 0;
+        let beside = 0;
+        for (const t of frames(g.from, g.to)) {
+          if (lookAt(p, t)?.glyph.id !== g.id) continue;
+          up++;
+          if (captionAt(p, t)?.index === g.key.screen) beside++;
+        }
+        assert.ok(beside >= 0.8 * up, `${what}: ${g.text} at ${g.from.toFixed(2)} beside "${w.text}"'s caption on ${beside} of ${up} frames`);
+      }
+    }
+  });
+}
+
+test('glyph-morph: wide letters (W, M, w, m, and @, never giant itself) keep their ink in the region and out of the caption band, by the stand-in too', () => {
+  const WIDE: Record<string, Record<string, [number, number, number, number]>> = {
+    'Archivo Black': { W: [0.495, 0.495, 0.688, 0], M: [0.412, 0.412, 0.688, 0], w: [0.472, 0.472, 0.528, 0], m: [0.44, 0.441, 0.54, 0] },
+    Inter: { W: [0.486, 0.486, 0.728, 0], M: [0.388, 0.388, 0.728, 0], w: [0.398, 0.398, 0.546, 0], m: [0.383, 0.383, 0.555, 0] },
+    Silkscreen: { W: [0.375, 0.375, 0.625, 0], M: [0.375, 0.375, 0.625, 0], w: [0.375, 0.375, 0.625, 0], m: [0.375, 0.375, 0.625, 0] },
+    // Lobster from Lobster Two Bold, as above
+    Lobster: { W: [0.487, 0.494, 0.75, 0], M: [0.373, 0.363, 0.75, 0], w: [0.284, 0.322, 0.52, 0.006], m: [0.329, 0.465, 0.505, 0.006] },
+  };
+  // '@' is never giant: the letter is the word's first letter after it
+  assert.equal(firstLetter('@wall'), 'w');
+  for (const region of [REGION, { x: 810, y: 440, width: 300, height: 200 }, { x: 0, y: 0, width: 1920, height: 1080 }])
+    for (const font of Object.keys(WIDE))
+      for (const caps of [true, false])
+        for (const morph of ['mixed', 'slices', 'treatments'])
+          for (const word of ['wall', 'mind', 'War', 'Moon', '@wall', '@mind']) {
+            const lines = [sung('a', [1, 1.5], [word, word], 0.6)];
+            const options = { font, caps, morph };
+            const realOf = (text: string, size: number): Ink => {
+              const [l, r, a, d] = WIDE[font][text[0]];
+              return { left: l * size, right: r * size, ascent: a * size, descent: d * size };
+            };
+            for (const p of [
+              plan({ lines, region, options: optionsOf(options), manifest: manifestOf(10), fps: FPS, measure: STAND_IN_MEASURE }, realOf),
+              planOf(lines, options, manifestOf(10), region),
+            ])
+              for (const t of frames(0, 4)) {
+                const l = lookAt(p, t);
+                if (!l) continue;
+                const g = l.glyph;
+                const r = realOf(g.text, g.size);
+                const drawn = { x: g.x - r.left, y: g.baseline - r.ascent, w: r.left + r.right, h: r.ascent + r.descent };
+                const box = inkOf(l);
+                const moved = { x: drawn.x + (box.x - g.ink.x), y: drawn.y + (box.y - g.ink.y), w: drawn.w + (box.w - g.ink.w), h: drawn.h + (box.h - g.ink.h) };
+                const what = `${word} in ${font}, caps ${caps}, ${morph}, ${region.width}×${region.height}`;
+                assert.ok(inside(drawn, p.geo.area), `${what}: the ${g.text}'s ink leaves its area at ${t.toFixed(2)} s`);
+                assert.ok(inside(moved, { x: region.x, y: region.y, w: region.width, h: region.height }), `${what}: ink outside the region at ${t.toFixed(2)} s`);
+                assert.ok(moved.y + moved.h <= p.geo.band!.y + 1e-6, `${what}: ink in the caption band at ${t.toFixed(2)} s`);
+              }
+          }
 });

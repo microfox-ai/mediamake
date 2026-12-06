@@ -35,8 +35,6 @@ export const GLYPH_MIN = 0.75;
 /** A letter is that of a word sung at most LETTER_EARLY after it starts, or at most LETTER_LATE before, seconds. */
 export const LETTER_EARLY = 0.4;
 export const LETTER_LATE = 0.2;
-/** A letter starts with a caption rather than a word when one comes within this after its least life, seconds. */
-const PREFER = 0.5;
 /** At a handover the old letter dissolves over at most HAND_OUT and the next grows over at most HAND_IN, seconds. */
 export const HAND_OUT = 0.12;
 export const HAND_IN = 0.16;
@@ -304,15 +302,15 @@ export type StylePlan = { screens: Screen[]; glyphs: Glyph[]; marks: Mark[]; o: 
  * A stand-in for a font's ink, a share of the size, for the four fonts the card names (read off their files: Archivo
  * Black, Inter 600, Silkscreen; Lobster from Lobster Two Bold, with room to spare), any other font roomy: capitals and
  * digits (`capDesc` under them for Q and J, `capLow` for the rest: a script's capitals have swashes below), short lowercase (`x`, g's ear included), tall lowercase (`asc`), descenders
- * (`desc`), and half the widest letter's ink (`half`). Accented and other letters get the full em and more.
+ * (`desc`), half an ordinary letter's ink width (`half`) and of a wide one's, M W m w @ (`wide`). Accented and other letters get the full em and more.
  */
-const FONT_INK: Record<string, { cap: number; capDesc: number; capLow: number; x: number; asc: number; desc: number; half: number }> = {
-  'Archivo Black': { cap: 0.71, capDesc: 0.14, capLow: 0.02, x: 0.64, asc: 0.75, desc: 0.22, half: 0.39 },
-  Inter: { cap: 0.75, capDesc: 0.07, capLow: 0.02, x: 0.57, asc: 0.78, desc: 0.22, half: 0.35 },
-  Lobster: { cap: 0.8, capDesc: 0.24, capLow: 0.24, x: 0.58, asc: 0.8, desc: 0.28, half: 0.42 },
-  Silkscreen: { cap: 0.64, capDesc: 0.13, capLow: 0.02, x: 0.64, asc: 0.64, desc: 0.13, half: 0.39 },
+const FONT_INK: Record<string, { cap: number; capDesc: number; capLow: number; x: number; asc: number; desc: number; half: number; wide: number }> = {
+  'Archivo Black': { cap: 0.71, capDesc: 0.14, capLow: 0.02, x: 0.64, asc: 0.75, desc: 0.22, half: 0.39, wide: 0.51 },
+  Inter: { cap: 0.75, capDesc: 0.07, capLow: 0.02, x: 0.57, asc: 0.78, desc: 0.22, half: 0.35, wide: 0.5 },
+  Lobster: { cap: 0.8, capDesc: 0.24, capLow: 0.24, x: 0.58, asc: 0.8, desc: 0.28, half: 0.42, wide: 0.53 },
+  Silkscreen: { cap: 0.64, capDesc: 0.13, capLow: 0.02, x: 0.64, asc: 0.64, desc: 0.13, half: 0.39, wide: 0.39 },
 };
-const ROOMY = { cap: 0.8, capDesc: 0.25, capLow: 0.25, x: 0.65, asc: 0.85, desc: 0.3, half: 0.45 };
+const ROOMY = { cap: 0.8, capDesc: 0.25, capLow: 0.25, x: 0.65, asc: 0.85, desc: 0.3, half: 0.45, wide: 0.6 };
 /** A font's ink as the node tests take it (the page reads the font itself): by kind of letter, a little over the real one. */
 export const standInInk =
   (font: string, measure: Measure): InkMeasure =>
@@ -331,7 +329,7 @@ export const standInInk =
             : /[a-z]/.test(c)
               ? [f.x, low]
               : [1.05, Math.max(f.desc, 0.3)];
-    const half = Math.max(measure(text, size) / 2 + 0.06 * size, f.half * size);
+    const half = Math.max(measure(text, size) / 2 + 0.06 * size, (/[MWmw@%ÆŒæœ]/.test(c) ? f.wide : f.half) * size);
     return { left: half, right: half, ascent: ascent * size, descent: descent * size };
   };
 /** The extruded shadow: its steps, and each step's offset, a share of the size. */
@@ -347,8 +345,9 @@ export const OUTLINE = 0.022;
  * stays until the next caption, or (at the end of a stretch of singing) for its reading time, about 1 s for a short
  * one, and the hold, then fades out with its letter. It is bounded by the song's end and the next line of another
  * part of the score (`manifest.lyrics`), never gone before its last word has been whole WHOLE. The giant letters run
- * through each stretch of captions: each lives at least GLYPH_MIN, starting with a caption (preferred) or a word, and
- * takes the first letter of the key word sung from LETTER_LATE before it starts to LETTER_EARLY after. Each morphs at
+ * through the captions, each inside one caption (so its word is beside it): it lives at least GLYPH_MIN (or the whole
+ * caption, when that is shorter), starting with the caption or a word, and takes the first letter of the caption's key
+ * word sung from LETTER_LATE before it starts (and still sung then) to LETTER_EARLY after. Each morphs at
  * least once; letter starts and morph steps together come at most MAX_CHANGES in any second. A line with no text is
  * left out; word times are not needed; beats, when the song has them, set the morph steps. An option of the wrong kind
  * falls back to its default. `ink` gives the giant letter's ink in its own font (the caption's words are measured with
@@ -461,52 +460,41 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     k = j;
   }
 
-  // 3. the giant letters, stretch by stretch (captions handing over to each other)
+  // 3. the giant letters, caption by caption
   const inkFor = ink ?? standInInk(o.font, measure);
   const lettered = (w: Word) => !!firstLetter(w.text);
   type Raw = { from: number; to: number; key: { screen: number; word: number }; text: string };
   const raws: Raw[] = [];
-  const stretches: number[][] = [];
-  screens.forEach((s, si) => {
-    const last = stretches[stretches.length - 1];
-    if (last && Math.abs(screens[last[last.length - 1]].to - s.from) < 1e-6) last.push(si);
-    else stretches.push([si]);
-  });
-  for (const stretch of stretches) {
-    /** The key word sung from LETTER_LATE before t to LETTER_EARLY after it, in this stretch. */
+  for (let si = 0; si < screens.length; si++) {
+    // a letter lives inside one caption: its word is always beside it, and a caption too short for GLYPH_MIN gets
+    // one letter for its whole time (the next caption brings its own)
+    const sc = screens[si];
+    /** The key word of this caption sung from LETTER_LATE before t to LETTER_EARLY after it, and still sung at t. */
     const keyAt = (t: number): { screen: number; word: number } | null => {
-      const near: { screen: number; word: number; w: Word }[] = [];
-      for (const si of stretch)
-        screens[si].words.forEach((w, wi) => {
-          if (w.at >= t - LETTER_LATE - 1e-9 && w.at <= t + LETTER_EARLY + 1e-9 && lettered(w)) near.push({ screen: si, word: wi, w });
-        });
+      const near: { word: number; w: Word }[] = [];
+      sc.words.forEach((w, wi) => {
+        if (w.at >= t - LETTER_LATE - 1e-9 && w.at <= t + LETTER_EARLY + 1e-9 && (w.at >= t || w.end > t + 1e-6) && lettered(w)) near.push({ word: wi, w });
+      });
       if (!near.length) return null;
       let best = near[0];
       if (o.pick === 'key') {
         const hero = near.find(n => n.w.hero);
         const size = (w: Word) => clusters(w.text).filter(isLetter).length;
-        best = hero ?? near.reduce((a, n) => (size(n.w) > size(a.w) ? n : a), near[0]);
+        best = hero ?? near.reduce((x, n) => (size(n.w) > size(x.w) ? n : x), near[0]);
       }
-      return { screen: best.screen, word: best.word };
+      return { screen: si, word: best.word };
     };
-    // where a letter may start: a caption's start, or (a letter a run) a word's
-    const starts: { t: number; first: boolean }[] = [];
-    for (const si of stretch) {
-      const s = screens[si];
-      starts.push({ t: s.from, first: true });
-      if (o.giant === 'unit') s.words.forEach((w, wi) => wi > 0 && starts.push({ t: Math.max(s.from, w.at - 0.05), first: false }));
-    }
-    starts.sort((a, b) => a.t - b.t || Number(b.first) - Number(a.first));
-    const end = screens[stretch[stretch.length - 1]].to;
-    let cur = starts.find(s => keyAt(s.t));
-    while (cur) {
-      const key = keyAt(cur.t)!;
-      const least = cur.t + GLYPH_MIN;
-      const eligible = starts.filter(s => s.t >= least - 1e-9 && s.t <= end - GLYPH_MIN + 1e-9 && keyAt(s.t));
-      const next = eligible.find(s => s.first && s.t <= least + PREFER) ?? eligible[0];
-      const w = screens[key.screen].words[key.word];
-      const g = firstLetter(w.text)!;
-      raws.push({ from: cur.t, to: next ? next.t : end, key, text: o.caps ? upper(g) : g });
+    // where a letter may start: the caption's start, or (a letter a run) a word's
+    const starts = [sc.from];
+    if (o.giant === 'unit') sc.words.forEach((w, wi) => wi > 0 && starts.push(Math.max(sc.from, w.at - 0.05)));
+    starts.sort((x, y) => x - y);
+    let cur = starts.find(t => t < sc.to - 1e-6 && keyAt(t));
+    while (cur !== undefined) {
+      const key = keyAt(cur)!;
+      const least = cur + GLYPH_MIN;
+      const next = starts.find(t => t >= least - 1e-9 && t <= sc.to - GLYPH_MIN + 1e-9 && keyAt(t));
+      const g = firstLetter(sc.words[key.word].text)!;
+      raws.push({ from: cur, to: next ?? sc.to, key, text: o.caps ? upper(g) : g });
       cur = next;
     }
   }
