@@ -30,7 +30,8 @@ import { spawnSync } from 'node:child_process';
 import { FFMPEG, probeMedia } from './ff.ts';
 import { DIRS, shown } from './paths.ts';
 import { makeContactSheet } from './typo-contact.ts';
-import { makeDemo, type Picture } from './typo-demo.ts';
+// typo-demo.ts (esbuild and typescript) is loaded only by `mm typo demo`
+import type { Picture } from './typo-demo.ts';
 import { BASIC_LATIN, buildGlyphs, buildIcons, checkShelf, fontLicence, hasLatin, keepBeside, lacking, newStyle, readShelf, shelfIndex, styleFolders, writeShelfIndex } from './typo-lib.ts';
 import { renderStretch } from './typo-render.ts';
 import type { GlyphFont } from '../src/mediamake/glyphs.ts';
@@ -249,11 +250,12 @@ const create = () => {
   }
 };
 
-const demo = () => {
+const demo = async () => {
   listedOrFail(id);
   const base = opt('base') ?? 'typo-comet-streak';
   const picture = (opt('picture') ?? 'dark') as Picture;
   if (picture !== 'dark' && picture !== 'light') fail('--picture is dark or light: what the picture is as it comes.');
+  const { makeDemo } = await import('./typo-demo.ts');
   try {
     const { dir, made, notes } = makeDemo({ projects: DIRS.projects, base, id: id!, picture });
     console.log(made ? `Made ${dir}: ${base} with its lyrics playing ${id} alone (picture ${picture}).` : `${dir} is already there: left alone.`);
@@ -297,7 +299,7 @@ switch (cmd ?? 'list') {
   case 'glyphs': await glyphs(); break;
   case 'sample': await sample(); break;
   case 'new': create(); break;
-  case 'demo': demo(); break;
+  case 'demo': await demo(); break;
   case 'contact': await contact(); break;
   default: fail(USAGE);
 }

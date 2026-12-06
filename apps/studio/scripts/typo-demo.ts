@@ -86,46 +86,100 @@ export const repointDemo = (files: DemoFiles, o: DemoTarget): DemoResult => {
   };
 };
 
+/** An identifier that is a key, not a name looked up: `o.X`, `{ X: … }`, `<a X={…} />`, a method or member named X. */
+const isKey = (id: ts.Identifier): boolean => {
+  const p = id.parent;
+  return (
+    ((ts.isPropertyAccessExpression(p) || ts.isQualifiedName(p) || ts.isJsxAttribute(p)) && (ts.isQualifiedName(p) ? p.right : p.name) === id) ||
+    ((ts.isPropertyAssignment(p) ||
+      ts.isMethodDeclaration(p) ||
+      ts.isPropertyDeclaration(p) ||
+      ts.isGetAccessorDeclaration(p) ||
+      ts.isSetAccessorDeclaration(p) ||
+      ts.isPropertySignature(p) ||
+      ts.isMethodSignature(p) ||
+      ts.isEnumMember(p)) &&
+      p.name === id) ||
+    (ts.isBindingElement(p) && p.propertyName === id)
+  );
+};
+
+/** An identifier that declares a binding of its name (a parameter, a local, a function, class or type parameter). */
+const isBinding = (id: ts.Identifier): boolean => {
+  const p = id.parent;
+  return (
+    (ts.isParameter(p) ||
+      ts.isVariableDeclaration(p) ||
+      ts.isFunctionExpression(p) ||
+      ts.isFunctionDeclaration(p) ||
+      ts.isClassExpression(p) ||
+      ts.isClassDeclaration(p) ||
+      ts.isTypeParameterDeclaration(p) ||
+      ts.isBindingElement(p)) &&
+    p.name === id
+  );
+};
+
+/** The object literal a `layers` element is: the argument of `layer({ … })`, or the element itself. */
+const layerObject = (e: ts.Expression): ts.ObjectLiteralExpression | undefined => {
+  if (ts.isObjectLiteralExpression(e)) return e;
+  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'layer' && e.arguments[0] && ts.isObjectLiteralExpression(e.arguments[0]))
+    return e.arguments[0];
+  return undefined;
+};
+
 /**
  * The lyrics layer's scene expression, as written, read with TypeScript's parser: the value of the first `scene:` of
- * an object in the `layers: [...]` list that names the lyrics scene `name`, with every `name` in it turned into
- * `${name}Behind`. Undefined when there is none.
+ * a layer's own object in the `layers: [...]` list (never one inside its props) that names the lyrics scene `name`,
+ * with every `name` in it that is looked up turned into `${name}Behind` (a key named like it, `o.X` or `{ X: … }`, is
+ * left; `{ X }` becomes `{ X: XBehind }`). Undefined when there is none, or when that scene declares a binding of
+ * `name` itself (a parameter or a local): what it would mean is left to the base.
  */
 const behindSceneOf = (index: string, name: string): string | undefined => {
   const file = ts.createSourceFile('index.tsx', index, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let found: string | undefined;
-  const named = (n: ts.Node, key: string) =>
-    ts.isPropertyAssignment(n) && (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name)) && n.name.text === key;
-  const visit = (n: ts.Node, inLayers: boolean): void => {
-    if (found !== undefined) return;
-    if (inLayers && named(n, 'scene')) {
-      const value = (n as ts.PropertyAssignment).initializer;
-      const ids: ts.Identifier[] = [];
-      const collect = (m: ts.Node): void => {
-        if (ts.isIdentifier(m) && m.text === name) ids.push(m);
-        m.forEachChild(collect);
-      };
-      collect(value);
-      if (ids.length) {
-        const start = value.getStart(file);
-        let text = value.getText(file);
-        for (const id of ids.reverse()) {
-          const at = id.getStart(file) - start;
-          text = `${text.slice(0, at)}${name}Behind${text.slice(at + name.length)}`;
-        }
-        found = text;
-        return;
-      }
-    }
-    n.forEachChild(child => visit(child, inLayers || named(n, 'layers')));
+  let list: ts.ArrayLiteralExpression | undefined;
+  const find = (n: ts.Node): void => {
+    if (list) return;
+    if (ts.isPropertyAssignment(n) && ts.isIdentifier(n.name) && n.name.text === 'layers' && ts.isArrayLiteralExpression(n.initializer)) list = n.initializer;
+    else n.forEachChild(find);
   };
-  visit(file, false);
-  return found;
+  find(file);
+  for (const element of list?.elements ?? []) {
+    const own = layerObject(element);
+    const scene = own?.properties.find(
+      (p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === 'scene',
+    );
+    if (!scene) continue;
+    const value = scene.initializer;
+    const ids: ts.Identifier[] = [];
+    let shadowed = false;
+    const collect = (m: ts.Node): void => {
+      if (ts.isIdentifier(m) && m.text === name) {
+        if (isBinding(m)) shadowed = true;
+        else if (!isKey(m)) ids.push(m);
+      }
+      m.forEachChild(collect);
+    };
+    collect(value);
+    if (!ids.length) continue;
+    if (shadowed) return undefined;
+    const start = value.getStart(file);
+    let text = value.getText(file);
+    for (const id of ids.reverse()) {
+      const at = id.getStart(file) - start;
+      const renamed = ts.isShorthandPropertyAssignment(id.parent) ? `${name}: ${name}Behind` : `${name}Behind`;
+      text = `${text.slice(0, at)}${renamed}${text.slice(at + name.length)}`;
+    }
+    return text;
+  }
+  return undefined;
 };
 
 export const NO_COVER_NOTE = "this base's cover props are not named COVER: a style that cuts the picture will not cut in this demo";
 export const NO_BEHIND_NOTE =
   "this base's lyrics layer has no scene this command can read: no lyrics layer behind the subject in this demo (a style that asks to be behind draws in front)";
+/** The note when the behind scene's name is taken in the base. */
+export const behindTakenNote = (name: string) => `this base already has a ${name}Behind: no behind layer was added`;
 
 /**
  * Whether a file's text parses as TSX: esbuild's parser, a second parser after the TypeScript one that read the scene,
@@ -160,27 +214,28 @@ const withCover = (text: string): { index: string; scored: boolean } => {
   return { index, scored };
 };
 
-/** The behind step: the lyrics scene again, `layer="behind"`, in a layer directly under the subject. Null when it can't. */
-const withBehind = (index: string): string | null => {
+/** The behind step: the lyrics scene again, `layer="behind"`, in a layer directly under the subject; or the note saying why not. */
+const withBehind = (index: string): { index: string } | { note: string } => {
+  const unread = { note: NO_BEHIND_NOTE };
   const first = sceneLineOf(index);
-  if (!first) return null;
+  if (!first) return unread;
   const name = first[1];
   // a const of the behind scene's name already there would collide
-  if (new RegExp(`\\b(const|let|var|function|class)\\s+${name}Behind\\b`).test(index)) return null;
+  if (new RegExp(`\\b(const|let|var|function|class)\\s+${name}Behind\\b`).test(index)) return { note: behindTakenNote(name) };
   const from = index.indexOf('layers: [');
-  if (from < 0) return null;
+  if (from < 0) return unread;
   const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.exec(index.slice(from));
   const layerAt = subject ? index.lastIndexOf('layer({', from + subject.index) : -1;
-  if (layerAt < from) return null;
+  if (layerAt < from) return unread;
   // the lyrics layer's scene, as written (a wrapper round it keeps the lyrics in the picture's camera)
   const behindScene = behindSceneOf(index, name);
-  if (!behindScene) return null;
+  if (!behindScene) return unread;
   const indent = index.slice(index.lastIndexOf('\n', layerAt) + 1, layerAt);
   const placed = `${index.slice(0, layerAt)}layer({ scene: ${behindScene}, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n${indent}${index.slice(layerAt)}`;
   const line = sceneLineOf(placed)!;
   const front = line[0].replace(/\s*\/>;$/, ' layer="front" />;');
   const behind = front.replace(`const ${name}`, `const ${name}Behind`).replace('layer="front"', 'layer="behind"');
-  return placed.replace(line[0], () => `${front}\n${behind}`);
+  return { index: placed.replace(line[0], () => `${front}\n${behind}`) };
 };
 
 /**
@@ -190,10 +245,10 @@ const withBehind = (index: string): string | null => {
  * (its name says "subject"), a copy of the lyrics scene with `layer="behind"` goes in a new layer directly under it,
  * in the same wrapper as the lyrics layer (its camera), and the first one gets `layer="front"`, as lookLayers does for a
  * look with a subject. What a base has already is left as it is. What it can't do (no COVER to give the score, no
- * lyrics scene it can read) it leaves alone and says in a note.
+ * lyrics scene it can read, a behind scene's name already taken) it leaves alone and says in a note.
  *
  * Each step is kept only when the text it gives still parses as TSX, so the result always parses or is the text as it
- * came; a step left out (or a behind scene name already taken) gets its note. A base that does not parse as it comes
+ * came; a step left out gets its note. A base that does not parse as it comes
  * is left as it is, with no note.
  */
 const withCoverAndBehind = (text: string): { index: string; notes: string[] } => {
@@ -210,8 +265,9 @@ const withCoverAndBehind = (text: string): { index: string; notes: string[] } =>
   const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.test(index.slice(Math.max(0, index.indexOf('layers: ['))));
   if (!subject || index.indexOf('layers: [') < 0) return { index, notes };
   const behind = withBehind(index);
-  if (behind === null || !parsesAsTsx(behind)) notes.push(NO_BEHIND_NOTE);
-  else index = behind;
+  if ('note' in behind) notes.push(behind.note);
+  else if (!parsesAsTsx(behind.index)) notes.push(NO_BEHIND_NOTE);
+  else index = behind.index;
   return { index, notes };
 };
 
