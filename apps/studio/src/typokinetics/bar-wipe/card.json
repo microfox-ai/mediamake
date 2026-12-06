@@ -1,0 +1,207 @@
+{
+  "id": "bar-wipe",
+  "name": "Bar Wipe",
+  "about": "A line at a time. A bar sweeps across it and uncovers the words (vertical slats like blinds, one slanted bar, an opening rectangle frame, or a thin bar the rows slide out of), the line stands whole and still to be read, then the bar sweeps it away as the next line's wipes on. The bar is on screen only while it moves; nothing is left behind the words.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "handover",
+    "layout": [
+      "stacked rows"
+    ],
+    "enter": [
+      "wipe"
+    ],
+    "sustain": [
+      "hold",
+      "static"
+    ],
+    "exit": [
+      "wipe"
+    ],
+    "handover": [
+      "wipe"
+    ],
+    "letterforms": [
+      "bold sans",
+      "uppercase"
+    ],
+    "material": [
+      "flat"
+    ],
+    "graphics": [
+      "bar",
+      "frame"
+    ],
+    "emphasis": [
+      "hero word",
+      "colour"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "bar wipe",
+    "slats",
+    "venetian blind",
+    "frame reveal",
+    "diagonal wipe",
+    "mask reveal",
+    "title"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook"
+  ],
+  "needs": [
+    "line times only: word times are not needed"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 112,
+      "min": 24,
+      "max": 400,
+      "about": "Size of the words, px; a long line or a small region makes them smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Montserrat",
+      "about": "A Google font, by its family name"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 800,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "tracking",
+      "type": "number",
+      "default": 0,
+      "min": -0.1,
+      "max": 1,
+      "about": "Space between letters, in ems"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Capital letters"
+    },
+    {
+      "name": "align",
+      "type": "choice",
+      "default": "left",
+      "choices": [
+        "left",
+        "center"
+      ],
+      "about": "Rows stacked on the left edge, or each row centred"
+    },
+    {
+      "name": "bars",
+      "type": "choice",
+      "default": "slats",
+      "choices": [
+        "slats",
+        "diagonal",
+        "frame",
+        "single"
+      ],
+      "about": "The bar: vertical slats like blinds, one slanted bar, an opening rectangle frame, or a thin bar the rows slide out of"
+    },
+    {
+      "name": "slats",
+      "type": "number",
+      "default": 7,
+      "min": 1,
+      "max": 24,
+      "about": "How many strips the slats are (1 is one bar over the whole line)"
+    },
+    {
+      "name": "slant",
+      "type": "number",
+      "default": 20,
+      "min": -60,
+      "max": 60,
+      "about": "How far the slanted bar leans, in degrees (0 is straight)"
+    },
+    {
+      "name": "barSize",
+      "type": "number",
+      "default": 1,
+      "min": 0.3,
+      "max": 6,
+      "about": "How thick the bar is, 1 for the usual"
+    },
+    {
+      "name": "bar",
+      "type": "colour",
+      "default": "",
+      "about": "The bar's colour; empty takes the video's accent colour"
+    },
+    {
+      "name": "emphasis",
+      "type": "choice",
+      "default": "hero",
+      "choices": [
+        "hero",
+        "last",
+        "none"
+      ],
+      "about": "Which word takes the bar's colour: the marked hero words, the last word of each line, or none"
+    },
+    {
+      "name": "speed",
+      "type": "number",
+      "default": 1,
+      "min": 0.4,
+      "max": 3,
+      "about": "How quick the wipes are: 2 is twice as quick, 0.5 half as quick"
+    },
+    {
+      "name": "overlap",
+      "type": "number",
+      "default": 0.4,
+      "min": 0,
+      "max": 1,
+      "about": "How far the next line's wipe on runs into this line's wipe off: 0 one after the other, 1 together"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "about": "Seconds added to the least time a line stands whole before it wipes off"
+    },
+    {
+      "name": "lead",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 0.5,
+      "about": "Seconds the wipe on starts before the line is sung"
+    }
+  ],
+  "references": {
+    "pins": [
+      "9f2a34d1560e",
+      "1d03e6b22e75",
+      "f1714fe392e8",
+      "76b63202608b",
+      "7eb8e9cfbea9",
+      "e471a0aee5f2",
+      "681f9af0a048",
+      "877f9472e323",
+      "2cdfa73f5538",
+      "a3f46ed9c325"
+    ]
+  }
+}
