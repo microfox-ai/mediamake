@@ -22,6 +22,7 @@ export const TYPOKINETIC_IDS = [
   'line-build',
   'new-look-per-line',
   'rumble',
+  'shape-wipe',
   'smear-in',
   'soft-reveal',
   'spotlight-stack',

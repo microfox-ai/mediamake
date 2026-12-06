@@ -26,6 +26,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'line-build': () => import('./line-build/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
+  'shape-wipe': () => import('./shape-wipe/index.tsx'),
   'smear-in': () => import('./smear-in/index.tsx'),
   'soft-reveal': () => import('./soft-reveal/index.tsx'),
   'spotlight-stack': () => import('./spotlight-stack/index.tsx'),
