@@ -1,0 +1,42 @@
+{
+  "id": "glyph-morph",
+  "name": "Glyph Morph",
+  "about": "One giant letter at a time, beside a small caption of the lyric that stays put. The caption is where the words are read: a line (a long one in phrases) arrives just before it is sung and stays until the next, and the words the letter comes from are marked in the letter's colour. The letter is the picture: the first letter of the key word of each short run of words (or one a line), it grows in from bars or dots, turns into shapes while it holds (sliced and shifted, cut into bars, eroded into dots and regrown, ringed with contours, extruded, striped: one quick step on a fast verse, a step on the beat on a slow line, always back through the plain letter) and dissolves into bars or dots, which the next letter grows out of. Each letter can take a new colour from a small palette. The shapes are cut from the font's own letter; a change of shape between two letters goes through bars or dots, not a true morph from one outline to the other. With the caption off the lyric cannot be read from this style: pair it with another part that shows the words. The colours suit a dark picture; on a light one pick a darker palette (pink, spectrum) and set colour.word to a dark colour.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "replace",
+    "lead": "letterforms",
+    "layout": ["one word filling the frame", "bottom caption"],
+    "enter": ["wipe", "glitch"],
+    "sustain": ["boil", "pulse"],
+    "exit": ["dissolve", "glitch out", "replaced by the next"],
+    "handover": ["next word forms", "cut on the beat"],
+    "letterforms": ["display", "uppercase", "bold sans"],
+    "material": ["flat", "halftone", "glitch", "outline", "3d"],
+    "graphics": ["bar", "circle", "stripe", "shape"],
+    "emphasis": ["size", "colour"],
+    "drivenBy": "words"
+  },
+  "tags": ["giant letter", "glyph morph", "slices", "bars", "dots", "erode", "regrow", "topographic", "poster", "swiss", "palette swap", "caption"],
+  "suits": ["verse", "chorus", "intro", "bridge", "chant"],
+  "needs": ["beats: with them the shape steps land on the beat; with none the word times drive them", "word times: with none, a line's words are spread over its time"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "font", "type": "font", "default": "Archivo Black", "about": "The giant letter's Google font, by its family name (Lobster for a retro script, Silkscreen for pixel blocks)" },
+    { "name": "weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The giant letter's weight" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "The giant letter in capitals" },
+    { "name": "pick", "type": "choice", "default": "key", "choices": ["key", "first"], "about": "key: the first letter of the run's marked word, else its longest; first: of its first word" },
+    { "name": "giant", "type": "choice", "default": "unit", "choices": ["unit", "line"], "about": "unit: a new letter for each short run of words (under 3 a second); line: one letter a caption, morphing slowly through its shapes" },
+    { "name": "morph", "type": "choice", "default": "mixed", "choices": ["mixed", "erode", "pixel", "contour", "treatments", "slices"], "about": "The shapes it turns into: mixed (slices, dots, bars), erode (eroded into dots and regrown), pixel (square pixels), contour (rings inside the letter), treatments (extruded shadow, stripes, outline, dots, rings), slices (turning stripes and shifted slices)" },
+    { "name": "enter", "type": "choice", "default": "auto", "choices": ["auto", "bars", "dots"], "about": "How a letter grows in and dissolves: bars that slide in and snap together, or dots that grow and merge; auto takes the morph set's own (mixed takes turns)" },
+    { "name": "palette", "type": "choice", "default": "orange", "choices": ["orange", "poster", "spectrum", "cream", "pink", "video"], "about": "The giant letters' colours, a new one each letter (at most 3 changes a second): orange, poster (orange, pink, yellow, peach, cyan), spectrum, cream, pink (pink, red, blue), or video (the video's accent colour)" },
+    { "name": "caption.on", "type": "boolean", "default": true, "about": "The caption, where the lyric is read; off, the lyric cannot be read from this style" },
+    { "name": "caption.place", "type": "choice", "default": "bottom", "choices": ["bottom", "top"], "about": "Where the caption sits; the giant letter fills the rest of the region" },
+    { "name": "caption.size", "type": "number", "default": 0.06, "min": 0.045, "max": 0.2, "about": "The caption's size, a share of the region's shorter side" },
+    { "name": "caption.font", "type": "font", "default": "Inter", "about": "The caption's Google font" },
+    { "name": "caption.weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The caption's weight" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 5, "about": "Seconds the last caption of a stretch of singing stays after it is sung, before it and its letter dissolve" }
+  ],
+  "references": { "pins": ["34a400b8587b", "ceede06d8206", "7e3e556723f4", "013cedb3966c", "43e4d397c75f", "63d3692360eb", "577fb0d71d16"] }
+}
