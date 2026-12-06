@@ -74,7 +74,13 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const tip = tipAt(p, t);
   const fontWords = p.units.flatMap(u => u.fonts.map(f => ({ f, bands: bandsOf(f, t) }))).filter(x => x.bands && x.bands.some(bd => bd.shown > 0));
   if (!pieces.length && !guides.length && !bars.length && !tip && !fontWords.length) return null;
-  const cap = o.font === 'round' ? 'round' : 'square';
+  // square ends, except on a slanting bar: its square corners would poke out past the apex of A, M, N, V, W, 1, 2, 4, 7
+  const capOf = (pc: Piece): 'round' | 'square' => {
+    if (o.font === 'round' || !pc.geo || pc.geo.kind !== 'line') return o.font === 'round' ? 'round' : 'square';
+    const dx = Math.abs(pc.geo.x2 - pc.geo.x1);
+    const dy = Math.abs(pc.geo.y2 - pc.geo.y1);
+    return Math.min(dx, dy) > 0.15 * Math.max(dx, dy) ? 'round' : 'square';
+  };
   const join = o.font === 'round' ? 'round' : 'miter';
   const thin = (pc: Piece) => units.get(pc.unit)!.width;
   return (
@@ -82,9 +88,14 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
       {fontWords.map(({ f, bands }) =>
         bands!.map((bd, m) => {
           if (bd.shown <= 0) return null;
-          const hidden = (1 - bd.shown) * 100;
-          // each third of the word is shown from its near side as its bar passes
-          const inset = f.fromLeft ? `${(m / 3) * 100}% ${hidden}% ${((2 - m) / 3) * 100}% 0` : `${(m / 3) * 100}% 0 ${((2 - m) / 3) * 100}% ${hidden}%`;
+          // each third of the word is shown from its near side as its bar passes. The box is measured in the fallback
+          // font, but a script it lacks is drawn by the system's font, which may run wider or taller: the clip keeps a
+          // margin past the word's near side, above the top band and below the bottom one, and past its far side once
+          // the bar has passed, so no letter is cut
+          const far = bd.shown >= 1 ? '-40%' : `${(1 - bd.shown) * 100}%`;
+          const top = m === 0 ? '-60%' : `${(m / 3) * 100}%`;
+          const bottom = m === 2 ? '-60%' : `${((2 - m) / 3) * 100}%`;
+          const inset = f.fromLeft ? `${top} ${far} ${bottom} -40%` : `${top} -40% ${bottom} ${far}`;
           return (
             <div
               key={`${f.text}-${f.box.x}-${m}`}
@@ -119,7 +130,16 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         {pieces.map((pc, i) => {
           const d = pathOf(pc.geo, pc.poly, pc.part, pc.back);
           return d ? (
-            <path key={`p${i}`} d={d} fill="none" stroke={colourOf(pc.paint, pc.settled)} strokeWidth={thin(pc)} strokeLinecap={cap} strokeLinejoin={join} />
+            <path
+              key={`p${i}`}
+              d={d}
+              fill="none"
+              stroke={colourOf(pc.paint, pc.settled)}
+              strokeOpacity={pc.fade}
+              strokeWidth={thin(pc)}
+              strokeLinecap={capOf(pc)}
+              strokeLinejoin={join}
+            />
           ) : null;
         })}
         {pens.map(([x, y], i) => (

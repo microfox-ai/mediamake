@@ -27,6 +27,12 @@ const SHORT_FLIGHT = 0.2;
 const MOST_WORDS = 6;
 /** A unit waits for the next one (one pass hands over) when that comes within this long of its reading time's end, s. */
 const BRIDGE = 1.2;
+/** At a handover the old strokes fade and move away for at most this long while the next words start, s (4 frames at 30 fps). */
+export const HAND = 0.13;
+/** The shortest entrance flight a unit keeps when it gives way at a bound, in frames. */
+const LEAST_FLIGHT = 3;
+/** At most this many units turn from their flight colours to the words' colour in any second. */
+export const SETTLES = 3;
 /** Nothing is left this long after a line ends when no line follows, s. */
 const CLEAR = 1.9;
 /** No word is drawn smaller than this share of the region's shorter side (its capitals' height). */
@@ -37,7 +43,7 @@ export const PASS = 0.78;
 const OVERSHOOT = 0.07;
 /** The gap between two letters and the space between two words, grid units. */
 const GAP = 0.85;
-const SPACE = 2.4;
+const SPACE = 3.4;
 /** The room between two rows, grid units. */
 const ROW_GAP = 0.55 * H;
 /** A font's capitals stand this share of its size. */
@@ -148,8 +154,13 @@ export type Seg = {
   src?: Pt[];
   /** Drawn from its far end (guides). */
   back: boolean;
-  /** How it leaves: 'fly' back the way it came, 'draw' undrawn, 'cut' gone at once (also handed to the next words). */
+  /** How it leaves: 'fly' by (`ox`, `oy`), 'draw' undrawn, 'cut' gone at once (also handed to the next words). */
   leave: 'fly' | 'draw' | 'cut';
+  /** Where it flies to as it leaves: back the way it came, or (at a handover) away from the next words. */
+  ox: number;
+  oy: number;
+  /** It fades as it leaves (at a handover). It never changes colour as it leaves. */
+  fade: boolean;
 };
 /** A letter of the stroke alphabet, placed. */
 export type Letter = { ch: string; word: number; box: Box };
@@ -435,36 +446,41 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     return next && !own.has(next.id) ? next.start - 0.15 : Infinity;
   };
 
-  // 1. when each unit's words land
+  // 1. when each unit's words land: before the next unit starts, and before the unit must be gone (a part's bound, the
+  // song's end), so it stands whole 0.25 s when there is room; the entrance gives way down to a 3-frame flight
+  const stopOf = (j: number) => Math.min(S[j].line.end + CLEAR, S[j].end + CLEAR, songEnd, boundOf(S[j].line));
   const timed = ranges.map(([i, j], u) => {
     const start = startOf(i);
     const next = ranges[u + 1] ? startOf(ranges[u + 1][0]) : Infinity;
-    const lands = landsOf(S, i, j, next, 2 * frame, frame);
-    return { i, j, start, next, landJ: lands[lands.length - 1], lands };
+    const stop = stopOf(j);
+    // before the next unit a flight may go down to 2 frames, as the stop rule plans; before a bound to 3
+    const lands = landsOf(S, i, j, Math.min(next, stop), (stop < next ? LEAST_FLIGHT : 2) * frame, frame);
+    return { i, j, start, next, stop, landJ: lands[lands.length - 1], lands };
   });
 
   // 2. how long each holds, and how it leaves
   const units: Unit[] = [];
   const read = (n: number) => 0.3 + 0.12 * n;
   timed.forEach((tu, u) => {
-    const { i, j, start, next, landJ } = tu;
+    const { i, j, start, next, stop, landJ } = tu;
     const n = j - i + 1;
-    const lastLine = S[j].line;
     const natural = Math.max(landJ + read(n), S[j].end, S[j].last && n <= 2 ? landJ + 1 : 0) + o.hold;
-    const stop = Math.min(lastLine.end + CLEAR, S[j].end + CLEAR, songEnd, boundOf(lastLine));
     if (stop <= start + 2 * frame) return;
     let exit: number;
     let gone: number;
     let handover = false;
     if (next < Infinity && next <= natural + BRIDGE && next <= stop) {
+      // a handover: the old strokes leave as the next words start, for at most HAND (shortened again once the next
+      // unit is planned, so no old stroke is left when one of the next words' strokes settles)
       handover = true;
       exit = next;
-      const nextLand = timed[u + 1].lands[0];
-      gone = o.exit === 'cut' ? exit : Math.min(stop, exit + Math.min(o.out, Math.max(2 * frame, nextLand - exit)));
+      gone = o.exit === 'cut' ? exit : Math.min(stop, exit + Math.min(o.out, HAND));
     } else {
-      const outLen = o.exit === 'cut' ? 0 : Math.min(o.out, Math.max(0, (stop - landJ) * 0.4));
-      exit = Math.min(natural, stop - outLen, next);
-      exit = Math.max(exit, Math.min(landJ + WHOLE, stop - outLen));
+      // on its own: whole for at least 0.25 s (at the song's end its whole reading time, 0.25 s and 0.1 s a word),
+      // then the flight out; before a bound the flight out gives way first (to a cut), then the hold
+      const want = (stop === songEnd ? WHOLE + 0.1 * n : WHOLE) + 1.5 * frame;
+      const outLen = o.exit === 'cut' ? 0 : clamp(stop - landJ - want, 0, o.out);
+      exit = Math.min(Math.max(natural, landJ + want), stop - outLen, next);
       gone = exit + outLen;
     }
     units.push({
@@ -489,7 +505,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   // 3. where each unit's letters rest and how their strokes come in
   for (const unit of units) build(unit, o, box, outer, capMax, floor, measure, frame);
 
-  // 4. rebuild: at a handover the strokes of the words before travel to become the first word's strokes
+  // 4. how each leaves: at a handover the old strokes are gone before the first of the next words' strokes settles, in
+  // at most HAND; with under 2 frames for that the old unit cuts
+  units.forEach((unit, u) => {
+    const next = units[u + 1];
+    const handing = !!next && unit.handover && next.start <= unit.gone + 1e-9;
+    if (handing && unit.gone > unit.exit) {
+      const settles = Math.min(...next.segs.map(sg => sg.b), ...next.fonts.map(f => f.b));
+      unit.gone = Math.min(unit.gone, settles);
+      if (unit.gone - unit.exit < 2 * frame - 1e-9) unit.gone = unit.exit;
+    }
+    setExits(unit, o, frame, handing ? next.words.map(w => w.box).reduce(union) : null);
+  });
+
+  // 5. rebuild: at a handover the strokes of the words before travel to become the first word's strokes
   if (o.exit === 'rebuild')
     units.forEach((unit, u) => {
       const next = units[u + 1];
@@ -512,6 +541,16 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         old.s.leave = 'cut';
       });
     });
+
+  // 6. the colour change: a unit's strokes fly in in the segment colours and settle to the words' colour; when that
+  // would be a fourth settle within a second, the unit's strokes fly in already in the words' colour
+  const settled: number[] = [];
+  for (const unit of units) {
+    if (!unit.segs.some(sg => sg.paint !== 2)) continue;
+    const at = wholeSpan(unit)[0];
+    if (settled.filter(x => x > at - 1 - 1e-9).length >= SETTLES) for (const sg of unit.segs) sg.paint = 2;
+    else settled.push(at);
+  }
   return { units, o, region };
 };
 
@@ -565,7 +604,8 @@ const build = (unit: Unit, o: Options, box: Box, outer: Box, capMax: number, flo
     const rests = p.glyph.segs.map(g => geoOf(g, p.x0, p.y0));
     const lb = rests.map(g => boxOfGeo(g, width)).reduce(union);
     unit.letters.push({ ch: p.glyph.ch, word: p.word, box: lb });
-    for (const rest of rests) unit.segs.push({ rest, letter: unit.letters.length - 1, paint: 2, a: 0, b: 0, c: 0, d: 0, mode: 'fly', dx: 0, dy: 0, turn: 0, back: false, leave: 'cut' });
+    for (const rest of rests)
+      unit.segs.push({ rest, letter: unit.letters.length - 1, paint: 2, a: 0, b: 0, c: 0, d: 0, mode: 'fly', dx: 0, dy: 0, turn: 0, back: false, leave: 'cut', ox: 0, oy: 0, fade: false });
   }
   // each word's box (its letters', or its font box)
   unit.words.forEach((w, k) => {
@@ -581,7 +621,6 @@ const build = (unit: Unit, o: Options, box: Box, outer: Box, capMax: number, flo
     if (w.land - w.from < 2 * frame) w.from = Math.max(unit.start, w.land - 2 * frame);
   });
   unit.words[0].from = unit.start;
-  const exitLen = unit.gone - unit.exit;
   const guides = o.from === 'guides';
   // the strokes, a letter at a time
   unit.letters.forEach((l, li) => {
@@ -613,17 +652,6 @@ const build = (unit: Unit, o: Options, box: Box, outer: Box, capMax: number, flo
         sg.dy = -dir.y * dir.D;
         sg.turn = sg.rest.kind === 'arc' ? (r() < 0.5 ? -1 : 1) * (50 + 60 * r()) : 0;
       }
-      // its exit
-      if (o.exit === 'cut' || exitLen <= 0) {
-        sg.c = unit.exit;
-        sg.d = unit.exit;
-        sg.leave = 'cut';
-      } else {
-        // every stroke starts to leave at once (nothing is left standing beside the next words), some faster
-        sg.c = unit.exit;
-        sg.d = Math.max(sg.c + frame * 0.5, unit.gone - exitLen * 0.35 * r());
-        sg.leave = guides ? 'draw' : 'fly';
-      }
     });
   });
   // words in the fallback font: bars that slide in from the region's edge and wipe them on
@@ -633,15 +661,6 @@ const build = (unit: Unit, o: Options, box: Box, outer: Box, capMax: number, flo
     f.edgeX = f.fromLeft ? outer.x : outer.x + outer.w;
     f.a = w.from;
     f.b = w.land;
-    if (o.exit === 'cut' || exitLen <= 0) {
-      f.c = unit.exit;
-      f.d = unit.exit;
-      f.leave = 'cut';
-    } else {
-      f.c = unit.exit;
-      f.d = unit.gone;
-      f.leave = 'fly';
-    }
   }
   // the tip's places: up beside the last letter's top corner (clear of where a full stop or comma would sit)
   const lastBox = unit.words[unit.words.length - 1].box;
@@ -655,6 +674,53 @@ const build = (unit: Unit, o: Options, box: Box, outer: Box, capMax: number, flo
   const order = [0, 1, 2, 0, 2, 1];
   const turn = unit.seed % 3;
   unit.tips = order.map(k => spots[(k + turn) % 3]);
+};
+
+/**
+ * How a unit's strokes and font words leave, from `exit` to `gone`. On its own they fly back the way they came (or are
+ * undrawn, with guides); at a handover (`toward`: the next words' box) they fade and move away from the next words,
+ * never across them. They keep the words' colour as they go. A unit with no time to leave is cut.
+ */
+const setExits = (unit: Unit, o: Options, frame: number, toward: Box | null) => {
+  const exitLen = unit.gone - unit.exit;
+  const cut = o.exit === 'cut' || exitLen <= 0;
+  const r = rng(unit.seed ^ 0x51ed27);
+  const cx = toward ? toward.x + toward.w / 2 : 0;
+  const cy = toward ? toward.y + toward.h / 2 : 0;
+  for (const sg of unit.segs) {
+    sg.c = unit.exit;
+    if (cut) {
+      sg.d = unit.exit;
+      sg.leave = 'cut';
+      continue;
+    }
+    // every stroke starts to leave at once (nothing is left standing beside the next words), some faster
+    sg.d = Math.max(sg.c + frame * 0.5, unit.gone - exitLen * 0.35 * r());
+    sg.fade = !!toward;
+    if (o.from === 'guides') {
+      sg.leave = 'draw';
+      continue;
+    }
+    sg.leave = 'fly';
+    if (!toward) {
+      sg.ox = sg.dx;
+      sg.oy = sg.dy;
+      continue;
+    }
+    const b = boxOfGeo(sg.rest, unit.width);
+    let vx = b.x + b.w / 2 - cx;
+    let vy = b.y + b.h / 2 - cy;
+    const l = Math.hypot(vx, vy);
+    if (l < 1e-6) [vx, vy] = [0, -1];
+    else [vx, vy] = [vx / l, vy / l];
+    sg.ox = vx * unit.cap * 1.5;
+    sg.oy = vy * unit.cap * 1.5;
+  }
+  for (const f of unit.fonts) {
+    f.c = unit.exit;
+    f.d = cut ? unit.exit : unit.gone;
+    f.leave = cut ? 'cut' : 'fly';
+  }
 };
 
 /**
@@ -716,6 +782,8 @@ export type Piece = {
   settled: number;
   /** Still moving or being drawn. */
   moving: boolean;
+  /** Its opacity, 0 to 1 (an old stroke fading at a handover). */
+  fade: number;
 };
 
 /** The offset of a flying stroke at u (0 its start, 1 rest): 1 at its start, 0 when it reaches its place at PASS, then a small overshoot past it and back. */
@@ -724,7 +792,7 @@ const overK = (u: number) => (u < PASS ? 0 : Math.sin((Math.PI * (u - PASS)) / (
 
 const segAt = (unit: Unit, sg: Seg, t: number): Piece | null => {
   if (t < sg.a || t >= sg.d || (sg.leave === 'cut' && t >= sg.c)) return null;
-  const base = { unit: unit.id, letter: sg.letter, poly: null as Pt[] | null, part: 1, back: sg.back, paint: sg.paint, settled: 1, moving: false };
+  const base = { unit: unit.id, letter: sg.letter, poly: null as Pt[] | null, part: 1, back: sg.back, paint: sg.paint, settled: 1, moving: false, fade: 1 };
   if (t < sg.b) {
     const u = (t - sg.a) / Math.max(1e-6, sg.b - sg.a);
     const settled = clamp((u - PASS) / (1 - PASS));
@@ -759,12 +827,12 @@ const segAt = (unit: Unit, sg: Seg, t: number): Piece | null => {
     return { ...base, geo, settled, moving: true };
   }
   if (t < sg.c) return { ...base, geo: sg.rest };
-  // leaving
-  const v = (t - sg.c) / Math.max(1e-6, sg.d - sg.c);
-  const settled = 1 - clamp(v / 0.3);
-  if (sg.leave === 'draw') return { ...base, geo: sg.rest, part: 1 - easeInOut(v), back: !sg.back, settled, moving: true };
-  const k = easeIn(v);
-  return { ...base, geo: moved(sg.rest, sg.dx * k, sg.dy * k, sg.turn * k), settled, moving: true };
+  // leaving, in the words' colour: undrawn, or flying out (at a handover fading, and quick to move away)
+  const v = clamp((t - sg.c) / Math.max(1e-6, sg.d - sg.c));
+  const fade = sg.fade ? 1 - v : 1;
+  if (sg.leave === 'draw') return { ...base, geo: sg.rest, part: 1 - easeInOut(v), back: !sg.back, moving: true, fade };
+  const k = sg.fade ? easeOut(v) : easeIn(v);
+  return { ...base, geo: moved(sg.rest, sg.ox * k, sg.oy * k, sg.turn * k), moving: true, fade };
 };
 
 /** Every stroke drawn at song time t. */

@@ -9,9 +9,11 @@ import {
   boxesAt,
   FLOOR,
   fontWordsAt,
+  SETTLES,
   guidesAt,
   piecesAt,
   plan,
+  polyOf,
   tipAt,
   trusted,
   wholeSpan,
@@ -341,4 +343,116 @@ test('line-assembly: the words are big on a slow line and a marked or lone word 
   const alone = p.units.find(u => u.words[0].text === 'alone')!;
   assert.ok(alone.cap >= 100, `a lone word is ${alone.cap} px tall`);
   assert.ok(p.units.every(u => u.words.length <= 6));
+});
+
+// ---------------------------------------------------------------- fix round 1
+
+/** Songs to check the handover and colour rules on: the fast cases, an ordinary verse, and a verse whose units come about every 0.45 s. */
+const SONGS: Record<string, LyricLine[]> = {
+  ...FAST,
+  'an ordinary verse (lines 0.55-1.2 s apart)': run(10, 4, 0.3, 0.9),
+  'units about every 0.45 s': run(24, 1, 0.45, 0.45),
+  'two-word lines every 0.9 s': run(20, 2, 0.45, 0.45),
+};
+const LOOKS: Record<string, unknown>[] = [{}, ...VARIANTS];
+
+test('line-assembly: at most 3 units turn from their flight colours to the words colour in any second, and nothing changes colour as it leaves', () => {
+  for (const given of LOOKS)
+    for (const [name, lines] of Object.entries(SONGS)) {
+      const p = planOf(lines, given);
+      const events = p.units.filter(u => u.segs.some(sg => sg.paint !== 2)).map(u => wholeSpan(u)[0]);
+      for (const at of events) {
+        const inSecond = events.filter(x => x >= at && x < at + 1).length;
+        assert.ok(inSecond <= SETTLES, `${JSON.stringify(given)} ${name}: ${inSecond} colour changes in the second from ${at.toFixed(2)} s`);
+      }
+      const byId = new Map(p.units.map(u => [u.id, u]));
+      for (const t of frames(0, Math.max(...p.units.map(u => u.gone)) + 0.1))
+        for (const pc of piecesAt(p, t)) if (t >= byId.get(pc.unit)!.exit) assert.equal(pc.settled, 1, `${JSON.stringify(given)} ${name}: a leaving stroke changes colour at ${t.toFixed(2)} s`);
+    }
+});
+
+test('line-assembly: at a handover two units are drawn together for at most 0.15 s, the old strokes fading and never over a settled stroke of the next words', () => {
+  const pieceBox = (pc: ReturnType<typeof piecesAt>[number], w: number) => {
+    const pts = pc.geo ? polyOf(pc.geo, 25) : pc.poly!;
+    const xs = pts.map(q => q[0]);
+    const ys = pts.map(q => q[1]);
+    return { x: Math.min(...xs) - w / 2, y: Math.min(...ys) - w / 2, w: Math.max(...xs) - Math.min(...xs) + w, h: Math.max(...ys) - Math.min(...ys) + w };
+  };
+  for (const given of LOOKS)
+    for (const [name, lines] of Object.entries(SONGS)) {
+      const p = planOf(lines, given);
+      for (let k = 1; k < p.units.length; k++) {
+        const [old, now] = [p.units[k - 1], p.units[k]];
+        let together = 0;
+        for (const t of frames(Math.max(0, now.start - 0.5), now.start + 0.5)) {
+          const pcs = piecesAt(p, t);
+          const olds = pcs.filter(pc => pc.unit === old.id);
+          const news = pcs.filter(pc => pc.unit === now.id);
+          const oldFonts = fontWordsAt(p, t).some(f => f.unit === old.id);
+          if ((olds.length || oldFonts) && (news.length || fontWordsAt(p, t).some(f => f.unit === now.id))) together += 1 / FPS;
+          if (t < now.start + 1e-6) continue;
+          for (const o of olds) {
+            assert.ok(o.moving && (o.fade < 1 || o.part < 1 || given.exit === 'rebuild' || t < now.start + 1 / FPS), `${JSON.stringify(given)} ${name}: an old stroke stands at ${t.toFixed(2)} s`);
+            const ob = pieceBox(o, old.width);
+            for (const n of news.filter(x => !x.moving && x.settled === 1)) {
+              const nb = pieceBox(n, now.width);
+              const hit = ob.x < nb.x + nb.w && nb.x < ob.x + ob.w && ob.y < nb.y + nb.h && nb.y < ob.y + ob.h;
+              assert.ok(!hit, `${JSON.stringify(given)} ${name}: an old stroke crosses a settled stroke of "${now.words[0].text}" at ${t.toFixed(2)} s`);
+            }
+          }
+        }
+        assert.ok(together <= 0.15 + 1e-6, `${JSON.stringify(given)} ${name}: "${old.words[0].text}" and "${now.words[0].text}" drawn together for ${together.toFixed(2)} s`);
+      }
+    }
+});
+
+test("line-assembly: before another part's line a unit gives way in order (exit, hold, entrance down to 3 frames) and stands whole 0.25 s when there is room", () => {
+  // the room between the verse's last word and the bound (0.15 s before the chorus line): 0.5, 0.3 and 0.1 s
+  for (const room of [0.5, 0.3, 0.1])
+    for (const given of LOOKS) {
+      const sung = 2;
+      const chorus = sung + room + 0.15;
+      const lines = [
+        { ...line('v1', 'we run the thunder', 1, sung + 0.3, [1, 1.4, 1.7, sung]), metadata: { section: 'verse' } },
+        { ...line('c1', 'light it up', chorus, chorus + 1.2, [chorus, chorus + 0.4, chorus + 0.8]), metadata: { section: 'chorus' } },
+        { ...line('v2', 'and the night is ours', chorus + 2, chorus + 4, [chorus + 2, chorus + 2.4, chorus + 2.8, chorus + 3.2, chorus + 3.6]), metadata: { section: 'verse' } },
+      ] as LyricLine[];
+      const parts = splitByScore(lines, [], { default: 'line-assembly', chorus: 'other' } as never, ['line-assembly', 'other']);
+      const mine = parts.find(x => x.id === 'line-assembly')!;
+      const p = plan({ lines: mine.lines, region: REGION, options: optionsOf(given), manifest: manifestOf(20, lines), fps: FPS, measure: STAND_IN_MEASURE });
+      const last = p.units.filter(u => u.lineIds.includes('v1')).at(-1)!;
+      const bound = chorus - 0.15;
+      assert.ok(last.gone <= bound + 1e-6, `room ${room} ${JSON.stringify(given)}: drawn until ${last.gone.toFixed(2)} s, past the bound`);
+      const whole = wholeTime(p, last).time;
+      const need = room >= 0.25 + 3 / FPS ? 0.25 : Math.min(0.25, room);
+      assert.ok(whole >= need - 1e-6, `room ${room} ${JSON.stringify(given)}: whole for ${whole.toFixed(2)} s`);
+      for (const w of last.words) assert.ok(w.land - w.from >= 3 / FPS - 1e-6 || w.from === last.start, `room ${room}: a flight under 3 frames`);
+    }
+});
+
+test("line-assembly: the song's last unit stands whole its whole reading time when the song leaves room, then goes before the end", () => {
+  for (const given of LOOKS) {
+    const lines = [line('a', 'we run', 1, 2, [1, 1.3]), line('z', 'the victor', 9.2, 9.6, [9.2, 9.4])];
+    const p = planOf(lines, given, REGION, manifestOf(10));
+    const last = p.units.at(-1)!;
+    const whole = wholeTime(p, last).time;
+    assert.ok(whole >= 0.25 + 0.1 * last.words.length - 1e-6, `${JSON.stringify(given)}: the last unit is whole for ${whole.toFixed(2)} s`);
+    assert.deepEqual(boxesAt(p, 10 - 1 / FPS), [], 'nothing on the last frame');
+  }
+});
+
+test('line-assembly: the gap between two words is plainly wider than any gap between letters (beside I, a comma, T and E too)', () => {
+  const p = planOf([line('a', "I SAID LET'S", 1, 3, [1, 1.1, 1.2]), line('b', 'HIM, I TEXT', 4, 6, [4, 4.1, 4.2]), line('c', 'THE EYE WAY', 7, 9, [7, 7.1, 7.2])]);
+  for (const u of p.units) {
+    let letterGap = 0;
+    let wordGap = Infinity;
+    for (let k = 1; k < u.letters.length; k++) {
+      const [a, b] = [u.letters[k - 1], u.letters[k]];
+      if (b.box.x < a.box.x) continue; // the next row
+      const gap = b.box.x - (a.box.x + a.box.w);
+      if (a.word === b.word) letterGap = Math.max(letterGap, gap);
+      else wordGap = Math.min(wordGap, gap);
+    }
+    if (wordGap < Infinity) assert.ok(wordGap >= 1.8 * letterGap, `"${u.words.map(w => w.text).join(' ')}": word gap ${wordGap.toFixed(1)} px, letter gap ${letterGap.toFixed(1)} px`);
+  }
 });
