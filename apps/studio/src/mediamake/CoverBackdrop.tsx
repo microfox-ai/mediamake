@@ -6,9 +6,9 @@ import type { Manifest } from '../kit/manifest';
 import { asset, useBeat, useEnergy, useEnvelope, useHit, useManifest, useSongTime } from '../kit/hooks';
 import { exposureCss, gradeCss, hash, hasPictureFilter, HeatFilter, PictureFilter, PictureTexture, type PictureLook } from './PictureLook';
 import { FlowFilter, StageSlices, useStageState, type Stages } from './Stages';
-import { cutMotion } from '../typokinetics/picture';
-import { pictureState, scorePicture, styleIds } from '../typokinetics/score';
-import type { TypeScore } from '../typokinetics/types';
+import { cutMotion, typeCuts } from '../typokinetics/picture';
+import { styleIds } from '../typokinetics/score';
+import type { PictureState, TypeScore } from '../typokinetics/types';
 import { useStyles } from '../typokinetics/useStyles';
 
 export type CoverBackdropProps = {
@@ -265,27 +265,18 @@ const joltAt = (m: Manifest, j: Jolt, t: number) => {
   return { dx: 0, dy: 0, zoom: 0 };
 };
 
-/** The re-crop the type score's styles ask for at song time t (their picture state's `cut`), once they are loaded. */
-const useTypeCut = (score: TypeScore | undefined, manifest: Manifest, t: number) => {
-  const ids = useMemo(() => (score ? styleIds(score, manifest.lyrics) : []), [score, manifest.lyrics]);
-  const styles = useStyles(ids);
-  const want = useMemo(() => (score && styles ? scorePicture(manifest.lyrics, score, manifest, styles) : null), [score, styles, manifest]);
-  return want ? pictureState(want(t)).cut : undefined;
-};
-
 /**
- * The cover's motion now, jolt and a type score's re-crop included, and the motion blur it leaves ([x, y] px): every
- * layer that moves with the picture (cover, subject, visualizers) uses this, so they jolt and cut together.
+ * The cover's motion at song time t, jolt and a type score's re-crop (`cutAt`, from typeCuts) included, and the motion
+ * blur it leaves ([x, y] px). Pure: useCoverMotion gives it the frame's values. No `cutAt`, or no cut at t: the
+ * camera's motion as it is.
  */
-export const useCoverMotion = (
-  cover: CoverBackdropProps = {},
+export const coverMotionAt = (
+  cover: CoverBackdropProps,
+  frame: { width: number; height: number; fps: number; t: number; pulse: number; energy: number; manifest: Manifest },
+  cutAt?: (t: number) => PictureState['cut'],
 ): { motion: CoverMotion; blur: [number, number]; defocus: number } => {
-  const t = useSongTime();
-  const energy = useEnergy();
-  const pulse = useCoverPulse(cover);
-  const { width, height, fps } = useVideoConfig();
-  const manifest = useManifest();
-  const cut = useTypeCut(cover.typeScore, manifest, t);
+  const { width, height, fps, t, pulse, energy, manifest } = frame;
+  const cut = cutAt?.(t);
   const m0 = coverMotion(cover, { width, height }, t, pulse, energy);
   const m = cutMotion(m0, cut, { width, height });
   const d = defocusAt(cover.defocus, t);
@@ -304,6 +295,26 @@ export const useCoverMotion = (
     blur: [Math.min(10, Math.abs(j.dx - j0.dx) * k) + d + hb[0], Math.min(10, Math.abs(j.dy - j0.dy) * k) + d + hb[1]],
     defocus: d,
   };
+};
+
+/**
+ * The cover's motion now (coverMotionAt with this frame's values): every layer that moves with the picture (cover,
+ * subject, visualizers) uses this, so they jolt and cut together. With a `typeScore`, its styles are loaded (the
+ * render waits for them) and the re-crops they ask for are taken in.
+ */
+export const useCoverMotion = (
+  cover: CoverBackdropProps = {},
+): { motion: CoverMotion; blur: [number, number]; defocus: number } => {
+  const t = useSongTime();
+  const energy = useEnergy();
+  const pulse = useCoverPulse(cover);
+  const { width, height, fps } = useVideoConfig();
+  const manifest = useManifest();
+  const score = cover.typeScore;
+  const ids = useMemo(() => (score ? styleIds(score, manifest.lyrics) : []), [score, manifest.lyrics]);
+  const styles = useStyles(ids);
+  const cutAt = useMemo(() => typeCuts(score, manifest, styles), [score, manifest, styles]);
+  return coverMotionAt(cover, { width, height, fps, t, pulse, energy, manifest }, cutAt);
 };
 
 /** Index of the last time ≤ t in a sorted list, or -1. */

@@ -2,7 +2,9 @@
 // picture layer draws (TypePicture), and the re-crop the picture's layers take through the cover's shared motion
 // (CoverBackdrop's useCoverMotion). Pure, with no JSX, so node tests read them.
 import type { CoverMotion } from '../mediamake/CoverBackdrop';
-import type { PictureState } from './types.ts';
+import type { Manifest } from '../kit/manifest.ts';
+import { pictureState, scorePicture, type StyleTable } from './score.ts';
+import type { PictureState, TypeScore } from './types.ts';
 
 /** Inverted in lightness, its hues kept: the picture turned to the other tone. */
 export const INVERT = 'invert(1) hue-rotate(180deg)';
@@ -42,4 +44,19 @@ export const cutMotion = (m: CoverMotion, cut: PictureState['cut'], size: { widt
     dx: m.dx + ((1 - k) * (fx - m.ox)) / (k * m.scale),
     dy: m.dy + ((1 - k) * (fy - m.oy)) / (k * m.scale),
   };
+};
+
+/**
+ * The re-crop a type score's styles ask for at song time t (the `cut` of their picture state), over the manifest's
+ * lines; `styles` are the ones loaded for the score (null while they load). No score, or its styles not loaded yet:
+ * undefined, and the cover's motion stays as it is.
+ */
+export const typeCuts = (
+  score: TypeScore | undefined,
+  manifest: Manifest,
+  styles: StyleTable | null,
+): ((t: number) => PictureState['cut']) | undefined => {
+  if (!score || !styles) return undefined;
+  const want = scorePicture(manifest.lyrics, score, manifest, styles);
+  return t => pictureState(want(t)).cut;
 };
