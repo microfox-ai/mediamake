@@ -22,6 +22,7 @@ export const TYPOKINETIC_IDS = [
   'label-strips',
   'letter-scatter',
   'line-build',
+  'liquid-warp',
   'new-look-per-line',
   'picture-cuts',
   'picture-in-letters',

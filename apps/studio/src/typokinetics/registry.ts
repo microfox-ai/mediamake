@@ -26,6 +26,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'label-strips': () => import('./label-strips/index.tsx'),
   'letter-scatter': () => import('./letter-scatter/index.tsx'),
   'line-build': () => import('./line-build/index.tsx'),
+  'liquid-warp': () => import('./liquid-warp/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'picture-cuts': () => import('./picture-cuts/index.tsx'),
   'picture-in-letters': () => import('./picture-in-letters/index.tsx'),
