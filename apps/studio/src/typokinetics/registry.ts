@@ -25,6 +25,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'kinetic': () => import('./kinetic/index.tsx'),
   'label-strips': () => import('./label-strips/index.tsx'),
   'letter-scatter': () => import('./letter-scatter/index.tsx'),
+  'line-assembly': () => import('./line-assembly/index.tsx'),
   'line-build': () => import('./line-build/index.tsx'),
   'liquid-warp': () => import('./liquid-warp/index.tsx'),
   'neon-sign': () => import('./neon-sign/index.tsx'),
