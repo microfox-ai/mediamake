@@ -37,7 +37,6 @@ export type StylePlan = { screens: Screen[]; box: { x: number; y: number; width:
 const PITCH = 0.9;
 /** Rows start a hit this many seconds after the row above (a ripple down the stack). */
 export const STAGGER = 0.025;
-/** The stack is neat at least this long before it leaves. */
 /** Seconds a stack takes to leave, shrinking or squashing. */
 const EXIT = 0.2;
 const SQUASH = 0.12;
@@ -46,7 +45,9 @@ const LAND = 0.35;
 /** Nothing of a line is left this many seconds after it ends. */
 const TAIL = 1.9;
 /** The tallest a row grows in a pull, times its slot. */
-const GROW = 1.4;
+const GROW = 1.5;
+/** The least a row is squeezed to, times its slot (the rows share the stack's height, so a grower takes it from the others). */
+const SHRINK = 0.7;
 /** A row's size is at most this many times the usual (middle) row's. */
 const RATIO = 2;
 export const HOLD_MAX = 1.5;
@@ -125,19 +126,19 @@ export const splitRows = (words: string[], n: number, measure: Measure): string[
   return rows;
 };
 
-/** A hit's pull on the way out and back: quick out (25%), held in its shape (to 55%), then back and a little past rest, then still. */
+/** A hit's pull on the way out and back: quick out (20%), held in its shape (to 62%), then back and a little past rest, then still. */
 export const bump = (k: number): number => {
   const x = clamp(k);
-  if (x < 0.25) return 1 - Math.pow(1 - x / 0.25, 3);
-  if (x < 0.55) return 1;
-  const u = (x - 0.55) / 0.45;
+  if (x < 0.2) return 1 - Math.pow(1 - x / 0.2, 3);
+  if (x < 0.62) return 1;
+  const u = (x - 0.62) / 0.38;
   return u < 0.8 ? 1 - 1.07 * smooth(u / 0.8) : -0.07 * (1 - smooth((u - 0.8) / 0.2));
 };
 /** The pull of an arriving row, settling: from fully pulled (1) through a little past rest to rest (0). */
 export const settle = (k: number): number => {
   const x = clamp(k);
-  if (x < 0.2) return 1;
-  const u = (x - 0.2) / 0.8;
+  if (x < 0.42) return 1;
+  const u = (x - 0.42) / 0.58;
   return u < 0.75 ? 1 - 1.1 * smooth(u / 0.75) : -0.1 * (1 - smooth((u - 0.75) / 0.25));
 };
 /** A swap: out to the other place, there a moment, then back. 0 to 1 and back. */
@@ -282,7 +283,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const pop = o.enter === 'pop';
     hits.push({ t: from, dur: durOf(first, o, pop), window: durOf(first, o, pop) + STAGGER * (n - 1), enter: pop, acts: first });
     // a hit may start while the stack still stands: a cut ends it, and the next stack arrives on its last pull
-    const standsTo = exitKind === 'shrink' ? exitAt : to;
+    let standsTo = exitKind === 'cut' ? to : exitAt;
+    // a stack the next line cuts may be mid-pull at the cut (that is the look); one that leaves on its own is neat for its last 0.1 s
+    const byNext = !!next && next.start < natural - 1e-9;
+    const endOf = (t: number, window: number) => (byNext ? t + 0.12 : t + window + 0.1);
     // rows out of order, edge-on or cut stay clear of the last reading stretch, so the line ends in order and readable
     const reading = 0.3 + 0.12 * words.length;
     const roomy = to - from >= 1.5;
@@ -301,7 +305,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         // with none near (sparse beats), the steady step for this line
         const near = onBeats.filter(b => b <= need + 0.08 && b >= lastStart + lastWindow);
         const pick = near.sort((x, y) => Math.abs(x - need) - Math.abs(y - need))[0];
-        if (pick !== undefined && pick + 0.12 <= standsTo) t = pick;
+        if (pick !== undefined && endOf(pick, 0.2) <= standsTo) t = pick;
       }
       let acts = actsOf(k, n, o, seed, false);
       let dur = durOf(acts, o);
@@ -312,7 +316,28 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         dur = durOf(acts, o);
         window = dur + STAGGER * (n - 1);
       }
-      if (t + 0.12 > standsTo) break;
+      if (!byNext && endOf(t, window) > standsTo) {
+        // the last pull of a line that leaves on its own comes sooner and quicker so it ends 0.1 s before the exit
+        t = Math.max(lastStart + lastWindow + 0.02, Math.min(t, standsTo - 0.1 - window));
+        const room = standsTo - 0.1 - t - STAGGER * (n - 1);
+        if (room >= 0.22 && room < dur) {
+          dur = room;
+          window = dur + STAGGER * (n - 1);
+        } else if (room < 0.22 && room < dur) {
+          // too little left for a pull: the stack holds a little longer (not into the next line's) so one more fits
+          const ext = lastStart + lastWindow + 0.02 + 0.3 + STAGGER * (n - 1) + 0.1 - standsTo;
+          const limit = Math.min(songEnd, next ? next.start - 0.05 : Infinity);
+          if (ext > 0 && ext <= 0.35 && to + ext <= limit) {
+            to += ext;
+            exitAt += ext;
+            standsTo += ext;
+            t = lastStart + lastWindow + 0.02;
+            dur = 0.3;
+            window = dur + STAGGER * (n - 1);
+          }
+        }
+      }
+      if (endOf(t, window) > standsTo) break;
       hits.push({ t, dur, window, enter: false, acts, hold: o.moves === 'swap' ? 0.7 : undefined });
       lastStart = t;
       lastWindow = window;
@@ -357,8 +382,8 @@ const pulled = (act: Act, a: number, s: number, screen: Screen, i: number, k: nu
       const j = act.with ?? i;
       // adjacent rows trade their slots: the upper goes down by the lower's slot, the lower up by the upper's
       p.dy = (j > i ? 1 : -1) * screen.rows[j].h * trade(k, hold);
-      // as the two rows pass through each other they squash to a hairline, so no word lies across another
-      p.sy = Math.max(0.07, smooth((Math.abs(trade(k, hold) - 0.5) - 0.12) / 0.2));
+      // as they pass through each other they squash to a hairline, each as thick as the room between them, so no word lies across another
+      p.sy = 0.98 * Math.abs(1 - 2 * trade(k, hold));
       break;
     }
     default:
@@ -368,7 +393,7 @@ const pulled = (act: Act, a: number, s: number, screen: Screen, i: number, k: nu
 };
 
 /** A row's pose at song time t, and whether it shows yet; before fitting. */
-const rawPose = (screen: Screen, i: number, t: number, boxW: number): { pose: Pose; shown: boolean } => {
+const rawPose = (screen: Screen, i: number, t: number, boxW: number): { pose: Pose; shown: boolean; leave: { sx: number; sy: number } } => {
   // every row of the stack shows from the first frame; a row waiting its turn in the pop stands in its pulled shape
   const shown = true;
   let pose = { ...REST };
@@ -385,18 +410,19 @@ const rawPose = (screen: Screen, i: number, t: number, boxW: number): { pose: Po
     pose = pulled(act, h.enter ? settle(k) : bump(k), screen.strength, screen, i, k, boxW, h.hold);
     break;
   }
-  // leaving: shrinks away to its middle, or squashes flat
+  // leaving: shrinks away to its middle, or squashes flat (applied to the row's band, after the rows share the height)
+  const leave = { sx: 1, sy: 1 };
   if (screen.exitKind !== 'cut' && screen.exitDur > 0 && t >= screen.exitAt) {
     const e = smooth((t - screen.exitAt) / screen.exitDur);
     if (screen.exitKind === 'shrink') {
-      pose.sx *= 1 - e;
-      pose.sy *= 1 - e;
+      leave.sx = 1 - e;
+      leave.sy = 1 - e;
     } else {
-      pose.sx *= 1 + 0.12 * e;
-      pose.sy *= 1 - e;
+      leave.sx = 1 + 0.12 * e;
+      leave.sy = 1 - e;
     }
   }
-  return { pose, shown };
+  return { pose, shown, leave };
 };
 
 /** A row as it stands at song time t: its box in frame pixels (what it is drawn in) and its pose fitted into the stack's room. */
@@ -435,15 +461,49 @@ export const fitPose = (row: Row, pose: Pose, room: StylePlan['box']): Placed =>
 /** The stacks that show at song time t. */
 export const screensAt = (p: StylePlan, t: number): Screen[] => p.screens.filter(s => t >= s.from && t < s.to);
 
+/**
+ * The rows share the stack's height: a row that grows takes it from the others, one that is squeezed gives it to them
+ * (each stays within SHRINK to GROW times its slot), so the bands the rows are drawn in always sum to the stack's
+ * height and no row's letters lie over another's. Rows that turn or trade places keep their slot. Returns each row's
+ * band (top and height) and whether the band was shared out (the scale follows it).
+ */
+const bandsOf = (rows: Row[], poses: Pose[]): { top: number[]; h: number[]; shared: boolean[] } => {
+  const shared = poses.map(p => p.rot === 0 && p.dy === 0 && p.sy >= 0.2);
+  const h = rows.map((r, i) => (shared[i] ? r.h * clamp(poses[i].sy, SHRINK, GROW) : r.h));
+  const budget = rows.reduce((a, r, i) => a + (shared[i] ? r.h : 0), 0);
+  const excess = h.reduce((a, v, i) => a + (shared[i] ? v : 0), 0) - budget;
+  if (Math.abs(excess) > 1e-9) {
+    const room = h.map((v, i) => (!shared[i] ? 0 : excess > 0 ? v - SHRINK * rows[i].h : GROW * rows[i].h - v));
+    const total = room.reduce((a, v) => a + v, 0);
+    if (total > 1e-9) {
+      const move = Math.min(Math.abs(excess), total);
+      h.forEach((_, i) => (h[i] += (excess > 0 ? -1 : 1) * move * (room[i] / total)));
+    }
+  }
+  let top = rows[0].y;
+  const tops = h.map(v => {
+    const at = top;
+    top += v;
+    return at;
+  });
+  return { top: tops, h, shared };
+};
+
 /** The rows of a stack at song time t that show, each with its fitted pose. */
 export const rowsAt = (p: StylePlan, s: Screen, t: number): { index: number; row: Row; placed: Placed }[] =>
-  s.rows.flatMap((row, index) => {
-    const { pose, shown } = rawPose(s, index, t, p.box.width);
+  {
+    const raws = s.rows.map((_, i) => rawPose(s, i, t, p.box.width));
+    const bands = bandsOf(s.rows, raws.map(r => r.pose));
+    return s.rows.flatMap((row, index) => {
+    const { pose, shown, leave } = raws[index];
     if (!shown) return [];
-    const placed = fitPose(row, pose, p.box);
+    const centre = bands.top[index] + bands.h[index] / 2;
+    const pulledPose: Pose = { ...pose, dy: centre - row.cy + (bands.shared[index] ? 0 : pose.dy), sx: pose.sx * leave.sx, sy: (bands.shared[index] ? bands.h[index] / row.h : pose.sy) * leave.sy };
+    const placed = fitPose(row, pulledPose, p.box);
     // a row squashed or turned to a hairline is not drawn
     return placed.box.w > 0.5 && placed.box.h > Math.max(0.5, 0.06 * row.h) ? [{ index, row, placed }] : [];
-  });
+    });
+  };
 
 /**
  * What the style draws at song time t, in frame pixels: one box a row of a stack that shows, the box round the row as

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/stretch-skew/options.ts';
 import { boxesAt, bump, dwellOf, hitsOf, plan, rowsAt, rowsFor, screensAt, settle, splitRows, STAGGER, trade, trusted, unreadable } from '../../src/typokinetics/stretch-skew/plan.ts';
+import { hash, rng } from '../../src/typokinetics/random.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one variant a member clip that differs from the default (the report's member → setting table)
@@ -318,9 +319,19 @@ test('stretch-skew: every row shows from the first frame of its line', () => {
 const pulledAt = (p: ReturnType<typeof planOf>, t: number) =>
   screensAt(p, t).some(s => rowsAt(p, s, t).some(({ placed: { pose } }) => Math.abs(pose.sx - 1) >= 0.08 || Math.abs(pose.sy - 1) >= 0.08 || Math.abs(pose.skew) >= 4));
 
+/** Beats a seeded way apart (0.3 to 0.75 s), one in every `dropEvery` left out when it is more than 0. */
+const unevenBeats = (seed: number, dropEvery = 0) => {
+  const rand = rng(hash(`uneven|${seed}`));
+  const times: number[] = [];
+  for (let t = 0.2, i = 0; t < 40; t += 0.3 + 0.45 * rand(), i++) if (!dropEvery || i % dropEvery !== dropEvery - 1) times.push(t);
+  return withBeats(times);
+};
+
 test('stretch-skew: on an ordinary song the stack is drawn pulled on at least half its frames, and never still for more than 0.2 s', () => {
   const cases: [string, Manifest][] = [['no beats', MANIFEST], ['beats 0.45 apart', beatsEvery(0.45)]];
   for (const off of [0, 0.1, 0.2, 0.3, 0.4]) cases.push([`beats 0.5 apart, offset ${off}`, withBeats(frames(0, 30, 0.5).map(t => t + off))]);
+  for (const seed of [1, 2, 3, 4, 5]) cases.push([`uneven beats, seed ${seed}`, unevenBeats(seed)]);
+  cases.push(['uneven beats with one missing', unevenBeats(6, 7)]);
   for (const gap of [0.9, 1.2])
     for (const [name, manifest] of cases) {
       const p = planOf(demoLines(gap), {}, manifest);
@@ -339,3 +350,44 @@ test('stretch-skew: on an ordinary song the stack is drawn pulled on at least ha
       }
     }
 });
+
+test('stretch-skew: the rows share the stack\'s height: no row\'s band lies over the next one\'s, and all stay inside the region', () => {
+  const stacks: LyricLine[] = [...demoLines(0.9), ...demoLines(1.2).map(l => ({ ...l, id: `${l.id}b`, start: l.start + 20, end: l.end + 20 })), line('three', 40, 44, 'one two three'), line('five', 46, 52, 'we run before the thunder calls over the old harbour wall')];
+  for (const manifest of [MANIFEST, beatsEvery(0.5), unevenBeats(3)])
+    for (const region of REGIONS) {
+      const p = planOf(stacks, {}, manifest, region);
+      for (const s of p.screens)
+        for (const t of frames(s.from, s.to - 1e-6, 1 / 30)) {
+          const rows = rowsAt(p, s, t).filter(r => r.placed.pose.rot === 0);
+          for (let i = 1; i < rows.length; i++) {
+            const a = rows[i - 1];
+            const b = rows[i];
+            if (b.index !== a.index + 1) continue;
+            const overlap = Math.min(a.placed.box.y + a.placed.box.h, b.placed.box.y + b.placed.box.h) - Math.max(a.placed.box.y, b.placed.box.y);
+            const smaller = Math.min(a.placed.box.h, b.placed.box.h);
+            assert.ok(overlap <= 0.02 * smaller + 1e-6, `"${a.row.text}" over "${b.row.text}" by ${overlap.toFixed(1)} px of ${smaller.toFixed(0)} at ${t.toFixed(2)} s`);
+          }
+          for (const r of rows) {
+            const { box, pose } = r.placed;
+            assert.ok(box.y >= p.box.y - 0.5 && box.y + box.h <= p.box.y + p.box.height + 0.5, 'inside the region');
+            assert.ok(pose.sy <= 1.5 + 1e-6 && pose.sx <= 1.5 + 1e-6, `scale ${pose.sx.toFixed(2)} x ${pose.sy.toFixed(2)} out of bounds`);
+          }
+        }
+    }
+});
+
+test('stretch-skew: a line that leaves on its own is neat for its last 0.1 s; a cut by the next line may come mid-pull', () => {
+  for (const manifest of [MANIFEST, beatsEvery(0.5), unevenBeats(2)])
+    for (const exit of ['cut', 'shrink'])
+      for (const l of [line('a', 3, 5, 'the river stole the goods'), line('a', 3, 3.6, 'go go'), line('a', 3, 7, 'we run before the thunder')]) {
+        const p = planOf([l, line('b', 20, 23, 'light it up now')], { exit }, manifest);
+        const s = p.screens[0];
+        const rest = key(p, s.exitAt - 0.01);
+        for (const t of frames(s.exitAt - 0.1, s.exitAt - 1e-6, 1 / 60)) assert.equal(key(p, t), rest, `${exit}: not neat at ${t.toFixed(2)} s`);
+      }
+  // cut by the next line: the last pull starts before the cut (it may still be going at it)
+  const cutOff = planOf([line('a', 3, 6, 'the river stole the goods'), line('b', 3.9, 8, 'light it up now')], {}, beatsEvery(0.5));
+  const a = cutOff.screens[0];
+  assert.ok(a.hits.every(h => h.t + 0.12 <= a.to + 1e-9), 'every pull starts before the cut');
+});
+
