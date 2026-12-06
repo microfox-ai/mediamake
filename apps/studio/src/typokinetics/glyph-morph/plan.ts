@@ -760,7 +760,8 @@ export const dotsOf = (g: Glyph, erosion: number): { x: number; y: number; r: nu
       const y = y0 + (j + 0.5) * pitch;
       const d = Math.min(1, Math.hypot((x - g.cx) / half.w, (y - g.cy) / half.h));
       // round dots: mostly scattered, a little more from the middle out, so specks are left all over the letter; pixel
-      // squares: from the edge in, so the letter grows out of a seed of a few squares at its middle and shrinks back to one
+      // squares: from the edge in, so the letter grows out from its middle and shrinks back toward it (no true 2-pixel seed:
+      // a letter hollow in the middle shows nothing until its inner edge fills in)
       const th = g.square ? 0.9 * (1 - d) + 0.1 * r() : 0.35 * d + 0.65 * r();
       const rad = R * clamp((th + W - u) / W);
       if (rad > 0.2) out.push({ x, y, r: rad });
