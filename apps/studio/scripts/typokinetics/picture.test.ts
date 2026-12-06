@@ -9,13 +9,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { artworkFill } from '../../src/typokinetics/artwork.ts';
-import { cutMotion, INVERT, pictureFilter } from '../../src/typokinetics/picture.ts';
+import { cutMotion, INVERT, pictureFilter, typeCuts } from '../../src/typokinetics/picture.ts';
 import { isPictureWant, layerParts, pictureState, scorePicture, scoreWantsBehind, type StyleTable } from '../../src/typokinetics/score.ts';
 import { splitByScore } from '../../src/typokinetics/sections.ts';
 import type { PictureState, PictureWant } from '../../src/typokinetics/types.ts';
 import { RUMBLE_DEFAULTS, rumblePicture } from '../../src/typokinetics/rumble/build.ts';
 import { pictureOf as newLookPicture } from '../../src/typokinetics/new-look-per-line/plan.ts';
-import { pictureProblems } from './conformance.ts';
+import { DEFAULTS as TEMPLATE_DEFAULTS, optionsOf as templateOptionsOf } from '../../src/typokinetics/_template/options.ts';
+import { boxesAt as templateBoxesAt, plan as templatePlan } from '../../src/typokinetics/_template/plan.ts';
+import { conform, pictureProblems } from './conformance.ts';
 import { repointDemo } from '../typo-demo.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -176,6 +178,10 @@ test('pictureProblems: a want that is not one, more than 3 changes a second, a f
   assert.deepEqual(pictureProblems(t => (t >= 1 ? { cut: { scale: 1.2, x: 0.5, y: 0.5 }, flash: t < 1.1 ? 1 : 0 } : {}), 0, 2), []);
 });
 
+// conform's picture check, on the template's plan with a test-only picture (its tests run again under the template's
+// name, this time with the picture checks); a style over the cap fails through pictureProblems, tested above
+conform('_template', { plan: templatePlan, boxesAt: templateBoxesAt, optionsOf: templateOptionsOf, DEFAULTS: TEMPLATE_DEFAULTS, picture: statePicture }, { variants: [{ font: 'Inter' }] });
+
 // the styles on the shelf that publish a picture, against the cap (the conformance check, run here on their pictures)
 const SONG = [line('a', 0.6, 3.2), line('b', 3.6, 5.0), line('c', 5.4, 8.2), line('d', 8.6, 11.4)].map(l => ({
   ...l,
@@ -190,29 +196,39 @@ test('the shelf: glow-on, colour-cycle and smear-in (always dark) and new-look-p
   assert.deepEqual(pictureProblems(newLookPicture(SONG, { flip: true } as never, BARE), -0.5, 12.5), []);
 });
 
-test("the shelf: rumble's picture is a tone at every moment (how often it flips is in the report, not capped here)", () => {
+// rumble is exempt from the cap (README, "The cap"): rebuilt from an approved video, its tone flips up to 5 times in
+// one second on fast stretches (measured on the Aim song: 13 one-second windows over 3, 258 flips in 202 s)
+test("the shelf: rumble's picture is a tone at every moment (exempt from the cap)", () => {
   const want = rumblePicture(SONG, RUMBLE_DEFAULTS, BARE);
   for (let t = -0.5; t < 12.5; t += 1 / 30) assert.equal(isPictureWant(want(t)), true);
 });
 
-// lookLayers, built from the real lookVideo.tsx (esbuild, into a temp folder) and called with plain looks
-const lookLayersOf = async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-test-'));
-  const out = path.join(tmp, 'lookVideo.mjs');
-  await build({
-    entryPoints: [path.join(STUDIO, 'src', 'mediamake', 'lookVideo.tsx')],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    jsx: 'automatic',
-    outfile: out,
-    logLevel: 'error',
-    loader: { '.png': 'empty', '.css': 'empty' },
-  });
-  const mod = await import(pathToFileURL(out).href);
-  fs.rmSync(tmp, { recursive: true, force: true });
-  return mod.lookLayers as (look: unknown) => { scene: { name: string }; name?: string; props?: Record<string, unknown> }[];
+// lookLayers and coverMotionAt, built from the real lookVideo.tsx and CoverBackdrop.tsx (esbuild, into a temp folder)
+type Built = {
+  lookLayers: (look: unknown) => { scene: { name: string }; name?: string; props?: Record<string, unknown> }[];
+  coverMotionAt: (cover: unknown, frame: unknown, cutAt?: (t: number) => unknown) => { motion: Record<string, number>; blur: [number, number]; defocus: number };
 };
+let built: Promise<Built> | undefined;
+const engine = () =>
+  (built ??= (async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-test-'));
+    const out = path.join(tmp, 'engine.mjs');
+    const at = (f: string) => JSON.stringify(path.join(STUDIO, 'src', 'mediamake', f));
+    await build({
+      stdin: { contents: `export { lookLayers } from ${at('lookVideo.tsx')};\nexport { coverMotionAt } from ${at('CoverBackdrop.tsx')};\n`, resolveDir: STUDIO, loader: 'ts' },
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      jsx: 'automatic',
+      outfile: out,
+      logLevel: 'error',
+      loader: { '.png': 'empty', '.css': 'empty' },
+    });
+    const mod = await import(pathToFileURL(out).href);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    return mod as Built;
+  })());
+const lookLayersOf = async () => (await engine()).lookLayers;
 const plainLayers = (layers: { scene: { name: string }; name?: string; props?: Record<string, unknown> }[]) =>
   layers.map(l => ({ scene: l.scene.name, name: l.name, props: l.props }));
 
@@ -244,7 +260,7 @@ test('lookLayers: one type layer without a subject, two with one (behind directl
   assert.deepEqual(Object.keys(lyrics.props ?? {}).sort(), ['colours', 'cover', 'fonts', 'region', 'score']);
 
   // a type with no cover: the picture's layers get just the score; a visualizer that had no cover still has none
-  const viz = plainLayers(lookLayers({ fonts, type, wave: { kind: 'orb' } }));
+  const viz = plainLayers(lookLayers({ fonts, type, wave: { kind: 'halo' } }));
   assert.deepEqual(viz[0].props, { typeScore: type });
   assert.equal(viz.find(l => l.scene === 'WaveformLayer')?.props?.cover, undefined);
   assert.ok(Object.hasOwn(viz.find(l => l.scene === 'TypeScore')!.props!, 'cover'));
@@ -292,15 +308,22 @@ test('repointDemo: the lyrics get the base COVER, and a base with a subject laye
   const out = repointDemo({ index: DEMO, manifest: '{}' }, { base: 'typo-base', slug: 'typo-x', id: 'x', picture: 'dark' });
   assert.match(out.index, /const TypeScoreFor: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="front" \/>;/);
   assert.match(out.index, /const TypeScoreForBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="behind" \/>;/);
-  const behind = out.index.indexOf('scene: TypeScoreForBehind');
+  const behind = out.index.indexOf('scene: withCameraType(TypeScoreForBehind');
   const subject = out.index.indexOf('scene: withCamera(ShakeSubject');
   assert.ok(behind > out.index.indexOf('scene: Cover') && behind < subject, 'the behind layer sits directly under the subject');
   assert.equal(out.index.slice(behind, subject).match(/layer\(\{/g)?.length ?? 0, 1);
+  // the behind layer is in the lyrics layer's wrapper (the camera), the name swapped
+  assert.match(out.index, /layer\(\{ scene: withCameraType\(TypeScoreForBehind, CAMERA\), at: 'all'/);
+  // every layer that takes COVER gets it with the score, so a cut moves the picture
+  assert.match(out.index, /layer\(\{ scene: Cover, at: 'all', props: \{ \.\.\.COVER, typeScore: SCORE \} \}\)/);
+  assert.match(out.index, /props: \{ cover: \{ \.\.\.COVER, typeScore: SCORE \} \}/);
+  assert.match(out.index, /^const COVER: CoverBackdropProps = \{ image: 'cutout\/plate.png' \};$/m);
   // a demo made this way is a base too: nothing is added twice
   const again = repointDemo({ index: out.index, manifest: '{}' }, { base: 'typo-x', slug: 'typo-y', id: 'y', picture: 'dark' });
-  assert.equal(again.index.match(/scene: TypeScoreForBehind/g)?.length, 1);
+  assert.equal(again.index.match(/scene: withCameraType\(TypeScoreForBehind/g)?.length, 1);
   assert.equal(again.index.match(/cover=\{COVER\}/g)?.length, 2);
   assert.equal(again.index.match(/const TypeScoreForBehind/g)?.length, 1);
+  assert.equal(again.index.match(/typeScore: SCORE/g)?.length, 2);
   // no COVER and no subject: the lyrics are left as they were
   const plain = repointDemo(
     { index: DEMO.replace(/const COVER[^\n]*\n/, '').replace(/props: COVER/, 'props: {}').replace(/name: 'subject[^']*'/, "name: 'cutout'"), manifest: '{}' },
@@ -308,4 +331,63 @@ test('repointDemo: the lyrics get the base COVER, and a base with a subject laye
   );
   assert.match(plain.index, /score=\{SCORE\} region=\{REGION\} \/>;/);
   assert.doesNotMatch(plain.index, /Behind/);
+});
+
+test('lookLayers: a look with no type gives exactly the layers it gave before', async () => {
+  const lookLayers = await lookLayersOf();
+  const fonts = { highlight: { font: 'A' }, sub: { font: 'B' } };
+  const cover = { image: 'art.png', motion: 'zoom-loop', jolt: { amount: 4 } };
+  const halo = { kind: 'halo' };
+  const bars = { kind: 'bars' };
+  const back = { src: 'back.mp4' };
+  const front = { src: 'front.mp4', front: true };
+  const subject = { image: 'cut.png' };
+  const title = { title: 'T', seconds: 4 };
+  const texts = [{ from: 1, to: 2, text: 'hi' }];
+  const look = { fonts, cover, wave: [halo, bars], overlays: [back, front], subject, title, texts };
+  // the layers as lookLayers gave them before the picture contract, written out
+  assert.deepEqual(plainLayers(lookLayers(look)), [
+    { scene: 'CoverBackdrop', name: 'cover', props: cover },
+    { scene: 'OverlayVideo', name: 'overlay 1', props: { ...back, cover } },
+    { scene: 'WaveformLayer', name: 'wave', props: { ...halo, cover } },
+    { scene: 'Subject', name: 'subject', props: { ...subject, cover } },
+    { scene: 'OverlayVideo', name: 'overlay 2', props: { ...front, cover } },
+    { scene: 'WaveformLayer', name: 'wave 2', props: bars },
+    { scene: 'TrackTitle', name: 'title', props: { font: 'A', subFont: 'B', ...title } },
+    { scene: 'OverlayText', name: 'text: hi', props: { text: 'hi' } },
+  ]);
+  // with no cover and no subject: the cover layer's props are {} and a visualizer has no cover
+  assert.deepEqual(plainLayers(lookLayers({ fonts, wave: halo })), [
+    { scene: 'CoverBackdrop', name: 'cover', props: {} },
+    { scene: 'WaveformLayer', name: 'wave', props: { ...halo, cover: undefined } },
+  ]);
+});
+
+test('coverMotionAt (what useCoverMotion runs each frame): no score is the camera as it is; a score with no cut changes nothing; a cut is taken in', async () => {
+  const { coverMotionAt } = await engine();
+  const manifest = { ...MANIFEST, lyrics: [line('v', 1, 3), line('c', 5, 7)], onsets: { kick: [[1.0, 1], [2.2, 0.9], [5.1, 1]] } } as unknown as Manifest;
+  const frame = (t: number) => ({ width: 1920, height: 1080, fps: 30, t, pulse: 0.5, energy: 0.3, manifest });
+  for (const cover of [{}, { motion: 'pan-loop', origin: '30% 60%', shake: 'auto', handheld: { amount: 6 } }, { jolt: { amount: 8, zoom: 0.05 } }]) {
+    const noScore = typeCuts(undefined, manifest, STYLES);
+    assert.equal(noScore, undefined);
+    // the score's styles not loaded yet: no cut either
+    assert.equal(typeCuts({ default: 'toned' }, manifest, null), undefined);
+    const noCut = typeCuts({ default: 'toned', chorus: 'plain' }, manifest, STYLES);
+    const cutting = typeCuts({ default: 'states' }, manifest, STYLES)!;
+    for (let i = 0; i < 8 * 30; i++) {
+      const t = i / 30;
+      const bare = coverMotionAt(cover, frame(t));
+      assert.deepEqual(coverMotionAt(cover, frame(t), noScore), bare, `no score, ${t}`);
+      assert.deepEqual(coverMotionAt(cover, frame(t), noCut), bare, `a score with no cut, ${t}`);
+      const cut = cutting(t);
+      const withCut = coverMotionAt(cover, frame(t), cutting);
+      if (!cut) assert.deepEqual(withCut, bare, `outside the cut, ${t}`);
+      else {
+        // the cut is the last lens: the camera's motion (its jolt included) scaled about the focus point
+        assert.deepEqual(withCut.motion, cutMotion(bare.motion as never, cut, { width: 1920, height: 1080 }), `the cut, ${t}`);
+        assert.deepEqual(withCut.blur, bare.blur);
+      }
+    }
+    assert.ok(cutting(1.2) && !cutting(2.5), 'the test style cuts in the first half of its line only');
+  }
 });
