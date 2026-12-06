@@ -23,10 +23,19 @@ export const tiled: Composition = ctx => {
     const rows = Math.floor(box.height / cellH);
     return { drift, cellW, cellH, cols, rows, brick };
   };
+  // a wall of at least two columns and three rows, as long as the type stays a fair size; else one column will do
   let g = grid(s);
-  while ((g.rows < 3 || g.cols < 1) && s > 1) {
-    s *= 0.92;
+  while ((g.rows < 3 || g.cols < 2) && s > ctx.max * 0.2) {
+    s *= 0.94;
     g = grid(s);
+  }
+  if (g.cols < 2) {
+    s = Math.min(ctx.max * 0.62, (box.width * 0.85) / Math.max(1e-6, unit * 1.3));
+    g = grid(s);
+    while ((g.rows < 3 || g.cols < 1) && s > 1) {
+      s *= 0.92;
+      g = grid(s);
+    }
   }
   // too long to repeat (or the region too small): set it once
   if (ctx.words.length > 5 || s < ctx.max * 0.12 || g.cols < 1) return centred(ctx);

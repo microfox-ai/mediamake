@@ -28,6 +28,8 @@ export type Screen = {
   /** Replaced by the next line (a hard cut), or fading out on its own over `fadeOut` seconds. */
   cut: boolean;
   fadeOut: number;
+  /** From here to its fade (or the cut) the whole line is on screen and still: every piece has landed, nothing moves. */
+  still: number;
   pieces: Piece[];
   deco: Deco[];
 };
@@ -50,19 +52,37 @@ export const trusted = (options: unknown): Options => {
 /** The room kept free inside each edge of the region, where RegionClip fades. */
 export const edgeOf = (region: Region, o: Options): number => Math.min(o.size * 0.3, region.width / 10, region.height / 10);
 
-/** The lines that are drawn, in order, with when each shows: from its start, until its hold is over, the next line comes, or the song ends. */
+/** Seconds a line of n words stays whole and still after it has landed: about 1 s for a word or two, 0.3 s + 0.12 s a word for more. */
+export const dwellOf = (words: number, hold: number) => Math.max(hold, words <= 2 ? 1 : 0.3 + 0.12 * words);
+
+/** Seconds a line's last word takes to land, for planning its screen before it is laid out. */
+const LAND = 0.3;
+/** The least time a line shows when a line with the same start follows it. */
+const LEAST = 0.4;
+
+/**
+ * The lines that are drawn, in order, with when each shows: from its start until it has stayed whole and still for its
+ * dwell after its last word (dwellOf, never less than `hold`), then fades out over FADE; the next line's start cuts it
+ * (a hard cut), and the song's end too. A line starting with or before the one before it waits LEAST after it.
+ */
 export const timeline = (lines: LyricLine[], options: Options, manifest: Manifest, fps: number) => {
   const o = trusted(options);
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const picks = choose(shown, o, manifest);
+  const froms: number[] = [];
+  shown.forEach((line, i) => froms.push(Math.max(0, line.start, i ? froms[i - 1] + LEAST : 0)));
   return shown
     .map((line, i) => {
-      const next = shown[i + 1];
-      const from = Math.max(0, line.start);
-      const held = line.end + o.hold;
-      const to = Math.min(held, next ? next.start : Infinity, songEnd);
-      return { line, from, to, cut: !!next && next.start <= held, ...picks[i] };
+      const words = wordsOf(line);
+      const from = froms[i];
+      const dwell = dwellOf(words.length, o.hold);
+      const last = Math.max(from, words.length ? words[words.length - 1].start : line.start);
+      const held = Math.max(line.end, last + LAND) + dwell;
+      const nextFrom = i + 1 < shown.length ? froms[i + 1] : Infinity;
+      const cut = nextFrom <= held + FADE;
+      const to = Math.min(cut ? nextFrom : held + FADE, songEnd);
+      return { line, words, from, to, cut, dwell, ...picks[i] };
     })
     .filter(s => s.to > s.from);
 };
@@ -91,7 +111,13 @@ export const heroOf = (line: LyricLine, words: Word[]): number => {
 const ease = (k: number) => 1 - Math.pow(1 - clamp(k), 3);
 
 /** Where a piece is at song time t on its screen, and how much it shows; null before it enters. */
-export const poseAt = (p: Piece, screenFrom: number, t: number) => {
+export const poseAt = (p: Piece, screen: Pick<Screen, 'from' | 'still'>, t: number) => {
+  const screenFrom = screen.from;
+  // sway dies away and spin slows to a stop by the time the line is to stand still
+  const span = Math.max(1e-3, screen.still - screenFrom);
+  const e = clamp(t - screenFrom, 0, span);
+  const calm = 1 - e / span;
+  const turned = e - (e * e) / (2 * span);
   if (t <= p.at) return null;
   const k = ease((t - p.at) / Math.max(1e-6, p.dur));
   let x = p.x + p.from.dx * (1 - k);
@@ -101,16 +127,16 @@ export const poseAt = (p: Piece, screenFrom: number, t: number) => {
   const opacity = p.dim * clamp((t - p.at) / Math.max(0.04, p.dur * 0.5));
   if (p.sway) {
     const wave = Math.sin((2 * Math.PI * (t - screenFrom)) / p.sway.period + p.sway.phase);
-    x += p.sway.ax * wave;
-    y += p.sway.ay * wave;
+    x += p.sway.ax * wave * calm;
+    y += p.sway.ay * wave * calm;
   }
   if (p.spin) {
-    const a = (p.spin.speed * (t - screenFrom) * Math.PI) / 180;
+    const a = (p.spin.speed * turned * Math.PI) / 180;
     const dx = x - p.spin.cx;
     const dy = y - p.spin.cy;
     x = p.spin.cx + dx * Math.cos(a) - dy * Math.sin(a);
     y = p.spin.cy + dx * Math.sin(a) + dy * Math.cos(a);
-    rot += (p.spin.speed * (t - screenFrom));
+    rot += p.spin.speed * turned;
   }
   return { x, y, rot, scale, opacity };
 };
@@ -119,11 +145,17 @@ export const poseAt = (p: Piece, screenFrom: number, t: number) => {
 const boxOf = (p: Piece, pose: { x: number; y: number; rot: number; scale: number }) => turnedBox(pose.x, pose.y, p.w * pose.scale, p.size * pose.scale, pose.rot);
 
 /**
- * Lands every piece a short hold before its screen goes, so the whole line is on screen and still for a moment before
- * the next replaces it: a piece that would land later enters sooner and quicker (never before the screen starts).
+ * When the line must stand whole and still from: its dwell before the screen's fade, or before the cut when the next
+ * line comes first (then at most half the screen's time, so the line is not all early). Words sung later than that
+ * arrive a little early; on a line sung faster than its dwell the song's pace is the limit.
  */
-export const landBy = (p: Piece, from: number, to: number): Piece => {
-  const latest = to - Math.min(0.3, 0.35 * (to - from));
+export const stillAt = (from: number, to: number, fadeOut: number, dwell: number, cut: boolean) => {
+  const end = to - fadeOut;
+  return Math.max(from, end - (cut ? Math.min(dwell, 0.5 * (end - from)) : dwell));
+};
+
+/** Lands a piece by `latest`: one that would land later enters sooner and quicker (never before the screen starts). */
+export const landBy = (p: Piece, from: number, latest: number): Piece => {
   if (p.at + p.dur <= latest) return p;
   const dur = Math.max(0.05, Math.min(p.dur, latest - p.at));
   return { ...p, dur, at: Math.max(from, Math.min(p.at, latest - dur)) };
@@ -175,11 +207,12 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureBo
   const max = Math.min(o.size * Math.min(1, region.width / 960, region.height / 540), Math.min(box.width, box.height) * 0.35);
   const m = (font: FontKey, text: string, size: number) => (font === 'bold' && measureBold ? measureBold(text, size) : measure(text, size));
   return {
-    screens: timeline(lines, o, manifest, fps).map(({ line, from, to, cut, comp, tone }): Screen => {
-      const words = wordsOf(line);
+    screens: timeline(lines, o, manifest, fps).map(({ line, words, from, to, cut, dwell, comp, tone }): Screen => {
       const ctx: Ctx = { text: line.text, words, hero: heroOf(line, words), box, from, to, max, measure: m, rand: rng(hash(`${line.text}|${comp}`)) };
       const { pieces, deco } = LAYOUTS[comp](ctx);
-      return { id: line.id, comp, tone, from, to, cut, fadeOut: cut ? 0 : Math.min(FADE, (to - from) / 3), pieces: pieces.map(p => settle(landBy(p, from, to), region)), deco };
+      const fadeOut = cut ? 0 : Math.min(FADE, (to - from) / 3);
+      const still = stillAt(from, to, fadeOut, dwell, cut);
+      return { id: line.id, comp, tone, from, to, cut, fadeOut, still, pieces: pieces.map(p => settle(landBy(p, from, still), region)), deco };
     }),
   };
 };
@@ -197,18 +230,22 @@ export const screensAt = (p: StylePlan, t: number) => p.screens.map(screen => ({
 export const boxesAt = (p: StylePlan, t: number): TextBox[] =>
   screensAt(p, t).flatMap(({ screen }) =>
     screen.pieces.flatMap(piece => {
-      const pose = poseAt(piece, screen.from, t);
+      const pose = poseAt(piece, screen, t);
       return pose && pose.opacity > 0 ? [{ ...boxOf(piece, pose), text: piece.text }] : [];
     }),
   );
 
+/** Seconds the picture keeps a line's tone after its words have gone, unless the next line comes first. */
+const PICTURE_TAIL = 0.25;
+
 /**
- * The picture the style wants under each line: with `flip`, light or dark by the line's tone while it shows; without
- * it, or between lines, the picture as it is.
+ * The picture the style wants under each line: with `flip`, light or dark by the line's tone from its start until its
+ * words have gone (and a moment after, so the picture never turns back under fading words); without it, or in a gap
+ * between lines, the picture as it is.
  */
 export const pictureOf = (lines: LyricLine[], options: Partial<Options> | Record<string, unknown>, manifest: Manifest) => {
   const o = trusted(options);
   if (!o.flip) return (): PictureWant => null;
-  const spans = timeline(lines, o, manifest, 30);
+  const spans = timeline(lines, o, manifest, 30).map((s, i, all) => ({ tone: s.tone, from: s.from, to: Math.min(s.to + PICTURE_TAIL, all[i + 1]?.from ?? Infinity) }));
   return (t: number): PictureWant => spans.find(s => t >= s.from && t < s.to)?.tone ?? null;
 };

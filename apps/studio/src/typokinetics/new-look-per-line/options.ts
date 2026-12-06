@@ -20,7 +20,7 @@ export type Options = {
   flip: boolean;
   /** The type's colour on a light picture. */
   ink: string;
-  /** Seconds a line stays after it is sung, unless the next line comes first. */
+  /** The least seconds a line stays whole and still once landed (dwellOf in plan.ts makes it longer for longer lines). */
   hold: number;
 };
 

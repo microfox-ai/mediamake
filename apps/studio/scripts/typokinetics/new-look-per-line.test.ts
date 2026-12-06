@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { choose, setOf } from '../../src/typokinetics/new-look-per-line/choose.ts';
 import { COMPOSITIONS, DEFAULTS, optionsOf } from '../../src/typokinetics/new-look-per-line/options.ts';
-import { boxesAt, pictureOf, plan, timeline } from '../../src/typokinetics/new-look-per-line/plan.ts';
+import { boxesAt, dwellOf, pictureOf, plan, timeline, type StylePlan } from '../../src/typokinetics/new-look-per-line/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one variant a composition forced, the flip, and each member clip's set (the report's member → setting table)
@@ -97,8 +97,7 @@ test('new-look-per-line: every composition has the whole line on screen and stil
     const b = at(2.55);
     const text = a.map(x => x.text).join(' ').toLowerCase();
     for (const w of ['into', 'the', 'light']) assert.ok(text.replace(/\s/g, '').includes(w) || a.some(x => x.text.toLowerCase().includes(w)), `${only}: "${w}" is not on screen at 2.3 s`);
-    if (only !== 'ring' && only !== 'tiled' && only !== 'scatter')
-      assert.deepEqual(
+    assert.deepEqual(
         a.map(x => [x.x.toFixed(1), x.y.toFixed(1)]),
         b.map(x => [x.x.toFixed(1), x.y.toFixed(1)]),
         `${only} still moves after it has landed`,
@@ -114,8 +113,7 @@ test('new-look-per-line: a fast line has landed, whole and still, a moment befor
     const b = boxesAt(p, 1.58);
     const shown = a.map(x => x.text).join('').toLowerCase();
     for (const ch of 'rememberingeverything') assert.ok(shown.includes(ch), `${only}: "${ch}" is not on screen at 1.4 s`);
-    if (only !== 'ring' && only !== 'tiled' && only !== 'scatter')
-      assert.deepEqual(a.map(x => [x.x.toFixed(1), x.y.toFixed(1), x.text]), b.map(x => [x.x.toFixed(1), x.y.toFixed(1), x.text]), `${only} still moves in its last moment`);
+    assert.deepEqual(a.map(x => [x.x.toFixed(1), x.y.toFixed(1), x.text]), b.map(x => [x.x.toFixed(1), x.y.toFixed(1), x.text]), `${only} still moves in its last moment`);
   }
 });
 
@@ -125,7 +123,88 @@ test('new-look-per-line: a hard cut to the next line, and a fade only when nothi
   assert.equal(s[0].to, 3.2);
   assert.equal(s[0].cut, true);
   assert.equal(s[1].cut, false);
-  assert.equal(s[1].to, 5 + DEFAULTS.hold);
+  // its last word is sung at 4.1 s: it lands, stays still for its dwell (1 s for two words) after the line's end, then fades
+  assert.equal(s[1].to, 5 + dwellOf(2, DEFAULTS.hold) + 0.15);
+});
+
+/** Bare letters, for checking a line's letters are all on screen. */
+const letters = (s: string) => new Set([...s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')]);
+const shape = (p: StylePlan, t: number) => JSON.stringify(boxesAt(p, t).map(b => [b.x.toFixed(1), b.y.toFixed(1), b.w.toFixed(1), b.h.toFixed(1), b.text]));
+
+/**
+ * How long the first screen stands whole and still: from the moment its boxes stop changing (every letter of the line
+ * on screen) to its fade or its cut.
+ */
+const dwellOfPlan = (p: StylePlan, text: string) => {
+  const s = p.screens[0];
+  const end = s.to - s.fadeOut - 1e-3;
+  const last = shape(p, end);
+  const shown = new Set(boxesAt(p, end).flatMap(b => [...letters(b.text)]));
+  for (const ch of letters(text)) assert.ok(shown.has(ch), `"${ch}" of "${text}" is not on screen as the screen ends (${s.comp})`);
+  let t = end;
+  while (t - 0.01 > s.from && shape(p, t - 0.01) === last) t -= 0.01;
+  return end - t;
+};
+
+const RULE = (n: number) => (n <= 2 ? 1 : 0.3 + 0.12 * n);
+const CASES: [number, number, string][] = [
+  [0.5, 1, 'burn'],
+  [0.6, 2, 'draw it'],
+  [1.5, 3, 'into the light'],
+  [3, 6, 'every window holds a spark tonight'],
+];
+
+test('new-look-per-line: with a gap after it, every composition holds a line whole and still for 0.3 s + 0.12 s a word (about 1 s for a word or two)', () => {
+  for (const only of COMPOSITIONS)
+    for (const [dur, n, text] of CASES) {
+      const p = planOf([line('a', 1, 1 + dur, text), line('b', 20, 22, 'much later')], { only });
+      const d = dwellOfPlan(p, text);
+      assert.ok(d >= RULE(n) - 0.02, `${only}, ${n} words in ${dur} s: whole and still ${d.toFixed(2)} s, wants ${RULE(n).toFixed(2)} s`);
+    }
+});
+
+test('new-look-per-line: with the next line straight after, a line stands still for its dwell or half its screen, whichever is less', () => {
+  for (const only of COMPOSITIONS)
+    for (const [dur, n, text] of CASES) {
+      const p = planOf([line('a', 1, 1 + dur, text), line('b', 1 + dur, 3 + dur, 'right after')], { only });
+      const want = Math.min(RULE(n), 0.5 * dur);
+      const d = dwellOfPlan(p, text);
+      assert.ok(d >= want - 0.02, `${only}, ${n} words in ${dur} s: whole and still ${d.toFixed(2)} s, wants ${want.toFixed(2)} s`);
+    }
+});
+
+test('new-look-per-line: a longer hold keeps a line whole and still longer', () => {
+  for (const only of COMPOSITIONS) {
+    const lines = [line('a', 1, 2.5, 'into the light'), line('b', 20, 22, 'much later')];
+    const short = dwellOfPlan(planOf(lines, { only }), 'into the light');
+    const long = dwellOfPlan(planOf(lines, { only, hold: 2 }), 'into the light');
+    assert.ok(long >= 1.98 && long > short + 1, `${only}: hold 2 gives ${long.toFixed(2)} s (default ${short.toFixed(2)} s)`);
+  }
+});
+
+test('new-look-per-line: lines that start together both show, one after the other', () => {
+  const p = planOf([line('a', 2, 3, 'first one'), line('b', 2, 3.5, 'second one')]);
+  const seen = new Set<string>();
+  for (let t = 2; t < 5; t += 0.02) for (const b of boxesAt(p, t)) seen.add(b.text.toLowerCase());
+  assert.ok([...seen].some(x => x.includes('first') || 'first'.includes(x)), 'the first line never shows');
+  assert.ok([...seen].some(x => x.includes('second') || 'second'.includes(x)), 'the second line never shows');
+});
+
+test('new-look-per-line: with flip, the picture keeps a line\'s tone until its words have gone', () => {
+  const lines = [line('a', 1, 2, 'hold on'), line('b', 10, 11, 'later')];
+  const want = pictureOf(lines, { flip: true }, manifest());
+  const s = timeline(lines, optionsOf({ flip: true }), manifest(), 30)[0];
+  for (const t of [s.to - 0.1, s.to - 0.01, s.to + 0.05]) assert.equal(want(t), s.tone, `at ${t.toFixed(2)} s, the screen goes at ${s.to.toFixed(2)} s`);
+  assert.equal(want(s.to + 1), null);
+});
+
+test('new-look-per-line: a short line is tiled at least two copies across', () => {
+  for (const text of ['hold it', 'into the light']) {
+    const p = planOf([line('a', 1, 2, text), line('b', 20, 22, 'much later')], { only: 'tiled' });
+    const rows = new Map<string, number>();
+    for (const b of boxesAt(p, 2.5)) if (b.text === text) rows.set((b.y + b.h / 2).toFixed(0), (rows.get((b.y + b.h / 2).toFixed(0)) ?? 0) + 1);
+    assert.ok([...rows.values()].some(n => n >= 2), `"${text}": no row with two copies (${JSON.stringify([...rows])})`);
+  }
 });
 
 test('new-look-per-line: the picture is left alone by default; with flip it turns light and dark between lines', () => {

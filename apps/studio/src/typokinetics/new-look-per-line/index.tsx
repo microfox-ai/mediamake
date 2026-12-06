@@ -34,7 +34,7 @@ const DecoLine: React.FC<{ deco: Deco; screen: Screen; t: number; colour: string
   }
   // a drop line: above its letter while it falls, fading once it has landed
   const p = screen.pieces[deco.piece];
-  const pose = p && poseAt(p, screen.from, t);
+  const pose = p && poseAt(p, screen, t);
   if (!pose) return null;
   const landed = p.at + p.dur;
   const fade = t < landed ? 1 : clamp(1 - (t - landed) / 0.5);
@@ -90,7 +90,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
               </svg>
             )}
             {screen.pieces.map((piece, i) => {
-              const pose = poseAt(piece, screen.from, t);
+              const pose = poseAt(piece, screen, t);
               if (!pose || pose.opacity <= 0) return null;
               return (
                 <div
