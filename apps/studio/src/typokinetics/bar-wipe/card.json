@@ -119,7 +119,7 @@
     {
       "name": "slats",
       "type": "number",
-      "default": 7,
+      "default": 12,
       "min": 1,
       "max": 24,
       "about": "How many strips the slats are (1 is one bar over the whole line)"

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/bar-wipe/options.ts';
-import { boxesAt, liveAt, plan, resolve } from '../../src/typokinetics/bar-wipe/plan.ts';
+import { barColourOf, boxesAt, liveAt, plan, resolve } from '../../src/typokinetics/bar-wipe/plan.ts';
 import { wipeAt } from '../../src/typokinetics/bar-wipe/wipe.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
@@ -84,8 +84,11 @@ test('bar-wipe: the wipe off never eats the time to read, only the next line may
   assert.ok(short.spec.exitFrom - short.spec.enterEnd >= 0.99);
   // the next line cuts it: it is wiping off as the next wipes on
   const two = planOf([line('a', 1, 6, 'first line here'), line('b', 3, 6, 'second line here')]).units;
-  assert.ok(two[0].to <= two[1].from + 0.4 * (two[0].to - two[0].spec.exitFrom) + 1e-6);
-  assert.ok(two[0].spec.exitFrom < two[1].from);
+  // slats: one pass of bars takes the old line off and puts the new one on
+  assert.ok(Math.abs(two[0].spec.exitFrom - two[1].from) < 1e-9 && Math.abs(two[0].to - two[1].spec.enterEnd) < 1e-9);
+  const framed = planOf([line('a', 1, 6, 'first line here'), line('b', 3, 6, 'second line here')], { bars: 'frame' }).units;
+  assert.ok(framed[0].to <= framed[1].from + 0.4 * (framed[0].to - framed[0].spec.exitFrom) + 1e-6);
+  assert.ok(framed[0].spec.exitFrom < framed[1].from);
 });
 
 test('bar-wipe: hold really lengthens the time a line stands', () => {
@@ -196,4 +199,40 @@ test('bar-wipe: the frame slab is thick, and stays inside the region even at a l
       }
     }
   }
+});
+
+test('bar-wipe: a handover is one pass of bars: ahead of them the old line, behind them the new, the same bars for both', () => {
+  for (const bars of ['slats', 'diagonal'] as const) {
+    const [a, b] = planOf([line('a', 1, 6, 'old line stands'), line('b', 3, 8, 'new line stands')], { bars }).units;
+    const S = b.from;
+    const T = b.spec.enterEnd - b.from;
+    assert.ok(T > 0.25, `${bars}: the sweep takes ${T.toFixed(2)} s`);
+    for (let t = S + 0.01; t < S + T; t += T / 25) {
+      assert.equal(wipeAt(a.spec, t).bar, wipeAt(b.spec, t).bar, `${bars}: the two lines have different bars at ${t.toFixed(2)} s`);
+    }
+    // half way both show something, and the field of bars is wide: several strips (slats) are under a bar at once
+    const mid = S + T / 2;
+    assert.ok(wipeAt(a.spec, mid).shown && wipeAt(b.spec, mid).shown);
+    if (bars === 'slats') assert.ok((wipeAt(b.spec, mid).bar.match(/M/g) ?? []).length >= 4, 'a band of several strips is covered at once');
+  }
+});
+
+test('bar-wipe: on a song with lines 0.6 to 1.2 s apart the sweep lasts at least a quarter of a second; at speed 0.4 with room it takes about 0.9 s', () => {
+  const lines = [0, 0.8, 1.5, 2.1, 3.3, 4.0].map((t, i) => line(`c${i}`, 10 + t, 10 + t + 0.6, 'some short words'));
+  for (const u of planOf(lines).units) assert.ok(u.spec.enterEnd - u.from >= 0.25 - 1e-9, `a sweep of ${(u.spec.enterEnd - u.from).toFixed(2)} s`);
+  const slow = planOf([line('a', 2, 8, 'plenty of room here'), line('b', 8, 14, 'and again here')], { speed: 0.4 }).units;
+  assert.ok(slow[1].spec.enterEnd - slow[1].from >= 0.85, `${(slow[1].spec.enterEnd - slow[1].from).toFixed(2)} s`);
+  assert.ok(slow[0].spec.enterEnd - slow[0].from >= 0.85);
+});
+
+test('bar-wipe: the bar colour is told from the words by value; a frame keeps the type legible in a small region', () => {
+  const words = { word: '#ffffff', hero: '#fefefe' };
+  assert.equal(barColourOf({ bar: '' }, words), '#ffc400');
+  assert.equal(barColourOf({ bar: '' }, { word: '#ffffff', hero: '#ff3366' }), '#ff3366');
+  assert.equal(barColourOf({ bar: '' }, { ...words, accent: '#00ff87' }), '#00ff87');
+  assert.equal(barColourOf({ bar: '#123456' }, words), '#123456');
+  const small = { x: 810, y: 440, width: 300, height: 200 };
+  const flat = planOf([line('a', 1, 4, 'framed words here')], { bars: 'slats' }, small).units[0];
+  const framed = planOf([line('a', 1, 4, 'framed words here')], { bars: 'frame' }, small).units[0];
+  assert.ok(framed.size >= 0.6 * flat.size, `frame type ${framed.size.toFixed(1)} against ${flat.size.toFixed(1)}`);
 });

@@ -5,6 +5,7 @@ import type { BarKind } from './options.ts';
 
 /** A row's place in frame pixels: its left, its top (the top of its line box) and its width. */
 export type RowGeo = { x: number; y: number; w: number };
+export type Rect = { x0: number; y0: number; x1: number; y1: number };
 export type WipeSpec = {
   kind: BarKind;
   /** The rectangle the line fills, with a little room around it (frame px). */
@@ -12,6 +13,12 @@ export type WipeSpec = {
   y0: number;
   x1: number;
   y1: number;
+  /** The rectangle the bars cross to wipe this line on and off: this line's own, or the two lines' together when one pass of bars takes one off and puts the next on. */
+  rin: Rect;
+  rout: Rect;
+  /** Slats: the share of the sweep each strip is under the bar, and how solidly the bar covers a strip as it passes. */
+  band: number;
+  gain: number;
   /** The text size, px. */
   size: number;
   /** The bar's thickness, px. */
@@ -73,36 +80,32 @@ export const stageAt = (s: Pick<WipeSpec, 'from' | 'enterEnd' | 'exitFrom' | 'to
   return { mode: 'out', p: clamp((t - s.exitFrom) / Math.max(1e-6, s.to - s.exitFrom)) };
 };
 
+// A field of strips across the whole block, moving together as one front: a strip is covered by its bar as the front
+// reaches it (the bar grows from the top or the bottom, full height at the middle of its turn) and the words change
+// under the bar, so ahead of the front is the old state and behind it the new.
 const slatsAt = (s: WipeSpec, p: number, entering: boolean): Wipe => {
-  const { x0, y0, x1, y1, th, count: n } = s;
-  const H = y1 - y0;
+  const { x0, y0, x1, y1 } = entering ? s.rin : s.rout;
+  const n = s.count;
   const sw = (x1 - x0) / n;
-  const stagger = n > 1 ? 0.5 : 0;
+  const H = y1 - y0;
+  const bandT = n > 1 ? s.band : 1;
   const shows: string[] = [];
   const bars: string[] = [];
   for (let i = 0; i < n; i++) {
     const order = n > 1 ? i / (n - 1) : 0;
-    const q = ease(clamp(p * (1 + stagger) - order * stagger));
-    const yE = y0 + q * (H + th);
-    const up = clamp(yE, y0, y1);
-    const ba = clamp(yE - th, y0, y1);
-    // [a, b] of the text that shows, and of the bar, going down; every other strip goes up from the bottom instead
-    let show: [number, number] = entering ? [y0, up] : [up, y1];
-    let bar: [number, number] = [ba, up];
-    if (i % 2) {
-      show = [y0 + y1 - show[1], y0 + y1 - show[0]];
-      bar = [y0 + y1 - bar[1], y0 + y1 - bar[0]];
-    }
+    const st = clamp((p - order * (1 - bandT)) / bandT);
     const a = x0 + i * sw - (i > 0 ? 0.5 : 0);
     const b = x0 + (i + 1) * sw + (i < n - 1 ? 0.5 : 0);
-    if (show[1] - show[0] > 0.01) shows.push(rect(a, show[0], b, show[1]));
-    if (bar[1] - bar[0] > 0.01) bars.push(rect(x0 + i * sw, bar[0], x0 + (i + 1) * sw, bar[1]));
+    if (entering ? st >= 0.5 : st < 0.5) shows.push(rect(a, y0, b, y1));
+    const h = clamp(s.gain * (1 - Math.abs(2 * st - 1))) * H;
+    if (h > 0.5) bars.push(i % 2 ? rect(x0 + i * sw, y1 - h, x0 + (i + 1) * sw, y1) : rect(x0 + i * sw, y0, x0 + (i + 1) * sw, y0 + h));
   }
   return { shown: shows.length > 0, clip: shows.join(''), rows: null, bar: bars.join('') };
 };
 
 const diagonalAt = (s: WipeSpec, p: number, entering: boolean): Wipe => {
-  const { x0, y0, x1, y1, th, lean: k } = s;
+  const { th, lean: k } = s;
+  const { x0, y0, x1, y1 } = entering ? s.rin : s.rout;
   const H = y1 - y0;
   const umin = x0 + Math.min(0, H * k);
   const umax = x1 + Math.max(0, H * k);

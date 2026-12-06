@@ -20,7 +20,7 @@ export type Options = {
   caps: boolean;
   /** Left-aligned stacked rows, or each row centred. */
   align: 'left' | 'center';
-  /** The bar: `slats` (vertical strips that blind across), `diagonal` (one slanted bar), `frame` (an opening rectangle) or `single` (a thin bar the rows slide out of). */
+  /** The bar: `slats` (a field of vertical strips that sweeps across the line), `diagonal` (one slanted bar), `frame` (an opening rectangle) or `single` (a thin bar the rows slide out of). */
   bars: BarKind;
   /** How many strips the slats are (1 is one bar over the whole line). */
   slats: number;
@@ -50,7 +50,7 @@ export const DEFAULTS: Options = {
   caps: true,
   align: 'left',
   bars: 'slats',
-  slats: 7,
+  slats: 12,
   slant: 20,
   barSize: 1,
   bar: '',

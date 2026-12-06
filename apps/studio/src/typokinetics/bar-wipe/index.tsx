@@ -9,7 +9,7 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, type Options } from './options';
-import { edgeOf, liveAt, plan, resolve, type Row, type Unit } from './plan';
+import { barColourOf, edgeOf, liveAt, plan, resolve, type Row, type Unit } from './plan';
 
 const pathOf = (d: string) => `path("${d}")`;
 
@@ -60,8 +60,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const live = liveAt(p, t);
   if (!live.length) return null;
   const word = colours?.word ?? '#ffffff';
-  // a bar that shows against white words when the video gives no accent: the look's own gold
-  const bar = o.bar || colours?.accent || (colours?.hero && colours.hero.toLowerCase() !== word.toLowerCase() ? colours.hero : '#ffc400');
+  const bar = barColourOf(o, colours);
   return (
     <RegionClip region={region} edge={edgeOf(region, o)}>
       {live.map(({ unit, wipe }) => (
