@@ -14,7 +14,11 @@ import {
   dotsOf,
   firstLetter,
   GLYPH_MIN,
+  inkOf,
   LATE,
+  LETTER_EARLY,
+  LETTER_LATE,
+  MAX_CHANGES,
   legible,
   lookAt,
   markedAt,
@@ -22,6 +26,7 @@ import {
   plan,
   STEP_MIN,
   WHOLE,
+  type Ink,
   type StylePlan,
 } from '../../src/typokinetics/glyph-morph/plan.ts';
 import { rng } from '../../src/typokinetics/random.ts';
@@ -203,7 +208,8 @@ test('glyph-morph: the caption is clearly above the size floor, and its band is 
     const short = Math.min(region.width, region.height);
     assert.ok(p.screens[0].size >= 1.25 * 0.045 * short, `caption ${p.screens[0].size.toFixed(1)} px`);
     const g = p.glyphs[0];
-    assert.ok(g.cy + g.size / 2 <= p.geo.band!.y + 1e-6, 'the letter reaches into the caption band');
+    // the letter's ink (not its em box: the tests below take each font's real ink) stops above the band
+    assert.ok(g.ink.y + g.ink.h <= p.geo.band!.y + 1e-6, 'the letter reaches into the caption band');
     assert.ok(g.size > 0.6 * (region.height - 2 * p.geo.edge - p.geo.band!.h), 'the letter is not giant');
   }
 });
@@ -360,4 +366,184 @@ test('glyph-morph: no word times: a line is spread over its time and the letter 
   const p = planOf(lines);
   assert.ok(p.glyphs.length >= 2 && p.glyphs.length <= 7);
   for (const t of frames(1.1, 3)) assert.ok(captionAt(p, t));
+});
+
+// --- fix round 1 ---
+
+/** Every frame's change of the giant letter: a new letter, or a new morph step of it (where it starts). */
+const drawnChanges = (p: StylePlan, from: number, to: number) => {
+  const out: number[] = [];
+  let was = '';
+  for (const t of frames(from, to)) {
+    const l = lookAt(p, t);
+    if (!l) continue;
+    const step = l.glyph.steps.filter(s => s.at <= t + 1e-9).length;
+    const sig = `${l.glyph.id}|${step}`;
+    if (sig !== was) out.push(t);
+    was = sig;
+  }
+  return out;
+};
+const VERSES: Record<string, { lines: LyricLine[]; beats: number[]; from: number; to: number }> = {
+  'the ordinary verse': { lines: FAST['an ordinary verse (lines 0.55 to 1.2 s apart)'], beats: [], from: 0, to: 60 },
+  ...(demo ? { 'the demo verse': { lines: demo.lyrics, beats: demo.beats.list.map(b => b.t), from: 13.5, to: 40 } } : {}),
+};
+
+for (const look of LOOKS) {
+  const name = JSON.stringify(look);
+  test(`glyph-morph ${name}: on drawn frames only the word that gave the letter is in the key colour, while that letter is up, and none on a one-word caption`, () => {
+    for (const [what, lines] of Object.entries({ ...FAST, demo: demo?.lyrics ?? [] })) {
+      if (!lines.length) continue;
+      const p = planOf(lines, look, manifestOf(endOf(lines)));
+      for (const t of frames(0, endOf(lines))) {
+        const marked = [...markedAt(p, t)];
+        const c = captionAt(p, t);
+        const l = lookAt(p, t);
+        assert.ok(marked.length <= 1, `${what}: ${marked.length} words coloured at ${t.toFixed(2)} s`);
+        if (!marked.length) continue;
+        assert.ok(c && l, `${what}: a word coloured with no letter up at ${t.toFixed(2)} s`);
+        assert.ok(c.screen.words.length > 1, `${what}: a one-word caption coloured at ${t.toFixed(2)} s`);
+        assert.equal(l.glyph.key.screen, c.index, `${what}: a word of another caption coloured`);
+        assert.equal(marked[0], l.glyph.key.word, `${what}: a word that did not give the letter is coloured`);
+        const letter = firstLetter(c.screen.words[marked[0]].text)!;
+        assert.equal(l.glyph.text.toLowerCase(), letter.toLowerCase(), `${what}: "${c.screen.words[marked[0]].text}" coloured under ${l.glyph.text}`);
+      }
+    }
+  });
+
+  test(`glyph-morph ${name}: letter starts and morph steps together come at most 3 in any second (drawn frames), on the verse, the chants and a word every 0.15 s`, () => {
+    const cases = {
+      ...Object.fromEntries(Object.entries(VERSES).map(([k, v]) => [k, v])),
+      chant25: { lines: FAST['a chant of two-word lines, words 0.25 s apart'], beats: [], from: 0, to: 30 },
+      chant3: { lines: FAST['a chant of two-word lines, words 0.3 s apart'], beats: [], from: 0, to: 30 },
+      fast15: { lines: FAST['a word every 0.15 s'], beats: [], from: 0, to: 10 },
+      demo: demo ? { lines: demo.lyrics, beats: demo.beats.list.map(b => b.t), from: 0, to: endOf(demo.lyrics) } : null,
+    };
+    for (const [what, c] of Object.entries(cases)) {
+      if (!c) continue;
+      const p = planOf(c.lines, look, manifestOf(endOf(c.lines), c.beats));
+      const most = mostInASecond(drawnChanges(p, 0, endOf(c.lines)));
+      assert.ok(most <= MAX_CHANGES, `${what}: ${most} letter starts and morph steps in one second`);
+    }
+  });
+
+  test(`glyph-morph ${name}: the letter is that of a word sung while it is up, shown at most 0.4 s before the word and at most 0.2 s after`, () => {
+    for (const [what, lines] of Object.entries({ ...FAST, demo: demo?.lyrics ?? [] })) {
+      if (!lines.length) continue;
+      const p = planOf(lines, look, manifestOf(endOf(lines)));
+      const first = new Map<string, number>();
+      for (const t of frames(0, endOf(lines))) {
+        const l = lookAt(p, t);
+        if (l && !first.has(l.glyph.id)) first.set(l.glyph.id, t);
+      }
+      for (const g of p.glyphs) {
+        const w = p.screens[g.key.screen].words[g.key.word];
+        const shown = first.get(g.id);
+        assert.ok(shown !== undefined, `${what}: ${g.text} is never drawn`);
+        assert.equal(g.text.toLowerCase(), firstLetter(w.text)!.toLowerCase(), `${what}: ${g.text} from "${w.text}"`);
+        assert.ok(w.at - shown <= LETTER_EARLY + 1e-6, `${what}: ${g.text} shown ${(w.at - shown).toFixed(2)} s before "${w.text}"`);
+        assert.ok(shown - w.at <= LETTER_LATE + FRAME + 1e-6, `${what}: ${g.text} shown ${(shown - w.at).toFixed(2)} s after "${w.text}"`);
+        assert.ok(w.at < g.to, `${what}: "${w.text}" is sung after its letter is gone`);
+      }
+    }
+  });
+
+  test(`glyph-morph ${name}: on the verse each letter lives at least about 0.75 s (drawn frames) and morphs through one full shape`, () => {
+    for (const [what, v] of Object.entries(VERSES)) {
+      const p = planOf(v.lines, look, manifestOf(endOf(v.lines), v.beats));
+      const life = new Map<string, number>();
+      for (const t of frames(v.from, v.to)) {
+        const l = lookAt(p, t);
+        if (l) life.set(l.glyph.id, (life.get(l.glyph.id) ?? 0) + FRAME);
+      }
+      const stretchOf = (t: number) => {
+        // the stretch of captions handing over to each other that holds t
+        let a = p.screens.findIndex(s => t >= s.from && t < s.to);
+        let b = a;
+        while (a > 0 && Math.abs(p.screens[a - 1].to - p.screens[a].from) < 1e-6) a--;
+        while (b + 1 < p.screens.length && Math.abs(p.screens[b].to - p.screens[b + 1].from) < 1e-6) b++;
+        return p.screens[b].to - p.screens[a].from;
+      };
+      for (const g of p.glyphs.filter(x => x.from >= v.from && x.to <= v.to)) {
+        const lived = life.get(g.id) ?? 0;
+        if (stretchOf(g.from) >= GLYPH_MIN) assert.ok(lived >= GLYPH_MIN - 2 * FRAME, `${what}: ${g.text} at ${g.from.toFixed(2)} lives ${lived.toFixed(2)} s`);
+        // a full change of shape: its first step reaches its shape before the letter dissolves, and is seen there
+        const s = g.steps[0];
+        assert.ok(s, `${what}: ${g.text} at ${g.from.toFixed(2)} never morphs`);
+        assert.ok(s.at + s.dur <= g.to - g.exit + 1e-6, `${what}: ${g.text} dissolves before its shape is full`);
+        const l = lookAt(p, s.at + s.dur - 1e-4)!;
+        const shaped = !!l.bands || l.erosion > 0.3 || l.shadow + l.stripes + l.outline + l.rings > 0.9;
+        assert.ok(shaped, `${what}: ${g.text}'s ${s.kind} is not seen full`);
+      }
+    }
+  });
+}
+
+// each font's real ink a share of the size, from the middle of the advance on the baseline: [left, right, ascent,
+// descent], read off the fonts' files (Archivo Black 400, Inter 600, Silkscreen 700 for its 400; Lobster from Lobster Two
+// Bold, the nearest file on this computer: the page reads the real Lobster off the font itself)
+const REAL_INK: Record<string, Record<string, [number, number, number, number]>> = {
+  'Archivo Black': { G: [0.371, 0.354, 0.7, 0.012], J: [0.31, 0.259, 0.688, 0.012], P: [0.287, 0.319, 0.688, 0], Q: [0.371, 0.372, 0.7, 0.131], Y: [0.382, 0.381, 0.688, 0], g: [0.329, 0.321, 0.627, 0.21], j: [0.208, 0.1, 0.725, 0.21], p: [0.273, 0.297, 0.54, 0.197], q: [0.298, 0.272, 0.54, 0.197], y: [0.305, 0.305, 0.528, 0.21] },
+  Inter: { G: [0.324, 0.321, 0.737, 0.01], J: [0.252, 0.217, 0.728, 0.01], P: [0.249, 0.279, 0.728, 0], Q: [0.336, 0.332, 0.737, 0.063], Y: [0.332, 0.332, 0.728, 0], g: [0.269, 0.245, 0.553, 0.216], j: [0.151, 0.074, 0.762, 0.204], p: [0.245, 0.269, 0.553, 0.204], q: [0.269, 0.245, 0.553, 0.204], y: [0.275, 0.275, 0.546, 0.208] },
+  Silkscreen: { G: [0.312, 0.312, 0.625, 0], J: [0.312, 0.312, 0.625, 0], P: [0.312, 0.312, 0.625, 0], Q: [0.312, 0.312, 0.625, 0.125], Y: [0.375, 0.375, 0.625, 0], g: [0.312, 0.312, 0.625, 0], j: [0.312, 0.312, 0.625, 0], p: [0.312, 0.312, 0.625, 0], q: [0.312, 0.312, 0.625, 0.125], y: [0.375, 0.375, 0.625, 0] },
+  Lobster: { G: [0.263, 0.261, 0.75, 0.207], J: [0.22, 0.171, 0.75, 0.207], P: [0.283, 0.299, 0.75, 0], Q: [0.331, 0.376, 0.75, 0.113], Y: [0.307, 0.337, 0.75, 0], g: [0.227, 0.342, 0.505, 0.25], j: [0.207, 0.209, 0.713, 0.25], p: [0.187, 0.233, 0.537, 0.25], q: [0.213, 0.215, 0.505, 0.25], y: [0.196, 0.333, 0.5, 0.25] },
+};
+const realInk = (font: string) => (text: string, size: number): Ink => {
+  const [l, r, a, d] = REAL_INK[font][text[0]];
+  return { left: l * size, right: r * size, ascent: a * size, descent: d * size };
+};
+const inside = (b: { x: number; y: number; w: number; h: number }, a: { x: number; y: number; w: number; h: number }) =>
+  b.x >= a.x - 1e-6 && b.y >= a.y - 1e-6 && b.x + b.w <= a.x + a.w + 1e-6 && b.y + b.h <= a.y + a.h + 1e-6;
+
+test('glyph-morph: g, j, p, q, y and Q never put ink in the caption band: each font, caps on and off, every look, the demo region and 300 × 200', () => {
+  const words = ['gate', 'jump', 'pain', 'quiet', 'yard', 'Queen'];
+  const morphs = ['mixed', 'erode', 'pixel', 'contour', 'treatments', 'slices'];
+  for (const region of [REGION, { x: 810, y: 440, width: 300, height: 200 }])
+    for (const font of Object.keys(REAL_INK))
+      for (const caps of [true, false])
+        for (const morph of morphs)
+          for (const place of ['bottom', 'top'])
+            for (const word of words) {
+              const lines = [sung('a', [1, 1.5], [word, word], 0.6), sung('b', [2.5], [word], 0.6)];
+              const options = { font, caps, morph, caption: { place } };
+              const real = realInk(font);
+              // placed by the real ink (as the page does), and by the node stand-in: either way the real ink stays out of the band
+              for (const p of [
+                plan({ lines, region, options: optionsOf(options), manifest: manifestOf(10), fps: FPS, measure: STAND_IN_MEASURE }, real),
+                planOf(lines, options, manifestOf(10), region),
+              ]) {
+                const what = `${word} in ${font}, caps ${caps}, ${morph}, ${place}, ${region.width}×${region.height}`;
+                assert.ok(p.glyphs.length, `${what}: no letter`);
+                for (const t of frames(0, 6)) {
+                  const l = lookAt(p, t);
+                  if (!l) continue;
+                  const g = l.glyph;
+                  const r = real(g.text, g.size);
+                  const drawn = { x: g.x - r.left, y: g.baseline - r.ascent, w: r.left + r.right, h: r.ascent + r.descent };
+                  assert.ok(inside(drawn, p.geo.area), `${what}: the ${g.text}'s ink leaves its area at ${t.toFixed(2)} s`);
+                  // with its slices, shadow and outline as drawn at this moment
+                  const box = inkOf(l);
+                  const moved = { x: drawn.x + (box.x - g.ink.x), y: drawn.y + (box.y - g.ink.y), w: drawn.w + (box.w - g.ink.w), h: drawn.h + (box.h - g.ink.h) };
+                  const band = p.geo.band!;
+                  assert.ok(moved.y + moved.h <= band.y + 1e-6 || moved.y >= band.y + band.h - 1e-6, `${what}: ink in the caption band at ${t.toFixed(2)} s`);
+                  assert.ok(inside(moved, { x: region.x, y: region.y, w: region.width, h: region.height }), `${what}: ink outside the region at ${t.toFixed(2)} s`);
+                }
+              }
+            }
+});
+
+test('glyph-morph: at its largest size the caption rises in inside the region', () => {
+  for (const region of [REGION, { x: 0, y: 0, width: 1920, height: 1080 }, { x: 810, y: 440, width: 300, height: 200 }])
+    for (const place of ['bottom', 'top']) {
+      const lines = FAST['an ordinary verse (lines 0.55 to 1.2 s apart)'];
+      const p = planOf(lines, { caption: { size: 0.2, place } }, manifestOf(endOf(lines)), region);
+      for (const t of frames(0, endOf(lines))) {
+        const c = captionAt(p, t);
+        if (!c) continue;
+        for (const r of c.screen.rows) {
+          const y = r.y + c.dy;
+          assert.ok(y >= region.y - 1e-6 && y + c.screen.size <= region.y + region.height + 1e-6, `${place} ${region.width}×${region.height}: the caption at ${y.toFixed(1)} leaves the region at ${t.toFixed(2)} s`);
+        }
+      }
+    }
 });

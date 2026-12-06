@@ -30,8 +30,13 @@ export const ENTER = 0.12;
 export const EXIT = 0.35;
 /** A short caption with nothing after it stays about this long, seconds. */
 const SOLO = 1;
-/** A giant letter lasts at least this long (so it, its colour and the marked words change under 3 times a second). */
-export const GLYPH_MIN = 0.36;
+/** A giant letter lives at least this long (unless its stretch of singing is shorter), long enough to morph. */
+export const GLYPH_MIN = 0.75;
+/** A letter is that of a word sung at most LETTER_EARLY after it starts, or at most LETTER_LATE before, seconds. */
+export const LETTER_EARLY = 0.4;
+export const LETTER_LATE = 0.2;
+/** A letter starts with a caption rather than a word when one comes within this after its least life, seconds. */
+const PREFER = 0.5;
 /** At a handover the old letter dissolves over at most HAND_OUT and the next grows over at most HAND_IN, seconds. */
 export const HAND_OUT = 0.12;
 export const HAND_IN = 0.16;
@@ -48,7 +53,7 @@ const MORPH = 0.24;
 const REST = 0.3;
 /** A unit ends this much before the next line of another part of the score starts (its first unit may start that early), seconds. */
 export const PART_MARGIN = 0.2;
-/** Colour changes of the giant letter in any one second, at most. */
+/** Changes of the giant letter in any one second, at most: its colour; and its starts and morph steps together. */
 export const MAX_CHANGES = 3;
 /** Caption rows sit this many times the size apart; the caption has room for two. */
 const PITCH = 1.18;
@@ -251,15 +256,24 @@ export type Screen = {
 };
 /** A morph step: from `at` over `dur` the letter goes from its shape to `kind` (through the plain letter). */
 export type Step = { at: number; dur: number; kind: Kind };
+/** A letter's ink from where its text is anchored (the middle of its advance, on its baseline), px at a size. */
+export type Ink = { left: number; right: number; ascent: number; descent: number };
+/** A letter's ink at a size: the page reads it off the font (canvas); the tests use the stand-in below. */
+export type InkMeasure = (text: string, size: number) => Ink;
 /** A giant letter and its life. */
 export type Glyph = {
   id: string;
   text: string;
-  /** The letter's centre, size (its em box is size tall) and drawn width, frame px. */
+  /** Where its text is anchored (the middle of its advance) and its baseline, frame px. */
+  x: number;
+  baseline: number;
+  /** Its ink box, frame px: the plain letter as drawn, before slices, shadow or outline. */
+  ink: { x: number; y: number; w: number; h: number };
+  /** The ink's centre, and its width, frame px; its font size. */
   cx: number;
   cy: number;
-  size: number;
   w: number;
+  size: number;
   /** How far the slices may travel sideways when it dissolves into bars, px. */
   travel: number;
   from: number;
@@ -272,6 +286,8 @@ export type Glyph = {
   /** Its colour: an index into the palette. */
   colour: number;
   steps: Step[];
+  /** The word that gave it its letter: a caption and the word's place in it. */
+  key: { screen: number; word: number };
   /** It grows out of the letter before it, and dissolves into the next one (a handover, not out of or into nothing). */
   handIn: boolean;
   handOut: boolean;
@@ -279,10 +295,50 @@ export type Glyph = {
   square: boolean;
   seed: number;
 };
-/** The words of a caption marked in the letter's colour, and when. */
+/** The word of a caption marked in the letter's colour (none when the caption is that one word), and when. */
 export type Mark = { screen: number; words: number[]; from: number; to: number };
 export type Geometry = { region: Region; edge: number; area: { x: number; y: number; w: number; h: number }; band: { x: number; y: number; w: number; h: number } | null };
 export type StylePlan = { screens: Screen[]; glyphs: Glyph[]; marks: Mark[]; o: Options; geo: Geometry; palette: number };
+
+/**
+ * A stand-in for a font's ink, a share of the size, for the four fonts the card names (read off their files: Archivo
+ * Black, Inter 600, Silkscreen; Lobster from Lobster Two Bold, with room to spare), any other font roomy: capitals and
+ * digits (`capDesc` under them for Q and J, `capLow` for the rest: a script's capitals have swashes below), short lowercase (`x`, g's ear included), tall lowercase (`asc`), descenders
+ * (`desc`), and half the widest letter's ink (`half`). Accented and other letters get the full em and more.
+ */
+const FONT_INK: Record<string, { cap: number; capDesc: number; capLow: number; x: number; asc: number; desc: number; half: number }> = {
+  'Archivo Black': { cap: 0.71, capDesc: 0.14, capLow: 0.02, x: 0.64, asc: 0.75, desc: 0.22, half: 0.39 },
+  Inter: { cap: 0.75, capDesc: 0.07, capLow: 0.02, x: 0.57, asc: 0.78, desc: 0.22, half: 0.35 },
+  Lobster: { cap: 0.8, capDesc: 0.24, capLow: 0.24, x: 0.58, asc: 0.8, desc: 0.28, half: 0.42 },
+  Silkscreen: { cap: 0.64, capDesc: 0.13, capLow: 0.02, x: 0.64, asc: 0.64, desc: 0.13, half: 0.39 },
+};
+const ROOMY = { cap: 0.8, capDesc: 0.25, capLow: 0.25, x: 0.65, asc: 0.85, desc: 0.3, half: 0.45 };
+/** A font's ink as the node tests take it (the page reads the font itself): by kind of letter, a little over the real one. */
+export const standInInk =
+  (font: string, measure: Measure): InkMeasure =>
+  (text, size) => {
+    const f = FONT_INK[font] ?? ROOMY;
+    const c = text[0] ?? '';
+    const low = 0.02;
+    const [ascent, descent] = /[A-Z0-9]/.test(c)
+      ? [f.cap, /[QJ]/.test(c) ? f.capDesc : f.capLow]
+      : /[gpqy]/.test(c)
+        ? [f.x, f.desc]
+        : /[fj]/.test(c)
+          ? [f.asc, f.desc]
+          : /[bdhiklt]/.test(c)
+            ? [f.asc, low]
+            : /[a-z]/.test(c)
+              ? [f.x, low]
+              : [1.05, Math.max(f.desc, 0.3)];
+    const half = Math.max(measure(text, size) / 2 + 0.06 * size, f.half * size);
+    return { left: half, right: half, ascent: ascent * size, descent: descent * size };
+  };
+/** The extruded shadow: its steps, and each step's offset, a share of the size. */
+export const SHADOW_STEPS = 12;
+export const SHADOW_STEP = 0.008;
+/** The outline's width, a share of the size. */
+export const OUTLINE = 0.022;
 
 /**
  * The plan. The lines are cut into captions: a line a caption (a long one in the fewest even phrases that fit two
@@ -290,13 +346,15 @@ export type StylePlan = { screens: Screen[]; glyphs: Glyph[]; marks: Mark[]; o: 
  * a line sung more than EARLY_JOIN after the caption's first frame). A caption rises in LEAD before its first word, and
  * stays until the next caption, or (at the end of a stretch of singing) for its reading time, about 1 s for a short
  * one, and the hold, then fades out with its letter. It is bounded by the song's end and the next line of another
- * part of the score (`manifest.lyrics`), never gone before its last word has been whole WHOLE. The giant letters
- * follow the captions: one for each run of words at least GLYPH_MIN long (or one a caption), its first letter of the
- * run's key word; a run with no letter in it keeps the letter before. A line with no text is left out; word times are
- * not needed; beats, when the song has them, set the morph steps. An option of the wrong kind falls back to its default.
- * `giantMeasure` measures the giant letter in its own font (the caption's words are measured with `measure`).
+ * part of the score (`manifest.lyrics`), never gone before its last word has been whole WHOLE. The giant letters run
+ * through each stretch of captions: each lives at least GLYPH_MIN, starting with a caption (preferred) or a word, and
+ * takes the first letter of the key word sung from LETTER_LATE before it starts to LETTER_EARLY after. Each morphs at
+ * least once; letter starts and morph steps together come at most MAX_CHANGES in any second. A line with no text is
+ * left out; word times are not needed; beats, when the song has them, set the morph steps. An option of the wrong kind
+ * falls back to its default. `ink` gives the giant letter's ink in its own font (the caption's words are measured with
+ * `measure`); with none, a stand-in by kind of letter.
  */
-export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, giantMeasure: Measure = measure): StylePlan => {
+export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, ink?: InkMeasure): StylePlan => {
   const o = resolve(options);
   const frame = 1 / fps;
   const edge = edgeOf(region);
@@ -403,71 +461,56 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     k = j;
   }
 
-  // 3. runs of words: the giant letter's units and the caption's marks
-  type Unit = { screen: number; words: number[]; from: number; to: number };
-  const units: Unit[] = [];
+  // 3. the giant letters, stretch by stretch (captions handing over to each other)
+  const inkFor = ink ?? standInInk(o.font, measure);
+  const lettered = (w: Word) => !!firstLetter(w.text);
+  type Raw = { from: number; to: number; key: { screen: number; word: number }; text: string };
+  const raws: Raw[] = [];
+  const stretches: number[][] = [];
   screens.forEach((s, si) => {
-    const starts: number[] = [];
-    let i = 0;
-    while (i < s.words.length) {
-      starts.push(i);
-      let j = i;
-      while (j + 1 < s.words.length && s.words[j + 1].at - s.words[i].at < GLYPH_MIN) j++;
-      i = j + 1;
-    }
-    // a last run too short joins the one before it
-    while (starts.length > 1 && s.to - Math.max(s.from, s.words[starts[starts.length - 1]].at - 0.05) < GLYPH_MIN) starts.pop();
-    starts.forEach((st, u) => {
-      const end = u + 1 < starts.length ? starts[u + 1] : s.words.length;
-      const from = u === 0 ? s.from : Math.max(s.from, s.words[st].at - 0.05);
-      const to = u + 1 < starts.length ? Math.max(s.from, s.words[starts[u + 1]].at - 0.05) : s.to;
-      units.push({ screen: si, words: Array.from({ length: end - st }, (_, n) => st + n), from, to });
-    });
+    const last = stretches[stretches.length - 1];
+    if (last && Math.abs(screens[last[last.length - 1]].to - s.from) < 1e-6) last.push(si);
+    else stretches.push([si]);
   });
-  const marks: Mark[] = units.map(u => ({ screen: u.screen, words: u.words, from: u.from, to: u.to }));
-
-  // 4. the giant letters
-  const letterOf = (ws: Word[]): string | null => {
-    const lettered = ws.filter(w => firstLetter(w.text));
-    if (!lettered.length) return null;
-    let word = lettered[0];
-    if (o.pick === 'key') {
-      const hero = lettered.find(w => w.hero);
-      word = hero ?? lettered.reduce((a, w) => (clusters(w.text).filter(isLetter).length > clusters(a.text).filter(isLetter).length ? w : a), lettered[0]);
+  for (const stretch of stretches) {
+    /** The key word sung from LETTER_LATE before t to LETTER_EARLY after it, in this stretch. */
+    const keyAt = (t: number): { screen: number; word: number } | null => {
+      const near: { screen: number; word: number; w: Word }[] = [];
+      for (const si of stretch)
+        screens[si].words.forEach((w, wi) => {
+          if (w.at >= t - LETTER_LATE - 1e-9 && w.at <= t + LETTER_EARLY + 1e-9 && lettered(w)) near.push({ screen: si, word: wi, w });
+        });
+      if (!near.length) return null;
+      let best = near[0];
+      if (o.pick === 'key') {
+        const hero = near.find(n => n.w.hero);
+        const size = (w: Word) => clusters(w.text).filter(isLetter).length;
+        best = hero ?? near.reduce((a, n) => (size(n.w) > size(a.w) ? n : a), near[0]);
+      }
+      return { screen: best.screen, word: best.word };
+    };
+    // where a letter may start: a caption's start, or (a letter a run) a word's
+    const starts: { t: number; first: boolean }[] = [];
+    for (const si of stretch) {
+      const s = screens[si];
+      starts.push({ t: s.from, first: true });
+      if (o.giant === 'unit') s.words.forEach((w, wi) => wi > 0 && starts.push({ t: Math.max(s.from, w.at - 0.05), first: false }));
     }
-    const g = firstLetter(word.text)!;
-    return o.caps ? upper(g) : g;
-  };
-  type Raw = { text: string | null; from: number; to: number; screen: number };
-  let raws: Raw[] =
-    o.giant === 'line'
-      ? screens.map((s, si) => ({ text: letterOf(s.words), from: s.from, to: s.to, screen: si }))
-      : units.map(u => ({ text: letterOf(u.words.map(n => screens[u.screen].words[n])), from: u.from, to: u.to, screen: u.screen }));
-  const adjacent = (a: Raw, b: Raw) => Math.abs(a.to - b.from) < 1e-6;
-  // a run with no letter keeps the letter before it (or takes the one after), and so does a run shorter than GLYPH_MIN
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (let i = 0; i < raws.length; i++) {
-      const r = raws[i];
-      if (r.text && r.to - r.from >= GLYPH_MIN - 1e-9) continue;
-      const prev = raws[i - 1];
-      const next = raws[i + 1];
-      if (prev && prev.text && adjacent(prev, r)) {
-        prev.to = r.to;
-        raws.splice(i, 1);
-        changed = true;
-        break;
-      }
-      if (next && adjacent(r, next) && (next.text || !r.text)) {
-        next.from = r.from;
-        if (!next.text) next.text = r.text;
-        raws.splice(i, 1);
-        changed = true;
-        break;
-      }
+    starts.sort((a, b) => a.t - b.t || Number(b.first) - Number(a.first));
+    const end = screens[stretch[stretch.length - 1]].to;
+    let cur = starts.find(s => keyAt(s.t));
+    while (cur) {
+      const key = keyAt(cur.t)!;
+      const least = cur.t + GLYPH_MIN;
+      const eligible = starts.filter(s => s.t >= least - 1e-9 && s.t <= end - GLYPH_MIN + 1e-9 && keyAt(s.t));
+      const next = eligible.find(s => s.first && s.t <= least + PREFER) ?? eligible[0];
+      const w = screens[key.screen].words[key.word];
+      const g = firstLetter(w.text)!;
+      raws.push({ from: cur.t, to: next ? next.t : end, key, text: o.caps ? upper(g) : g });
+      cur = next;
     }
   }
-  raws = raws.filter(r => r.text && r.to > r.from);
+  const adjacent = (a: Raw, b: Raw) => Math.abs(a.to - b.from) < 1e-6;
 
   const beats = (manifest.beats?.list ?? [])
     .map(b => b.t)
@@ -475,29 +518,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     .sort((a, b) => a - b);
   const changes: number[] = [];
   let colour = 0;
-  const fitCache = new Map<string, { size: number; w: number }>();
-  const fit = (text: string) => {
-    let f = fitCache.get(text);
-    if (!f) {
-      const ratio = Math.max(0.3, giantMeasure(text, 100) / 100);
-      // the em box fits the area's height, the letter and its slices' sideways travel its width
-      const size = Math.max(1, Math.min(area.h, area.w / (ratio + 2 * SLICE + 0.06)));
-      f = { size, w: ratio * size };
-      fitCache.set(text, f);
-    }
-    return f;
-  };
+  const shadowed = set.includes('shadow') ? SHADOW_STEPS * SHADOW_STEP : 0;
+  const stroke = set.includes('outline') ? OUTLINE / 2 : 0;
   const glyphs: Glyph[] = raws.map((r, gi) => {
     const prev = raws[gi - 1];
     const next = raws[gi + 1];
     const fromPrev = !!prev && adjacent(prev, r);
     const toNext = !!next && adjacent(r, next);
     const dur = r.to - r.from;
-    const seed = hash(`${screens[r.screen].id}|${gi}|${r.text}`);
+    const seed = hash(`${screens[r.key.screen].id}|${gi}|${r.text}`);
     const modeOf = (s: number): Mode => (o.enter === 'bars' || o.enter === 'dots' ? o.enter : o.morph === 'mixed' ? (s % 2 ? 'bars' : 'dots') : o.morph === 'slices' ? 'bars' : 'dots');
     const enterMode = modeOf(seed);
     const enter = fromPrev ? Math.min(HAND_IN, dur / 3) : Math.min(GROW, dur / 3);
-    const s = screens[r.screen];
+    // the caption it ends with
+    const s = screens.find(x => x.from < r.to - 1e-9 && r.to <= x.to + 1e-6) ?? screens[r.key.screen];
     // at a handover the old letter dissolves the way the next one grows; at a stretch's end, with its caption
     const exit = toNext ? Math.min(HAND_OUT, dur / 4) : Math.min(Math.max(s.to - s.exitFrom, 2 * frame), dur / 3);
     // a new colour each letter, unless that would change it more than MAX_CHANGES times in a second
@@ -505,7 +539,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       colour = (colour + 1) % palette;
       changes.push(r.from);
     }
-    const { size, w } = fit(r.text!);
+    // the ink (with the shadow below and right, the outline round it, the slices' shift beside it) fits the area
+    const i100 = inkFor(r.text, 100);
+    const hr = (i100.ascent + i100.descent) / 100 + shadowed + 2 * stroke;
+    const wr = (i100.left + i100.right) / 100 + shadowed + 2 * stroke;
+    const size = Math.max(1, Math.min(area.h / Math.max(hr, 0.05), area.w / (Math.max(wr, 0.05) + 2 * SLICE + 0.06)));
+    const top = area.y + (area.h - hr * size) / 2 + stroke * size;
+    const left = area.x + (area.w - wr * size) / 2 + stroke * size;
+    const inkBox = { x: left, y: top, w: ((i100.left + i100.right) / 100) * size, h: ((i100.ascent + i100.descent) / 100) * size };
     const steps: Step[] = [];
     const hs = r.from + enter;
     const he = r.to - exit;
@@ -522,20 +563,73 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         for (let t = times[i] + PACE; t + STEP_MIN <= until && t <= last; t += PACE) times.splice(++i, 0, t);
       }
       const start = seed % set.length;
-      times.forEach((t, i) => {
-        const room = (i + 1 < times.length ? times[i + 1] : he) - t;
-        steps.push({ at: t, dur: Math.max(2 * frame, Math.min(MORPH, room)), kind: set[(start + i) % set.length] });
-      });
+      times.forEach((t, i) => steps.push({ at: t, dur: 0, kind: set[(start + i) % set.length] }));
     }
-    const cx = area.x + area.w / 2;
-    const cy = area.y + area.h / 2;
-    const travel = Math.max(0, (area.w - w) / 2 - SLICE * size);
-    return { id: `g${gi}`, text: r.text!, cx, cy, size, w, travel, from: r.from, to: r.to, enter, exit, enterMode, exitMode: enterMode, colour, steps, handIn: fromPrev, handOut: toNext, square: o.morph === 'pixel', seed };
+    return {
+      id: `g${gi}`,
+      text: r.text,
+      x: left + (i100.left / 100) * size,
+      baseline: top + (i100.ascent / 100) * size,
+      ink: inkBox,
+      cx: inkBox.x + inkBox.w / 2,
+      cy: inkBox.y + inkBox.h / 2,
+      w: inkBox.w,
+      size,
+      travel: Math.max(0, (area.w - wr * size) / 2 - SLICE * size),
+      from: r.from,
+      to: r.to,
+      enter,
+      exit,
+      enterMode,
+      exitMode: enterMode,
+      colour,
+      steps,
+      key: r.key,
+      handIn: fromPrev,
+      handOut: toNext,
+      square: o.morph === 'pixel',
+      seed,
+    };
   });
+  // letter starts and morph steps together: at most MAX_CHANGES in any second; a letter that loses every step to the
+  // cap takes one later in its hold where the cap allows
+  const events = glyphs.map(g => g.from).sort((a, b) => a - b);
+  const fits = (t: number) => {
+    const ev = [...events.filter(e => e > t - 1 && e < t + 1), t].sort((a, b) => a - b);
+    for (let a = 0, b = 0; a < ev.length; a++) {
+      while (b < ev.length && ev[b] < ev[a] + 1 - 1e-9) b++;
+      if (b - a > MAX_CHANGES) return false;
+    }
+    return true;
+  };
+  for (const g of glyphs) {
+    const he = g.to - g.exit;
+    const wanted = g.steps;
+    const kept: Step[] = [];
+    for (const s of wanted)
+      if (fits(s.at)) {
+        kept.push(s);
+        events.push(s.at);
+      }
+    if (!kept.length && wanted.length)
+      for (let t = wanted[0].at; t <= he - 0.12 + 1e-9; t += 0.05)
+        if (fits(t)) {
+          kept.push({ ...wanted[0], at: t });
+          events.push(t);
+          break;
+        }
+    kept.forEach((s, i) => (s.dur = Math.max(2 * frame, Math.min(MORPH, (i + 1 < kept.length ? kept[i + 1].at : he) - s.at))));
+    g.steps = kept;
+  }
   // at a handover the old letter dissolves the way the next one grows
   glyphs.forEach((g, i) => {
     const next = glyphs[i + 1];
     if (next && Math.abs(g.to - next.from) < 1e-6) g.exitMode = next.enterMode;
+  });
+  // the word that gave the letter is marked while the letter is up and its caption shows (not when it is the caption's only word)
+  const marks: Mark[] = glyphs.map(g => {
+    const s = screens[g.key.screen];
+    return { screen: g.key.screen, words: s.words.length > 1 ? [g.key.word] : [], from: Math.max(g.from, s.from), to: Math.min(g.to, s.to) };
   });
   return { screens, glyphs, marks, o, geo, palette };
 };
@@ -551,7 +645,8 @@ export const captionAt = (p: StylePlan, t: number): { screen: Screen; index: num
   const e = s.wholeAt > s.from ? ease((t - s.from) / (s.wholeAt - s.from)) : 1;
   const x = s.to > s.exitFrom && t > s.exitFrom ? clamp((t - s.exitFrom) / (s.to - s.exitFrom)) : 0;
   const opacity = Math.min(e, 1 - x);
-  return opacity > 0 ? { screen: s, index, opacity, dy: (1 - e) * 0.3 * s.size } : null;
+  // it rises from a little below its place, never further than the region's edge margin
+  return opacity > 0 ? { screen: s, index, opacity, dy: (1 - e) * Math.min(0.3 * s.size, 0.8 * p.geo.edge) } : null;
 };
 
 /** Whether the caption is whole at t: every word at full strength (0.9 or more) and at rest. */
@@ -560,12 +655,12 @@ export const captionWholeAt = (p: StylePlan, t: number): boolean => {
   return !!c && c.opacity >= 0.9 && c.dy < 0.5;
 };
 
-/** The caption's words marked at t (in the letter's colour). */
+/** The caption's word marked at t (in the letter's colour): the one that gave the giant letter, while that letter is up; none when it is the caption's only word. */
 export const markedAt = (p: StylePlan, t: number): Set<number> => {
   const c = captionAt(p, t);
-  if (!c) return new Set();
-  const m = p.marks.find(k => k.screen === c.index && t >= k.from && t < k.to);
-  return new Set(m ? m.words : []);
+  const g = p.glyphs.find(x => t >= x.from && t < x.to);
+  if (!c || !g || g.key.screen !== c.index || c.screen.words.length < 2) return new Set();
+  return new Set([g.key.word]);
 };
 
 /** How a giant letter is drawn at a moment: everything index.tsx needs, worked out here so the tests read it too. */
@@ -594,7 +689,9 @@ const shapeAt = (g: Glyph, t: number): { kind: Kind | null; amount: number; phas
     const m = (t - s.at) / s.dur;
     if (m < 1) {
       // out of the shape it had, then into the next one
-      if (m < 0.5) return kind ? { kind, amount: AMOUNT[kind] * ease(1 - 2 * m), phase: t - since } : { kind: s.kind, amount: 0, phase: 0 };
+      // from the plain letter it grows into the shape over the whole step
+      if (!kind) return { kind: s.kind, amount: AMOUNT[s.kind] * ease(m), phase: t - s.at };
+      if (m < 0.5) return { kind, amount: AMOUNT[kind] * ease(1 - 2 * m), phase: t - since };
       return { kind: s.kind, amount: AMOUNT[s.kind] * ease(2 * m - 1), phase: t - (s.at + s.dur / 2) };
     }
     kind = s.kind;
@@ -644,10 +741,10 @@ export const lookAt = (p: StylePlan, t: number): Look | null => {
 /** Whether the giant letter reads as a letter at t (not dissolved into bars or dots). */
 export const legible = (l: Look | null): boolean => !!l && l.opacity >= 0.5 && (!l.bands || l.bands.thin < 0.5) && l.erosion < 0.6;
 
-/** The dots (or pixel squares) a letter is eroded into at an erosion: centre and radius (half side), frame px, scattered, the middle a little first. */
+/** The dots (or pixel squares) a letter is eroded into at an erosion: centre and radius (half side), frame px; dots scattered (the middle a little first), squares from the edge in. */
 export const dotsOf = (g: Glyph, erosion: number): { x: number; y: number; r: number }[] => {
   const pitch = g.size / (g.square ? 9 : 13);
-  const half = { w: Math.max(g.w, 0.7 * g.size) / 2 + 0.12 * g.size, h: 0.55 * g.size };
+  const half = { w: g.ink.w / 2 + 0.06 * g.size, h: g.ink.h / 2 + 0.06 * g.size };
   const cols = Math.ceil((2 * half.w) / pitch);
   const rowsN = Math.ceil((2 * half.h) / pitch);
   const x0 = g.cx - (cols * pitch) / 2;
@@ -662,27 +759,33 @@ export const dotsOf = (g: Glyph, erosion: number): { x: number; y: number; r: nu
       const x = x0 + (i + 0.5) * pitch;
       const y = y0 + (j + 0.5) * pitch;
       const d = Math.min(1, Math.hypot((x - g.cx) / half.w, (y - g.cy) / half.h));
-      // mostly scattered, a little more from the middle out, so specks are left all over the letter, not only around it
-      const th = 0.35 * d + 0.65 * r();
+      // round dots: mostly scattered, a little more from the middle out, so specks are left all over the letter; pixel
+      // squares: from the edge in, so the letter grows out of a seed of a few squares at its middle and shrinks back to one
+      const th = g.square ? 0.9 * (1 - d) + 0.1 * r() : 0.35 * d + 0.65 * r();
       const rad = R * clamp((th + W - u) / W);
       if (rad > 0.2) out.push({ x, y, r: rad });
     }
   return out;
 };
 
+/** The giant letter's ink as drawn from a look: its ink box moved by its slices, with its shadow and outline. */
+export const inkOf = (l: Look): { x: number; y: number; w: number; h: number } => {
+  const g = l.glyph;
+  const lo = l.bands ? Math.min(0, ...l.bands.dx) : 0;
+  const hi = l.bands ? Math.max(0, ...l.bands.dx) : 0;
+  const depth = l.shadow * SHADOW_STEPS * SHADOW_STEP * g.size;
+  const stroke = (l.outline * OUTLINE * g.size) / 2;
+  return { x: g.ink.x + lo - stroke, y: g.ink.y - stroke, w: g.ink.w + hi - lo + depth + 2 * stroke, h: g.ink.h + depth + 2 * stroke };
+};
+
 /**
- * What the style draws at song time t, in frame pixels: the giant letter's box (its em box, widened by its slices'
- * sideways shift) while it shows, and a box a row of the caption; [] when nothing shows. The conformance tests read this.
+ * What the style draws at song time t, in frame pixels: the giant letter's box (its ink, moved by its slices, with its
+ * shadow) while it shows, and a box a row of the caption; [] when nothing shows. The conformance tests read this.
  */
 export const boxesAt = (p: StylePlan, t: number): TextBox[] => {
   const out: TextBox[] = [];
   const l = lookAt(p, t);
-  if (l && l.opacity > 0.01 && l.erosion < 0.999 && (!l.bands || l.bands.thin < 0.999)) {
-    const g = l.glyph;
-    const lo = l.bands ? Math.min(0, ...l.bands.dx) : 0;
-    const hi = l.bands ? Math.max(0, ...l.bands.dx) : 0;
-    out.push({ x: g.cx - g.w / 2 + lo, y: g.cy - g.size / 2, w: g.w + hi - lo, h: g.size, text: g.text });
-  }
+  if (l && l.opacity > 0.01 && l.erosion < 0.999 && (!l.bands || l.bands.thin < 0.999)) out.push({ ...inkOf(l), text: l.glyph.text });
   const c = captionAt(p, t);
   if (c) for (const r of c.screen.rows) out.push({ x: r.x, y: r.y + c.dy, w: r.w, h: c.screen.size, text: r.text });
   return out;
