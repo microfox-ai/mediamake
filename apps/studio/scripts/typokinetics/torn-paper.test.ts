@@ -81,7 +81,7 @@ const wholeFor = (p: StylePlan, i: number): number => {
 };
 
 /** Lines of `words` words, `period` s apart (a chant when 2, one-word lines when 1). */
-const every = (period: number, words: number, n = 16): LyricLine[] =>
+const every = (period: number, words: number, n = 20): LyricLine[] =>
   Array.from({ length: n }, (_, i) => line(`e${i}`, 3 + i * period, ['hey ho', 'lets go', 'up now', 'right here'][i % 4].split(' ').slice(0, words).join(' '), (period * 0.9) / Math.max(1, words), (period * 0.8) / Math.max(1, words)));
 
 /** What is drawn at 1/60 s steps: when a strip starts (one that comes into the region), and whether paper lies over the words. */
@@ -137,6 +137,43 @@ for (const [name, options] of [['the default', {}], ...VARIANTS.map((v, i) => [`
     }
   });
 
+/** When a unit (or only its words from one line) is first drawn, s; NaN when never. */
+const firstDrawn = (p: StylePlan, i: number, lineAt?: number): number => {
+  const u = p.units[i];
+  const only = { ...u, words: lineAt === undefined ? u.words : u.words.filter(w => w.lineAt === lineAt) };
+  for (let t = u.from - 0.01; t < u.to; t += 1 / 240) if (boxesAt({ ...p, units: [only] }, t).length) return t;
+  return NaN;
+};
+
+for (const [name, options] of [['the default', {}], ...VARIANTS.map((v, i) => [`variant ${i + 1}`, v] as const)] as const)
+  test(`torn-paper (${name}): on fast runs lateness is capped at 0.2 s and never grows; fast lines join into one phrase`, () => {
+    const F = 1 / 30;
+    for (const [song, lines] of [
+      ['chant 0.25', every(0.25, 2)],
+      ['chant 0.3', every(0.3, 2)],
+      ['one word 0.2', every(0.2, 1)],
+      ['one word 0.3', every(0.3, 1)],
+      ['back to back', backToBack()],
+    ] as const) {
+      const p = planOf(lines, options);
+      const late = p.units.map((u, i) => firstDrawn(p, i) - u.first);
+      p.units.forEach((u, i) => {
+        assert.ok(late[i] <= 0.2 + F, `${song}: ${u.id} first drawn ${late[i].toFixed(3)} s after it is sung`);
+        // no line of a phrase shows more than 0.2 s before it is sung
+        for (const at of new Set(u.words.map(w => w.lineAt))) {
+          const d = firstDrawn(p, i, at);
+          assert.ok(!(d < at - 0.2 - F), `${song}: a line of ${u.id} shows ${(at - d).toFixed(3)} s before it is sung`);
+        }
+        if (!u.short) assert.ok(wholeFor(p, i) >= 0.25 - 0.009, `${song}: ${u.id} whole for ${wholeFor(p, i).toFixed(3)} s`);
+      });
+      assert.ok(late[late.length - 1] <= late[2] + F, `${song}: lateness grows from ${late[2].toFixed(3)} to ${late[late.length - 1].toFixed(3)} s`);
+      if (song.startsWith('chant') || song.startsWith('one word')) {
+        assert.equal(p.units.filter(u => u.short).length, 0, `${song}: phrases short of a quarter second`);
+        assert.ok(p.units.length < lines.length && p.units.every(u => u.rows.length <= 4), `${song}: ${p.units.length} phrases for ${lines.length} lines`);
+      }
+    }
+  });
+
 test('torn-paper: the strips go to line starts and marked phrases first', () => {
   const lines = Array.from({ length: 12 }, (_, i) => line(`m${i}`, 3 + i * 0.3, 'hey ho', 0.13, 0.12, i === 5 ? [1] : []));
   const p = planOf(lines);
@@ -149,8 +186,9 @@ test('torn-paper: the spare time of a handover is shared by word count, and the 
   // time, so the two words give way to the six
   const p = planOf([line('a', 2, 'hold on', 0.15, 0.14), line('b', 2.35, 'every window holds a spark tonight', 0.13, 0.12), line('c', 3.6, 'and the night is ours', 0.13, 0.12)]);
   const [a, b] = p.units;
-  const stayA = p.passes[a.leave].t0 - a.whole;
-  const stayB = p.passes[b.leave].t0 - b.whole;
+  const stayOf = (u: (typeof p.units)[number]) => p.passes[u.leave].t0 + p.passes[u.leave].dur * p.passes[u.leave].shares.touch - u.whole;
+  const stayA = stayOf(a);
+  const stayB = stayOf(b);
   assert.ok(stayA >= 0.25 - 1e-6 && stayA < stayB, `the two-word phrase stays ${stayA.toFixed(2)} s, the six-word one ${stayB.toFixed(2)} s`);
   for (const q of [planOf(every(0.3, 2)), planOf(backToBack())])
     for (const u of q.units) {
@@ -162,7 +200,8 @@ test('torn-paper: the spare time of a handover is shared by word count, and the 
 });
 
 test('torn-paper: a ring whose word lost the hero colour is drawn in the ink', () => {
-  const fast = Array.from({ length: 12 }, (_, i) => line(`f${i}`, 2 + i * 0.3, 'hey ho', 0.12, 0.1, [1]));
+  // lines just slow enough to stand alone (0.32 s apart), just fast enough for the colour cap
+  const fast = Array.from({ length: 12 }, (_, i) => line(`f${i}`, 2 + i * 0.32, 'hey ho', 0.12, 0.1, [1]));
   const p = planOf(fast);
   const plain = p.units.filter(u => u.ring && !u.words[u.ring.word].hero);
   const red = p.units.filter(u => u.ring && u.words[u.ring.word].hero);
@@ -199,8 +238,8 @@ for (const [name, options] of [['the default', {}], ...VARIANTS.map((v, i) => [`
           assert.ok(arrive.t0 >= u.first - 0.2 - 1e-6, `${song}: the strip for ${u.id} starts ${(u.first - arrive.t0).toFixed(3)} s before it is sung`);
           const next = p.units[i + 1];
           if (next && u.leave === next.arrive) assert.ok(u.to <= next.first + 0.2 + 0.01, `${song}: ${u.id} is covered ${(u.to - next.first).toFixed(3)} s into the next phrase's time`);
-          // a pass shortens on a fast song, never under 3 frames
-          assert.ok(arrive.dur >= 3 / 30 - 1e-6);
+          // a strip shortens on a fast song, never under 3 frames; a cut is 2 frames
+          assert.ok(arrive.dur >= (arrive.paper ? 3 : 2) / 30 - 1e-6);
         });
       }
     }
@@ -293,7 +332,8 @@ test('torn-paper: the ring goes round the first marked word, never across a lett
 
 test('torn-paper: a line whose words are all marked has no hero; the hero colour changes at most 3 times a second', () => {
   assert.ok(planOf([line('a', 2, 'all marked', 0.3, 0.27, [0, 1])]).units[0].words.every(w => !w.hero));
-  const fast = Array.from({ length: 12 }, (_, i) => line(`f${i}`, 2 + i * 0.3, 'hey ho', 0.12, 0.1, [1]));
+  // lines just slow enough to stand alone (0.32 s apart), just fast enough for the colour cap
+  const fast = Array.from({ length: 12 }, (_, i) => line(`f${i}`, 2 + i * 0.32, 'hey ho', 0.12, 0.1, [1]));
   const p = planOf(fast);
   const coloured = p.units.filter(u => u.words.some(w => w.hero)).map(u => u.whole);
   for (let i = 1; i < coloured.length; i++) assert.ok(coloured[i] - coloured[i - 1] >= 1 / 3 - 1e-9);

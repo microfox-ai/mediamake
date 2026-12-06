@@ -13,10 +13,10 @@ import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
 import { DEFAULTS, DIRECTIONS, JUMPS, PASSES, REPEATS, type Options } from './options.ts';
 import { bandsAt, clipAt, coverOf, newShows, oldShows, paperAt, passSpec, sharesOf, stateAt, type PassSpec, type SBox } from './strip.ts';
 
-/** A word standing in its place, in frame pixels (top left, width, size). `hero`: it takes the hero colour. */
-export type PWord = { text: string; x: number; y: number; w: number; size: number; row: number; marked: boolean; hero: boolean };
-/** A row of a phrase: its words, its size and its box. Rows after the first may land later (`land`, song s). */
-export type Row = { words: number[]; size: number; x: number; y: number; w: number; land: number; swell: number };
+/** A word standing in its place, in frame pixels (top left, width, size). `hero`: it takes the hero colour. `lineAt`: when its line's first word is sung. */
+export type PWord = { text: string; x: number; y: number; w: number; size: number; row: number; marked: boolean; hero: boolean; lineAt: number };
+/** A row of a phrase: its words, its size and its box. Rows after the first may land later (`land`, song s), slamming in over `slam` s. */
+export type Row = { words: number[]; size: number; x: number; y: number; w: number; land: number; swell: number; slam: number };
 /** A faint copy of the key row (repeat rows): where it sits and how strong it is. */
 export type Echo = { x: number; y: number; size: number; text: string; alpha: number };
 /** A hand-drawn ring round a word: its path in frame px, its length, its stroke width. */
@@ -42,6 +42,8 @@ export type Unit = {
   to: number;
   arrive: number;
   leave: number;
+  /** The last rule gave way: the song left no way to keep it whole for 0.25 s without running late. */
+  short: boolean;
 };
 /** A strip's pass: its paper, its time, the phrase it takes off and the one it brings. */
 export type Pass = {
@@ -56,7 +58,8 @@ export type Pass = {
   old: number | null;
   neu: number | null;
   colour: string;
-  shares: { touch: number; gone: number; whole: number };
+  /** Shares of its time: the old phrase first touched, all gone; the new one whole, its first row first showing. */
+  shares: { touch: number; gone: number; whole: number; appear: number };
   /** When its paper lies over the words (song s), or null. */
   cover: [number, number] | null;
 };
@@ -79,6 +82,12 @@ const SNAP = 0.08;
 const PHRASE_WORDS = 7;
 /** A ring round a word: its radii against the word's half width and size, and the most it grows past them. */
 const RING = { rx: 0.674, rxSize: 0.08, ry: 0.8, max: 1.12 };
+/** A joined phrase's later lines land this long before they are sung. */
+const ROW_EARLY = 0.15;
+/** The lateness a joined phrase may count on when deciding to join, s. */
+const JOIN_LATE = 0.1;
+/** The most rows a phrase stands in. */
+const MOST_ROWS = 4;
 /** The smallest a word is drawn: a part of the region's shorter side. */
 const FLOOR = 0.045;
 
@@ -225,17 +234,43 @@ type Layout = { words: PWord[]; rows: Row[]; key: number; ring: Ring | null; ech
  * than the rest. The first marked word of a line gets room for its ring beside it and above and below its row, so
  * the ring never crosses a letter. Sizes come from the region: never above `size`, smaller until it fits.
  */
-const layoutOf = (texts: string[], marked: boolean[], ringAt: number, box: { x: number; y: number; width: number; height: number }, o: Options, short: number, measure: Measure, seed: number, repeat: Options['repeat']): Layout => {
+const layoutOf = (
+  texts: string[],
+  marked: boolean[],
+  ringAt: number,
+  box: { x: number; y: number; width: number; height: number },
+  o: Options,
+  short: number,
+  measure: Measure,
+  seed: number,
+  repeat: Options['repeat'],
+  groups: number[][] | null = null,
+): Layout => {
   const n = texts.length;
   const REF = 100;
   const w1 = texts.map(t => measure(t, REF) / REF);
   const space = Math.max(measure(' ', REF) / REF, 0.22);
   const cap = o.size * short;
   const floor = FLOOR * short;
-  const preferred = n <= 2 ? 1 : n <= 5 ? 2 : 3;
+  const preferred = groups ? groups.length : n <= 2 ? 1 : n <= 5 ? 2 : 3;
   type Try = { rows: number[][]; key: number; scale: number[]; size: number; rowW1: number[]; gaps: number[][]; heights: number[] };
+  /** `k` rows; joined lines each start a row of their own, the extra rows going to the widest lines. */
+  const rowsOf = (k: number): number[][] => {
+    if (!groups) return partition(w1, space, k);
+    const per = groups.map(() => 1);
+    const width = (g: number[]) => g.reduce((s, i) => s + w1[i], 0) + space * (g.length - 1);
+    for (let extra = k - groups.length; extra > 0; extra--) {
+      let best = -1;
+      groups.forEach((g, gi) => {
+        if (per[gi] < g.length && (best < 0 || width(g) / per[gi] > width(groups[best]) / per[best])) best = gi;
+      });
+      if (best < 0) break;
+      per[best]++;
+    }
+    return groups.flatMap((g, gi) => partition(g.map(i => w1[i]), space, per[gi]).map(r => r.map(x => g[x])));
+  };
   const tryRows = (k: number): Try => {
-    const rows = partition(w1, space, k);
+    const rows = rowsOf(k);
     const markedRow = rows.findIndex(r => r.some(i => marked[i]));
     const key = rows.length < 2 ? 0 : markedRow >= 0 ? markedRow : rows.reduce((best, r, i) => (r.reduce((s, x) => s + texts[x].length, 0) <= rows[best].reduce((s, x) => s + texts[x].length, 0) ? i : best), 0);
     const scale = rows.map((_, i) => (i === key && rows.length > 1 ? o.hero.size : markedRow === i ? o.hero.size : 1));
@@ -258,8 +293,8 @@ const layoutOf = (texts: string[], marked: boolean[], ringAt: number, box: { x: 
     return { rows, key, scale, size, rowW1, gaps, heights };
   };
   let best: Try | null = null;
-  for (let k = 1; k <= n; k++) {
-    if (k > 3 && best && best.size >= floor) break;
+  for (let k = groups ? groups.length : 1; k <= n; k++) {
+    if (k > Math.max(3, groups?.length ?? 0) && best && best.size >= floor) break;
     const t = tryRows(k);
     const better = !best || t.size > best.size * 1.03 || (Math.abs(t.size - best.size) <= best.size * 0.03 && Math.abs(k - preferred) < Math.abs(best.rows.length - preferred));
     if (better) best = t;
@@ -281,11 +316,11 @@ const layoutOf = (texts: string[], marked: boolean[], ringAt: number, box: { x: 
     const y = top + (h - s) / 2;
     r.forEach((i, j) => {
       x += L.gaps[ri][j] * s;
-      words[i] = { text: texts[i], x, y, w: w1[i] * s, size: s, row: ri, marked: marked[i], hero: marked[i] };
+      words[i] = { text: texts[i], x, y, w: w1[i] * s, size: s, row: ri, marked: marked[i], hero: marked[i], lineAt: 0 };
       x += w1[i] * s;
     });
     top += h;
-    return { words: r, size: s, x: cx - w / 2, y, w, land: -Infinity, swell: 0 };
+    return { words: r, size: s, x: cx - w / 2, y, w, land: -Infinity, swell: 0, slam: SLAM };
   });
   let ring: Ring | null = null;
   if (ringAt >= 0 && ringRow >= 0) {
@@ -326,7 +361,18 @@ const snapped = (t: number, beats: number[]): number => {
   return best;
 };
 
-type Draft = Layout & { lineId: string; id: string; first: number; sungEnd: number; read: number; rowTimes: number[]; heroLine: boolean; lineStart: boolean };
+type Draft = Layout & {
+  lineId: string;
+  id: string;
+  first: number;
+  sungEnd: number;
+  read: number;
+  rowTimes: number[];
+  heroLine: boolean;
+  lineStart: boolean;
+  /** A joined phrase's rows land at these times (its first row with the phrase); null for a phrase of one line. */
+  forced: number[] | null;
+};
 
 /**
  * The whole plan. Each line is cut into phrases (a long one into a few, as the song gives time), each laid out on its
@@ -354,31 +400,101 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     .map(line => ({ line, words: sungWords(line) }))
     .filter(s => s.words.length);
   const drafts: Draft[] = [];
-  sung.forEach(({ line, words }, li) => {
+  const slam2 = 2 / fps;
+  const cut = sung.map(({ line, words }, li) => {
     const sungEnd = Math.max(line.end, ...words.map(w => w.end));
     const nextFirst = sung[li + 1]?.words[0].start;
     const stays = nextFirst ?? sungEnd + readOf(Math.min(words.length, PHRASE_WORDS), o.hold);
-    const firstMarked = words.findIndex(w => w.marked);
-    let at = 0;
-    for (const [pi, phrase] of phrasesOf(words, stays).entries()) {
-      const texts = phrase.map(w => w.text.toLocaleUpperCase());
-      const ringAt = o.hero.ring && firstMarked >= at && firstMarked < at + phrase.length ? firstMarked - at : -1;
-      const id = `${line.id}#${pi}`;
-      const lay = layoutOf(texts, phrase.map(w => w.marked), ringAt, box, o, short, measure, hash(id + line.text), o.repeat);
+    return { line, words, sungEnd, pieces: phrasesOf(words, stays) };
+  });
+  /**
+   * Lines that come faster than a phrase can be shown are joined into one phrase on screen, a row (or more) a line,
+   * each later line landing just before it is sung, so the phrase is whole from its last line until the next arrives:
+   * its lateness never carries over to the next. A line joins while the phrase would otherwise be whole for under
+   * 0.25 s (a cut handover, 2 frames), up to 4 rows.
+   */
+  const wholeIf = (from: number, to: number): number => {
+    const next = cut[to + 1]?.words[0].start ?? Infinity;
+    const lastFirst = cut[to].words[0].start;
+    return from === to ? next - slam2 - lastFirst : next + JOIN_LATE - (lastFirst - ROW_EARLY) - 2 * slam2;
+  };
+  const joinable = (li: number) => cut[li].pieces.length === 1;
+  for (let li = 0; li < cut.length; ) {
+    let to = li;
+    if (joinable(li))
+      while (
+        to + 1 < cut.length &&
+        joinable(to + 1) &&
+        wholeIf(li, to) < MIN_WHOLE &&
+        to + 1 - li + 1 <= MOST_ROWS &&
+        cut[to + 1].words[0].start - cut[to].words[0].start < 2 * MIN_WHOLE + 2 * slam2
+      )
+        to++;
+    if (to > li) {
+      // a joined phrase
+      const lines = cut.slice(li, to + 1);
+      const words = lines.flatMap(c => c.words);
+      const groups: number[][] = [];
+      let at = 0;
+      for (const c of lines) {
+        groups.push(c.words.map((_, j) => at + j));
+        at += c.words.length;
+      }
+      const firstMarked = words.findIndex(w => w.marked);
+      const ringAt = o.hero.ring ? firstMarked : -1;
+      const id = `${lines[0].line.id}+${lines.length - 1}`;
+      const texts = words.map(w => w.text.toLocaleUpperCase());
+      const lay = layoutOf(texts, words.map(w => w.marked), ringAt, box, o, short, measure, hash(id + words.map(w => w.text).join(' ')), o.repeat, groups.length <= MOST_ROWS ? groups : null);
+      const lineOf = (i: number) => groups.findIndex(g => g.includes(i));
+      for (const [i, w] of lay.words.entries()) w.lineAt = lines[lineOf(i)].words[0].start;
+      const rowTimes = lay.rows.map(r => words[r.words[0]].start);
+      const forced: number[] = [];
+      lay.rows.forEach((r, ri) => {
+        const g = lineOf(r.words[0]);
+        const startsLine = ri === 0 || lineOf(lay.rows[ri - 1].words[0]) !== g;
+        const lineLand = ri === 0 ? -Infinity : lines[g].words[0].start - ROW_EARLY;
+        const land = ri === 0 ? -Infinity : startsLine ? lineLand : o.jump === 'rows' ? Math.max(forced[ri - 1], snapped(rowTimes[ri], beats)) : forced[ri - 1];
+        forced.push(ri === 0 ? -Infinity : Math.max(land, forced[ri - 1] ?? -Infinity));
+      });
       drafts.push({
         ...lay,
         id,
-        lineId: line.id,
-        first: phrase[0].start,
-        sungEnd: at + phrase.length === words.length ? sungEnd : Math.max(...phrase.map(w => w.end)),
-        read: readOf(phrase.length, o.hold),
-        rowTimes: lay.rows.map(r => phrase[r.words[0]].start),
-        heroLine: phrase.some(w => w.marked),
-        lineStart: pi === 0,
+        lineId: lines[0].line.id,
+        first: words[0].start,
+        sungEnd: lines[lines.length - 1].sungEnd,
+        read: readOf(words.length, o.hold),
+        rowTimes,
+        heroLine: words.some(w => w.marked),
+        lineStart: true,
+        forced,
       });
-      at += phrase.length;
+    } else {
+      const { line, words, sungEnd, pieces } = cut[li];
+      const firstMarked = words.findIndex(w => w.marked);
+      let at = 0;
+      for (const [pi, phrase] of pieces.entries()) {
+        const texts = phrase.map(w => w.text.toLocaleUpperCase());
+        const ringAt = o.hero.ring && firstMarked >= at && firstMarked < at + phrase.length ? firstMarked - at : -1;
+        const id = `${line.id}#${pi}`;
+        const lay = layoutOf(texts, phrase.map(w => w.marked), ringAt, box, o, short, measure, hash(id + line.text), o.repeat);
+        for (const w of lay.words) w.lineAt = phrase[0].start;
+        drafts.push({
+          ...lay,
+          id,
+          lineId: line.id,
+          first: phrase[0].start,
+          sungEnd: at + phrase.length === words.length ? sungEnd : Math.max(...phrase.map(w => w.end)),
+          read: readOf(phrase.length, o.hold),
+          rowTimes: lay.rows.map(r => phrase[r.words[0]].start),
+          heroLine: phrase.some(w => w.marked),
+          lineStart: pi === 0,
+          forced: null,
+        });
+        at += phrase.length;
+      }
     }
-  });
+    li = to + 1;
+  }
 
   // ---- the passes
   const dirOf = (k: number): 1 | -1 => (o.strip.direction === 'down' ? 1 : o.strip.direction === 'up' ? -1 : k % 2 ? -1 : 1);
@@ -388,16 +504,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const boxes = [...(old ? sBox(old, dir) : []), ...(neu ? sBox(neu, dir) : [])];
     const block: [number, number] | null = boxes.length ? [Math.min(...boxes.map(b => b.s0)), Math.max(...boxes.map(b => b.s1))] : null;
     const spec = passSpec({ kind, dir, region, block, seedText: `${old?.id ?? ''}|${neu?.id ?? ''}`, grain: o.strip.grain, inset: edge });
-    return { spec, shares: sharesOf(spec, old ? sBox(old, dir) : [], neu ? sBox(neu, dir) : []), cover: coverOf(spec, wordsBox([old, neu])) };
+    // when the new phrase's first row starts to show (its later rows wait for their own time)
+    const first = neu ? { words: neu.words.filter(w => w.row === 0) } : null;
+    const appear = first ? sharesOf(spec, [], sBox(first, dir)).appear : 0;
+    return { spec, shares: { ...sharesOf(spec, old ? sBox(old, dir) : [], neu ? sBox(neu, dir) : []), appear }, cover: coverOf(spec, wordsBox([old, neu])) };
   };
   const D0 = o.strip.seconds * (o.strip.pass === 'tear' ? 1.6 : 1);
   const triesOf = (time: number) =>
     [...new Set([D0, D0 * 0.75, D0 * 0.5, Math.max(minPass, Math.min(D0, time / 3)), minPass].map(d => +Math.max(minPass, d).toFixed(4)))].sort((a, b) => b - a);
   /** A handover with no paper: the old phrase is cut and the new one's rows slam in. */
-  const CUT = { touch: 0, gone: 0, whole: 1 };
+  const CUT = { touch: 0, gone: 0, whole: 1, appear: 0 };
 
   /** The landing time of each row after the first (when they land on their own), and when the last has landed. */
   const landings = (d: Draft, deadline: number): number[] => {
+    if (d.forced) return d.forced;
     if (o.jump !== 'rows' || d.rows.length < 2) return d.rows.map(() => -Infinity);
     const lands = d.rows.map((_, r) => (r === 0 ? -Infinity : snapped(d.rowTimes[r], beats)));
     const last = Math.max(...lands);
@@ -446,7 +566,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       const key = `x${u}`;
       const made = paperFor(key) ? specFor('through', dirOf(strips), drafts[u], null) : null;
       const shares = made?.shares ?? CUT;
-      let chosen = { t0: Math.max(Math.min(at, songEnd - 0.002), lastEnd), dur: SLAM };
+      let chosen = { t0: Math.max(Math.min(at, songEnd - 0.002), lastEnd), dur: slam2 };
       if (made)
         for (const D of triesOf(Infinity)) {
           const t0 = Math.min(at, songEnd - 0.002 - D * shares.gone);
@@ -474,12 +594,13 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       const shares = made?.shares ?? CUT;
       const time = (next ? next.first : d.sungEnd + d.read) - d.first;
       const lands = landings(d, next ? next.first : Infinity);
-      const lastLand = Math.max(...lands);
       // where this phrase's own time runs out, roughly: the spare time of a handover is shared by word count
       const newEnd = next ? next.first : d.sungEnd + d.read;
       let chosen: { t0: number; dur: number } | null = null;
-      const tries = made ? triesOf(time) : [SLAM];
+      const tries = made ? triesOf(time) : [slam2];
       for (const D of tries) {
+        // a strip that would show the new phrase only after it is sung is too long here
+        if (D * shares.appear > EARLY + 1e-9 && D !== tries[tries.length - 1]) continue;
         const lo = Math.max(0, lastEnd, d.first - EARLY, prev && linked ? prev.whole + MIN_WHOLE - D * shares.touch : -Infinity);
         const hi = prev && linked ? d.first + LATE - D * shares.gone : Infinity;
         const ideal = Math.max(d.first - D * shares.whole, d.first - EARLY);
@@ -488,17 +609,21 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
           const soft = prev.whole + prevDraft!.read - D * shares.touch;
           const spare = newEnd - prev.whole - D * (shares.whole - shares.touch);
           const share = prev.whole + (spare * prevDraft!.words.length) / (prevDraft!.words.length + d.words.length) - D * shares.touch;
-          target = Math.min(Math.max(ideal, soft), share);
+          // reading time is wanted, never paid for in lateness: the new phrase shows by the time it is sung
+          target = Math.min(Math.max(ideal, soft), share, d.first - D * shares.appear);
         }
         if (lo <= hi + 1e-9) {
           chosen = { t0: Math.max(lo, Math.min(hi, target)), dur: D };
           break;
         }
       }
-      // no length keeps both rules: the shortest pass, the old phrase keeping its quarter second
+      // no length keeps both rules: lateness does not give, so the old phrase's whole time does (the last lever)
       if (!chosen) {
         const D = tries[tries.length - 1];
-        chosen = { t0: Math.max(0, lastEnd, d.first - EARLY, prev ? prev.whole + MIN_WHOLE - D * shares.touch : -Infinity), dur: D };
+        const lo = Math.max(0, lastEnd, d.first - EARLY);
+        const hi = d.first + LATE - D * shares.gone;
+        chosen = { t0: Math.max(lo, Math.min(hi, prev ? prev.whole + MIN_WHOLE - D * shares.touch : -Infinity)), dur: D };
+        if (prev) prev.short = true;
       }
       const { t0, dur } = chosen;
       const k = addPass(key, made, t0, dur, old ? i - 1 : null, i);
@@ -508,9 +633,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         prev.to = Math.min(t0 + dur * shares.gone + 1e-6, songEnd);
       }
       const revealed = t0 + dur * shares.whole;
-      const rows = d.rows.map((r, ri) => ({ ...r, land: lands[ri] > revealed ? lands[ri] : made ? -Infinity : t0, swell: swellOf(r) }));
-      const whole = Math.max(revealed, lastLand > revealed ? lastLand + SLAM : -Infinity);
-      units.push({ id: d.id, lineId: d.lineId, words: d.words.map(w => ({ ...w })), rows, key: d.key, ring: d.ring, ringFor: 0.3, echoes: d.echoes, first: d.first, sungEnd: d.sungEnd, from: t0, whole, leaving: Infinity, to: Infinity, arrive: k, leave: -1 });
+      // rows that land with the cut, or a joined phrase's lines, slam in over 2 frames; a jumping row over SLAM
+      const rows = d.rows.map((r, ri) => ({ ...r, land: lands[ri] > (d.forced ? t0 : revealed) ? lands[ri] : made ? -Infinity : t0, swell: swellOf(r), slam: d.forced || !(lands[ri] > revealed) ? slam2 : SLAM }));
+      const whole = Math.max(revealed, ...rows.map(r => (r.land > -Infinity ? r.land + r.slam : -Infinity)));
+      units.push({ id: d.id, lineId: d.lineId, words: d.words.map(w => ({ ...w })), rows, key: d.key, ring: d.ring, ringFor: 0.3, echoes: d.echoes, first: d.first, sungEnd: d.sungEnd, from: t0, whole, leaving: Infinity, to: Infinity, arrive: k, leave: -1, short: false });
     });
     if (units.length) {
       const u = units.length - 1;
@@ -572,7 +698,7 @@ export type Live = { unit: Unit; clip: string | null; rows: number[]; ring: numb
 /** Where in a pass a time is, 0 to 1, or null outside it. */
 const uOf = (p: Pass, t: number): number | null => (t >= p.t0 && t < p.t0 + p.dur ? (t - p.t0) / Math.max(1e-6, p.dur) : null);
 
-const rowState = (r: Row, t: number): number => (r.land === -Infinity ? 1 : t < r.land ? -1 : clamp((t - r.land) / SLAM));
+const rowState = (r: Row, t: number): number => (r.land === -Infinity ? 1 : t < r.land ? -1 : clamp((t - r.land) / r.slam));
 
 /** The phrases that show at song time t, with what covers them. */
 export const liveAt = (p: StylePlan, t: number): Live[] =>

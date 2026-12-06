@@ -270,8 +270,9 @@ export const newWhole = (st: { pieces: Piece[]; lead: Edge }, b: SBox): boolean 
  * When, as a share of a pass's time, it first touches the old words, has covered them all, and has left every new word
  * whole. Worked out by stepping through the pass (its geometry, not its length, sets these shares).
  */
-export const sharesOf = (s: PassSpec, olds: SBox[], news: SBox[]): { touch: number; gone: number; whole: number } => {
+export const sharesOf = (s: PassSpec, olds: SBox[], news: SBox[]): { touch: number; gone: number; whole: number; appear: number } => {
   const N = 240;
+  let appear = 1;
   let touch = 1;
   let gone = 1;
   let whole = 0;
@@ -289,12 +290,13 @@ export const sharesOf = (s: PassSpec, olds: SBox[], news: SBox[]): { touch: numb
       allGone = true;
     }
     if (!news.every(b => newWhole(st, b))) whole = Math.min(1, u + 1 / N);
+    if (appear === 1 && news.some(b => newShows(st, b))) appear = Math.max(0, u - 1 / N);
   }
   if (!olds.length) {
     touch = 0;
     gone = 0;
   }
-  return { touch, gone, whole };
+  return { touch, gone, whole, appear: news.length ? appear : 0 };
 };
 
 // ---- the paths index.tsx draws, in frame pixels
