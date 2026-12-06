@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/camera-fly/options.ts';
-import { BIG_TURN, boxesAt, cameraAt, LATITUDE, MIN_UP, plan, readOf, resolve, viewAt, wholeAt, type StylePlan } from '../../src/typokinetics/camera-fly/plan.ts';
+import { BIG_TURN, boxesAt, cameraAt, LATITUDE, MIN_UP, plan, readable, readOf, resolve, ROW_EARLY, viewAt, wholeAt, type StylePlan } from '../../src/typokinetics/camera-fly/plan.ts';
 import { qAngle } from '../../src/typokinetics/camera-fly/space.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
@@ -89,7 +89,32 @@ const firstDrawn = (p: StylePlan, i: number, row?: number): number => {
   }
   return NaN;
 };
-/** The longest stretch, s, unit i is whole (every word at 0.9 or more, square on, at its resting size, inside). */
+/** The first time unit i reads as the current phrase (within 35° of square, its words at 0.6 or more). */
+const firstRead = (p: StylePlan, i: number): number => {
+  const u = p.units[i];
+  for (let t = Math.max(0, u.start - 0.05); t < u.rest + 0.5; t += 1 / 240) {
+    const plane = viewAt(p, t).find(x => x.index === i);
+    if (plane && plane.role === 'current' && readable(plane)) return t;
+  }
+  return NaN;
+};
+/** How much of a drawn word's upright box lies inside the region. */
+const insideShare = (quad: [number, number][], r: { x: number; y: number; width: number; height: number }) => {
+  const xs = quad.map(q => q[0]);
+  const ys = quad.map(q => q[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const w = Math.max(0, Math.min(x1, r.x + r.width) - Math.max(x0, r.x));
+  const h = Math.max(0, Math.min(y1, r.y + r.height) - Math.max(y0, r.y));
+  return (w * h) / Math.max(1e-9, (x1 - x0) * (y1 - y0));
+};
+const overlaps = (a: [number, number][], b: [number, number][]) => {
+  const ax = a.map(q => q[0]);
+  const ay = a.map(q => q[1]);
+  const bx = b.map(q => q[0]);
+  const by = b.map(q => q[1]);
+  return Math.min(Math.max(...ax), Math.max(...bx)) > Math.max(Math.min(...ax), Math.min(...bx)) && Math.min(Math.max(...ay), Math.max(...by)) > Math.max(Math.min(...ay), Math.min(...by));
+};
+/** The longest stretch, s, unit i is whole (every word at 0.9 or more, within 12° of square, inside). */
 const wholeFor = (p: StylePlan, i: number) => {
   const u = p.units[i];
   let best = 0;
@@ -115,10 +140,12 @@ for (const [label, options] of [['the default', {}], ...VARIANTS.map((v, i) => [
     );
     p.units.forEach((u, i) => {
       const got = wholeFor(p, i);
-      const room = (p.units[i + 1]?.start ?? Infinity) - u.complete;
+      const next = p.units[i + 1];
+      // (all the time from when it is whole to the next travel, and the first fifth of that, where there is less)
+      const room = (next ? next.start + 0.2 * next.len : Infinity) - Math.max(u.complete, firstWhole(p, i));
       assert.ok(got >= Math.min(readOf(u.pieces.length), room) - 2 / FPS && got >= MIN_UP - 1e-9, `phrase ${i} whole ${got.toFixed(2)} s (reading time ${readOf(u.pieces.length).toFixed(2)}, room ${room.toFixed(2)})`);
-      const fw = firstWhole(p, i);
-      if ((options as { words?: string }).words !== 'slide') assert.ok(fw - u.sung <= LATITUDE + 1 / 60 && fw - u.sung >= -LATITUDE - 1 / 60, `phrase ${i} first whole ${(fw - u.sung).toFixed(3)} s from its first word`);
+      const fr = firstRead(p, i);
+      assert.ok(fr - u.sung <= LATITUDE + 1 / 120, `phrase ${i} first read ${(fr - u.sung).toFixed(3)} s after its first word`);
       assert.ok(firstDrawn(p, i) >= u.sung - LATITUDE - 1 / 120, `phrase ${i} drawn ${(u.sung - firstDrawn(p, i)).toFixed(3)} s before it is sung`);
     });
   });
@@ -128,14 +155,14 @@ for (const [label, options] of [['the default', {}], ...VARIANTS.map((v, i) => [
     for (const [song, make] of FAST) {
       const lines = make();
       const p = planOf(lines, options);
-      const late = p.units.map((u, i) => firstDrawn(p, i) - u.sung);
+      const late = p.units.map((u, i) => firstRead(p, i) - u.sung);
       p.units.forEach((u, i) => {
-        assert.ok(late[i] <= LATITUDE + F, `${song}: ${u.id} first drawn ${late[i].toFixed(3)} s after it is sung`);
-        assert.ok(late[i] >= -LATITUDE - F, `${song}: ${u.id} first drawn ${(-late[i]).toFixed(3)} s before it is sung`);
+        assert.ok(late[i] <= LATITUDE + F, `${song}: ${u.id} first read ${late[i].toFixed(3)} s after it is sung`);
+        assert.ok(firstDrawn(p, i) - u.sung >= -LATITUDE - F, `${song}: ${u.id} first drawn ${(u.sung - firstDrawn(p, i)).toFixed(3)} s before it is sung`);
         // each row stacked on the plane is drawn no more than 0.4 s before it is sung
         for (const row of new Set(u.pieces.filter(x => x.row > 0).map(x => x.row))) {
           const at = Math.min(...u.pieces.filter(x => x.row === row).map(x => x.sung));
-          assert.ok(firstDrawn(p, i, row) >= at - 0.4 - F, `${song}: row ${row} of ${u.id} drawn ${(at - firstDrawn(p, i, row)).toFixed(3)} s before it is sung`);
+          assert.ok(firstDrawn(p, i, row) >= at - ROW_EARLY - F, `${song}: row ${row} of ${u.id} drawn ${(at - firstDrawn(p, i, row)).toFixed(3)} s before it is sung`);
         }
         // never two words 0.5 s or more apart on one plane
         const sungs = u.pieces.map(x => x.sung).sort((a, b) => a - b);
@@ -144,9 +171,10 @@ for (const [label, options] of [['the default', {}], ...VARIANTS.map((v, i) => [
       });
       // over the runs of 20 lines the last phrase is no later than the third
       if (song !== 'fast verse') assert.ok(Math.max(0, late[late.length - 1]) <= Math.max(0, late[Math.min(2, late.length - 1)]) + 1 / 30, `${song}: lateness grows from ${late[2]?.toFixed(3)} to ${late.at(-1)!.toFixed(3)} s`);
-      // a phrase is whole a quarter second, but where 4 lines already share its plane
+      // every phrase is whole (within 12° of square, at 0.9) a quarter second, stacked planes too (their last row comes
+      // early enough for it, never more than ROW_EARLY before it is sung)
       p.units.forEach((u, i) => {
-        if (i + 1 < p.units.length && u.lineIds.length < 4) assert.ok(wholeFor(p, i) >= MIN_UP - 1.5 / FPS, `${song}: ${u.id} whole ${wholeFor(p, i).toFixed(3)} s`);
+        if (i + 1 < p.units.length) assert.ok(wholeFor(p, i) >= MIN_UP - 1.5 / FPS, `${song}: ${u.id} (${u.lineIds.length} lines) whole ${wholeFor(p, i).toFixed(3)} s`);
       });
       if (song.startsWith('chant 0.2') || song.startsWith('one word')) assert.ok(p.units.length < lines.length, `${song}: fast lines are stacked on one plane`);
       if (song === 'chant 0.5') assert.equal(p.units.length, lines.length, 'a chant 0.5 s apart keeps a plane a line');
@@ -166,29 +194,55 @@ for (const [label, options] of [['the default', {}], ...VARIANTS.map((v, i) => [
     }
   });
 
-  test(`camera-fly (${label}): phrases left behind never cover the current one, and at most ${resolve(options).keep} are drawn`, () => {
-    for (const lines of [verse(), backToBack(12), every(0.5, 2)]) {
-      const p = planOf(lines, options);
-      for (let i = 0; i < p.units.length; i++) {
-        const u = p.units[i];
-        for (const t of steps(u.whole, Math.min(u.leave, u.whole + 3))) {
-          const view = viewAt(p, t);
-          assert.ok(view.length <= 2 + resolve(options).keep, `${view.length} planes at ${t.toFixed(2)}`);
-          const cur = view.find(v => v.index === i);
-          if (!cur) continue;
-          const pts = cur.words.flatMap(w => w.quad);
-          const [x0, x1, y0, y1] = [Math.min(...pts.map(q => q[0])), Math.max(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[1]))];
-          for (const v of view)
-            if (v.index !== i)
-              for (const w of v.words) {
-                if (w.alpha <= 0.01) continue;
-                const xs = w.quad.map(q => q[0]);
-                const ys = w.quad.map(q => q[1]);
-                const crosses = Math.min(x1, Math.max(...xs)) > Math.max(x0, Math.min(...xs)) && Math.min(y1, Math.max(...ys)) > Math.max(y0, Math.min(...ys));
-                assert.ok(!crosses, `"${w.piece.text}" of an older phrase lies over phrase ${i} at ${t.toFixed(2)} s`);
-              }
+  test(`camera-fly (${label}): phrases left behind show whole or not at all, never over the phrase being read, at most ${resolve(options).keep} of them`, () => {
+    for (const [song, make] of [['verse', verse], ['back to back 12', () => backToBack(12)], ['chant 0.5', () => every(0.5, 2)], ...FAST] as [string, () => LyricLine[]][]) {
+      const p = planOf(make(), options);
+      for (const t of steps(0, p.units.at(-1)!.rest + 0.5)) {
+        const view = viewAt(p, t);
+        assert.ok(view.length <= 2 + resolve(options).keep, `${song}: ${view.length} planes at ${t.toFixed(2)}`);
+        const cur = view.find(v => v.role === 'current');
+        const read = cur && readable(cur) ? cur.words.filter(w => w.alpha > 0.01) : [];
+        for (const v of view) {
+          if (v.role === 'current') continue;
+          for (const w of v.words) {
+            // a word left behind (or of the phrase the camera leaves, once the next reads) at the region's edge is gone; none
+            // lies over the phrase being read (the one being left fades off it as the next comes to face the camera)
+            if (v.role === 'old') assert.ok(w.alpha <= 0.1 || insideShare(w.quad, REGION) >= 0.9, `${song}: "${w.piece.text}" at ${w.alpha.toFixed(2)}, ${(100 * insideShare(w.quad, REGION)).toFixed(0)} % inside, at ${t.toFixed(2)} s`);
+            if (w.alpha > (v.role === 'old' ? 0.01 : 0.1)) for (const c of read) assert.ok(!overlaps(w.quad, c.quad), `${song}: "${w.piece.text}" of an older phrase lies over "${c.piece.text}" at ${t.toFixed(2)} s`);
+          }
         }
       }
+    }
+  });
+
+  test(`camera-fly (${label}): a phrase's strength comes from where it is: in a travel at most 2 frames read neither phrase; each is whole (12°) a quarter second and read by 0.2 s after it is sung`, () => {
+    for (const [song, make] of [['verse', verse], ['back to back 12', () => backToBack(12)], ['chant 0.5', () => every(0.5, 2)], ...FAST] as [string, () => LyricLine[]][]) {
+      const p = planOf(make(), options);
+      p.units.forEach((u, i) => {
+        if (i > 0 && p.units[i - 1].handed) {
+          const blind = steps(Math.ceil(u.start * FPS) / FPS, u.whole).filter(t => !viewAt(p, t).some(readable));
+          assert.ok(blind.length <= 2, `${song}: travel to ${u.id} reads neither phrase on ${blind.length} frames (${blind.map(x => x.toFixed(3))})`);
+        }
+        if (i + 1 < p.units.length) assert.ok(wholeFor(p, i) >= MIN_UP - 1.5 / FPS, `${song}: ${u.id} whole ${wholeFor(p, i).toFixed(3)} s`);
+        assert.ok(firstRead(p, i) - u.sung <= LATITUDE + 1 / 120, `${song}: ${u.id} first read ${(firstRead(p, i) - u.sung).toFixed(3)} s after it is sung`);
+      });
+    }
+  });
+
+  test(`camera-fly (${label}): the camera keeps moving through a hold: one slow arc, its angle to the phrase changing at least 3° from the first third to the last`, () => {
+    for (const [song, make] of [['verse', verse], ['chant 0.5', () => every(0.5, 2)], ['slow', () => Array.from({ length: 5 }, (_, i) => line(`s${i}`, 2 + 3 * i, 4 + 3 * i, 'a slow line here'))]] as [string, () => LyricLine[]][]) {
+      const p = planOf(make(), options);
+      let holds = 0;
+      p.units.forEach((u, i) => {
+        const end = Math.min(u.rest, p.units[i + 1]?.start ?? Infinity);
+        const D = end - u.whole;
+        if (D < 0.5) return;
+        holds++;
+        const a = cameraAt(p, u.whole + D / 6)!;
+        const b = cameraAt(p, end - D / 6)!;
+        assert.ok(qAngle(a.q, b.q) >= 3, `${song}: hold on ${u.id} (${D.toFixed(2)} s) turns ${qAngle(a.q, b.q).toFixed(2)}°`);
+      });
+      if (song !== 'chant 0.5') assert.ok(holds > 0, `${song}: no hold of 0.5 s`);
     }
   });
 
