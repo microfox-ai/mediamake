@@ -1,0 +1,40 @@
+{
+  "id": "text-ring",
+  "name": "Text Ring",
+  "about": "The lines wrap round a turning shape. By default it is a drum lying on its side, each phrase a row round it: the phrase being sung sits on the front, white and big, and the rows already sung sit above it in grey, turning away over the top. As the next phrase comes the drum rolls up one step, bringing it round from below to the front by the time it is sung; while a phrase is read the drum all but stops, drifting a few degrees, then rolls on. On quick singing the roll gets shorter, down to a snap, and lines too quick to read one by one share a row. After the last line before a gap the drum rolls on and clears. The shape can also be a tilted ring turning sideways (each phrase round its front, the ones sung going round to the left), a ball with the words bulging round it, a ring that climbs (each phrase a little lower round it), or a flat square path with the phrase on its top side and the others running round its corners. Letters facing away are not drawn. This is the look of a 3D object made with CSS perspective: no solid drum, ring or ball is drawn, only the letters, with no lighting or depth of field. White letters suit a dark picture; on a light one set the video's word colour dark.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "layout",
+    "layout": ["along a path", "stacked rows"],
+    "enter": ["rotate", "slide"],
+    "sustain": ["drift", "scroll"],
+    "exit": ["scroll out", "replaced by the next"],
+    "handover": ["scroll on"],
+    "letterforms": ["bold sans", "condensed", "uppercase"],
+    "material": ["3d", "flat"],
+    "graphics": ["none"],
+    "frame": ["plain", "dark"],
+    "emphasis": ["size", "colour"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["3d", "text ring", "cylinder", "rolling drum", "text on a path", "sphere", "helix", "kinetic typography", "phrase by phrase", "lyric video"],
+  "suits": ["verse", "chorus", "hook", "bridge", "pre-chorus"],
+  "needs": ["line times; word times bring each phrase round as it is sung (without them a line's words are spread evenly)"],
+  "options": [
+    { "name": "path", "type": "choice", "default": "cylinder", "choices": ["cylinder", "ring", "sphere", "helix", "square"], "about": "A drum rolling up a row at a time; a tilted ring turning sideways; a ball; a ring that climbs; or a flat square path" },
+    { "name": "tilt", "type": "number", "default": 14, "min": 0, "max": 40, "about": "How far the shape leans toward you, degrees (0 seen square on)" },
+    { "name": "speed", "type": "number", "default": 8, "min": 0, "max": 30, "about": "How fast it keeps drifting while a phrase is read, degrees a second (at most 8° each side of facing; 0 holds still)" },
+    { "name": "turn", "type": "number", "default": 0.4, "min": 0.07, "max": 1, "about": "The longest a turn to the next phrase takes, seconds; at most 0.2 s of it before the phrase is sung and 0.2 s after (less where the singing is quicker, down to 2 frames)" },
+    { "name": "others", "type": "number", "default": 0.3, "min": 0, "max": 0.6, "about": "How strongly the phrases already sung show beside the front one (0 hides them)" },
+    { "name": "direction", "type": "choice", "default": "forward", "choices": ["forward", "back"], "about": "Which way it turns: the next phrase from below (or from the right), or from above (or the left)" },
+    { "name": "font", "type": "font", "default": "Oswald", "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 700, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "size", "type": "number", "default": 0.14, "min": 0.05, "max": 0.3, "about": "The largest the front phrase's letters get, as a share of the region's shorter side; a long phrase is smaller so that it fits" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 3, "about": "Seconds the last phrase before a gap stays after it is sung" }
+  ],
+  "references": { "pins": ["c85a0204769f", "6962c253ea9c", "e7e773753bda", "9197adf9ddcd", "abcf6255f14c", "03bf7e5b5bf3", "37d0521bffb5", "b9b719d37567", "dff540f020cb", "0da34e153e38", "e1126b0f12fe"] }
+}
