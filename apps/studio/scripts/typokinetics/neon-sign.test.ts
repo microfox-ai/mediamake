@@ -7,20 +7,26 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/neon-sign/options.ts';
 import {
+  BUZZ_CALM,
+  BUZZ_FRAMES,
+  BUZZ_FROM,
   boxesAt,
-  EARLY,
-  FLICKER_CALM,
-  FLICKER_FRAMES,
+  darkAt,
   LIGHT_BY,
   levelAt,
+  MAX_A_SECOND,
+  MAX_DARK_A_SECOND,
   NEVER_JOIN,
+  PART_MARGIN,
   plan,
+  SIZE_STEP,
   signAt,
-  timesOf,
+  sweepAt,
   WHOLE,
   wholeAt,
   type StylePlan,
 } from '../../src/typokinetics/neon-sign/plan.ts';
+import { splitByScore } from '../../src/typokinetics/sections.ts';
 import { rng } from '../../src/typokinetics/random.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
@@ -45,8 +51,12 @@ const VARIANTS: Record<string, unknown>[] = [
   { face: 'outline', caps: true, crackle: true, tube: { colour: '#3aa0ff' } },
   // 336b0ae233ca: a new tube colour each sign over a reflection
   { tube: { cycle: true }, reflection: true },
-  // 0e5e09be56b9, e4155e7448ce: a faulty sign that flickers a lot, over a reflection
+  // 0e5e09be56b9: a faulty sign that flickers a lot, over a reflection
   { flicker: 1, reflection: true },
+  // e4155e7448ce: the glow toggling full and dim while the sign drifts slowly sideways
+  { pulse: true, drift: true, flicker: 1 },
+  // 1422179f32de: a hot spot sweeping along outline capitals that brighten in
+  { sweep: true, face: 'outline', caps: true, enter: 'dim' },
 ];
 const LOOKS: Record<string, unknown>[] = [{}, ...VARIANTS];
 
@@ -123,82 +133,150 @@ const drawn = (p: StylePlan, from: number, to: number) => {
   return seen;
 };
 
+const say = (s: { words: { text: string }[] }) => `"${s.words.map(w => w.text).join(' ')}"`;
+/** The most times in any one second (a window from each time). */
+const perSecond = (times: number[]) => Math.max(0, ...times.map(t => times.filter(u => u >= t - 1e-9 && u < t + 1 - 1e-9).length));
+
+/**
+ * Everything the craft notes ask of a run of signs, read frame by frame: each sign first drawn within 0.2 s of its
+ * first word, each word lit by 0.2 s after it is sung (and never more than 0.4 s before), whole for 0.25 s, words
+ * never joined across 0.5 s, never all dark between its first lit frame and its exit, fully dark starts at most 2 in any
+ * second, a handover dark for 3 frames at most, neighbours' sizes within 25 %, and the buzz: every sign whole for 0.5 s
+ * or more buzzes after its first 0.25 s whole, for 1 or 2 frames, at most 3 times a second.
+ */
+const checkRun = (p: StylePlan, end: number, what: string) => {
+  const d = drawn(p, 0, end);
+  const lates: number[] = [];
+  for (const s of p.signs) {
+    const got = d.get(s.id);
+    assert.ok(got, `${what}: ${say(s)} is never drawn`);
+    const lateness = got.first - s.words[0].start;
+    assert.ok(Math.abs(lateness) <= LIGHT_BY + 1e-6, `${what}: ${say(s)} sung at ${s.words[0].start.toFixed(2)} s is first drawn at ${got.first.toFixed(2)} s`);
+    lates.push(lateness);
+    assert.ok(got.whole >= WHOLE - FRAME - 1e-6, `${what}: ${say(s)} is whole for ${got.whole.toFixed(3)} s`);
+    s.words.forEach((w, k) => {
+      const l = s.lighting[k];
+      assert.ok(l.from + l.frames * FRAME <= w.start + LIGHT_BY + 1e-6, `${what}: "${w.text}" sung at ${w.start.toFixed(2)} s is lit at ${(l.from + l.frames * FRAME).toFixed(2)} s`);
+      assert.ok(l.from >= w.start - 0.4 - 1e-6, `${what}: "${w.text}" lights 0.4 s before it is sung`);
+      // lines are joined only when their words are less than 0.5 s apart (a line's own words each light when sung)
+      if (k && w.lineId !== s.words[k - 1].lineId) assert.ok(w.start - s.words[k - 1].start < NEVER_JOIN, `${what}: lines 0.5 s apart share the sign ${say(s)}`);
+    });
+    for (const t of frames(got.first, s.exitFrom)) assert.ok(!darkAt(p, t), `${what}: ${say(s)} goes all dark at ${t.toFixed(3)} s before its exit`);
+    if (p.o.flicker > 0 && s.exitFrom - s.litBy >= BUZZ_FROM - 1e-9)
+      assert.ok(s.buzzes.some(b => b.t >= s.litBy + BUZZ_CALM - 1e-9), `${what}: ${say(s)} is whole for ${(s.exitFrom - s.litBy).toFixed(2)} s and never buzzes`);
+    for (const b of s.buzzes) {
+      assert.ok(b.frames >= 1 && b.frames <= BUZZ_FRAMES && b.t >= s.litBy + BUZZ_CALM - 1e-9 && b.t + b.frames * FRAME <= s.exitFrom + 1e-9, `${what}: a buzz of ${say(s)} out of place`);
+      assert.ok(b.level >= 0.5 - 1e-9 || (b.word < 0 && s.letters.length > 1), `${what}: a buzz takes more than a letter dark`);
+    }
+    assert.ok(perSecond(s.buzzes.map(b => b.t)) <= MAX_A_SECOND, `${what}: ${say(s)} buzzes more than 3 times a second`);
+  }
+  // fully dark starts, and the handovers
+  const starts: number[] = [];
+  let was = true;
+  let seen = false;
+  for (const t of frames(0, end)) {
+    const dark = darkAt(p, t);
+    if (dark && !was && seen) starts.push(t);
+    if (!dark) seen = true;
+    was = dark;
+  }
+  assert.ok(perSecond(starts) <= MAX_DARK_A_SECOND, `${what}: ${perSecond(starts)} fully dark starts in a second (${starts.filter(t => perSecond([t]) && starts.filter(u => u >= t && u < t + 1).length > MAX_DARK_A_SECOND).map(t => t.toFixed(2)).join(', ')})`);
+  p.signs.forEach((s, k) => {
+    const next = p.signs[k + 1];
+    if (!next || next.from - s.to > 1e-6) return;
+    let run = 0;
+    let most = 0;
+    for (const t of frames(s.to - 6 * FRAME, s.to + 6 * FRAME)) {
+      run = t >= d.get(s.id)!.first && darkAt(p, t) ? run + 1 : 0;
+      most = Math.max(most, run);
+    }
+    assert.ok(most <= 3, `${what}: ${say(s)} → ${say(next)} dark for ${most} frames`);
+    const free = (x: typeof s) => x.words.length === 1 && [...x.words[0].text].length <= 6;
+    if (!free(s) && !free(next) && next.from - s.to < 2) assert.ok(Math.max(s.size / next.size, next.size / s.size) <= SIZE_STEP + 1e-6, `${what}: ${say(s)} → ${say(next)} sizes ${s.size.toFixed(0)} → ${next.size.toFixed(0)}`);
+  });
+  return lates;
+};
+
 for (const [name, lines] of Object.entries(FAST))
-  test(`neon-sign: ${name}: every sign on time, whole for 0.25 s, words never joined across 0.5 s nor shown 0.4 s early`, () => {
+  test(`neon-sign: ${name}: every word lit on time, every sign whole for 0.25 s, no blackouts, the buzz on every sign that holds`, () => {
     for (const look of LOOKS) {
       const p = planOf(lines, look);
-      const end = Math.max(...lines.map(l => l.end)) + 3;
-      const d = drawn(p, 0, end);
-      const late: number[] = [];
-      for (const s of p.signs) {
-        const got = d.get(s.id);
-        const what = `${JSON.stringify(look)}: "${s.words.map(w => w.text).join(' ')}"`;
-        assert.ok(got, `${what} is never drawn`);
-        const lateness = got.first - s.words[0].start;
-        assert.ok(lateness <= 0.2 + 1e-6 && lateness >= -0.2 - 1e-6, `${what} sung at ${s.words[0].start.toFixed(2)} s is first drawn at ${got.first.toFixed(2)} s`);
-        late.push(lateness);
-        assert.ok(got.whole >= WHOLE - FRAME - 1e-6, `${what} is whole for ${got.whole.toFixed(3)} s`);
-        for (let k = 1; k < s.words.length; k++) {
-          assert.ok(s.words[k].start - s.words[k - 1].start < NEVER_JOIN, `${what}: words 0.5 s apart share a sign`);
-          assert.ok(s.words[k].start - got.first <= EARLY + 1e-6, `${what}: "${s.words[k].text}" shows ${(s.words[k].start - got.first).toFixed(2)} s before it is sung`);
-        }
-        assert.ok(s.words.length <= 4, `${what}: ${s.words.length} words on one sign`);
-      }
-      assert.ok(late.at(-1)! <= late[2] + FRAME + 1e-6, `${JSON.stringify(look)}: the last sign of the run is later than the third`);
+      const lates = checkRun(p, Math.max(...lines.map(l => l.end)) + 3, JSON.stringify(look));
+      assert.ok(lates.at(-1)! <= lates[Math.min(2, lates.length - 1)] + FRAME + 1e-6, `${JSON.stringify(look)}: the last sign of the run is later than the third`);
     }
   });
 
-test('neon-sign: every letter is steadily lit by 0.2 s after its sign\'s first word is sung, and stays lit through its first 0.25 s whole', () => {
-  for (const look of LOOKS)
-    for (const lines of Object.values(FAST)) {
-      const p = planOf(lines, look);
-      for (const s of p.signs) {
-        assert.ok(s.enter <= LIGHT_BY + 1e-9, `entrance ${s.enter}`);
-        const lit = s.from + s.enter;
-        const calm = Math.min(s.to - s.exit, lit + WHOLE);
-        for (let t = lit + 1e-6; t < calm - 1e-6; t += FRAME / 2)
-          assert.ok(wholeAt(p, s, t), `${JSON.stringify(look)}: "${s.words.map(w => w.text).join(' ')}" is not whole at ${t.toFixed(3)} s (lit at ${lit.toFixed(3)} s)`);
-      }
-    }
+test('neon-sign: a sign is a lyric line, one or two rows; a long line splits in two, at a comma near the middle', () => {
+  const words = 'we light the city up tonight, and every wire sings our name across the dark'.split(' ');
+  const p = planOf([sung('a', words.map((_, i) => 1 + i * 0.3), words, 0.3)]);
+  assert.equal(p.signs.length, 2);
+  assert.equal(p.signs[0].words.at(-1)!.text, 'tonight,');
+  for (const s of p.signs) assert.ok(s.rows.length <= 2);
+  const one = planOf([sung('b', [1, 1.3, 1.6], ['neon', 'in', 'rain'], 1)]);
+  assert.equal(one.signs.length, 1);
+  assert.ok(one.signs[0].rows.length <= 2);
+  assert.equal(planOf([sung('c', [1, 1.3], ['neon', 'rain'], 1)], {}, manifestOf(10), { x: 0, y: 0, width: 1920, height: 400 }).signs[0].rows.length, 1);
 });
 
-test('neon-sign: a flicker never takes a letter off for more than 2 frames, never in a sign\'s first 0.25 s whole; with flicker 0 a sign is steady', () => {
+test('neon-sign: the buzz: a letter or a word dips for 1 or 2 frames after the first 0.25 s whole; with flicker 0 a sign is steady', () => {
   const lines = Array.from({ length: 12 }, (_, i) => sung(`s${i}`, [1 + i * 2.5, 1.4 + i * 2.5], ['glowing', 'tubes'], 1.6));
-  for (const look of [{ flicker: 1 }, {}, { flicker: 1, enter: 'dim', exit: 'dim' }]) {
+  for (const look of [{}, { flicker: 1 }, { flicker: 1, enter: 'dim', exit: 'dim' }, { flicker: 0.05 }]) {
     const p = planOf(lines, look);
-    assert.ok(p.signs.some(s => s.flickers.length), `${JSON.stringify(look)}: no flicker at all`);
     for (const s of p.signs) {
-      for (const f of s.flickers) {
-        assert.ok(f.frames <= FLICKER_FRAMES);
-        assert.ok(f.t >= s.from + s.enter + FLICKER_CALM - 1e-9, 'a flicker in the first 0.25 s whole');
-        assert.ok(f.t + f.frames * FRAME <= s.to - s.exit + 1e-9, 'a flicker runs into the exit');
-      }
-      // no letter dark for more than 2 frames in a row while the sign holds
+      assert.ok(s.buzzes.length >= 1, `${JSON.stringify(look)}: ${say(s)} never buzzes`);
+      // no letter below full for more than 2 frames in a row while the sign holds
       s.letters.forEach((_, li) => {
-        let dark = 0;
-        for (const t of frames(s.from + s.enter + FRAME, s.to - s.exit - FRAME)) {
-          dark = levelAt(p, s, li, t) < 0.9 ? dark + 1 : 0;
-          assert.ok(dark <= FLICKER_FRAMES, `letter ${li} of "${s.words.map(w => w.text).join(' ')}" dark for ${dark} frames at ${t.toFixed(2)} s`);
+        let dim = 0;
+        for (const t of frames(s.litBy + FRAME, s.exitFrom - FRAME)) {
+          dim = levelAt(p, s, li, t) < 0.9 ? dim + 1 : 0;
+          assert.ok(dim <= BUZZ_FRAMES, `letter ${li} of ${say(s)} dim for ${dim} frames at ${t.toFixed(2)} s`);
         }
       });
     }
   }
   const steady = planOf(lines, { flicker: 0 });
   for (const s of steady.signs) {
-    assert.deepEqual(s.flickers, []);
-    for (const t of frames(s.from + s.enter + FRAME, s.to - s.exit - FRAME)) assert.ok(wholeAt(steady, s, t));
+    assert.deepEqual(s.buzzes, []);
+    for (const t of frames(s.litBy + FRAME, s.exitFrom - FRAME)) assert.ok(wholeAt(steady, s, t));
   }
 });
 
-test('neon-sign: the entrance blinks letters on in a seeded order; trace lights them left to right; dim brightens them together', () => {
-  const lines = [sung('a', [1, 1.3], ['neon', 'lights'], 1.5)];
+test('neon-sign: a pulse dims the whole sign to no less than 0.4, at most 3 changes a second; a drift stays in the region; a sweep runs through the hold', () => {
+  const lines = [sung('a', [1, 1.5], ['slow', 'glow'], 3)];
+  const p = planOf(lines, { pulse: true, drift: true, flicker: 0 });
+  const s = p.signs[0];
+  const changes: number[] = [];
+  let last = 1;
+  for (const t of frames(s.litBy, s.exitFrom)) {
+    const v = levelAt(p, s, 0, t);
+    assert.ok(v >= 0.4, `the pulse dims to ${v}`);
+    if (v !== last) changes.push(t);
+    last = v;
+  }
+  assert.ok(changes.length >= 2, 'no pulse');
+  assert.ok(perSecond(changes) <= MAX_A_SECOND, `${perSecond(changes)} pulse changes in a second`);
+  assert.ok(s.drift > 0);
+  const xs = frames(s.litBy, s.exitFrom).map(t => boxesAt(p, t)[0].x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 0.5 * s.drift, 'the sign does not drift');
+  for (const t of frames(s.from, s.to)) for (const b of boxesAt(p, t)) assert.ok(b.x >= REGION.x && b.x + b.w <= REGION.x + REGION.width);
+  const q = planOf(lines, { sweep: true });
+  const sw = q.signs[0];
+  const along = frames(sw.litBy, sw.exitFrom).map(t => sweepAt(q, sw, t));
+  assert.ok(along.every(k => k !== null && k >= 0 && k < 1));
+  assert.equal(sweepAt(q, sw, sw.from), null);
+  assert.equal(sweepAt(planOf(lines), planOf(lines).signs[0], 2), null);
+});
+
+test('neon-sign: each word blinks its letters on in a seeded order; trace lights them left to right; dim brightens them together', () => {
+  const lines = [sung('a', [1], ['neonlights'], 1.5)];
   const at = (look: Record<string, unknown>) => {
     const p = planOf(lines, look);
     const s = p.signs[0];
-    return { p, s, seq: frames(s.from, s.from + s.enter).map(t => s.letters.map((_, i) => levelAt(p, s, i, t))) };
+    const l = s.lighting[0];
+    return { p, s, seq: frames(l.from, l.from + l.frames * FRAME).map(t => s.letters.map((_, i) => levelAt(p, s, i, t))) };
   };
   const blink = at({});
-  // at the first frame something is lit, not everything; letters do not light left to right
+  assert.ok(blink.seq.length >= 3);
   assert.ok(blink.seq[0].some(v => v > 0) && blink.seq[0].some(v => v === 0));
   const trace = at({ enter: 'trace' });
   for (const row of trace.seq) {
@@ -208,21 +286,8 @@ test('neon-sign: the entrance blinks letters on in a seeded order; trace lights 
   assert.notDeepEqual(blink.seq, trace.seq);
   const dim = at({ enter: 'dim' });
   for (const row of dim.seq) assert.ok(row.every(v => v === row[0]), 'dim lights the letters together');
-  // the same seed gives the same order; another seed another
   assert.deepEqual(at({}).seq, blink.seq);
   assert.notDeepEqual(at({ seed: 'other' }).seq, blink.seq);
-});
-
-test('neon-sign: a fast sign is a plain on with one flicker and a plain off', () => {
-  const t = timesOf(0.3, FPS);
-  assert.ok(t.fast);
-  assert.equal(Math.round(t.enter * FPS), 2);
-  const p = planOf([sung('a', [1], ['go'], 0.3), sung('b', [1.38], ['now'], 0.3)]);
-  const s = p.signs[0];
-  assert.ok(s.fast);
-  const seq = frames(s.from, s.to).map(t => levelAt(p, s, 0, t));
-  assert.deepEqual(seq.slice(0, 3), [1, 0, 1]);
-  assert.equal(levelAt(p, s, 0, s.to - 0.01), 0);
 });
 
 test('neon-sign: an ordinary verse keeps its lines\' own phrases; a line break is crossed only when a sign would not be whole', () => {
@@ -308,18 +373,39 @@ test('neon-sign: a very long word shrinks to fit; a region much taller than wide
 const DEMO = path.join(os.homedir(), 'MediaMake', 'projects', 'typo-comet-streak', 'manifest.json');
 const demo = fs.existsSync(DEMO) ? (JSON.parse(fs.readFileSync(DEMO, 'utf8')) as Manifest) : null;
 
-test('neon-sign: on the demo song every sign is on time, whole for 0.25 s, never joined across 0.5 s nor shown 0.4 s early', { skip: !demo }, () => {
-  for (const look of LOOKS) {
-    const p = planOf(demo!.lyrics, look, demo!);
-    const d = drawn(p, 0, demo!.audio.duration);
-    for (const s of p.signs) {
-      const got = d.get(s.id);
-      assert.ok(got, `"${s.words[0].text}" at ${s.from} s is never drawn`);
-      assert.ok(Math.abs(got.first - s.words[0].start) <= 0.2 + 1e-6);
-      assert.ok(got.whole >= WHOLE - FRAME - 1e-6, `${JSON.stringify(look)}: "${s.words.map(w => w.text).join(' ')}" whole for ${got.whole.toFixed(3)} s`);
-      for (let k = 1; k < s.words.length; k++) {
-        assert.ok(s.words[k].start - s.words[k - 1].start < NEVER_JOIN);
-        assert.ok(s.words[k].start - got.first <= EARLY + 1e-6);
+test('neon-sign: on the demo song every word is lit on time, every sign whole for 0.25 s, no blackouts, the buzz on every sign that holds', { skip: !demo }, () => {
+  for (const look of LOOKS) checkRun(planOf(demo!.lyrics, look, demo!), demo!.audio.duration, JSON.stringify(look));
+});
+
+test('neon-sign: in a score, a part\'s sign is gone before another part\'s next line can start, and never before its last word is whole for 0.25 s', { skip: !demo }, () => {
+  // the options that change the exit's length, at their extremes
+  for (const base of [{}, { exit: 'dim' }, { flicker: 0 }, { flicker: 1 }, { hold: 0 }, { hold: 1.8 }, { exit: 'dim', hold: 1.8, flicker: 1 }]) {
+    const scores = [
+      { default: ['neon-sign', base], chorus: ['neon-sign', { ...base, enter: 'trace' }] },
+      { default: ['neon-sign', base], verse: ['neon-sign', { ...base, face: 'outline' }], chant: ['neon-sign', { ...base, caps: true, enter: 'dim' }] },
+    ] as unknown as Parameters<typeof splitByScore>[2][];
+    for (const score of scores) {
+      const parts = splitByScore(demo!.lyrics, demo!.sections, score, ['neon-sign']);
+      assert.ok(parts.length >= 2);
+      const plans = parts.map(part => planOf(part.lines, part.options, demo!));
+      const what = `${JSON.stringify(score)}`;
+      plans.forEach((p, i) => {
+        for (const s of p.signs) {
+          // its own last word lit for 0.25 s before it goes
+          const last = s.lighting.reduce((a, l) => Math.max(a, l.from + l.frames * FRAME), 0);
+          assert.ok(s.exitFrom - last >= WHOLE - 1e-6 || s.to - last >= WHOLE + FRAME - 1e-6, `${what}: ${say(s)} is gone ${(s.to - last).toFixed(3)} s after its last word is lit`);
+          // gone PART_MARGIN and a frame before another part's next line starts
+          const next = Math.min(...parts.filter((_, j) => j !== i).flatMap(q => q.lines.map(l => l.start)).filter(t => t > Math.max(...s.words.map(w => w.lineStart)) + 1e-6));
+          if (Number.isFinite(next) && next - PART_MARGIN - FRAME > last + WHOLE + FRAME)
+            assert.ok(s.to <= next - PART_MARGIN - FRAME + 1e-6, `${what}: ${say(s)} stays to ${s.to.toFixed(3)} s, another part's line starts at ${next.toFixed(3)} s`);
+        }
+      });
+      // no two parts lit at once
+      let both = 0;
+      for (const t of frames(0, demo!.audio.duration)) {
+        const lit = plans.filter(p => boxesAt(p, t).length).length;
+        both = lit > 1 ? both + 1 : 0;
+        assert.ok(both <= 2, `${what}: two parts lit at once at ${t.toFixed(3)} s`);
       }
     }
   }

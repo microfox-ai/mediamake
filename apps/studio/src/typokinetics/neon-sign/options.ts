@@ -18,7 +18,7 @@ export type Options = {
   enter: Enter;
   /** How a sign goes off: its letters blink off, or it dims to its unlit tubes. */
   exit: Exit;
-  /** How often a lit letter flickers off for a frame or two while the sign holds: 0 never, 1 often. */
+  /** How often a letter or a word buzzes (dips for a frame or two) while the sign holds: 0 never, 1 a very faulty sign. */
   flicker: number;
   /** Small sparks run along the letters' baselines while the sign holds. */
   crackle: boolean;
@@ -30,6 +30,12 @@ export type Options = {
   ghost: number;
   /** Seconds a sign stays after its last word is sung, unless the next sign comes first. */
   hold: number;
+  /** The whole sign's glow toggles between full and dim (never under 0.45) while it holds, at most 3 changes a second. */
+  pulse: boolean;
+  /** The sign drifts slowly sideways while it holds. */
+  drift: boolean;
+  /** A hot spot travels along the sign's tubes while it holds. */
+  sweep: boolean;
   /** The tube's colour; empty takes the video's accent colour, else neon pink. With `cycle` each sign takes the next of a neon palette. */
   tube: { colour: string; cycle: boolean };
   /** The second tube colour: which words take it (marked words, every word, none), which part (the end, one letter, the whole word) and the colour (empty: the video's hero colour, else neon orange). */
@@ -50,6 +56,9 @@ export const DEFAULTS: Options = {
   glow: 1,
   ghost: 0.12,
   hold: 0.6,
+  pulse: false,
+  drift: false,
+  sweep: false,
   tube: { colour: '', cycle: false },
   accent: { on: 'marked', part: 'end', colour: '' },
   seed: '',
