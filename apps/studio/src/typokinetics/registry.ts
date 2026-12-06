@@ -20,6 +20,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'kinetic': () => import('./kinetic/index.tsx'),
   'label-strips': () => import('./label-strips/index.tsx'),
   'letter-scatter': () => import('./letter-scatter/index.tsx'),
+  'line-build': () => import('./line-build/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
   'spotlight-stack': () => import('./spotlight-stack/index.tsx'),
