@@ -1,0 +1,47 @@
+{
+  "id": "neon-sign",
+  "name": "Neon Sign",
+  "about": "A word or a few words at a time, lit as a neon sign in the middle of the region. Its letters blink on in a random order like a faulty sign, glow with a white-hot core, buzz now and then with a short flicker of one letter, and blink off; then the next sign lights. A tube tracing along the words (a left-to-right reveal with a bright head, not a true path trace) or a sign brightening from its unlit tubes are other entrances; small sparks along the letters, a dim mirror reflection under the sign, an outline face and a tube colour per sign are options. A marked word's end (or one letter, or all of it) is lit in a second colour. It suits short lines and single words: hooks, chants, a title word, a slow chorus; long verse lines become several short signs.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["centred", "one word centred", "two rows"],
+    "enter": ["flicker", "drawn on", "fade"],
+    "sustain": ["glow", "breathe", "flicker"],
+    "exit": ["glitch out", "fade", "replaced by the next"],
+    "handover": ["black"],
+    "letterforms": ["outline", "display", "lowercase"],
+    "material": ["neon", "glow", "outline"],
+    "graphics": ["particles", "none"],
+    "emphasis": ["colour"],
+    "drivenBy": "words"
+  },
+  "tags": ["neon", "neon sign", "faulty sign", "flicker", "tube", "glow", "reflection", "sparks", "letter by letter"],
+  "suits": ["hook", "chant", "chorus", "intro", "title"],
+  "needs": ["word times (without them the words share the line's time evenly)"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "size", "type": "number", "default": 0.26, "min": 0.03, "max": 0.6, "about": "The biggest the letters get, as a share of the region's shorter side; a long sign is smaller" },
+    { "name": "face", "type": "choice", "default": "tube", "choices": ["tube", "outline"], "about": "The tube: a single-line neon face (Tilt Neon) or the outline of a bold face (Rubik)" },
+    { "name": "caps", "type": "boolean", "default": false, "about": "Capitals" },
+    { "name": "enter", "type": "choice", "default": "blink", "choices": ["blink", "trace", "dim"], "about": "How a sign lights: its letters blink on in a random order, a bright head traces along it left to right, or it brightens from its unlit tubes; every letter is lit within 0.2 s of the first word being sung" },
+    { "name": "exit", "type": "choice", "default": "blink", "choices": ["blink", "dim"], "about": "How a sign goes off before the next: its letters blink off, or it dims; on fast stretches it simply goes off" },
+    { "name": "flicker", "type": "number", "default": 0.3, "min": 0, "max": 1, "about": "How often a lit letter flickers off for a frame or two while the sign holds: 0 a steady sign, 1 a very faulty one" },
+    { "name": "crackle", "type": "boolean", "default": false, "about": "Small sparks (about a fifth of the letters' height) run along the letters while the sign holds" },
+    { "name": "reflection", "type": "boolean", "default": false, "about": "A dim, blurred mirror copy under the sign; the sign gets smaller to make room" },
+    { "name": "glow", "type": "number", "default": 1, "min": 0, "max": 2, "about": "How strong the glow is: 0 a bare tube, 2 a big bloom" },
+    { "name": "ghost", "type": "number", "default": 0.12, "min": 0, "max": 1, "about": "How much an unlit tube shows (before a letter lights, while it flickers off), 0 not at all" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 1.8, "about": "Seconds a sign stays after its last word is sung, unless the next sign comes first" },
+    { "name": "tube.colour", "type": "colour", "default": "", "about": "The tube's colour; empty takes the video's accent colour (when it is not a pale one), else neon pink" },
+    { "name": "tube.cycle", "type": "boolean", "default": false, "about": "Each sign takes the next colour of a neon palette (pink, cyan, amber, green, violet, red), at most 3 changes a second" },
+    { "name": "accent.on", "type": "choice", "default": "marked", "choices": ["marked", "every", "none"], "about": "Which words take the second colour: the words marked bold, every word, or none" },
+    { "name": "accent.part", "type": "choice", "default": "end", "choices": ["end", "letter", "word"], "about": "Which part of such a word: its end (the last third of its letters), one letter, or the whole word" },
+    { "name": "accent.colour", "type": "colour", "default": "", "about": "The second colour; empty takes the video's hero colour (when it is not a pale one or the tube's own), else neon orange" },
+    { "name": "seed", "type": "text", "default": "", "about": "Any text; it changes the blink order, the flickers and the sparks without changing the look" }
+  ],
+  "references": {
+    "pins": ["30c1077d5873", "a25cbf784cd6", "1422179f32de", "0c907b18e35e", "0e5e09be56b9", "2b16f5e67993", "325ae5e2d7fd", "336b0ae233ca", "5208f83d0131", "a7ceb3ba900a", "c52f5a5c7e2f", "e4155e7448ce", "ef08f00c52d6", "f44427f9755b", "31a020da7c8b", "713885e00df1"]
+  }
+}
