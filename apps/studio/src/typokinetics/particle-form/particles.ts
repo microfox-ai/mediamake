@@ -163,7 +163,7 @@ const driftOf = (p: StylePlan, s: Seeds, from: { x: number; y: number }, to: { x
 };
 
 /** The radius of a particle of a unit. */
-const radiusOf = (p: StylePlan, u: Unit, s: Seeds) => u.size * 0.015 * p.options.particles.scale * (0.55 + 0.9 * s.r[6]);
+const radiusOf = (p: StylePlan, u: Unit, s: Seeds) => u.size * 0.024 * p.options.particles.scale * (0.6 + 0.8 * s.r[6]);
 
 /** How strongly a letter of a unit shows at t (0 when it does not show). */
 const strengthOf = (u: Unit, li: number, t: number) => {

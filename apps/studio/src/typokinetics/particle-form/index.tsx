@@ -38,7 +38,7 @@ const Particles: React.FC<{ region: Region; particles: Particle[]; colour: strin
     ctx.lineCap = 'round';
     for (const p of particles) {
       // the glow: a wider, faint copy under the core
-      ctx.globalAlpha = Math.min(1, p.alpha) * 0.22;
+      ctx.globalAlpha = Math.min(1, p.alpha) * 0.3;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r * 2.6, 0, Math.PI * 2);
       ctx.fill();
@@ -70,16 +70,22 @@ const Particles: React.FC<{ region: Region; particles: Particle[]; colour: strin
       }
     }
     if (point) {
-      // the sweeping point: a small bright ball with a wide glow
-      ctx.globalAlpha = 0.25;
+      // the sweeping point: a bright white-hot core fading out into a wide glow of the particles' colour
+      const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, point.r * 0.4);
+      glow.addColorStop(0, '#ffffff');
+      glow.addColorStop(0.12, '#ffffff');
+      glow.addColorStop(0.3, colour);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(point.x, point.y, point.r * 0.22, 0, Math.PI * 2);
+      ctx.arc(point.x, point.y, point.r * 0.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(point.x, point.y, point.r * 0.08, 0, Math.PI * 2);
+      ctx.arc(point.x, point.y, point.r * 0.05, 0, Math.PI * 2);
       ctx.fill();
     }
   });
