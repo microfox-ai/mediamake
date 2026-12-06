@@ -1,0 +1,40 @@
+{
+  "id": "breathing-rows",
+  "name": "Breathing Rows",
+  "about": "The line fills the region as stacked rows, each stretched to the width. As the line arrives its rows grow out of a narrow column one after another; then, for as long as it holds, they breathe: each row narrows and widens again in turn, like a fan, narrow rows heavy and wide rows hairline thin, the words in a row trading width and the rows sliding a little sideways in the room the breath leaves. The longest word (or a marked hero word) stays a heavy row among the thin ones. When the line is over the rows collapse back to a column, in the same pass that breathes the next line in. It can also repeat the sung word as a fan of rows, slide the rows all the way across, or breathe the whole block together, light and narrow to bold and wide. The width change is drawn as a horizontal stretch of the letters, not a font's width axis.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "replace",
+    "lead": "letterforms",
+    "layout": ["stacked rows", "one word filling the frame"],
+    "enter": ["zoom in"],
+    "sustain": ["breathe", "scroll", "pulse"],
+    "exit": ["replaced by the next", "stretch away"],
+    "handover": ["swap", "clear and rebuild"],
+    "letterforms": ["variable font", "condensed", "stretched", "bold sans", "uppercase"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["weight", "hero word"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["variable weight", "width fit", "breathing", "condensed to expanded", "hairline", "fan", "specimen"],
+  "suits": ["verse", "chorus", "hook", "bridge"],
+  "needs": ["nothing: the breath locks to the song's beats when they come about 0.7 s apart or closer, else it runs on its own period; a hero mark (<b>) picks the heavy row"],
+  "options": [
+    { "name": "size", "type": "number", "default": 300, "min": 20, "max": 800, "about": "The biggest a row's letters get in a region 960 × 1080, px; rows are fitted to the width up to it" },
+    { "name": "font", "type": "font", "default": "Archivo", "choices": ["Archivo", "Big Shoulders", "Inter", "Unbounded"], "about": "A Google font with weights from thin to black" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "rows", "type": "choice", "default": "line", "choices": ["line", "word"], "about": "line: the line's words in stacked rows; word: the sung word repeated as a fan of rows, one word (or two sung close together) at a time" },
+    { "name": "weight.thin", "type": "number", "default": 250, "min": 100, "max": 900, "about": "The hairline end of the breath (a font weight); small rows are never drawn thinner than a regular weight" },
+    { "name": "weight.bold", "type": "number", "default": 900, "min": 100, "max": 1000, "about": "The heavy end of the breath (a font weight)" },
+    { "name": "breath.period", "type": "number", "default": 1.6, "min": 0.4, "max": 20, "about": "Seconds one breath takes, wide to narrow and back (off the beat)" },
+    { "name": "breath.depth", "type": "number", "default": 0.4, "min": 0, "max": 0.45, "about": "How far a row narrows, a share of its width (0.4: down to 60%; never below 55%)" },
+    { "name": "breath.mode", "type": "choice", "default": "fan", "choices": ["fan", "block"], "about": "fan: rows breathe one after another, narrow rows heavy and wide rows thin, words trading width; block: the whole block breathes together, light and narrow to bold and wide" },
+    { "name": "breath.onBeat", "type": "boolean", "default": true, "about": "Breathe on the song's beats when they come about 0.7 s apart or closer" },
+    { "name": "scroll", "type": "choice", "default": "drift", "choices": ["drift", "off", "wide"], "about": "How rows slide sideways in the room their breath leaves: a little, not at all, or all the way across" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to the time a line stays after it is sung and read" }
+  ],
+  "references": { "pins": ["0a4b215d0b0f", "17d3c1ada50b", "4462c43f3afd", "a195ec686fa3"] }
+}
