@@ -14,6 +14,8 @@ import { DEFAULTS, DIRECTIONS, ECHOES, PER, type Options } from './options.ts';
 /** A row to read: its text laid out in frame pixels (x, y the top left of its em box; w its width, slant included). */
 export type ReadRow = {
   key: string;
+  /** The line's words it holds, first and last (by index). */
+  words: [number, number];
   text: string;
   x: number;
   y: number;
@@ -27,7 +29,7 @@ export type ReadRow = {
   wipe: -1 | 1;
   /** The wall's row it sits in (-1 for the word on top). */
   slot: number;
-  /** It stood in the wall before (moved or not): it is whole from the start, never wiped in again. */
+  /** Every word of it stood in the wall before (in this row or another): it is whole from the start, never wiped in again. */
   stood: boolean;
 };
 /** A row of decoration: copies of `text` side by side every `period` px (a strip), or one flipped copy (a mirror). */
@@ -50,6 +52,8 @@ export type EchoRow = {
   cut: 'none' | 'top' | 'bottom';
   /** Slant of the letters, degrees. */
   slant: number;
+  /** It lies behind a word on top: drawn fainter, so the word reads over it. */
+  behind: boolean;
   /** The side it slides in from. */
   side: -1 | 1;
 };
@@ -65,7 +69,7 @@ export type Wall = {
   enter: number;
   /** Seconds the rows to read that stood in the wall before take to move to their new place (0 when none moves). */
   move: number;
-  /** Seconds a new row to read takes to wipe in; it starts once the others have moved, so it never runs over them. */
+  /** Seconds a new row to read (the sung word) takes to wipe in, from the wall's start. */
   wipe: number;
   read: ReadRow[];
   echoes: EchoRow[];
@@ -80,8 +84,13 @@ const PITCH = 0.9;
 const GAP = 0.35;
 /** Seconds a line's last word takes to land, for when its last wall may begin to leave. */
 const LAND = 0.35;
+/** Seconds a new row to read takes to wipe in. */
+const WIPE = 0.1;
 /** Nothing of a line is left this many seconds after it ends. */
 const TAIL = 1.9;
+
+/** The longest hold that still lengthens the dwell: past it the line's end cuts it off (TAIL less the exit). */
+export const HOLD_MAX = 1.5;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const ease = (k: number) => 1 - Math.pow(1 - clamp(k), 3);
@@ -100,7 +109,7 @@ export const trusted = (options: unknown): Options => {
   o.shortest = within(o.shortest, 0.1, 3, DEFAULTS.shortest);
   o.speed = within(o.speed, 0, 10, DEFAULTS.speed);
   o.slant = within(o.slant, -30, 30, DEFAULTS.slant);
-  o.hold = within(o.hold, 0, 5, DEFAULTS.hold);
+  o.hold = within(o.hold, 0, HOLD_MAX, DEFAULTS.hold);
   o.exit = { slice: o.exit.slice, seconds: within(o.exit.seconds, 0, 2, DEFAULTS.exit.seconds) };
   if (!o.heroColour.trim()) o.heroColour = DEFAULTS.heroColour;
   if (!o.font.trim()) o.font = DEFAULTS.font;
@@ -181,7 +190,7 @@ const readTexts = (ctx: Ctx, texts: string[], unit: [number, number], cap: numbe
       size *= 0.92;
       rows = rowsAt(size);
     }
-    return rows.map(r => ({ key: `${lineId}:${r[0]}`, text: join(r), size: fitted(ctx, join(r), size), hero: true }));
+    return rows.map(r => ({ key: `${lineId}:${r[0]}-${r[1]}`, words: r, text: join(r), size: fitted(ctx, join(r), size), hero: true }));
   }
   if (o.per === 'line') {
     let size = s0;
@@ -190,14 +199,14 @@ const readTexts = (ctx: Ctx, texts: string[], unit: [number, number], cap: numbe
       size *= 0.92;
       rows = wrap(texts, unit[0], unit[1], box.width * 0.96 - ctx.slantK * size, size, measure);
     }
-    return rows.map(r => ({ key: `${lineId}:${r[0]}`, text: join(r), size: fitted(ctx, join(r), size), hero: false }));
+    return rows.map(r => ({ key: `${lineId}:${r[0]}-${r[1]}`, words: r, text: join(r), size: fitted(ctx, join(r), size), hero: false }));
   }
   // the line so far: the words before this wall's own, wrapped, the last rows of them that fit, then the sung word(s)
   const before = unit[0] > 0 ? wrap(texts, 0, unit[0] - 1, width, s0, measure).slice(-(cap - 1)) : [];
   const shown = cap > 1 ? before : [];
   return [
-    ...shown.map(r => ({ key: `${lineId}:${r[0]}`, text: join(r), size: fitted(ctx, join(r), s0), hero: false })),
-    { key: `${lineId}:${unit[0]}`, text: join(unit), size: fitted(ctx, join(unit), s0), hero: true },
+    ...shown.map(r => ({ key: `${lineId}:${r[0]}-${r[1]}`, words: r, text: join(r), size: fitted(ctx, join(r), s0), hero: false })),
+    { key: `${lineId}:${unit[0]}-${unit[1]}`, words: unit, text: join(unit), size: fitted(ctx, join(unit), s0), hero: true },
   ];
 };
 
@@ -217,8 +226,9 @@ const wallOf = (ctx: Ctx, texts: string[], unit: [number, number], index: number
   const pool = roomy.length ? roomy : lows;
   const centre = (R - k) / 2;
   // rows that stood in the wall before keep their row when they can (the stack grows down); else the block moves
-  const kept = o.onTop || !prev ? -1 : reads.findIndex(r => prev.some(q => q.key === r.key));
-  const stay = kept >= 0 ? prev!.find(q => q.key === reads[kept].key)!.slot - kept : -1;
+  const startsRow = (r: { words: [number, number] }) => prev?.find(q => q.words[0] === r.words[0]);
+  const kept = o.onTop || !prev ? -1 : reads.findIndex(r => startsRow(r));
+  const stay = kept >= 0 ? startsRow(reads[kept])!.slot - kept : -1;
   const b =
     o.per === 'line'
       ? Math.floor(centre)
@@ -240,13 +250,17 @@ const wallOf = (ctx: Ctx, texts: string[], unit: [number, number], index: number
     return s;
   });
   const read: ReadRow[] = [];
-  const place = (r: { key: string; text: string; size: number; hero: boolean }, cy: number, slot: number) => {
+  const place = (r: { key: string; words: [number, number]; text: string; size: number; hero: boolean }, cy: number, slot: number) => {
     // a little under its row, so tall capitals in a tight wall never touch the row above
     const size = Math.min(r.size, o.onTop ? r.size : unitH * 0.94);
     const w = measure(r.text, size) + ctx.slantK * size;
     const y = cy - size / 2;
-    const before = prev?.find(p => p.key === r.key);
-    read.push({ key: r.key, text: r.text, x: box.x + (box.width - w) / 2, y, w, size, hero: r.hero, fromY: before && Math.abs(before.y - y) > 0.5 ? before.y : null, wipe: rand() < 0.5 ? -1 : 1, slot, stood: !!before });
+    // a row rewrapped from rows of the wall before slides from where its first word stood, and is whole at once
+    const holding = (i: number) => prev?.find(q => q.words[0] <= i && i <= q.words[1]);
+    const before = holding(r.words[0]);
+    let stood = !!prev;
+    for (let i = r.words[0]; i <= r.words[1] && stood; i++) stood = !!holding(i);
+    read.push({ key: r.key, words: r.words, text: r.text, x: box.x + (box.width - w) / 2, y, w, size, hero: r.hero, fromY: before && Math.abs(before.y - y) > 0.5 ? before.y : null, wipe: rand() < 0.5 ? -1 : 1, slot, stood });
   };
   if (o.onTop) {
     const tall = reads.reduce((a, r) => a + r.size * PITCH, 0);
@@ -269,12 +283,12 @@ const wallOf = (ctx: Ctx, texts: string[], unit: [number, number], index: number
     if (o.mirror && !o.onTop && hero && i === b + k) {
       const s = Math.min(hero.size, size);
       const w = measure(hero.text, s);
-      echoes.push({ kind: 'mirror', text: hero.text, y: cy - s / 2, size: s, x: box.x + (box.width - w) / 2, period: w, copies: 1, speed: 0, phase: 0, look, cut: 'none', slant: o.slant, side });
+      echoes.push({ kind: 'mirror', text: hero.text, y: cy - s / 2, size: s, x: box.x + (box.width - w) / 2, period: w, copies: 1, speed: 0, phase: 0, look, cut: 'none', slant: o.slant, behind: false, side });
       return;
     }
     const period = measure(echoText, size) + GAP * size + Math.abs(Math.tan((slant * Math.PI) / 180)) * size;
     const dir = o.direction === 'left' ? -1 : o.direction === 'right' ? 1 : o.direction === 'mixed' ? (rand() < 0.5 ? -1 : 1) : i % 2 ? 1 : -1;
-    const speed = dir * o.speed * size * (0.7 + 0.6 * rand());
+    const speed = dir * o.speed * size * (0.85 + 0.3 * rand());
     const cutRoll = rand();
     const cut: EchoRow['cut'] = o.slices && cutRoll < 0.3 ? (cutRoll < 0.15 ? 'top' : 'bottom') : 'none';
     echoes.push({
@@ -290,9 +304,12 @@ const wallOf = (ctx: Ctx, texts: string[], unit: [number, number], index: number
       look,
       cut,
       slant,
+      behind: false,
       side,
     });
   });
+  // under a word on top, the rows it covers stand back
+  for (const e of echoes) e.behind = o.onTop && read.some(r => e.y < r.y + r.size && e.y + e.size > r.y);
   return { read, echoes };
 };
 
@@ -352,8 +369,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     .filter(w => w.to > w.from)
     .map(w => {
       const span = w.to - w.from;
-      const move = w.read.some(r => r.fromY !== null) ? Math.min(0.2, 0.3 * span) : 0;
-      return { ...w, enter: Math.min(0.28, 0.5 * span), move, wipe: Math.min(0.16, 0.25 * span) };
+      const move = w.read.some(r => r.fromY !== null) ? Math.min(0.14, 0.3 * span) : 0;
+      return { ...w, enter: Math.min(0.28, 0.5 * span), move, wipe: Math.min(WIPE, 0.25 * span) };
     });
   return { walls: out, box, slice: o.exit.slice, blur: o.blur, onTop: o.onTop };
 };
@@ -369,11 +386,12 @@ export const arrived = (w: Wall, t: number) => (w.enter > 0 ? ease((t - w.from) 
 
 /**
  * A row to read as it stands at t: its top (sliding from where it stood in the wall before) and how much of it is
- * wiped in. A row that stood in the wall before is whole; a new one wipes in once the others have moved.
+ * wiped in. A row whose words stood in the wall before is whole; a new one (the sung word) wipes in from the wall's
+ * start, while the others move, so it is whole WIPE seconds after it is sung.
  */
 export const readPose = (w: Wall, r: ReadRow, t: number) => {
   const moved = w.move > 0 ? ease((t - w.from) / w.move) : 1;
-  const shown = r.stood ? 1 : w.wipe > 0 ? clamp((t - w.from - w.move) / w.wipe) : 1;
+  const shown = r.stood ? 1 : w.wipe > 0 ? clamp((t - w.from) / w.wipe) : 1;
   return { y: r.fromY === null ? r.y : r.fromY + (r.y - r.fromY) * moved, shown };
 };
 

@@ -12,7 +12,9 @@ import { DEFAULTS, optionsOf, type Options } from './options';
 import { arrived, edgeOf, leaving, plan, readPose, stripLeft, trusted, wallAt, type EchoRow, type StylePlan, type Wall } from './plan';
 
 /** How much a repeat row shows, by its look. */
-const SHOWS: Record<EchoRow['look'], number> = { dim: 0.3, outline: 0.75, solid: 0.6 };
+// the repeats stand near the words' weight, so the wall is plainly a wall; the row to read stays apart by its colour and
+// by standing still while every repeat slides
+const SHOWS: Record<EchoRow['look'], number> = { dim: 0.55, outline: 1, solid: 0.8 };
 
 /** A clip that keeps the band between `top`% and `bottom`% of a row cut away, and `left`/`right`% from the sides. */
 const inset = (top: number, right: number, bottom: number, left: number) => `inset(${top.toFixed(2)}% ${right.toFixed(2)}% ${bottom.toFixed(2)}% ${left.toFixed(2)}%)`;
@@ -28,12 +30,12 @@ const Echo: React.FC<{ e: EchoRow; wall: Wall; p: StylePlan; t: number; colour: 
   // a mirror comes with the sung word it flips
   const hero = wall.read[wall.read.length - 1];
   const withHero = e.kind === 'mirror' && hero ? readPose(wall, hero, t).shown : 1;
-  // under a word on top the repeats stand further back, so the word reads over them
-  const opacity = Math.min(1, SHOWS[e.look] * (e.kind === 'mirror' ? 1.25 : 1) * (p.onTop ? 0.6 : 1)) * (p.slice ? 1 : 1 - gone) * withHero;
+  // under a word on top the repeats stand further back, and those it covers furthest, so the word reads over them
+  const opacity = Math.min(1, SHOWS[e.look] * (e.kind === 'mirror' ? 1.25 : 1) * (e.behind ? 0.25 : p.onTop ? 0.6 : 1)) * (p.slice ? 1 : 1 - gone) * withHero;
   if (opacity <= 0) return null;
   const blur = p.blur && k < 1 ? (1 - k) * e.size * 0.08 : 0;
   const letters: React.CSSProperties =
-    e.look === 'outline' ? { color: 'transparent', WebkitTextStroke: `${Math.max(1, e.size * 0.018).toFixed(2)}px ${colour}` } : { color: colour };
+    e.look === 'outline' ? { color: 'transparent', WebkitTextStroke: `${Math.max(1.5, e.size * 0.03).toFixed(2)}px ${colour}` } : { color: colour };
   const flip = e.kind === 'mirror' ? ' scaleY(-1)' : '';
   const left = e.kind === 'mirror' ? e.x : stripLeft(e, t);
   return (

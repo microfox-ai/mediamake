@@ -64,7 +64,7 @@ export const DEFAULTS: Options = {
   echo: 'mix',
   echoColour: '',
   heroColour: '#ff3b3b',
-  speed: 0.9,
+  speed: 2,
   direction: 'alternate',
   mirror: true,
   slices: true,
