@@ -57,6 +57,9 @@ export const boxOf = (text: string): [number, number, number, number] | null => 
   return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null;
 };
 
+/** `none`: no subject to dodge (the finished in-front look). */
+export const isNone = (text: unknown) => typeof text === 'string' && text.trim().toLowerCase() === 'none';
+
 /** The options as plan trusts them: wrong kinds give the defaults (likeDefaults), unknown choices too, numbers held to a sane range. */
 export const resolve = (given: unknown): Options => {
   const o = likeDefaults(DEFAULTS, given);
@@ -64,7 +67,7 @@ export const resolve = (given: unknown): Options => {
   return {
     ...o,
     depth: inList(DEPTHS, o.depth, d.depth),
-    subject: boxOf(o.subject) ? o.subject : d.subject,
+    subject: isNone(o.subject) ? 'none' : boxOf(o.subject) ? o.subject : d.subject,
     cover: within(o.cover, 0, 0.34, d.cover),
     giant: {
       font: o.giant.font.trim() ? o.giant.font : d.giant.font,
@@ -208,8 +211,8 @@ export const giantIn = (words: { text: string; mark: boolean }[], seed: number):
 
 /** A word of a block at rest, in frame pixels (its text box's top left, width and size), with when it arrives. */
 export type Piece = { text: string; x: number; y: number; w: number; size: number; giant: boolean; sung: number; arrive: number; enter: number; lineId: string };
-/** How a block is laid out against the subject's box. */
-export type Mode = 'side' | 'band' | 'free' | 'fill';
+/** How a block is laid out against the subject's box: crossing her from the side, clear of her box, with no box in the region, or centred over a box that fills it. */
+export type Mode = 'side' | 'clear' | 'free' | 'fill';
 export type Block = {
   id: string;
   pieces: Piece[];
@@ -224,6 +227,8 @@ export type Block = {
   /** The free side of the subject (where the giant word comes from and the block leaves to): 1 right, -1 left. */
   open: 1 | -1;
   mode: Mode;
+  /** Which step of the ladder laid it out. */
+  rung: Rung;
 };
 export type StylePlan = {
   blocks: Block[];
@@ -231,7 +236,11 @@ export type StylePlan = {
   region: Region;
   /** The subject's box in frame pixels, or null when it does not reach the region. */
   subject: { x0: number; y0: number; x1: number; y1: number } | null;
-  /** The subject's box covers the region: the layout leaves it out and behaves as in front. */
+  /**
+   * Some block found no room clear of the subject's box (it covers the region): such a block is centred as if she were not
+   * there. `behind` is decided by the options alone, so the style cannot move itself to the front layer: drawn behind, she
+   * covers those words (the card tells the caller to set depth 'in front', or a region beside her, for such a box).
+   */
   ignored: boolean;
 };
 /** A plan's input: the frame's size (to place the subject's box) and the giant word's own measure. */
@@ -300,70 +309,111 @@ const layFree = (f: Fit, box: Rect, mode: Mode, open: 1 | -1): Laid | null => {
   return null;
 };
 
+/** How a side layout sets its small words: `bands` lets a row run the region's width where her box does not reach its height; `low` lets the giant word go smaller. */
+type Way = { bands: boolean; low: boolean };
+
+/** The most of a word's width her box may cover: `cover`, and at most a quarter for a word under 6 letters. */
+const shareOf = (word: string, o: Options) => ([...word].length < 6 ? Math.min(o.cover, 0.25) : o.cover);
+
 /**
  * The block beside the subject, its giant word crossing her: the word reaches from the free side into her box by at most
- * `cover` of its width (its far end clear), as big as the free side allows; the small words in the free column (never in
- * her box), above the giant word (those before it) and below (those after), or, with `split`, those before it on her other
- * side. Null when the free side cannot hold the small words at their floor with a giant word clearly bigger.
+ * its share of its width and a third of its letters (its far end clear), as big as the free side allows; the small words in
+ * the free column (never in her box), above the giant word (those before it) and below (those after), or, with `split`,
+ * those before it on her other side, or, with `edge`, all of them in one small row at the bottom of the free side. With
+ * `bands`, a group of rows runs the region's width where her box does not reach its height. Null when the free side cannot
+ * hold the small words at their floor with a giant word at least `hMin` (lower with `low`, never under twice the floor).
  */
-const laySide = (f: Fit, box: Rect, s: Rect, open: 1 | -1, o: Options, region: Region): Laid | null => {
-  const share = o.cover;
+const laySide = (f: Fit, box: Rect, s: Rect, open: 1 | -1, o: Options, region: Region, way: Way): Laid | null => {
+  const share = shareOf(f.giant, o);
   const bw = box.x1 - box.x0;
   const bh = box.y1 - box.y0;
   const gx = 0.015 * region.width;
   const col = open === 1 ? { x0: s.x1 + gx, x1: box.x1 } : { x0: box.x0, x1: s.x0 - gx };
   const other = open === 1 ? { x0: box.x0, x1: s.x0 - gx } : { x0: s.x1 + gx, x1: box.x1 };
+  const wide = { x0: box.x0, x1: box.x1 };
   const free = open === 1 ? box.x1 - s.x1 : s.x0 - box.x0;
   const cw = col.x1 - col.x0;
   if (cw <= 0 || free <= 0) return null;
   const per = Math.max(1e-6, f.measureGiant(f.giant, 100) / 100);
   const Wmax = Math.min(free / Math.max(0.01, 1 - share), bw);
   let H = Math.min(Wmax / per, f.size, bh);
-  const hMin = Math.max(f.floor / f.ratio, 2 * f.floor) * 0.999;
-  for (let guard = 0; guard < 400 && H >= hMin; guard++, H *= 0.96) {
+  const hFloor = Math.max(f.floor / f.ratio, 2 * f.floor);
+  const hMin = (way.low ? Math.max(0.6 * hFloor, 2 * f.floor) : hFloor) * 0.999;
+  const mid = (Math.max(box.y0, s.y0) + Math.min(box.y1, s.y1)) / 2;
+  const clearOf = (y0: number, y1: number) => y1 <= s.y0 + 1e-6 || y0 >= s.y1 - 1e-6;
+  for (let guard = 0; guard < 600 && H >= hMin; guard++, H *= 0.985) {
     const F = Math.min(H, Math.max(f.floor, f.ratio * H));
     const W = per * H;
-    // a crossing into her box of at most `share` of the word's width, and of no more letters than leave two thirds of
+    // a crossing into her box of at most its share of the word's width, and of no more letters than leave two thirds of
     // them clear (the next letter starts past her edge); its far end on the free side, inside the box
     const d = Math.max(0, Math.min(share * W, crossLimit(f.giant, H, f.measureGiant, open)));
     const x = open === 1 ? s.x1 - d : s.x0 - (W - d);
     if (x < box.x0 - 1e-6 || x + W > box.x1 + 1e-6) continue;
-    let rb = f.before.length ? wrap(f.before, cw, F, f.measure) : [];
-    const ra = f.after.length ? wrap(f.after, cw, F, f.measure) : [];
-    let beforeOther = false;
-    if (o.place === 'split' && f.before.length && other.x1 - other.x0 > 0) {
-      const ro = wrap(f.before, other.x1 - other.x0, F, f.measure);
-      if (ro) {
-        rb = ro;
-        beforeOther = true;
-      }
-    }
-    if (!rb || !ra) continue;
     const g = 0.2 * F;
-    const hb = colHeight(rb.length, F) + (rb.length ? g : 0);
-    const ha = colHeight(ra.length, F) + (ra.length ? g : 0);
-    if (hb + H + ha > bh + 1e-6) continue;
-    // mid-height of her box (inside the region), moved only as far as the rows need
-    const mid = (Math.max(box.y0, s.y0) + Math.min(box.y1, s.y1)) / 2;
-    const top = clamp(mid - H / 2, box.y0 + hb, box.y1 - ha - H);
+    const pieces: Laid['pieces'] = [];
+    if (o.place === 'edge') {
+      // one word across her: the other words in one small row (more only when it must) at the bottom of the free side
+      const rows = wrap([...f.before, ...f.after], cw, f.floor, f.measure);
+      if (!rows) continue;
+      const hr = colHeight(rows.length, f.floor);
+      const rowsTop = box.y1 - hr;
+      const top = clamp(mid - H / 2, box.y0, rowsTop - g - H);
+      if (top < box.y0 - 1e-6) continue;
+      const small: Laid['pieces'] = [];
+      rows.forEach((r, i) => {
+        const rw = f.measure(r, f.floor);
+        small.push(...rowPieces(r, open === 1 ? col.x1 - rw : col.x0, rowsTop + i * PITCH * f.floor, f.floor, f.measure));
+      });
+      pieces.push(...small.slice(0, f.before.length), { text: f.giant, x, y: top, w: W, size: H, giant: true }, ...small.slice(f.before.length));
+      return { pieces, mode: 'side', open };
+    }
     // the clear part of the giant word, where `stack` centres its rows
-    const clear = open === 1 ? { x0: Math.max(col.x0, x), x1: Math.min(col.x1, x + W) } : { x0: Math.max(col.x0, x), x1: Math.min(col.x1, x + W) };
-    const rowX = (rw: number, c: { x0: number; x1: number }, toward: 'outer' | 'inner') => {
+    const clear = { x0: Math.max(col.x0, x), x1: Math.min(col.x1, x + W) };
+    const rowX = (rw: number, c: { x0: number; x1: number }) => {
       const hi = c.x1 - rw;
       if (o.place === 'stack') return clamp((clear.x0 + clear.x1) / 2 - rw / 2, c.x0, hi);
-      // aligned to the giant word's far end (outer) or to the subject's edge (inner)
-      const outerRight = open === 1 ? toward === 'outer' : toward === 'inner';
-      return outerRight ? clamp(Math.min(c.x1, x + W) - rw, c.x0, hi) : clamp(Math.max(c.x0, x), c.x0, hi);
+      // aligned to the giant word's far end
+      return open === 1 ? clamp(Math.min(c.x1, x + W) - rw, c.x0, hi) : clamp(Math.max(c.x0, x), c.x0, hi);
     };
-    const pieces: Laid['pieces'] = [];
-    rb.forEach((r, i) => {
-      const rw = f.measure(r, F);
-      const c = beforeOther ? other : col;
-      pieces.push(...rowPieces(r, beforeOther ? (open === 1 ? c.x1 - rw : c.x0) : rowX(rw, c, 'outer'), top - hb + i * PITCH * F, F, f.measure));
-    });
-    pieces.push({ text: f.giant, x, y: top, w: W, size: H, giant: true });
-    ra.forEach((r, i) => pieces.push(...rowPieces(r, rowX(f.measure(r, F), col, 'outer'), top + H + g + i * PITCH * F, F, f.measure)));
-    return { pieces, mode: 'side', open };
+    // where each group of rows may run: the free column, her other side (split), or the region's width (bands)
+    const tries: [{ x0: number; x1: number }, { x0: number; x1: number }][] = [];
+    const beforeCol = o.place === 'split' && f.before.length && other.x1 - other.x0 > 0 ? other : col;
+    if (way.bands) tries.push([wide, wide], [wide, col], [beforeCol, wide]);
+    tries.push([beforeCol, col]);
+    if (beforeCol !== col) tries.push([col, col]);
+    for (const [cb, ca] of tries) {
+      const rb = f.before.length ? wrap(f.before, cb.x1 - cb.x0, F, f.measure) : [];
+      const ra = f.after.length ? wrap(f.after, ca.x1 - ca.x0, F, f.measure) : [];
+      if (!rb || !ra) continue;
+      const hb = colHeight(rb.length, F) + (rb.length ? g : 0);
+      const ha = colHeight(ra.length, F) + (ra.length ? g : 0);
+      if (hb + H + ha > bh + 1e-6) continue;
+      // mid-height of her box (inside the region), moved only as far as the rows need; with bands, also level with her
+      // box's top or bottom, so the rows above or below it run clear of her (the giant word still at her height)
+      const lo = box.y0 + hb;
+      const hi = box.y1 - ha - H;
+      const tops = [clamp(mid - H / 2, lo, hi), ...(way.bands ? [Math.max(box.y0, s.y0), Math.min(box.y1, s.y1) - H] : [])];
+      // a row that runs the region's width must lie wholly above or below her box
+      const top = tops.find(
+        t =>
+          t >= lo - 1e-6 &&
+          t <= hi + 1e-6 &&
+          !(cb === wide && rb.length && !clearOf(t - hb, t)) &&
+          !(ca === wide && ra.length && !clearOf(t + H, t + H + ha)) &&
+          t + H / 2 > s.y0 &&
+          t + H / 2 < s.y1,
+      );
+      if (top === undefined) continue;
+      const out: Laid['pieces'] = [];
+      rb.forEach((r, i) => {
+        const rw = f.measure(r, F);
+        const xr = cb === other ? (open === 1 ? cb.x1 - rw : cb.x0) : rowX(rw, cb);
+        out.push(...rowPieces(r, xr, top - hb + i * PITCH * F, F, f.measure));
+      });
+      out.push({ text: f.giant, x, y: top, w: W, size: H, giant: true });
+      ra.forEach((r, i) => out.push(...rowPieces(r, rowX(f.measure(r, F), ca), top + H + g + i * PITCH * F, F, f.measure)));
+      return { pieces: out, mode: 'side', open };
+    }
   }
   return null;
 };
@@ -382,13 +432,41 @@ export const crossLimit = (word: string, H: number, measure: Measure, open: 1 | 
   return Math.max(0, measure(covered, H) - 0.5);
 };
 
-/** A block's words laid out against the subject's box: beside her (crossing), in a band above or below her, or free. */
-const layBlock = (texts: string[], gi: number, region: Region, s: Rect | null, o: Options, measure: Measure, measureGiant: Measure, seed: number): { laid: Laid; ignored: boolean } => {
+/**
+ * Which step of the ladder laid a block out: a, beside her with the small words in her free column; b, the same with
+ * rows allowed the region's width above or below her box; c, a smaller giant word; d, another word of the block as the
+ * giant word; e, the block clear of her box, nothing crossing. `free`: her box is not in the region. `fill`: no room
+ * clear of her box is left, so the block is centred as if she were not there.
+ */
+export type Rung = 'a' | 'b' | 'c' | 'd' | 'e' | 'free' | 'fill';
+
+/** The other words of a block worth making the giant word, longest first. */
+const othersOf = (texts: string[], gi: number): number[] => {
+  const len = (w: string) => [...norm(w)].length || [...w].length;
+  const idx = texts.map((_, i) => i).filter(i => i !== gi);
+  const pool = idx.filter(i => isContent(texts[i]));
+  return (pool.length ? pool : idx).sort((a, b) => len(texts[b]) - len(texts[a]) || b - a).slice(0, 3);
+};
+
+/**
+ * A block's words laid out against the subject's box, down the ladder (Rung): never with the giant word's middle in her
+ * box, never a small word in it. Returns the layout, which word is giant, and the step.
+ */
+const layBlock = (
+  texts: string[],
+  gi0: number,
+  region: Region,
+  s: Rect | null,
+  o: Options,
+  measure: Measure,
+  measureGiant: Measure,
+  seed: number,
+): { laid: Laid; gi: number; rung: Rung } => {
   const edge = edgeOf(region);
   const drift = o.drift * region.height;
   const box: Rect = { x0: region.x + edge, y0: region.y + edge + drift, x1: region.x + region.width - edge, y1: region.y + region.height - edge };
   const floor = 0.045 * Math.min(region.width, region.height);
-  const f: Fit = {
+  const fitOf = (gi: number): Fit => ({
     before: texts.slice(0, gi),
     giant: texts[gi],
     after: texts.slice(gi + 1),
@@ -397,36 +475,68 @@ const layBlock = (texts: string[], gi: number, region: Region, s: Rect | null, o
     size: o.giant.size * Math.min(region.width, region.height),
     measure,
     measureGiant,
-  };
+  });
+  const f0 = fitOf(gi0);
   const coin: 1 | -1 = seed % 2 === 0 ? 1 : -1;
+  const centred = (mode: Mode) => {
+    const laid = layFree(f0, box, mode, coin) ?? forceFit(f0, box, coin);
+    return { ...laid, mode };
+  };
   const sb = s && { x0: Math.max(box.x0, s.x0), y0: Math.max(box.y0, s.y0), x1: Math.min(box.x1, s.x1), y1: Math.min(box.y1, s.y1) };
-  const forced = () => layFree(f, box, 'free', coin) ?? forceFit(f, box, coin);
-  if (!sb || sb.x1 <= sb.x0 || sb.y1 <= sb.y0) return { laid: forced(), ignored: false };
+  if (!sb || sb.x1 <= sb.x0 || sb.y1 <= sb.y0) return { laid: centred('free'), gi: gi0, rung: 'free' };
   const freeR = box.x1 - sb.x1;
   const freeL = sb.x0 - box.x0;
   const sides: (1 | -1)[] = freeR > freeL + 1 ? [1, -1] : freeL > freeR + 1 ? [-1, 1] : [coin, -coin as 1 | -1];
-  for (const side of sides) {
-    if ((side === 1 ? freeR : freeL) < 0.15 * (box.x1 - box.x0)) continue;
-    const laid = laySide(f, box, sb, side, o, region);
-    if (laid) return { laid, ignored: false };
+  const beside = (f: Fit, way: Way): Laid | null => {
+    for (const side of sides) {
+      if ((side === 1 ? freeR : freeL) < 0.15 * (box.x1 - box.x0)) continue;
+      const laid = laySide(f, box, sb, side, o, region, way);
+      if (laid) return laid;
+    }
+    return null;
+  };
+  const ways: [Rung, Way][] = [
+    ['a', { bands: false, low: false }],
+    ['b', { bands: true, low: false }],
+    ['c', { bands: true, low: true }],
+  ];
+  for (const [rung, way] of ways) {
+    const laid = beside(f0, way);
+    if (laid) return { laid, gi: gi0, rung };
   }
+  // d: another word of the block as the giant word; the long one sits with the small words, at their size
+  for (const gi of othersOf(texts, gi0))
+    for (const [, way] of ways) {
+      const laid = beside(fitOf(gi), way);
+      if (laid) return { laid, gi, rung: 'd' };
+    }
+  // e: the whole block clear of her box, above or below it, else beside it; nothing crosses
   const gy = 0.02 * region.height;
-  const bands: Rect[] = [
+  const gx = 0.015 * region.width;
+  const rooms: Rect[] = [
     { x0: box.x0, y0: box.y0, x1: box.x1, y1: sb.y0 - gy },
     { x0: box.x0, y0: sb.y1 + gy + drift, x1: box.x1, y1: box.y1 },
-  ].sort((a, b) => b.y1 - b.y0 - (a.y1 - a.y0));
-  for (const band of bands) {
-    if (band.y1 - band.y0 < 0.25 * (box.y1 - box.y0)) continue;
-    const laid = layFree(f, band, 'band', coin);
-    if (laid && laid.pieces.every(p => p.size >= floor - 1e-6)) return { laid, ignored: false };
+    { x0: sb.x1 + gx, y0: box.y0, x1: box.x1, y1: box.y1 },
+    { x0: box.x0, y0: box.y0, x1: sb.x0 - gx, y1: box.y1 },
+  ].sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0));
+  // a room: at least 15 % of the region's width, and tall enough for a giant word twice the floor
+  const roomy = rooms.filter(room => room.x1 - room.x0 >= 0.15 * (box.x1 - box.x0) && room.y1 - room.y0 >= 2 * floor);
+  const openOf = (room: Rect): 1 | -1 => ((room.x0 + room.x1) / 2 >= (sb.x0 + sb.x1) / 2 ? 1 : -1);
+  for (const room of roomy) {
+    const laid = layFree(f0, room, 'clear', openOf(room));
+    if (laid && laid.pieces.every(p => p.size >= floor - 1e-6)) return { laid, gi: gi0, rung: 'e' };
   }
-  // her box fills the region: laid out as if she were not there (the card says the words are then drawn as in front)
-  const laid = forced();
-  return { laid: { ...laid, mode: 'fill' }, ignored: true };
+  // a word too long for any room at the floor: the largest room still, its words smaller than the floor, never in her box
+  if (roomy.length) {
+    const room = roomy[0];
+    return { laid: layFree(f0, room, 'clear', openOf(room)) ?? forceFit(f0, room, openOf(room), 'clear'), gi: gi0, rung: 'e' };
+  }
+  // no room clear of her box: centred as if she were not there (right in front; drawn behind, she covers it)
+  return { laid: centred('fill'), gi: gi0, rung: 'fill' };
 };
 
 /** Every word one size, smaller until the rows fit: the last resort for a region too small for the floor. */
-const forceFit = (f: Fit, box: Rect, open: 1 | -1): Laid => {
+const forceFit = (f: Fit, box: Rect, open: 1 | -1, mode: Mode = 'free'): Laid => {
   const words = [...f.before, f.giant, ...f.after];
   const bw = Math.max(1, box.x1 - box.x0);
   const bh = Math.max(1, box.y1 - box.y0);
@@ -449,7 +559,7 @@ const forceFit = (f: Fit, box: Rect, open: 1 | -1): Laid => {
     }
     k--;
   }
-  return { pieces, mode: 'free', open };
+  return { pieces, mode, open };
 };
 
 /**
@@ -466,9 +576,21 @@ export const plan = (input: BehindInput): StylePlan => {
   const measureGiant = input.measureGiant ?? measure;
   const o = resolve(options);
   const frame = input.frame ?? { width: 1920, height: 1080 };
-  const [fx0, fy0, fx1, fy1] = boxOf(o.subject)!;
-  const subj: Rect = { x0: fx0 * frame.width, y0: fy0 * frame.height, x1: fx1 * frame.width, y1: fy1 * frame.height };
-  const reaches = subj.x0 < region.x + region.width && subj.x1 > region.x && subj.y0 < region.y + region.height && subj.y1 > region.y;
+  const fb = o.subject === 'none' ? null : boxOf(o.subject);
+  const subj: Rect | null = fb && { x0: fb[0] * frame.width, y0: fb[1] * frame.height, x1: fb[2] * frame.width, y1: fb[3] * frame.height };
+  const reaches = !!subj && subj.x0 < region.x + region.width && subj.x1 > region.x && subj.y0 < region.y + region.height && subj.y1 > region.y;
+  // the lateness a block may have, one frame and a little under LATITUDE, so its first drawn frame is within LATITUDE
+  const late = Math.max(0, LATITUDE - 1.2 / fps);
+  // parts of a score: a block ends by the start of the next line of the song (any part's) after its last line, unless that
+  // line is one of this part's own (then the next block cuts it); with no song lines (manifest.lyrics empty), unbounded
+  const ownIds = new Set(lines.map(l => l.id));
+  const song = [...(manifest.lyrics ?? [])].filter(l => l.text?.trim()).sort((a, b) => a.start - b.start);
+  const boundOf = (lineId: string): number => {
+    const own = lines.find(l => l.id === lineId);
+    if (!own || !song.length) return Infinity;
+    const next = song.find(l => l.start > own.start + 1e-9 && l.id !== lineId);
+    return next && !ownIds.has(next.id) ? next.start : Infinity;
+  };
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
   const { words, phrases } = wordsOf(lines, o);
   const minEnter = Math.min(MIN_ENTER, 2 / fps);
@@ -477,14 +599,14 @@ export const plan = (input: BehindInput): StylePlan => {
   /** The latest a block's words can be at rest by, at best (each up to LATITUDE ahead of its singing). */
   const lastEndMax = (a: number, b: number, at: number) => {
     let m = at;
-    for (let i = a; i < b; i++) m = Math.max(m, Math.max(at, words[i].sung - LATITUDE) + (cut ? 0 : minEnter));
+    for (let i = a; i < b; i++) m = Math.max(m, Math.max(at, words[i].sung - late) + (cut ? 0 : minEnter));
     return m;
   };
   /** Whether the block of phrases [k, j) arriving at `at` can be whole for WHOLE, with the next block up to LATITUDE late. */
   const stands = (k: number, j: number, at: number) => {
     if (j >= phrases.length) return true;
     const next = words[phrases[j].a].sung;
-    return next + LATITUDE - lastEndMax(phrases[k].a, phrases[j - 1].b, at) >= WHOLE && next + LATITUDE - at >= MIN_SPAN;
+    return next + late - lastEndMax(phrases[k].a, phrases[j - 1].b, at) >= WHOLE && next + late - at >= MIN_SPAN;
   };
   /** Whether phrases [k, e) of one line can be cut into blocks of their own, each whole for WHOLE. */
   const canSplit = (k: number, e: number): boolean => {
@@ -529,7 +651,17 @@ export const plan = (input: BehindInput): StylePlan => {
     const giantIn_ = cut ? 0 : clamp(Math.min(o.time, span / 3, span - WHOLE), minEnter, o.time);
     const smallIn = cut ? 0 : clamp(Math.min(SMALL_IN, span / 3), minEnter, SMALL_IN);
     const seed = hash(`${ws[0].lineId}|${a}|${ws.map(w => w.text).join(' ')}`);
-    const gi = giantIn(ws, seed);
+    // laid out first: when the key word cannot cross her, another word may be the giant one
+    const { laid, gi, rung } = layBlock(
+      ws.map(w => w.text),
+      giantIn(ws, seed),
+      region,
+      reaches ? subj : null,
+      o,
+      measure,
+      measureGiant,
+      seed,
+    );
     const enterOf = (i: number) => (i === gi ? giantIn_ : smallIn);
     const read = readOf(ws.length);
     // as sung: each word at rest by this
@@ -548,16 +680,23 @@ export const plan = (input: BehindInput): StylePlan => {
       nextAt = nextSung;
     } else {
       // the next block comes first: this one holds until it arrives (up to LATITUDE late, for this one's reading time)
-      exitFrom = Math.max(nextSung, Math.min(nextSung + LATITUDE, Math.max(natural + read, at + MIN_SPAN)));
+      exitFrom = Math.max(nextSung, Math.min(nextSung + late, Math.max(natural + read, at + MIN_SPAN)));
       gone = exitFrom;
       nextAt = exitFrom;
+    }
+    // another part's next line: gone by its start
+    const bound = boundOf(ws[ws.length - 1].lineId);
+    if (gone > bound) {
+      const len = gone - exitFrom;
+      gone = bound;
+      exitFrom = Math.max(at, bound - len);
     }
     exitFrom = Math.min(exitFrom, songEnd);
     gone = Math.min(gone, songEnd);
     // each word arrives as it is sung, up to LATITUDE ahead where the block would not get its reading time
     const pieceTimes = ws.map((w, i) => {
       const e = enterOf(i);
-      let arrive = Math.max(at, Math.min(w.sung, Math.max(w.sung - LATITUDE, exitFrom - read - e)));
+      let arrive = Math.max(at, Math.min(w.sung, Math.max(w.sung - late, exitFrom - read - e)));
       let en = e;
       // still not WHOLE: the entrance gets shorter (to two frames)
       if (exitFrom - (arrive + en) < WHOLE && !cut) en = Math.max(minEnter, Math.min(en, exitFrom - WHOLE - arrive));
@@ -567,20 +706,10 @@ export const plan = (input: BehindInput): StylePlan => {
     // in reading order: a word never arrives after a word that follows it (one pulled ahead brings those before it along)
     for (let i = pieceTimes.length - 2; i >= 0; i--) pieceTimes[i].arrive = Math.min(pieceTimes[i].arrive, pieceTimes[i + 1].arrive);
     if (gone - at >= 1 / fps && at < songEnd) {
-      const { laid, ignored } = layBlock(
-        ws.map(w => w.text),
-        gi,
-        region,
-        reaches ? subj : null,
-        o,
-        measure,
-        measureGiant,
-        seed,
-      );
       // the laid pieces are in reading order: before, giant, after (a row split into its words)
       const pieces: Piece[] = laid.pieces.map((p, i) => ({ ...p, sung: ws[i].sung, arrive: pieceTimes[i].arrive, enter: pieceTimes[i].enter, lineId: ws[i].lineId }));
-      blocks.push({ id: `${ws[0].lineId}:${a}`, pieces, at, sung, exitFrom, gone, open: laid.open, mode: laid.mode });
-      if (ignored) ignoredAny = true;
+      blocks.push({ id: `${ws[0].lineId}:${a}`, pieces, at, sung, exitFrom, gone, open: laid.open, mode: laid.mode, rung });
+      if (rung === 'fill') ignoredAny = true;
     }
     at = Number.isFinite(nextAt) ? nextAt : at;
     k = j;

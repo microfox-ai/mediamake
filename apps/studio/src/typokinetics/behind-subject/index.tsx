@@ -86,5 +86,8 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
 };
 
 // With `behind`, a video with a cut-out subject draws this style under her (and under the picture's grade); with no
-// subject there is one lyrics layer and it draws in front, as every style does.
+// subject there is one lyrics layer and it draws in front, as every style does. Behind is decided by the options alone,
+// so the style cannot move itself to the front layer: when the subject's box covers most of the region, every block is
+// laid clear of her box where any room is left, and where none is left the words are drawn behind her, covered. The card
+// tells the caller to set depth 'in front' (or a region beside her) for such a box.
 export default { Scene, defaults: DEFAULTS, behind: (o: Options) => isBehind(o) } satisfies Typokinetic<Options>;

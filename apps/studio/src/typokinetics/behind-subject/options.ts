@@ -6,9 +6,10 @@ export const DEPTHS = ['behind', 'in front'] as const;
 /**
  * Where the small words sit round the subject: `side` (above and below the giant word, on the free side of the subject),
  * `split` (the words before the giant word on the other side of the subject, those after it on the free side) or `stack`
- * (centred above and below the part of the giant word the subject leaves clear).
+ * (centred above and below the part of the giant word the subject leaves clear), or `edge` (one word across the subject: the
+ * other words in one small row at the bottom of the free side, at the smallest size that reads).
  */
-export const PLACES = ['side', 'split', 'stack'] as const;
+export const PLACES = ['side', 'split', 'stack', 'edge'] as const;
 /**
  * How the giant word comes in: `slide` (from the region's edge on the free side, turning a little as it comes), `tower`
  * (it rises from the bottom turned on its side, reading upward, and turns flat as it settles), `fade`, `blur` (it sharpens
@@ -27,8 +28,9 @@ export type Options = {
   /** `behind` the subject (the video draws the subject over the words) or `in front` of it. */
   depth: Depth;
   /**
-   * Where the subject is, as a box in fractions of the frame, `x0, y0, x1, y1` (the central third by default). The style
-   * cannot see the picture: the giant word is set to cross this box and the small words to stay out of it.
+   * Where the subject is, as a box in fractions of the frame, `x0, y0, x1, y1` (the central third by default), or `none`
+   * (no box to dodge: the giant word centred, small rows round it, the look for in front). The style cannot see the picture:
+   * the giant word is set to cross this box and the small words to stay out of it.
    */
   subject: string;
   /** The largest share of the giant word's width the subject's box may cover (0 to 0.33). */
@@ -39,7 +41,7 @@ export type Options = {
   small: { font: string; weight: number; ratio: number };
   /** Capital letters. */
   caps: boolean;
-  /** `side`, `split` or `stack`. */
+  /** `side`, `split`, `stack` or `edge`. */
   place: Place;
   /** `slide`, `tower`, `fade`, `blur` or `cut`. */
   enter: Enter;

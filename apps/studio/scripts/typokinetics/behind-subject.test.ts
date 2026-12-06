@@ -26,8 +26,9 @@ import { conform, STAND_IN_MEASURE } from './conformance.ts';
 const VARIANTS: Record<string, unknown>[] = [
   // b2b2f207cd78 (and b81fd9c65900's rising words): the giant word towers up turned on its side and turns flat
   { enter: 'tower' },
-  // 6d46dde762df: one word across the subject in a thin serif, red, fading in, still
-  { enter: 'fade', caps: false, drift: 0, exit: 'cut', giant: { font: 'Cormorant Garamond', weight: 500, colour: '#e8455c' }, small: { font: 'Cormorant Garamond', weight: 500 } },
+  // 6d46dde762df: one word across the subject in a thin serif, red, fading in, still; the other words in one small row at the
+  // bottom of the free side (edge)
+  { place: 'edge', enter: 'fade', caps: false, drift: 0, exit: 'cut', giant: { font: 'Cormorant Garamond', weight: 500, colour: '#e8455c' }, small: { font: 'Cormorant Garamond', weight: 500 } },
   // d03d77b038bb: a giant word sharpening out of a streak, small words above and below it
   { enter: 'blur', place: 'stack', giant: { colour: '#ff7a1a' } },
   // da4749d1b34a: a huge faint ghost word behind, a bold key word, small serif words above and below, fading in
@@ -75,9 +76,9 @@ const wholeFor = (p: StylePlan, b: Block): number => {
   }
   return n * dt;
 };
-/** When a block is first drawn (sampled at 1/240 s). */
+/** When a block is first drawn: its first frame at FPS that shows any of it. */
 const firstDrawn = (p: StylePlan, b: Block): number => {
-  for (let t = b.at - 0.5; t < b.gone; t += 1 / 240) if (b.pieces.some(x => poseAt(p, b, x, t))) return t;
+  for (let n = Math.floor((b.at - 0.5) * FPS); n / FPS < b.gone; n++) if (b.pieces.some(x => poseAt(p, b, x, n / FPS))) return n / FPS;
   return Infinity;
 };
 
@@ -214,7 +215,8 @@ test('behind-subject: the small words never lie in the subject box at rest, and 
             assert.equal(ov, 0, `${JSON.stringify(options)} ${box}: "${x.text}" lies in the subject's box`);
           }
           assert.ok(x.size >= 0.045 * Math.min(region.width, region.height) - 1e-6, `"${x.text}" at ${x.size.toFixed(1)} px`);
-          assert.ok(x.size >= g.size / 4 - 1e-6);
+          // (edge keeps its row at the floor whatever the giant word's size: one word across her)
+          if ((options as { place?: string }).place !== 'edge') assert.ok(x.size >= g.size / 4 - 1e-6);
         }
         // and stay out of it while the block drifts
         for (const t of [restOf(b) + 0.01, (restOf(b) + b.exitFrom) / 2, b.exitFrom - 0.01])
@@ -232,11 +234,144 @@ test('behind-subject: where the region does not reach the subject, the block sit
   assert.ok(g.w > 0.5 * RIGHT.width, 'still a giant word');
 });
 
-test('behind-subject: a subject box that fills the region is left out of the layout (it behaves as in front)', () => {
+test('behind-subject: a subject box that covers the region leaves no room: every block is centred (the look for in front, which the card asks for)', () => {
   const p = planOf([line('a', 1, 3, 'we run before the thunder calls')], { subject: '0, 0, 1, 1' });
   assert.equal(p.ignored, true);
   assert.equal(p.blocks[0].mode, 'fill');
+  assert.equal(p.blocks[0].rung, 'fill');
   assert.ok(boxesAt(p, 2.9).length);
+  // centred in the region
+  const g = p.blocks[0].pieces.find(x => x.giant)!;
+  assert.ok(Math.abs(g.x + g.w / 2 - 960) < 2);
+  // a box that leaves a band above it: every block is laid clear of it, nothing in the box
+  const band = planOf(backToBack(VERSE, (_, n) => 0.5 * n + 0.6, 0.5), { subject: '0.05, 0.25, 0.95, 1' });
+  assert.equal(band.ignored, false);
+  const s = subjectPx('0.05, 0.25, 0.95, 1');
+  for (const b of band.blocks) {
+    assert.equal(b.rung, 'e');
+    for (const x of b.pieces) assert.equal(overlapX(x.x, x.x + x.w, s.x0, s.x1) * overlapX(x.y, x.y + x.size, s.y0, s.y1), 0, `"${x.text}" in the box`);
+  }
+});
+
+test("behind-subject: subject 'none' lays the in-front look (giant word centred, small rows round it); an empty or wrong box falls back to the default", () => {
+  assert.equal(resolve({ subject: 'none' }).subject, 'none');
+  assert.equal(resolve({ subject: ' None ' }).subject, 'none');
+  assert.equal(resolve({ subject: '' }).subject, DEFAULTS.subject);
+  const p = planOf([line('a', 1, 3, 'we run before the thunder calls')], { subject: 'none' });
+  assert.equal(p.subject, null);
+  assert.equal(p.blocks[0].mode, 'free');
+  const g = p.blocks[0].pieces.find(x => x.giant)!;
+  assert.ok(Math.abs(g.x + g.w / 2 - 960) < 2, 'centred');
+  assert.ok(g.size >= 3 * p.blocks[0].pieces.find(x => !x.giant)!.size - 1e-6);
+});
+
+/** Every rule a block must keep against the subject's box, in the region, at the floor. */
+const keepsRules = (p: StylePlan, box: string, region: Region, what: string) => {
+  const s = subjectPx(box);
+  const floor = 0.045 * Math.min(region.width, region.height);
+  for (const b of p.blocks) {
+    const g = b.pieces.find(x => x.giant)!;
+    const cx = g.x + g.w / 2;
+    const cy = g.y + g.size / 2;
+    assert.ok(!(cx > s.x0 && cx < s.x1 && cy > s.y0 && cy < s.y1), `${what}: the centre of "${g.text}" is in the box (${b.rung})`);
+    // a crossing word: from one end only, at most its share
+    const ov = overlapX(g.x, g.x + g.w, s.x0, s.x1) * (overlapX(g.y, g.y + g.size, s.y0, s.y1) > 0 ? 1 : 0);
+    if (ov > 0) {
+      assert.ok(g.x < s.x0 || g.x + g.w > s.x1, `${what}: "${g.text}" is covered at both ends`);
+      assert.ok(ov / g.w <= ([...g.text].length < 6 ? 0.25 : 1 / 3) + 1e-6, `${what}: "${g.text}" ${((100 * ov) / g.w).toFixed(0)} % covered`);
+    }
+    for (const x of b.pieces) {
+      assert.ok(x.x >= region.x - 1e-6 && x.x + x.w <= region.x + region.width + 1e-6 && x.y >= region.y - 1e-6 && x.y + x.size <= region.y + region.height + 1e-6, `${what}: "${x.text}" outside the region`);
+      if (x.giant) continue;
+      assert.equal(overlapX(x.x, x.x + x.w, s.x0, s.x1) * overlapX(x.y, x.y + x.size, s.y0, s.y1), 0, `${what}: "${x.text}" in the box (${b.rung})`);
+      assert.ok(x.size >= floor - 1e-6, `${what}: "${x.text}" at ${x.size.toFixed(1)} px, under the floor`);
+    }
+  }
+};
+
+test('behind-subject: a long key word never hides its middle: 8, 11, 13 and 16 letters on the default and the demo box, full region and right half', () => {
+  const DEMO = '0.02, 0, 0.42, 0.7';
+  for (const word of ['remember', 'unstoppable', 'grandfathers!', 'incomprehensible'])
+    for (const box of [DEFAULTS.subject, DEMO])
+      for (const region of [FULL, RIGHT]) {
+        const p = planOf([line('a', 1, 3, `my ${word} and bow`, true, { htmlText: `my <b>${word}</b> and bow` })], { subject: box }, region);
+        keepsRules(p, box, region, `${word} ${box} ${region.x}`);
+        assert.notEqual(p.blocks[0].rung, 'fill');
+      }
+  // and over a verse of long words, on both boxes, in every variant
+  const lines = backToBack(['my grandfathers bow is overwhelming', 'incomprehensible thunder rolls', 'remember the unstoppable', 'a hundred of them coming and a menace in the sky'], (_, n) => 0.5 * n + 0.6, 0.5);
+  for (const options of [{}, ...VARIANTS])
+    for (const box of [DEFAULTS.subject, DEMO])
+      for (const region of [FULL, RIGHT]) keepsRules(planOf(lines, { ...options, subject: box }, region), box, region, `${JSON.stringify(options)} ${box} ${region.x}`);
+});
+
+test('behind-subject: the ladder, each step: beside her; rows the width of the region; a smaller giant word; another word; clear of her box', () => {
+  const rungOf = (text: string, html: string, box: string, region: Region = FULL) => {
+    const p = planOf([line('a', 1, 3, text, true, { htmlText: html })], { subject: box }, region);
+    keepsRules(p, box, region, text);
+    return p.blocks[0];
+  };
+  // a: beside her
+  assert.equal(rungOf('we run before the thunder', 'we run before the <b>thunder</b>', DEFAULTS.subject).rung, 'a');
+  // b: a small word too wide for her free side goes in a row above her short box
+  const b = rungOf('the incomprehensible sky', 'the incomprehensible <b>sky</b>', '0.1, 0.3, 0.75, 0.7');
+  assert.equal(b.rung, 'b');
+  assert.ok(b.pieces.find(x => x.text === 'INCOMPREHENSIBLE')!.y + 49 <= 0.3 * 1080 + 1e-6, 'the row runs above her box');
+  // c: a long key word, smaller than the floor of a, still twice the small words' size
+  const c = rungOf('my remember and bow', 'my <b>remember</b> and bow', DEFAULTS.subject);
+  assert.equal(c.rung, 'c');
+  const cg = c.pieces.find(x => x.giant)!;
+  assert.ok(cg.size >= 2 * Math.max(...c.pieces.filter(x => !x.giant).map(x => x.size)) - 1e-6);
+  // d: a word too long to cross her at any size: another word is the giant one, the long one sits with the small words
+  const d = rungOf('my incomprehensible and bow', 'my <b>incomprehensible</b> and bow', DEFAULTS.subject);
+  assert.equal(d.rung, 'd');
+  assert.equal(d.pieces.find(x => x.giant)!.text, 'BOW');
+  assert.equal(d.pieces.find(x => x.text === 'INCOMPREHENSIBLE')!.giant, false);
+  // e: no free side: the block clear of her box, nothing crossing
+  const e = rungOf('we run before the thunder', 'we run before the <b>thunder</b>', '0.05, 0.4, 0.95, 1');
+  assert.equal(e.rung, 'e');
+  assert.equal(e.mode, 'clear');
+});
+
+test('behind-subject: a short word loses at most a quarter of its width, and never more than its first letter', () => {
+  const lines = backToBack(['cape on', 'sky high', 'i met him', 'the bait', 'glasses on'], (_, n) => 0.5 * n + 0.6, 0.5);
+  for (const box of [DEFAULTS.subject, ARCHER])
+    for (const b of planOf(lines, { subject: box }).blocks) {
+      const g = b.pieces.find(x => x.giant)!;
+      const s = subjectPx(box);
+      const ov = overlapX(g.x, g.x + g.w, s.x0, s.x1);
+      const n = [...g.text].length;
+      if (n >= 6) continue;
+      assert.ok(ov / g.w <= 0.25 + 1e-6, `"${g.text}" ${((100 * ov) / g.w).toFixed(0)} % covered`);
+      const first = STAND_IN_MEASURE(b.open === 1 ? [...g.text][0] : [...g.text][n - 1], g.size);
+      assert.ok(ov <= first + 1e-6, `"${g.text}" loses more than a letter`);
+    }
+});
+
+test('behind-subject: edge draws only the key word across her, the other words in one small row at the bottom of the free side', () => {
+  const p = planOf([line('a', 1, 3, 'we run before the thunder', true, { htmlText: 'we run before the <b>thunder</b>' })], { subject: ARCHER, place: 'edge' });
+  const [b] = p.blocks;
+  assert.equal(b.pieces.length, 5, 'every word is drawn');
+  const small = b.pieces.filter(x => !x.giant);
+  assert.equal(new Set(small.map(x => x.y)).size, 1, 'one row');
+  for (const x of small) assert.ok(x.size <= 0.045 * 1080 + 1e-6 && x.y + x.size > 1080 * 0.85, `"${x.text}" at the bottom, small`);
+  keepsRules(p, ARCHER, FULL, 'edge');
+});
+
+test('behind-subject: parts of a score: a block is gone by the next line another part draws', () => {
+  const lines = backToBack(VERSE, (_, n) => 0.4 * n + 0.3, 0.6);
+  const manifest = { ...MANIFEST, lyrics: lines } as Manifest;
+  // every other line goes to another style
+  const mine = lines.filter((_, i) => i % 2 === 0);
+  const p = plan({ lines: mine, region: FULL, options: optionsOf({}), manifest, fps: FPS, measure: STAND_IN_MEASURE, frame: FRAME });
+  for (const b of p.blocks) {
+    const last = lines.findIndex(l => l.id === b.pieces.at(-1)!.lineId);
+    const next = lines[last + 1];
+    if (next) assert.ok(b.gone <= next.start + 2 / FPS + 1e-9, `${b.id} gone ${b.gone.toFixed(3)}, the next part's line at ${next.start.toFixed(3)}`);
+  }
+  // with no song lines (the conformance manifest), unbounded: the same blocks hold longer
+  const free = planOf(mine);
+  assert.ok(free.blocks.some((b, i) => b.gone > p.blocks[i].gone + 0.1));
 });
 
 test('behind-subject: a one-word phrase is the giant word alone; one very long word fits; a tall narrow region holds', () => {
@@ -317,8 +452,8 @@ for (const options of [{}, ...VARIANTS])
         const whole = wholeFor(p, b);
         assert.ok(whole >= WHOLE - 1 / 120, `${b.id} whole ${whole.toFixed(3)} s`);
         const first = firstDrawn(p, b);
-        assert.ok(first <= b.sung + LATITUDE + 1 / 120, `${b.id} drawn ${(first - b.sung).toFixed(3)} s late`);
-        assert.ok(first >= b.sung - LATITUDE - 1 / 120, `${b.id} drawn ${(b.sung - first).toFixed(3)} s early`);
+        assert.ok(first <= b.sung + LATITUDE + 1e-9, `${b.id} drawn ${(first - b.sung).toFixed(3)} s late`);
+        assert.ok(first >= b.sung - LATITUDE - 1e-9, `${b.id} drawn ${(b.sung - first).toFixed(3)} s early`);
         // each word no more than LATITUDE ahead of its singing, nor late past its block's arrival
         for (const x of b.pieces) assert.ok(x.arrive >= x.sung - LATITUDE - 1e-9 && x.arrive <= Math.max(x.sung, b.at) + 1e-9, `"${x.text}" at ${x.arrive.toFixed(3)}, sung ${x.sung.toFixed(3)}`);
         if (i > 0) assert.ok(b.at - p.blocks[i - 1].at >= 0.3 - 1e-6, `${b.id} ${(b.at - p.blocks[i - 1].at).toFixed(3)} s after the one before`);
