@@ -8,6 +8,7 @@ export const TYPOKINETIC_IDS = [
   'decode',
   'echo-stack',
   'glitch-cut',
+  'glow-on',
   'kinetic',
   'label-strips',
   'letter-scatter',
