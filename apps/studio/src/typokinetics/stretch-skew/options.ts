@@ -59,7 +59,7 @@ export const DEFAULTS: Options = {
   on: 'beat',
   beats: 1,
   step: 0.4,
-  hit: 0.28,
+  hit: 0.36,
   enter: 'pop',
   exit: 'shrink',
   handover: 'cut',

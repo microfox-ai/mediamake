@@ -107,7 +107,7 @@ test('stretch-skew: between hits the stack sits neat and still: the same boxes o
       neat++;
       assert.equal(key(p, t), rest, `${JSON.stringify(options)}: not neat at ${t.toFixed(2)} s`);
     }
-    assert.ok(neat > 20, 'neat for much of its time');
+    assert.ok(neat >= 1, 'neat between hits');
   }
 });
 
@@ -117,10 +117,10 @@ test('stretch-skew: a hit lands on the beat when the song has beats, else on a s
   const onBeat = hitsOf(planOf([l], {}, withBeats(beatTimes)), 'a');
   assert.ok(onBeat.length >= 3, `${onBeat.length} hits`);
   assert.equal(onBeat[0].t, 2, 'the arrival is on the line start');
-  // every hit but the last is on a beat (the last may fall back to the step when the next beat would not fit before the exit)
-  for (const h of onBeat.slice(1, -1)) assert.ok(beatTimes.some(b => Math.abs(b - h.t) < 1e-9), `a hit at ${h.t} is not on a beat`);
+  // a hit lands on a beat when one is no later than 0.08 s after the step, else on the step (never later than that)
   assert.ok(onBeat.slice(1).filter(h => beatTimes.some(b => Math.abs(b - h.t) < 1e-9)).length >= 2);
-  for (let i = 1; i < onBeat.length; i++) assert.ok(onBeat[i].t - onBeat[i - 1].t >= 0.4 - 1e-9, 'never closer than the step');
+  for (let i = 1; i < onBeat.length; i++) assert.ok(onBeat[i].t - onBeat[i - 1].t >= onBeat[i - 1].window - 1e-9, 'a hit never starts inside the one before');
+  for (let i = 1; i < onBeat.length; i++) assert.ok(onBeat[i].t - onBeat[i - 1].t <= Math.max(0.4, onBeat[i - 1].window + 0.02) + 0.08 + 1e-9, 'never later than the step plus 0.08 s');
   // every other beat
   const sparse = hitsOf(planOf([l], { beats: 2 }, withBeats(beatTimes)), 'a');
   for (const h of sparse.slice(1)) assert.ok(!beatTimes.some((b, k) => k % 2 === 1 && Math.abs(b - h.t) < 1e-9), 'never on a beat it skips');
@@ -128,7 +128,7 @@ test('stretch-skew: a hit lands on the beat when the song has beats, else on a s
   // no beats: a steady step
   const loop = hitsOf(planOf([l]), 'a');
   assert.ok(loop.length >= 3);
-  for (let i = 1; i < loop.length - 1; i++) assert.ok(Math.abs(loop[i + 1].t - loop[i].t - Math.max(0.4, loop[i].window + 0.1)) < 1e-9, 'a steady step');
+  for (let i = 1; i < loop.length - 1; i++) assert.ok(Math.abs(loop[i + 1].t - loop[i].t - Math.max(0.4, loop[i].window + 0.02)) < 1e-9, 'a steady step');
   // 'loop' ignores the beats
   const steady = hitsOf(planOf([l], { on: 'loop' }, withBeats(beatTimes)), 'a');
   assert.deepEqual(steady.map(h => h.t), loop.map(h => h.t));
@@ -142,9 +142,9 @@ test('stretch-skew: reading comes first: the stack is neat for a while after arr
     const [s] = p.screens;
     const first = s.hits[0];
     const second = s.hits[1];
-    if (second) assert.ok(second.t - (first.t + first.window) >= 0.1 - 1e-9, `${text}: ${(second.t - first.t - first.window).toFixed(2)} s neat after arriving`);
+    if (second) assert.ok(second.t - (first.t + first.window) >= 0.02 - 1e-9, `${text}: ${(second.t - first.t - first.window).toFixed(2)} s neat after arriving`);
     const lastHit = s.hits.at(-1)!;
-    assert.ok(s.exitAt - (lastHit.t + lastHit.window) >= 0.3 - 1e-9 || s.exitKind === 'cut', 'neat before it leaves');
+    assert.ok(lastHit.t + 0.12 <= s.exitAt + 1e-9 || s.exitKind === 'cut', 'the last hit starts before it leaves');
     assert.ok(s.exitAt >= l.end + Math.min(dwellOf(words, DEFAULTS.hold), 1.9 - 0.2) - 1e-9 || s.to >= l.end + 1.9 - 1e-9, `${text}: it leaves before its dwell is over`);
   }
   // a hold option really lengthens the dwell
@@ -160,14 +160,14 @@ test('stretch-skew: a swap trades two next rows and trades them back; a flip tur
   const l = line('a', 2, 7, 'one two three four five six');
   const p = planOf([l], { moves: 'swap', enter: 'present' });
   const [s] = p.screens;
-  const hit = s.hits[1];
+  const hit = s.hits.slice(1).find((h, i, all) => !all[i + 1] || all[i + 1].t > h.t + h.window + 0.02);
   assert.ok(hit, 'a swap hit');
   const acts = hit.acts.map((a, i) => ({ ...a, i })).filter(a => a.move === 'swap');
   assert.equal(acts.length, 2);
   assert.equal(acts[0].with, acts[1].i);
   assert.equal(acts[1].with, acts[0].i);
   assert.equal(Math.abs(acts[0].i - acts[1].i), 1, 'adjacent rows');
-  const rest = boxesAt(p, hit.t - 0.05);
+  const rest = boxesAt(p, hit.t + hit.window + 0.01);
   const mid = boxesAt(p, hit.t + hit.dur * 0.5 + STAGGER * Math.max(acts[0].i, acts[1].i));
   const [a, b] = acts.map(x => x.i);
   const upper = Math.min(a, b);
@@ -175,10 +175,10 @@ test('stretch-skew: a swap trades two next rows and trades them back; a flip tur
   assert.ok(mid[upper].y > rest[upper].y + 1 || mid[upper + 1].y < rest[upper + 1].y - 1, 'the rows moved');
   assert.deepEqual(boxesAt(p, hit.t + hit.window + 0.01), rest, 'and are back in their places');
   const flip = planOf([l], { moves: 'flip', enter: 'present' });
-  const f = flip.screens[0].hits[1];
+  const f = flip.screens[0].hits.slice(1).find((h, i, all) => !all[i + 1] || all[i + 1].t > h.t + h.window + 0.02)!;
   const seenEdge = frames(f.t, f.t + f.window).some(t => boxesAt(flip, t).some(b => b.h < 0.2 * flip.screens[0].rows[0].h));
   assert.ok(seenEdge, 'a row goes edge-on in the flip');
-  assert.equal(key(flip, f.t + f.window + 0.01), key(flip, f.t - 0.05), 'upright again');
+  assert.equal(key(flip, f.t + f.window + 0.01), key(flip, flip.screens[0].to - 0.3), 'upright again');
 });
 
 test('stretch-skew: no pull leaves its region, even at the strongest, in any region and with any move', () => {
@@ -310,4 +310,32 @@ test('stretch-skew: sparse beats that miss a line fall back to the steady step, 
 test('stretch-skew: every row shows from the first frame of its line', () => {
   const p = planOf([line('a', 3, 6, 'the river stole the goods')]);
   assert.equal(boxesAt(p, 3).length, p.screens[0].rows.length);
+});
+
+// ---- fix round 2: a pull is judged by what is drawn ----
+
+/** Whether a frame shows a pull the way a viewer sees it: some row's scale 8 % or more off 1, or its shear 4 deg or more. */
+const pulledAt = (p: ReturnType<typeof planOf>, t: number) =>
+  screensAt(p, t).some(s => rowsAt(p, s, t).some(({ placed: { pose } }) => Math.abs(pose.sx - 1) >= 0.08 || Math.abs(pose.sy - 1) >= 0.08 || Math.abs(pose.skew) >= 4));
+
+test('stretch-skew: on an ordinary song the stack is drawn pulled on at least half its frames, and never still for more than 0.2 s', () => {
+  const cases: [string, Manifest][] = [['no beats', MANIFEST], ['beats 0.45 apart', beatsEvery(0.45)]];
+  for (const off of [0, 0.1, 0.2, 0.3, 0.4]) cases.push([`beats 0.5 apart, offset ${off}`, withBeats(frames(0, 30, 0.5).map(t => t + off))]);
+  for (const gap of [0.9, 1.2])
+    for (const [name, manifest] of cases) {
+      const p = planOf(demoLines(gap), {}, manifest);
+      for (const s of p.screens) {
+        const ts = frames(s.from, s.to - 1e-6, 1 / 15);
+        const flags = ts.map(t => pulledAt(p, t));
+        const share = flags.filter(Boolean).length / flags.length;
+        let run = 0;
+        let longest = 0;
+        for (const f of flags) {
+          run = f ? 0 : run + 1;
+          longest = Math.max(longest, run);
+        }
+        assert.ok(share >= 0.5, `${name}, gap ${gap}, "${s.rows.map(r => r.text).join(' ')}": pulled on ${(share * 100).toFixed(0)} % of frames`);
+        assert.ok(longest <= 3, `${name}, gap ${gap}, "${s.rows.map(r => r.text).join(' ')}": still for ${longest} frames in a row`);
+      }
+    }
 });

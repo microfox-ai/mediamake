@@ -35,7 +35,7 @@
     { "name": "on", "type": "choice", "default": "beat", "choices": ["beat", "loop"], "about": "Hits land on the song's beats (a steady step if it has none), or on a steady step from the line's start" },
     { "name": "beats", "type": "number", "default": 1, "min": 1, "max": 16, "about": "With the beat, a hit on every this-many-th beat" },
     { "name": "step", "type": "number", "default": 0.4, "min": 0.2, "max": 4, "about": "Seconds between hits (the least between two on the beat; the step of a loop)" },
-    { "name": "hit", "type": "number", "default": 0.28, "min": 0.06, "max": 1.5, "about": "Seconds a hit takes, out and back; long with a short step makes the block move all the time" },
+    { "name": "hit", "type": "number", "default": 0.36, "min": 0.06, "max": 1.5, "about": "Seconds a hit takes, out and back; long with a short step makes the block move all the time" },
     { "name": "enter", "type": "choice", "default": "pop", "choices": ["pop", "present"], "about": "The rows pop in at different scales, or are simply there when the line starts" },
     { "name": "exit", "type": "choice", "default": "shrink", "choices": ["shrink", "cut"], "about": "When nothing replaces it, the stack shrinks away, or is cut" },
     { "name": "handover", "type": "choice", "default": "cut", "choices": ["cut", "squash"], "about": "The next stack replaces this one with a hard cut, or this one squashes flat as the next pops in" },

@@ -38,7 +38,6 @@ const PITCH = 0.9;
 /** Rows start a hit this many seconds after the row above (a ripple down the stack). */
 export const STAGGER = 0.025;
 /** The stack is neat at least this long before it leaves. */
-const FINAL_REST = 0.3;
 /** Seconds a stack takes to leave, shrinking or squashing. */
 const EXIT = 0.2;
 const SQUASH = 0.12;
@@ -126,17 +125,20 @@ export const splitRows = (words: string[], n: number, measure: Measure): string[
   return rows;
 };
 
-/** A hit's pull on the way out and back: quick out (40%), a little past rest on the way back, then still. 0 to 1 and back. */
+/** A hit's pull on the way out and back: quick out (25%), held in its shape (to 55%), then back and a little past rest, then still. */
 export const bump = (k: number): number => {
   const x = clamp(k);
-  if (x < 0.4) return 1 - Math.pow(1 - x / 0.4, 3);
-  const u = (x - 0.4) / 0.6;
+  if (x < 0.25) return 1 - Math.pow(1 - x / 0.25, 3);
+  if (x < 0.55) return 1;
+  const u = (x - 0.55) / 0.45;
   return u < 0.8 ? 1 - 1.07 * smooth(u / 0.8) : -0.07 * (1 - smooth((u - 0.8) / 0.2));
 };
 /** The pull of an arriving row, settling: from fully pulled (1) through a little past rest to rest (0). */
 export const settle = (k: number): number => {
   const x = clamp(k);
-  return x < 0.75 ? 1 - 1.1 * smooth(x / 0.75) : -0.1 * (1 - smooth((x - 0.75) / 0.25));
+  if (x < 0.2) return 1;
+  const u = (x - 0.2) / 0.8;
+  return u < 0.75 ? 1 - 1.1 * smooth(u / 0.75) : -0.1 * (1 - smooth((u - 0.75) / 0.25));
 };
 /** A swap: out to the other place, there a moment, then back. 0 to 1 and back. */
 export const trade = (k: number, hold = 0.3): number => {
@@ -199,8 +201,8 @@ const actsOf = (k: number, n: number, o: Options, seed: number, enter: boolean, 
 const durOf = (acts: Act[], o: Options, enter = false) =>
   enter ? o.hit : acts.some(a => a.move === 'swap') ? o.hit * (o.moves === 'swap' ? 2.2 : 1.6) : acts.some(a => a.move === 'flip') ? o.hit * 1.5 : o.hit;
 
-/** Whether a hit leaves rows out of order, edge-on, cut or pulled past what can still be read (scale 0.7-1.5 and shear 14 deg at strength 1; a stretch or shear asked for harder is the look's own choice). */
-export const unreadable = (acts: Act[], _strength = 1): boolean =>
+/** Whether a hit leaves rows out of order, edge-on, cut or pulled past what can still be read (scale 0.7-1.5 and shear 14 deg at strength 1; a stretch or shear asked for harder is the look's own choice, so only the move counts). */
+export const unreadable = (acts: Act[]): boolean =>
   acts.some(a => a.move === 'swap' || a.move === 'flip' || a.move === 'slice' || a.move === 'tilt');
 
 /**
@@ -280,36 +282,37 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const pop = o.enter === 'pop';
     hits.push({ t: from, dur: durOf(first, o, pop), window: durOf(first, o, pop) + STAGGER * (n - 1), enter: pop, acts: first });
     // a hit may start while the stack still stands: a cut ends it, and the next stack arrives on its last pull
-    const standsTo = exitKind === 'shrink' ? exitAt - FINAL_REST : to - 0.1;
+    const standsTo = exitKind === 'shrink' ? exitAt : to;
     // rows out of order, edge-on or cut stay clear of the last reading stretch, so the line ends in order and readable
     const reading = 0.3 + 0.12 * words.length;
     const roomy = to - from >= 1.5;
     const continuous = o.hit >= o.step;
-    const rest = continuous ? 0 : 0.1;
+    const rest = continuous ? 0 : 0.02;
     let lastStart = hits[0].t;
     let lastWindow = hits[0].window;
-    const earliest = from + hits[0].window + (continuous ? 0 : 0.1);
+    const earliest = from + hits[0].window + rest;
     const onBeats = useBeats ? beats.filter((_, i) => i % o.beats === 0) : [];
     for (let k = 1; k < 400; k++) {
       const gap = Math.max(o.step, lastWindow + rest);
       const need = k === 1 ? Math.max(earliest, lastStart + gap) : lastStart + gap;
       let t = need;
       if (useBeats) {
-        // a beat close after the step; with none near (sparse beats), the steady step for this line
-        const pick = onBeats.find(b => b >= need - 1e-9);
-        const fits = (x: number) => x + (exitKind === 'shrink' ? o.hit + STAGGER * (n - 1) : 0.12) <= (exitKind === 'shrink' ? standsTo : to);
-        if (pick !== undefined && pick - need <= 0.6 && fits(pick)) t = pick;
+        // a beat before the step brings the pull to it, or within 0.08 s after it;
+        // with none near (sparse beats), the steady step for this line
+        const near = onBeats.filter(b => b <= need + 0.08 && b >= lastStart + lastWindow);
+        const pick = near.sort((x, y) => Math.abs(x - need) - Math.abs(y - need))[0];
+        if (pick !== undefined && pick + 0.12 <= standsTo) t = pick;
       }
       let acts = actsOf(k, n, o, seed, false);
       let dur = durOf(acts, o);
       let window = dur + STAGGER * (n - 1);
-      if (unreadable(acts, o.strength) && !(roomy && t + window <= standsTo - reading)) {
+      if (unreadable(acts) && !(roomy && t + window <= standsTo - reading)) {
         if (o.moves !== 'mix') break;
         acts = actsOf(k, n, o, seed, false, true);
         dur = durOf(acts, o);
         window = dur + STAGGER * (n - 1);
       }
-      if (t + (exitKind === 'shrink' ? window : 0.12) > (exitKind === 'shrink' ? standsTo : to)) break;
+      if (t + 0.12 > standsTo) break;
       hits.push({ t, dur, window, enter: false, acts, hold: o.moves === 'swap' ? 0.7 : undefined });
       lastStart = t;
       lastWindow = window;
@@ -355,7 +358,7 @@ const pulled = (act: Act, a: number, s: number, screen: Screen, i: number, k: nu
       // adjacent rows trade their slots: the upper goes down by the lower's slot, the lower up by the upper's
       p.dy = (j > i ? 1 : -1) * screen.rows[j].h * trade(k, hold);
       // as the two rows pass through each other they squash to a hairline, so no word lies across another
-      p.sy = smooth((Math.abs(trade(k, hold) - 0.5) - 0.12) / 0.2);
+      p.sy = Math.max(0.07, smooth((Math.abs(trade(k, hold) - 0.5) - 0.12) / 0.2));
       break;
     }
     default:
