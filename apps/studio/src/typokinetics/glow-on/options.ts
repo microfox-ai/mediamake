@@ -77,7 +77,7 @@ export const DEFAULTS: Options = {
   enter: 'fade',
   blur: { on: false, px: 14, slide: 0, time: 0.15, out: false },
   light: 0.12,
-  dim: { in: 0.1, out: 0.22, level: 0.4 },
+  dim: { in: 0.1, out: 0.16, level: 0.4 },
   hold: 0.3,
   wobble: 1.5,
   nudge: 0,

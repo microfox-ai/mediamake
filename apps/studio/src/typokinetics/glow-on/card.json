@@ -1,7 +1,7 @@
 {
   "id": "glow-on",
   "name": "Glow On",
-  "about": "One word or short phrase a screen, centred. It shows in dim grey, lights up into a glowing colour, holds long enough to read, dims back to grey and is replaced. Each word gets its own colour; a bold hero word is bigger and brighter. A blurred, sideways entry, letters flickering on and an LED dot texture are options. It wants a dark picture under it.",
+  "about": "One word or short phrase a screen (three words at most), centred. It shows in dim grey, lights up into a glowing colour, holds long enough to read, dims back to grey and is replaced. Each word gets its own colour; a bold hero word is bigger and brighter. A blurred, sideways entry, letters flickering on and an LED dot texture are options. The look needs a dark picture under it: on a pale picture the video must darken it, because the shelf only inverts a light picture.",
   "from": "2026-12",
   "traits": {
     "unit": "phrase",
@@ -30,7 +30,7 @@
     { "name": "case", "type": "choice", "default": "upper", "choices": ["upper", "lower", "as written"], "about": "Capitals, small letters, or the lyric as it is written" },
     { "name": "colour.mode", "type": "choice", "default": "per word", "choices": ["per word", "fixed", "from the artwork"], "about": "The glow's colour: one from a palette for each word, one colour for all, or the artwork's colours" },
     { "name": "colour.fixed", "type": "colour", "default": "", "about": "For a fixed colour: which one; empty takes the video's accent colour" },
-    { "name": "colour.palette", "type": "choice", "default": "bright", "choices": ["bright", "hot", "cool"], "about": "For a colour per word: the palette (bright: pink, cyan, yellow, green, violet, orange; hot: pinks, coral and cyan; cool: blues and greens)" },
+    { "name": "colour.palette", "type": "choice", "default": "bright", "choices": ["bright", "hot", "cool"], "about": "For a colour per word: the palette (bright: #ff4f9a #35e0ff #ffd23f #7dff6b #b57bff #ff8a3d; hot: #ff7ab8 #ff6f61 #ff1fa3 #6be8ff #ff3d6e; cool: #4fa6ff #35e0ff #8f7bff #5dffd6 #c7e6ff)" },
     { "name": "glow", "type": "number", "default": 1, "min": 0, "max": 4, "about": "How strong the halo is; 0 is none" },
     { "name": "hero.scale", "type": "number", "default": 1.2, "min": 0.5, "max": 3, "about": "How much bigger a hero word's piece is (it also glows brighter)" },
     { "name": "enter", "type": "choice", "default": "fade", "choices": ["fade", "flicker", "cut"], "about": "How it lights up: fades from grey to colour, its letters flicker on unevenly, or it cuts straight to colour" },
@@ -41,7 +41,7 @@
     { "name": "blur.out", "type": "boolean", "default": false, "about": "It also blurs while it dims to grey" },
     { "name": "light", "type": "number", "default": 0.12, "min": 0, "max": 1.5, "about": "Seconds it takes to light from grey to colour" },
     { "name": "dim.in", "type": "number", "default": 0.1, "min": 0, "max": 1.5, "about": "Seconds of dim grey before it lights" },
-    { "name": "dim.out", "type": "number", "default": 0.22, "min": 0, "max": 2, "about": "Dim stage length: seconds it takes to dim back to grey (it shortens before the glow does)" },
+    { "name": "dim.out", "type": "number", "default": 0.16, "min": 0, "max": 2, "about": "Dim stage length: seconds it takes to dim back to grey (it shortens before the glow does, but a piece of 0.7 s or more keeps at least 0.12 s of it)" },
     { "name": "dim.level", "type": "number", "default": 0.4, "min": 0, "max": 1, "about": "How bright the grey is, 0 black to 1 white" },
     { "name": "hold", "type": "number", "default": 0.3, "min": 0, "max": 3, "about": "Seconds a line's last piece stays after the line is sung, unless the next line comes first" },
     { "name": "wobble", "type": "number", "default": 1.5, "min": 0, "max": 12, "about": "How far the glowing piece trembles, px for a piece 100 px tall" },

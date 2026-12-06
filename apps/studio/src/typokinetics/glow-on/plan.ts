@@ -38,20 +38,25 @@ export type StylePlan = { pieces: Piece[]; o: Options; fps: number };
 const PITCH = 1.12;
 /** A piece has at most this many words and, when it has more than one, at most this many letters. */
 const MAX_WORDS = 3;
-const MAX_LETTERS = 12;
+const MAX_LETTERS = 14;
 /** A gap this long (seconds) between one word's end and the next one's start begins a new piece. */
 const BREAK_GAP = 0.35;
 /** The dark gap left when one line hands over to the next, in frames. */
 const GAP_FRAMES = 2;
-/** The glow holds at least this long (seconds) while the stages around it shorten to make room. */
-const HOLD_MIN = 0.3;
+/** The lit, still part of a piece is never shorter than this (seconds), and is its reading time whenever the piece lasts long enough. */
+const HOLD_FLOOR = 0.25;
+/** A piece of at least this long (seconds) keeps a visible dim-down of at least DIM_SHOWN. */
+const DIM_MIN_SPAN = 0.7;
+const DIM_SHOWN = 0.12;
+/** A piece handed on that would show under MIN_SPAN takes one more word, up to MERGE_WORDS; a line's last piece with under LAST_MIN before the next line joins the one before it. */
+const MIN_SPAN = 0.3;
+const LAST_MIN = 0.35;
+const MERGE_WORDS = 4;
 /** Seconds a piece of `n` words stays glowing once lit, so it can be read. */
 const readTime = (n: number) => 0.3 + 0.12 * n;
 /** A short line that is one piece glows at least this long when no next line forces it off. */
 const SHORT_WORDS = 6;
 const SHORT_GLOW = 0.7;
-/** A piece that is handed on shows at least this long: 0.22 s and 0.08 s for each word. */
-const minSpan = (n: number) => 0.22 + 0.08 * n;
 /** The share of the dim stage in which the colour fades; the rest of it is held grey. */
 const FADE_SHARE = 0.7;
 /** A flickering entrance lasts at least this long (seconds). */
@@ -96,28 +101,35 @@ export const edgeOf = (region: Region, o: Options): number => Math.min(baseSizeO
 const lightOf = (o: Options): number => (o.enter === 'cut' ? 0 : o.enter === 'flicker' ? Math.max(o.light, FLICKER_LIGHT) : o.light);
 
 /**
- * The three stage lengths of a piece shown for `span` seconds: the grey before it lights, the light-up and the dim
- * back to grey. The glow keeps at least HOLD_MIN (or half the span), so when the span is short the dim stage shortens
- * first, then the grey before it, then the light-up.
+ * The three stage lengths of a piece of `n` words shown for `span` seconds: the grey before it lights, the light-up and
+ * the dim back to grey. The lit, still part between them is protected: it is the reading time (0.3 s and 0.12 s a word)
+ * when the span allows it, never under HOLD_FLOOR. When time is short the stages give way in this order: the grey
+ * lead-in goes, then the light-up shrinks to 2 frames, then the dim-down shrinks (to DIM_SHOWN when the piece lasts at
+ * least DIM_MIN_SPAN, so the dim stays on 3 or 4 frames, else to 2 frames), then the lit part shrinks to its floor.
  */
-export const stagesOf = (span: number, o: Options): { d1: number; l: number; d2: number } => {
+export const stagesOf = (span: number, o: Options, n: number, fps = 30): { d1: number; l: number; d2: number } => {
+  const two = 2 / fps;
   let d1 = o.dim.in;
   let l = lightOf(o);
   let d2 = o.dim.out;
-  let over = d1 + l + d2 - Math.max(0, span - Math.min(HOLD_MIN, span * 0.5));
+  let need = Math.max(HOLD_FLOOR, readTime(n));
+  let over = d1 + l + d2 + need - span;
   const cut = (v: number, floor: number) => {
     const c = Math.min(Math.max(0, over), Math.max(0, v - floor));
     over -= c;
     return v - c;
   };
-  d2 = cut(d2, Math.min(d2, 0.07));
-  d1 = cut(d1, Math.min(d1, 0.03));
-  l = cut(l, Math.min(l, 0.06));
+  d1 = cut(d1, 0);
+  l = cut(l, Math.min(l, two));
+  d2 = cut(d2, Math.min(d2, span >= DIM_MIN_SPAN ? DIM_SHOWN : two));
   if (over > 1e-9) {
-    const k = Math.max(0, span - over) / Math.max(1e-9, d1 + l + d2 + over);
-    d1 *= k;
-    l *= k;
-    d2 *= k;
+    const give = Math.min(over, need - HOLD_FLOOR);
+    need -= give;
+    over -= give;
+  }
+  if (over > 1e-9) {
+    d2 = cut(d2, 0);
+    l = cut(l, 0);
   }
   return { d1, l, d2 };
 };
@@ -264,7 +276,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       const s = Math.min(o.blur.slide * scale, Math.max(roomL, roomR));
       slide = roomL >= roomR ? -s : s;
     }
-    const { d1, l, d2 } = stagesOf(times.to - times.from, o);
+    const { d1, l, d2 } = stagesOf(times.to - times.from, o, words.length);
     const lightFrom = times.from + d1;
     const lightTo = lightFrom + l;
     const dimFrom = times.to - d2;
@@ -282,23 +294,28 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const froms = groups.map((g, k) => Math.min(Math.max(g.at, k === 0 ? first : start), cap));
     froms[0] = Math.max(froms[0], Math.min(first, cap));
     for (let k = 1; k < froms.length; k++) froms[k] = Math.max(froms[k], froms[k - 1]);
-    // a piece handed on too soon to read joins the next one
+    const join = (k: number) => {
+      groups.splice(k, 2, { words: [...groups[k].words, ...groups[k + 1].words], at: groups[k].at });
+      froms.splice(k + 1, 1);
+    };
+    const nw = (k: number) => groups[k].words.length;
+    // a piece handed on with no time joins the next; one that would flash (under MIN_SPAN) takes one more word, 4 at most
     for (let k = 0; k + 1 < groups.length; ) {
-      if (froms[k + 1] - froms[k] < minSpan(groups[k].words.length)) {
-        groups.splice(k, 2, { words: [...groups[k].words, ...groups[k + 1].words], at: groups[k].at });
-        froms.splice(k + 1, 1);
-      } else k++;
+      const span = froms[k + 1] - froms[k];
+      if (span < 1 / fps || (span < MIN_SPAN && nw(k) + nw(k + 1) <= MERGE_WORDS)) join(k);
+      else k++;
     }
-    // a piece that would begin as the room runs out is left out
-    while (groups.length > 1 && froms[groups.length - 1] >= cap - 1 / fps) {
-      groups.pop();
-      froms.pop();
+    // a line's last piece with little room before the next line joins the piece before it (when the cap, plus one, allows)
+    while (groups.length > 1) {
+      const room = cap - froms[groups.length - 1];
+      if (room < 1 / fps || (room < LAST_MIN && nw(groups.length - 2) + nw(groups.length - 1) <= MERGE_WORDS)) join(groups.length - 2);
+      else break;
     }
     const total = line.text.split(/\s+/).filter(Boolean).length;
     const last = groups.length - 1;
     const lastWords = groups[last].words.length;
     const glow = Math.max(readTime(lastWords), groups.length === 1 && total <= SHORT_WORDS ? SHORT_GLOW : 0);
-    const st = stagesOf(Infinity, o);
+    const st = stagesOf(Infinity, o, lastWords);
     const lastTo0 = Math.min(cap, Math.max(end + o.hold, froms[last] + st.d1 + st.l + glow + st.d2), Math.max(end + 2, froms[last] + 1));
     groups.forEach((g, k) => {
       const to = k === last ? lastTo0 : froms[k + 1];

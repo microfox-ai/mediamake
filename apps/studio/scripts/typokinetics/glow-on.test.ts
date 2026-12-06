@@ -36,10 +36,10 @@ const planOf = (lines: LyricLine[], options: unknown = {}) =>
   plan({ lines, region: REGION, options: optionsOf(options), manifest: MANIFEST, fps: 30, measure: STAND_IN_MEASURE });
 const textsAt = (p: ReturnType<typeof planOf>, t: number) => boxesAt(p, t).map(b => b.text);
 
-test('glow-on: with word times a line is cut into pieces of one to three words, a new one at a pause or past 12 letters', () => {
+test('glow-on: with word times a line is cut into pieces of one to three words, a new one at a pause or past 14 letters', () => {
   const g = groupsOf(line('a', 0, 6, 'we run before the thunder calls'));
-  assert.deepEqual(g.map(x => x.words.map(w => w.text)), [['we', 'run'], ['before', 'the'], ['thunder'], ['calls']]);
-  for (const piece of g) assert.ok(piece.words.length <= 3 && [...piece.words.map(w => w.text).join(' ')].length <= 12);
+  assert.deepEqual(g.map(x => x.words.map(w => w.text)), [['we', 'run', 'before'], ['the', 'thunder'], ['calls']]);
+  for (const piece of g) assert.ok(piece.words.length <= 3 && [...piece.words.map(w => w.text).join(' ')].length <= 14);
   assert.deepEqual(groupsOf(line('c', 0, 3, 'oh no go')).map(x => x.words.length), [3]);
   // a pause in the singing starts a piece
   const paused = { ...line('b', 0, 4, 'one two three four'), words: [0, 0.3, 2.5, 2.8].map((s, i) => ({ text: ['one', 'two', 'three', 'four'][i], start: s, end: s + 0.2 })) } as unknown as LyricLine;
@@ -49,8 +49,8 @@ test('glow-on: with word times a line is cut into pieces of one to three words, 
 
 test('glow-on: with no word times the pieces share the line evenly', () => {
   const g = groupsOf(line('a', 10, 16, 'we run before the thunder calls', false));
-  assert.equal(g.length, 4);
-  assert.deepEqual(g.map(x => x.at), [10, 11.5, 13, 14.5]);
+  assert.equal(g.length, 3);
+  assert.deepEqual(g.map(x => x.at), [10, 12, 14]);
 });
 
 test('glow-on: a piece shows dim grey first, lights up, glows, dims back to grey, and is gone', () => {
@@ -83,15 +83,73 @@ test('glow-on: on an ordinary song the light-up and the dim-down are both seen w
   assert.equal(down.at(-1), 0, 'ends grey');
 });
 
-test('glow-on: the dim stages give way before the glowing hold does', () => {
+test('glow-on: when time is short the grey lead-in goes first, then the light-up, then the dim-down; the lit part is protected', () => {
   const o = resolve(optionsOf({}));
-  const long = stagesOf(2, o);
+  const two = 2 / 30;
+  const long = stagesOf(2, o, 2);
   assert.deepEqual([long.d1, long.l, long.d2], [o.dim.in, o.light, o.dim.out]);
-  const short = stagesOf(0.5, o);
-  assert.ok(short.d2 < o.dim.out && short.d1 <= o.dim.in);
-  assert.ok(0.5 - (short.d1 + short.l + short.d2) >= 0.2 - 1e-9, 'the glow still holds');
-  const tiny = stagesOf(0.1, o);
+  // 0.7 s, two words: the lead-in is gone and the dim-down is still on 3 or more frames
+  const mid = stagesOf(0.7, o, 2);
+  assert.equal(mid.d1, 0);
+  assert.ok(mid.d2 >= 0.12 - 1e-9 && mid.d2 * 30 >= 3);
+  // 0.45 s: lead-in gone, light-up 2 frames, dim-down 2 frames, the lit part about 0.25 s
+  const quick = stagesOf(0.45, o, 1);
+  assert.equal(quick.d1, 0);
+  assert.ok(Math.abs(quick.l - two) < 1e-9 && Math.abs(quick.d2 - two) < 1e-9);
+  assert.ok(0.45 - (quick.d1 + quick.l + quick.d2) >= 0.25 - 1e-9);
+  const tiny = stagesOf(0.1, o, 1);
   assert.ok(tiny.d1 + tiny.l + tiny.d2 <= 0.1 + 1e-9);
+});
+
+/** A verse of `n`-word lines whose words come `gap` s apart, each line followed 0.1 s after it ends by the next. */
+const verse = (gap: number, count = 4): LyricLine[] => {
+  const texts = ['in the middle of the rain', 'a lure for the hollows', 'I was shooting from the side', 'first day I met him'];
+  let at = 2;
+  return texts.slice(0, count).map((text, i) => {
+    const ws = text.split(' ');
+    const l = { id: `v${i}`, text, start: at, end: at + ws.length * gap, words: ws.map((w, j) => ({ text: w, start: at + j * gap, end: at + (j + 0.8) * gap })) } as unknown as LyricLine;
+    at += ws.length * gap + 0.1;
+    return l;
+  });
+};
+
+test('glow-on: on a verse with words 0.15, 0.25 or 0.4 s apart no piece has more than 3 words (4 only to avoid a flash)', () => {
+  for (const gap of [0.15, 0.25, 0.4]) {
+    const p = planOf(verse(gap));
+    for (const pc of p.pieces) {
+      const words = pc.rows.map(r => r.text).join(' ').split(' ').length;
+      assert.ok(words <= 4, `gap ${gap}: "${pc.rows.map(r => r.text).join(' ')}" has ${words} words`);
+    }
+    if (gap >= 0.25) for (const pc of p.pieces) assert.ok(pc.rows.map(r => r.text).join(' ').split(' ').length <= 3, `gap ${gap} has a long piece`);
+  }
+});
+
+test('glow-on: the lit, still part of a piece is never under 0.25 s, and is its reading time when the piece lasts long enough', () => {
+  for (const gap of [0.15, 0.25, 0.4]) {
+    const p = planOf(verse(gap));
+    for (const pc of p.pieces) {
+      const span = pc.to - pc.from;
+      const n = pc.rows.map(r => r.text).join(' ').split(' ').length;
+      const lit = pc.dimFrom - pc.lightTo;
+      if (span >= 0.4) assert.ok(lit >= 0.25 - 1e-6, `gap ${gap}: "${pc.rows[0].text}" is lit ${lit.toFixed(3)} s of ${span.toFixed(3)}`);
+      if (span >= 0.3 + 0.12 * n + 2 / 30 + 0.12) assert.ok(lit >= 0.3 + 0.12 * n - 1e-6, `gap ${gap}: "${pc.rows[0].text}" is lit ${lit.toFixed(3)} s, wanted ${(0.3 + 0.12 * n).toFixed(2)}`);
+      if (span >= 0.7) assert.ok(pc.to - pc.dimFrom >= 0.12 - 1e-6, 'a visible dim-down on a piece of 0.7 s or more');
+    }
+  }
+});
+
+test('glow-on: every word of every line is in some piece, even a line followed at once by another or with words past its end', () => {
+  const lines = [
+    ...verse(0.2),
+    // words timed past the next line's start
+    { id: 'late', text: 'one two three four five six', start: 10, end: 11, words: ['one', 'two', 'three', 'four', 'five', 'six'].map((w, i) => ({ text: w, start: 10 + i * 0.5, end: 10.4 + i * 0.5 })) } as unknown as LyricLine,
+    line('after', 11, 12, 'right after it'),
+    line('same', 20, 22, 'two lines', true),
+    line('same2', 20, 22, 'start together', true),
+  ];
+  const p = planOf(lines);
+  const drawn = (id: string) => p.pieces.filter(pc => pc.id.startsWith(`${id}.`)).flatMap(pc => pc.rows.map(r => r.text)).join(' ').toLowerCase().split(/\s+/);
+  for (const l of lines.filter(l => l.id !== 'same')) assert.deepEqual(drawn(l.id), l.text.toLowerCase().split(/\s+/), l.id);
 });
 
 test('glow-on: a piece is handed on to the next with no gap inside a line, and a couple of frames of dark between lines', () => {
