@@ -7,8 +7,9 @@
 // - rest: at most REST_DISP (1.5 %), blur at most REST_BLUR (0.5 px), full strength: plainly readable;
 // - gentle: over that up to GENTLE_MAX (6 %), blur at most GENTLE_BLUR (1 px), full strength: visibly liquid, every
 //   letter still read (the waves of the hold run at GENTLE, 5 %, at the default strength);
-// - peak: anything more (the strong ripples and the blobs of an entrance, an exit or a handover). Pure, with no JSX, so it is
-// tested in node with a stand-in measure; index.tsx only draws it for the current frame.
+// - peak: anything more (the strong ripples and the blobs of an entrance, an exit or a handover).
+//
+// Pure, with no JSX, so it is tested in node with a stand-in measure; index.tsx only draws it for the current frame.
 //
 // The timing half (`timeline`: which lines share a block, when each block shows, how strongly it is warped at each
 // moment) needs no region and no measure; `poseAt` gives the warp, the pooling and the strength the scene draws.
@@ -223,17 +224,16 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
   });
   const lastStart = words.map(ws => Math.max(...ws.map(w => w.start)));
   // the next line of another part of the score (any line of the song that is not one of these and starts after the
-  // block's last line): the block has gone, its exit included, our own handover's length before it starts
+  // block's last line): the block has gone, its exit included, before that part's block can arrive, which is at most
+  // LATE before its first word whatever its options (a frame more for rounding)
   const own = new Set(units.map(u => u.id));
   const foreign = (manifest.lyrics ?? [])
     .filter(l => !own.has(l.id) && l.text?.trim())
     .map(l => (l.words?.find(w => w.text.trim())?.start ?? l.start))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
-  const limit = groups.map(g => {
-    const after = foreign.find(t => t > g.at(-1)!.start + 1e-6);
-    return after === undefined ? Infinity : after - o.handover;
-  });
+  const after = groups.map(g => foreign.find(t => t > g.at(-1)!.start + 1e-6) ?? Infinity);
+  const limit = after.map(t => t - LATE - frame);
   // a block with nothing after it: the exit it wants, shortened (down to a frame) to end before the next part
   const exitWant = sung.map(() => o.exit);
   for (let k = 0; k < m; k++) {
@@ -244,7 +244,7 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
   const soloLead = leadFor(o.enter, frame);
   // a block hands over to the next when its hold and exit would run into the next one's arrival, unless a line of
   // another part comes between them
-  const hands = sung.map((_, k) => k + 1 < m && natural[k] + exitWant[k] > sung[k + 1] - soloLead && !(limit[k] + o.handover < sung[k + 1]));
+  const hands = sung.map((_, k) => k + 1 < m && natural[k] + exitWant[k] > sung[k + 1] - soloLead && !(after[k] < sung[k + 1]));
   // each block's span from its first word: to the next first word, or to its own end
   const span = sung.map((s, k) => (hands[k] ? sung[k + 1] - s : natural[k] + exitWant[k] - s + soloLead));
   // the half of the handover at the start of each block (index k: between k - 1 and k), short enough that the block
@@ -278,6 +278,8 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
       }
       to = Math.min(to, songEnd);
       if (!(to > from)) continue;
+      // a last block cut by the song's end still pools LAST_WORD after its last word starts, or leaves on the cut
+      if (soloOut) exit = Math.min(exit, Math.max(frame, to - (lastStart[k] + LAST_WORD)));
       // a block cut short by the song's end: its entrance and exit share what is left
       if (to - from < enter + exit) {
         const k2 = (to - from) / Math.max(1e-9, enter + exit);

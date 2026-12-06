@@ -440,20 +440,89 @@ test('liquid-warp: on the demo song at the default, the liquid runs while a bloc
   assert.ok(shown >= 0.25 * hold, `a ripple shows over ${((100 * shown) / hold).toFixed(1)} % of the holds`);
 });
 
-test('liquid-warp: two parts of a score never draw on top of each other', () => {
-  const score = { default: 'liquid-warp', chorus: ['liquid-warp', { warp: { on: 'beat' } }], chant: ['liquid-warp', { reflection: true }] };
+// The blocks the part bound moves on the three-part score at the default: the last block of each part that ends just
+// before another part's line (each verse into its chorus, each chorus into its chant, the first two chants into the
+// verse and the bridge after them). Every other block is as it would be with the part alone.
+const MOVED_THREE = ['s42-42', 's99-75', 's58-15', 's115-31', 's158-47', 's66-7', 's123-15'];
+// Two scores for the part tests: the three-part one shot on the demo, and one that splits the song into four parts
+const SCORES = {
+  three: { default: 'liquid-warp', chorus: ['liquid-warp', { warp: { on: 'beat' } }], chant: ['liquid-warp', { reflection: true }] },
+  four: { default: 'liquid-warp', verse: ['liquid-warp', { look: 'smear' }], chant: ['liquid-warp', { warp: { on: 'beat' } }], bridge: ['liquid-warp', { look: 'fringe' }] },
+} as const;
+const partsOf = (score: unknown, handover: number, manifest: Manifest = SONG_MANIFEST) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const parts = splitByScore(SONG_LINES, (SONG_MANIFEST as any).sections, score as any, ['liquid-warp']);
-  assert.equal(parts.length, 3);
-  const plans = parts.map(part => plan({ lines: part.lines, region: REGION, options: optionsOf(part.options), manifest: SONG_MANIFEST, fps: FPS, measure: STAND_IN_MEASURE }));
-  let both = 0;
+  splitByScore(SONG_LINES, (SONG_MANIFEST as any).sections, score as any, ['liquid-warp']).map(part => {
+    const options = { ...(part.options as object), handover };
+    return {
+      lines: part.lines,
+      bound: plan({ lines: part.lines, region: REGION, options: optionsOf(options), manifest, fps: FPS, measure: STAND_IN_MEASURE }),
+      free: plan({ lines: part.lines, region: REGION, options: optionsOf(options), manifest: { ...manifest, lyrics: [] }, fps: FPS, measure: STAND_IN_MEASURE }),
+    };
+  });
+/** The frames two parts draw together above faint strength, in runs; and the blocks the bound moved, with how they end. */
+const partReport = (parts: ReturnType<typeof partsOf>) => {
+  const runs: [number, number][] = [];
+  let run = 0;
   for (let i = 0; i < 200.5 * FPS; i++) {
     const t = i / FPS;
-    const strong = plans.filter(p => (liveAt(p, t)?.pose.opacity ?? 0) > 0.2).length;
-    both = strong > 1 ? both + 1 : 0;
-    assert.ok(both <= 2, `two parts draw together at ${t.toFixed(2)} s`);
+    const strong = parts.filter(p => (liveAt(p.bound, t)?.pose.opacity ?? 0) > 0.2).length;
+    if (strong > 1) run++;
+    else if (run) (runs.push([t - run / FPS, run]), (run = 0));
   }
-  // with no lyrics in the manifest a part plans on its own lines, as before
-  const alone = plan({ lines: parts[0].lines, region: REGION, options: optionsOf({}), manifest: { ...SONG_MANIFEST, lyrics: [] }, fps: FPS, measure: STAND_IN_MEASURE });
-  assert.equal(alone.blocks.length, plans[0].blocks.length);
+  const moved = parts.flatMap(p => {
+    const own = new Set(p.lines.map(l => l.id));
+    const foreign = SONG_LINES.filter(l => !own.has(l.id) && l.words.length).map(l => l.words[0].start);
+    const free = new Map(p.free.blocks.map(b => [b.id, b]));
+    return posesOf(p.bound)
+      .filter(({ block }) => {
+        const f = free.get(block.id);
+        return !f || Math.abs(f.to - block.to) > 1e-6 || Math.abs(f.exit - block.exit) > 1e-6;
+      })
+      .map(({ block, frames }) => {
+        const words = block.lines.flatMap(l => l.words);
+        const lastStart = Math.max(...words.map(w => w.start));
+        const lastLine = Math.max(...block.lines.map(l => l.words[0]?.start ?? -Infinity));
+        // where the other part's block may arrive: LATE before its first word, a frame more
+        const room = Math.min(Infinity, ...foreign.filter(t => t > lastLine + 1e-6)) - 0.2 - 1 / FPS;
+        const whole = Math.max(0, ...runsOf(frames, f => f.pose.rest).map(lengthOf));
+        return { id: block.id, to: block.to, exit: block.exit, lastStart, room, whole };
+      });
+  });
+  return { runs, moved };
+};
+
+test('liquid-warp: two parts of a score never draw on top of each other, and the bound never cuts a sung word short', () => {
+  for (const [name, score] of Object.entries(SCORES))
+    for (const handover of [0, DEFAULTS.handover, 1]) {
+      const parts = partsOf(score, handover);
+      assert.ok(parts.length >= 3, `${name}: ${parts.length} parts`);
+      const { runs, moved } = partReport(parts);
+      for (const [t, n] of runs) assert.ok(n <= 2, `${name}, handover ${handover}: two parts draw together for ${n} frames at ${t.toFixed(2)} s`);
+      for (const b of moved) {
+        // its last word drawn whole for LAST_WORD (0.25 s) before it pools, or up to the other part's arrival where
+        // the song leaves less
+        const drawn = b.to - (b.exit > 1 / FPS + 1e-9 ? b.exit : 0);
+        assert.ok(drawn >= Math.min(b.lastStart + 0.25, b.room - 1 / FPS) - 1e-6, `${name}, handover ${handover}: ${b.id} leaves at ${b.to.toFixed(2)} s, ${(b.to - b.lastStart).toFixed(2)} s after its last word starts`);
+        assert.ok(b.whole >= 0.25 - 1e-6, `${name}, handover ${handover}: ${b.id} is whole for ${b.whole.toFixed(3)} s`);
+      }
+    }
+  // at the default, the three-part score's bound moves only the blocks that end a part before another part's line
+  const { moved } = partReport(partsOf(SCORES.three, DEFAULTS.handover));
+  assert.deepEqual(moved.map(b => b.id), MOVED_THREE);
+  // the verse's last line before the chorus (111.28 s) keeps its whole quarter second
+  assert.ok(moved.find(b => b.id === 's99-75')!.whole >= 0.25 - 1e-6);
+});
+
+test('liquid-warp: with the song as one part, the bound changes nothing; with no lyrics in the manifest a part plans as before', () => {
+  const lyrics = plan({ lines: SONG_LINES, region: REGION, options: optionsOf({}), manifest: SONG_MANIFEST, fps: FPS, measure: STAND_IN_MEASURE });
+  const none = plan({ lines: SONG_LINES, region: REGION, options: optionsOf({}), manifest: { ...SONG_MANIFEST, lyrics: [] }, fps: FPS, measure: STAND_IN_MEASURE });
+  assert.equal(JSON.stringify(lyrics.blocks), JSON.stringify(none.blocks));
+});
+
+test('liquid-warp: on the whole demo song, a block pools LAST_WORD after its last word starts, or leaves on the cut', () => {
+  const p = plan({ lines: SONG_LINES, region: REGION, options: optionsOf({}), manifest: SONG_MANIFEST, fps: FPS, measure: STAND_IN_MEASURE });
+  for (const b of p.blocks) {
+    const last = Math.max(...b.lines.flatMap(l => l.words.map(w => w.start)));
+    if (b.exit > 1 / FPS + 1e-9) assert.ok(b.to - b.exit >= last + 0.25 - 1e-6, `${b.id} pools ${(b.to - b.exit - last).toFixed(3)} s after its last word starts`);
+  }
 });
