@@ -45,6 +45,8 @@ export type PassSpec = {
   fibre: { front: Jag; back: Jag; tearUp: Jag; tearDown: Jag };
   /** Specks of grain: where across, how far between its edges, how big. Empty for none. */
   specks: { x: number; at: number; r: number }[];
+  /** The torn ends at the left and right: points [share of the way from back to front, px across (+ outwards)]. */
+  ends: { left: Pt[]; right: Pt[] };
 };
 
 /** A tear: the share of its time the scrap comes in, rests over the phrase, and rips apart. */
@@ -117,6 +119,13 @@ const fibreOf = (seed: number, j: Jag, amp: number): Jag => {
   return j.map(([x]) => [x, 1 + (amp - 1) * r() * r()] as Pt);
 };
 
+/** A torn end: a few points from the back edge to the front, each off a straight line across by up to `amp` px. */
+const endOf = (seed: number, amp: number): Pt[] => {
+  const r = rng(seed);
+  const n = 5 + Math.floor(r() * 4);
+  return Array.from({ length: n }, (_, k) => [(k + 0.3 + 0.4 * r()) / n, amp * (0.25 - r())] as Pt);
+};
+
 /** Everything about a pass's paper, worked out from the region and the blocks it covers (in travel coordinates). */
 export const passSpec = (input: {
   kind: 'through' | 'tear';
@@ -126,12 +135,15 @@ export const passSpec = (input: {
   block: [number, number] | null;
   seedText: string;
   grain: boolean;
+  /** How far inside the region's sides the strip's torn ends sit (clear of the region's soft edge). */
+  inset: number;
 }): PassSpec => {
   const { region: R, dir, kind } = input;
   const seed = hash(`torn|${input.seedText}|${dir}`);
   const r = rng(seed);
-  const x0 = R.x - 8;
-  const x1 = R.x + R.width + 8;
+  const inset = Math.max(0, Math.min(input.inset, R.width / 4));
+  const x0 = R.x + inset;
+  const x1 = R.x + R.width - inset;
   const cx = R.x + R.width / 2;
   const short = Math.min(R.width, R.height);
   const amp = 0.03 * R.height + 3;
@@ -148,6 +160,7 @@ export const passSpec = (input: {
   const back = tornJag(seed + 2, x0, x1, amp, step);
   const tear = tornJag(seed + 3, x0, x1, tearAmp, step * 1.4);
   const fw = Math.max(2.5, 0.012 * short + 2);
+  const endAmp = Math.max(3, Math.min(0.02 * R.width + 3, 0.6 * inset + 3));
   const specks: PassSpec['specks'] = [];
   if (input.grain) {
     const n = 26 + Math.floor(r() * 14);
@@ -174,6 +187,7 @@ export const passSpec = (input: {
     tear,
     fibre: { front: fibreOf(seed + 4, front, fw), back: fibreOf(seed + 5, back, fw), tearUp: fibreOf(seed + 6, tear, fw * 1.3), tearDown: fibreOf(seed + 7, tear, fw * 1.3) },
     specks,
+    ends: { left: endOf(seed + 8, endAmp), right: endOf(seed + 9, endAmp) },
   };
 };
 
@@ -307,7 +321,13 @@ export const paperAt = (s: PassSpec, u: number): { paper: string; fibre: string;
   st.pieces.forEach((p, k) => {
     const back = edgePts(s, p.back);
     const front = edgePts(s, p.front);
-    paper.push(polyPath([...back, ...front.reverse()]));
+    // the torn ends: from the back edge to the front at the right, and back again at the left
+    const endPts = (x: number, side: Pt[], out: number): Pt[] =>
+      side.map(([f, dx]) => {
+        const sv = edgeAt(p.back, x) + f * (edgeAt(p.front, x) - edgeAt(p.back, x));
+        return [x + out * dx, s.dir > 0 ? s.ry + sv : s.ry + s.rh - sv] as Pt;
+      });
+    paper.push(polyPath([...back, ...endPts(s.x1, s.ends.right, 1), ...front.reverse(), ...endPts(s.x0, s.ends.left, -1).reverse()]));
     // the torn white edge: a thin band just inside each edge
     const tear = s.kind === 'tear' && st.pieces.length > 1;
     const backFibre = tear && k === 1 ? s.fibre.tearDown : s.fibre.back;
@@ -336,5 +356,36 @@ export const clipAt = (s: PassSpec, u: number, which: 'old' | 'new'): string => 
   const far = s.rh + s.margin * 4 + 4000;
   const capS = which === 'old' ? far : -far;
   const capY = s.dir > 0 ? s.ry + capS : s.ry + s.rh - capS;
-  return polyPath([...pts, [s.x1, capY], [s.x0, capY]]);
+  // past the strip's ends the edge runs on flat to well beyond the region, so nothing beside the strip is cut
+  const atX = (x: number, y: number): Pt => [x, y];
+  const side = s.rw + 400;
+  return polyPath([atX(s.x0 - side, pts[0][1]), ...pts, atX(s.x1 + side, pts[pts.length - 1][1]), [s.x1 + side, capY], [s.x0 - side, capY]]);
+};
+
+/** The y range each piece of paper spans at u (its lowest and highest point across the strip), in frame pixels. */
+export const bandsAt = (s: PassSpec, u: number): { x0: number; x1: number; y0: number; y1: number }[] =>
+  stateAt(s, u).pieces.map(p => {
+    const [a] = edgeRange(p.back, s.x0, s.x1);
+    const [, b] = edgeRange(p.front, s.x0, s.x1);
+    const [y0, y1] = yRange(s, a, b);
+    return { x0: s.x0, x1: s.x1, y0, y1 };
+  });
+
+/**
+ * The share of a pass's time (from, to) its paper lies over a block (a box in frame pixels): any piece's band crossing
+ * the block's height while the strip's ends reach across it. Null when it never does.
+ */
+export const coverOf = (s: PassSpec, block: { x0: number; x1: number; y0: number; y1: number } | null): [number, number] | null => {
+  if (!block || block.x1 < s.x0 || block.x0 > s.x1) return null;
+  const N = 240;
+  let from = -1;
+  let to = -1;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    if (bandsAt(s, u).some(b => b.y0 < block.y1 && b.y1 > block.y0)) {
+      if (from < 0) from = Math.max(0, u - 1 / N);
+      to = Math.min(1, u + 1 / N);
+    }
+  }
+  return from < 0 ? null : [from, to];
 };

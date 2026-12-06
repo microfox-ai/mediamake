@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/torn-paper/options.ts';
-import { boxesAt, checked, liveAt, papersAt, plan, type StylePlan } from '../../src/typokinetics/torn-paper/plan.ts';
+import { boxesAt, checked, liveAt, paperBoxesAt, papersAt, plan, type StylePlan } from '../../src/typokinetics/torn-paper/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one entry a member clip (or a part of one) that differs from the default look; the report has the member → setting table
@@ -79,6 +79,109 @@ const wholeFor = (p: StylePlan, i: number): number => {
   }
   return best;
 };
+
+/** Lines of `words` words, `period` s apart (a chant when 2, one-word lines when 1). */
+const every = (period: number, words: number, n = 16): LyricLine[] =>
+  Array.from({ length: n }, (_, i) => line(`e${i}`, 3 + i * period, ['hey ho', 'lets go', 'up now', 'right here'][i % 4].split(' ').slice(0, words).join(' '), (period * 0.9) / Math.max(1, words), (period * 0.8) / Math.max(1, words)));
+
+/** What is drawn at 1/60 s steps: when a strip starts (one that comes into the region), and whether paper lies over the words. */
+const paperTrack = (p: StylePlan, region = REGION) => {
+  const starts: number[] = [];
+  const over: boolean[] = [];
+  const on = new Set<number>();
+  const t0 = Math.min(...p.units.map(u => u.from)) - 0.5;
+  const t1 = Math.max(...p.units.map(u => u.to)) + 0.5;
+  const ts: number[] = [];
+  for (let t = t0; t < t1; t += 1 / 60) {
+    ts.push(t);
+    let covered = false;
+    const now = new Set<number>();
+    p.passes.forEach((pass, k) => {
+      const bands = paperBoxesAt({ ...p, passes: p.passes.map((x, j) => (j === k ? x : { ...x, t0: -99, dur: 0 })) }, t).filter(
+        b => Math.min(b.x1, region.x + region.width) > Math.max(b.x0, region.x) && Math.min(b.y1, region.y + region.height) > Math.max(b.y0, region.y),
+      );
+      if (!bands.length) return;
+      now.add(k);
+      const ws = p.units.filter(u => u.arrive === k || u.leave === k).flatMap(u => u.words);
+      if (ws.some(w => bands.some(b => Math.min(b.x1, w.x + w.w) > Math.max(b.x0, w.x) && Math.min(b.y1, w.y + w.size) > Math.max(b.y0, w.y)))) covered = true;
+    });
+    for (const k of now) if (!on.has(k)) starts.push(t);
+    on.clear();
+    for (const k of now) on.add(k);
+    over.push(covered);
+  }
+  return { starts, over, ts };
+};
+
+for (const [name, options] of [['the default', {}], ...VARIANTS.map((v, i) => [`variant ${i + 1}`, v] as const)] as const)
+  test(`torn-paper (${name}): strips are a rhythm: never more than 2 start in a second, paper over the words at most 40 % of any 2 s`, () => {
+    for (const [song, lines] of [
+      ...[0.25, 0.3, 0.4, 0.5].map(s => [`chant ${s}`, every(s, 2)] as const),
+      ...[0.2, 0.3].map(s => [`one word ${s}`, every(s, 1)] as const),
+      ['back to back', backToBack()],
+      ['verse', verse()],
+    ] as const) {
+      const p = planOf(lines, options);
+      const { starts, over, ts } = paperTrack(p);
+      for (let i = 0; i + 2 < starts.length; i++) assert.ok(starts[i + 2] - starts[i] >= 1 - 1e-6, `${song}: 3 strips start within ${(starts[i + 2] - starts[i]).toFixed(3)} s at ${starts[i].toFixed(2)}`);
+      const win = 120;
+      for (let i = 0; i + win <= over.length; i++) {
+        const n = over.slice(i, i + win).filter(Boolean).length;
+        assert.ok(n / win <= 0.4 + 1e-9, `${song}: paper over the words ${((100 * n) / win).toFixed(0)} % of the 2 s from ${ts[i].toFixed(2)}`);
+      }
+      // the phrases still each stand whole for a quarter second
+      p.units.forEach((u, i) => assert.ok(wholeFor(p, i) >= 0.25 - 0.009, `${song}: ${u.id} whole for ${wholeFor(p, i).toFixed(3)} s`));
+      // a phrase that lost its strip is cut: no paper, the old phrase gone as the new one comes
+      for (const pass of p.passes) if (!pass.paper) assert.equal(pass.spec, null);
+      if (song === 'chant 0.25') assert.ok(p.passes.some(x => !x.paper) && p.passes.some(x => x.paper), `${song}: no mix of strips and cuts`);
+    }
+  });
+
+test('torn-paper: the strips go to line starts and marked phrases first', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => line(`m${i}`, 3 + i * 0.3, 'hey ho', 0.13, 0.12, i === 5 ? [1] : []));
+  const p = planOf(lines);
+  const arrive = (i: number) => p.passes[p.units[i].arrive];
+  assert.ok(arrive(5).paper, 'the marked phrase lost its strip');
+});
+
+test('torn-paper: the spare time of a handover is shared by word count, and the ring draws on in the first third of a short stay', () => {
+  // a two-word phrase, then a six-word one sung straight after it, then the next: neither wants its whole reading
+  // time, so the two words give way to the six
+  const p = planOf([line('a', 2, 'hold on', 0.15, 0.14), line('b', 2.35, 'every window holds a spark tonight', 0.13, 0.12), line('c', 3.6, 'and the night is ours', 0.13, 0.12)]);
+  const [a, b] = p.units;
+  const stayA = p.passes[a.leave].t0 - a.whole;
+  const stayB = p.passes[b.leave].t0 - b.whole;
+  assert.ok(stayA >= 0.25 - 1e-6 && stayA < stayB, `the two-word phrase stays ${stayA.toFixed(2)} s, the six-word one ${stayB.toFixed(2)} s`);
+  for (const q of [planOf(every(0.3, 2)), planOf(backToBack())])
+    for (const u of q.units) {
+      if (!u.ring || u.leave < 0) continue;
+      const leave = q.passes[u.leave];
+      const stay = leave.t0 + leave.dur * leave.shares.touch - u.whole;
+      assert.ok(u.ringFor <= Math.max(2 / 30, stay / 3) + 1e-9 && u.ringFor >= 2 / 30 - 1e-9, `ring ${u.ringFor.toFixed(3)} s on a ${stay.toFixed(3)} s stay`);
+    }
+});
+
+test('torn-paper: a ring whose word lost the hero colour is drawn in the ink', () => {
+  const fast = Array.from({ length: 12 }, (_, i) => line(`f${i}`, 2 + i * 0.3, 'hey ho', 0.12, 0.1, [1]));
+  const p = planOf(fast);
+  const plain = p.units.filter(u => u.ring && !u.words[u.ring.word].hero);
+  const red = p.units.filter(u => u.ring && u.words[u.ring.word].hero);
+  assert.ok(plain.length && red.length);
+});
+
+test('torn-paper: with repeat always, no repeat row stands above a phrase of several rows', () => {
+  const p = planOf(verse(), { repeat: 'always' });
+  for (const u of p.units) if (u.rows.length > 1) for (const e of u.echoes) assert.ok(e.y >= u.rows[0].y, `an echo of ${u.id} above its first row`);
+  assert.ok(p.units.some(u => u.echoes.length));
+});
+
+test('torn-paper: the strip stops short of the region sides with torn ends', () => {
+  const p = planOf(verse());
+  const pass = p.passes.find(x => x.paper)!;
+  const bands = paperBoxesAt(p, pass.t0 + pass.dur / 2);
+  assert.ok(bands.length);
+  for (const b of bands) assert.ok(b.x0 > REGION.x + 2 && b.x1 < REGION.x + REGION.width - 2, `strip spans ${b.x0.toFixed(0)}..${b.x1.toFixed(0)}`);
+});
 
 for (const [name, options] of [['the default', {}], ...VARIANTS.map((v, i) => [`variant ${i + 1}`, v] as const)] as const) {
   test(`torn-paper (${name}): on a verse, back to back at 0.12 s a word and on a chant, every phrase is whole for 0.25 s, within 0.2 s of the singing`, () => {
@@ -240,10 +343,10 @@ test('torn-paper: repeat rows and the ghost are decoration with no box; sparing 
 
 test('torn-paper: each variant plans a different look, and a wrong option falls back to the default', () => {
   const lines = verse();
-  const base = JSON.stringify(planOf(lines).passes.map(x => [x.t0, x.colour, x.spec.kind, x.spec.dir]).concat(planOf(lines).units.map(u => [u.echoes.length, u.words[0].size])));
+  const base = JSON.stringify(planOf(lines).passes.map(x => [x.t0, x.colour, x.spec?.kind, x.spec?.dir]).concat(planOf(lines).units.map(u => [u.echoes.length, u.words[0].size])));
   for (const v of VARIANTS) {
     const q = planOf(lines, v);
-    assert.notEqual(JSON.stringify(q.passes.map(x => [x.t0, x.colour, x.spec.kind, x.spec.dir]).concat(q.units.map(u => [u.echoes.length, u.words[0].size]))), base);
+    assert.notEqual(JSON.stringify(q.passes.map(x => [x.t0, x.colour, x.spec?.kind, x.spec?.dir]).concat(q.units.map(u => [u.echoes.length, u.words[0].size]))), base);
   }
   const ref = JSON.stringify(boxesAt(planOf([line('a', 3, 'one two three')]), 3.9));
   for (const given of [{ strip: { pass: 'fold' } }, { repeat: 7 }, { hero: 'big' }, { size: 'x' }, { jump: null }, { strip: { seconds: 'slow' } }])
@@ -260,7 +363,7 @@ test('torn-paper: strip and hero options merge one level deep', () => {
 test('torn-paper: a tear rests over the new phrase and rips apart to show it', () => {
   const p = planOf([line('a', 3, 'light it up', 0.3, 0.27), line('b', 5, 'hold on to me', 0.3, 0.27)], VARIANTS[0]);
   const pass = p.passes[p.units[1].arrive];
-  assert.equal(pass.spec.kind, 'tear');
+  assert.equal(pass.spec?.kind, 'tear');
   assert.equal(pass.old, 0);
   // at rest over the phrases: neither shows
   const mid = pass.t0 + pass.dur * 0.45;

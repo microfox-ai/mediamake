@@ -95,7 +95,8 @@ const Phrase: React.FC<{ live: Live; t: number; o: Options; family: string; ink:
           <path
             d={unit.ring.d}
             fill="none"
-            stroke={hero}
+            // when the colour cap took the word's red, its ring is in the ink too
+            stroke={unit.words[unit.ring.word]?.hero ? hero : ink}
             strokeWidth={unit.ring.width}
             strokeLinecap="round"
             strokeDasharray={unit.ring.length}
