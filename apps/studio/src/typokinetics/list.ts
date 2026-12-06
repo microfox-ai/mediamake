@@ -13,6 +13,7 @@ export const TYPOKINETIC_IDS = [
   'static-hold',
   'still-poster',
   'subtitle-line',
+  'weight-wave',
   'write-on',
 ] as const;
 export type TypokineticId = (typeof TYPOKINETIC_IDS)[number];

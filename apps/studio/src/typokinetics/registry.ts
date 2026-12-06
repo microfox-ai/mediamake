@@ -17,5 +17,6 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'static-hold': () => import('./static-hold/index.tsx'),
   'still-poster': () => import('./still-poster/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
+  'weight-wave': () => import('./weight-wave/index.tsx'),
   'write-on': () => import('./write-on/index.tsx'),
 };
