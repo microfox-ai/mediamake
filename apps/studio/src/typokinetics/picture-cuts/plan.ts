@@ -31,7 +31,11 @@ export const ZOOM_RATE = 0.12;
 export const ZOOM_MAX = 0.2;
 /** A kept box that leaves less room than this (scale over 1) leaves none: the crop does nothing, a cut is its look and flash alone. */
 export const NO_ROOM = 0.03;
-/** With the push on, a wide shot starts at least this far under its largest scale: 0.4 s of push. */
+/** A framing using this share of the room or more is a tight one (1.11 or more on the default box). */
+export const TIGHT = 0.6;
+/** A cut prefers a framing none of the last this many shots used. */
+export const RECENT = 4;
+/** With the push on, every shot has at least this far to push in or pull out: 0.4 s of it. */
 export const PUSH_ROOM = 0.05;
 /** On a run too fast for a cut a unit, a cut prefers a unit this close to a beat, when one is due within BEAT_LOOK seconds. */
 export const BEAT_NEAR = 0.06;
@@ -384,11 +388,11 @@ export const boxesAt = (p: StylePlan, t: number): TextBox[] =>
  */
 export const MAX_SCALE = 1.4;
 export const SCALE_STEPS = [1, 1.04, 1.08, 1.12, 1.16, 1.2, 1.24, 1.28, 1.32, 1.36, 1.4];
-const FOCUS_X = [0.2, 0.35, 0.5, 0.65, 0.8];
-const FOCUS_Y = [0.25, 0.5, 0.75];
-/** Two shots in a row differ by at least this scale step and move the picture by at least this share of the frame. */
-export const MIN_SCALE_STEP = 0.08;
+const FOCUS_X = [0.15, 0.3, 0.42, 0.5, 0.58, 0.7, 0.85];
+const FOCUS_Y = [0.2, 0.35, 0.5, 0.65, 0.8];
+/** Two shots in a row move the picture's far corner by at least this share of the frame (where the box allows it). */
 export const MIN_MOVE = 0.08;
+export const ZOOM_MIN_MOVE = 0.05;
 export type Framing = { scale: number; x: number; y: number };
 type Keep = Options['shot']['keep'];
 
@@ -405,7 +409,12 @@ export const framingsOf = (keep: Keep): (Framing & { top: number })[] => {
   const cy = (keep.y0 + keep.y1) / 2;
   const qx = (keep.x1 - keep.x0) / 4;
   const qy = (keep.y1 - keep.y0) / 4;
-  const points: [number, number][] = [...FOCUS_X.flatMap(x => FOCUS_Y.map((y): [number, number] => [x, y])), [cx, cy], [cx - qx, cy], [cx + qx, cy], [cx, cy - qy], [cx, cy + qy]];
+  // the grid, points inside the box, and its corners and edge middles (a box on the frame's edge is kept only by a focus on that edge)
+  const points: [number, number][] = [
+    ...FOCUS_X.flatMap(x => FOCUS_Y.map((y): [number, number] => [x, y])),
+    [cx, cy], [cx - qx, cy], [cx + qx, cy], [cx, cy - qy], [cx, cy + qy],
+    ...[keep.x0, cx, keep.x1].flatMap(x => [keep.y0, cy, keep.y1].map((y): [number, number] => [x, y])),
+  ];
   const out: (Framing & { top: number })[] = [{ scale: 1, x: cx, y: cy, top: scaleBound(cx, cy, keep) }];
   for (const [x, y] of points) {
     const top = scaleBound(x, y, keep);
@@ -453,12 +462,14 @@ export const framingAt = (s: Shot, t: number, o: Options): Framing => ({
  * and then on every unit whose cut keeps 0.36 s from the last change (so at most 3 changes in any second); a unit too
  * soon holds the shot (its words still change). With beats, a cut due off the beat waits for a unit on the beat within
  * 0.35 s. After a run the picture goes back to as it is, as the last word is cut (or once 0.36 s have passed since the
- * last cut). Every cut changes the framing and the look together. The framings go wide (the lowest quarter of the room
- * the kept box leaves) and tight (its top quarter) in turn, each the farthest from how the shot before ended among its
- * kind (seeded from the text among the near-farthest), tight ones toward another part of the box each time; on the
- * default box a cut moves the picture's far corner by 0.087 of the frame (0.095 is the most that box allows). With the
- * push, a wide shot pushes in and a tight one pulls out, by a third of the room at most, so the next cut still jumps.
- * A box that leaves no room (NO_ROOM) is never re-framed: a cut is its look and flash alone.
+ * last cut). Every cut changes the framing and the look together. Variety first, distance as the floor: a cut picks,
+ * by the seed, among every framing that keeps the box in frame and moves the picture's far corner 0.08 of the frame or
+ * more (0.05 with the push) from how the shot before ended, and that the next cut can leave by as much; it prefers one
+ * none of the last 4 shots used, and a tight one focused on the side of the box opposite the last tight one. On the
+ * default box (nearly the whole picture) that is a small re-framing (0.095 is the most any cut can move it); a box
+ * round the subject frees hard cuts. With the push, a framing in the room's lower half pushes in and one in its upper
+ * half pulls out, by a third of the room at most. A box that leaves no room (NO_ROOM) is never re-framed: a cut is its
+ * look and flash alone.
  */
 export const shotsOf = (units: Timed[], o: Options, manifest: Manifest): Shot[] => {
   const beats = (manifest.beats?.list ?? []).map(b => (typeof b === 'number' ? b : b?.t)).filter((b): b is number => Number.isFinite(b));
@@ -469,12 +480,21 @@ export const shotsOf = (units: Timed[], o: Options, manifest: Manifest): Shot[] 
   const cy = (keep.y0 + keep.y1) / 2;
   const framings = framingsOf(keep);
   const grades = GRADES[o.shot.looks];
-  // the room the kept box leaves: wide framings sit in its lowest quarter, tight ones in its top quarter
-  const most = Math.max(...framings.map(f => f.top));
-  const room = most - 1;
+  // the room the kept box leaves; a tight framing uses most of it
+  const room = Math.max(...framings.map(f => f.top)) - 1;
   const roomless = room < NO_ROOM;
-  const wide = framings.filter(f => f.scale <= 1 + room / 4 + 1e-9);
-  const tight = framings.filter(f => f.scale >= 1 + (3 * room) / 4 - 1e-9);
+  const isTight = (f: Framing) => f.scale >= 1 + TIGHT * room - 1e-9;
+  const keyOf = (f: Framing) => `${f.scale.toFixed(3)}@${f.x.toFixed(3)},${f.y.toFixed(3)}`;
+  // with the push on, a framing below the room's middle pushes in and one above it pulls out, over a third of the room
+  const towardOf = (f: Framing & { top: number }) => (f.scale < 1 + room / 2 ? Math.min(f.top, f.scale + room / 3) : Math.max(1, f.scale - room / 3));
+  const pushable = o.shot.zoom ? framings.filter(f => Math.abs(towardOf(f) - f.scale) >= PUSH_ROOM - 1e-9) : framings;
+  // the floor between shots: MIN_MOVE, less with the push (it spends some of the room)
+  const floor = o.shot.zoom ? ZOOM_MIN_MOVE : MIN_MOVE;
+  // only framings the next cut can still leave by the floor, however far the push went
+  const leaves = (f: Framing & { top: number }) =>
+    [f.scale, o.shot.zoom ? towardOf(f) : f.scale].every(scale => pushable.some(g => framingMove(g, { ...f, scale }) >= floor - 1e-9));
+  const usable = pushable.filter(leaves);
+  const recent: string[] = [];
   let lastTight: Framing | undefined;
   let lastChange = -Infinity;
   let prev: Shot | undefined;
@@ -487,32 +507,27 @@ export const shotsOf = (units: Timed[], o: Options, manifest: Manifest): Shot[] 
       framing = { scale: 1, x: cx, y: cy };
       top = roomless ? 1 : scaleBound(cx, cy, keep);
     } else {
-      // wide and tight in turn, from how the shot before ended: the picture jumps by all the room the box leaves
+      // variety first, distance as the floor: any framing far enough from how the last shot ended, not one of the last
+      // few, a tight one toward the side opposite the last tight one; picked by the seed, the farthest only when none is
       const was = prev ? framingAt(prev, prev.to, o) : undefined;
-      const farFrom = (list: Framing[], from: Framing | undefined) => Math.max(...list.map(f => (from ? framingMove(f, from) : 1)));
-      // with the push on, a wide shot has room to push in where the box allows it
-      const wides = o.shot.zoom && wide.some(f => f.top - f.scale >= PUSH_ROOM) ? wide.filter(f => f.top - f.scale >= PUSH_ROOM) : wide;
-      // a tight framing the next wide one can still jump far from (one off the box's middle has less room)
-      const reach = (f: Framing) => farFrom(wides, o.shot.zoom ? { ...f, scale: f.scale - room / 3 } : f);
-      const best = Math.max(...tight.map(reach));
-      const tights = tight.filter(f => reach(f) >= Math.min(best, MIN_MOVE) - 1e-9);
-      const goTight = !was || farFrom(tights, was) > farFrom(wides, was) + 1e-9 || (farFrom(tights, was) > farFrom(wides, was) - 1e-9 && was.scale < 1 + room / 2);
-      const pool = goTight ? tights : wides;
-      const moves = pool.map(f => (was ? framingMove(f, was) : 1));
-      const far = Math.max(...moves);
-      let near = pool.filter((_, i) => moves[i] >= Math.max(0.9 * far, Math.min(far, MIN_MOVE)) - 1e-9);
-      // tight framings close in on another part of the box each time: toward the corner opposite the last one
-      if (goTight && lastTight) {
-        const away = (f: Framing) => Math.hypot(f.x - lastTight!.x, f.y - lastTight!.y);
-        const farthest = Math.max(...near.map(away));
-        near = near.filter(f => away(f) >= farthest - 0.05 - 1e-9);
+      const pool = usable.length ? usable : framings;
+      const moveOf = (f: Framing) => (was ? framingMove(f, was) : 1);
+      let near = pool.filter(f => moveOf(f) >= floor - 1e-9);
+      if (!near.length) {
+        const far = Math.max(...pool.map(moveOf));
+        near = pool.filter(f => moveOf(f) >= far - 1e-9);
       }
+      const prefer = (list: typeof near, keepIf: (f: (typeof near)[number]) => boolean) => (list.some(keepIf) ? list.filter(keepIf) : list);
+      near = prefer(near, f => !recent.includes(keyOf(f)));
+      const opposite = (f: Framing) =>
+        !lastTight || (f.x - cx) * (lastTight.x - cx) < -1e-9 || (f.y - cy) * (lastTight.y - cy) < -1e-9 || (Math.abs(lastTight.x - cx) < 1e-9 && Math.abs(lastTight.y - cy) < 1e-9 && (f.x !== cx || f.y !== cy));
+      near = prefer(near, f => !isTight(f) || opposite(f));
       const pick = near[Math.floor(r() * near.length)];
       framing = { scale: pick.scale, x: pick.x, y: pick.y };
-      if (goTight) lastTight = framing;
-      // with the push on, a wide shot pushes in and a tight one pulls out, over at most a third of the room (so the next
-      // cut still jumps); both stay inside what keeps the box in frame
-      top = goTight ? pick.scale - room / 3 : Math.min(pick.top, pick.scale + room / 3);
+      if (isTight(pick)) lastTight = framing;
+      recent.push(keyOf(pick));
+      if (recent.length > RECENT) recent.shift();
+      top = towardOf(pick);
     }
     const k = Math.floor(r() * (prev ? grades.length - 1 : grades.length));
     const look = prev && k >= prev.look ? k + 1 : k;

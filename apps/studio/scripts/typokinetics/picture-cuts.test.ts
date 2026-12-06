@@ -22,7 +22,9 @@ import {
   MAX_SCALE,
   MIN_CUT_GAP,
   MIN_MOVE,
-  MIN_SCALE_STEP,
+  TIGHT,
+  ZOOM_MIN_MOVE,
+  type Shot,
   pictureOf,
   plan,
   resolve,
@@ -267,39 +269,40 @@ for (const [keepName, keep] of KEEPS)
       }
     });
 
-test(`picture-cuts: every cut is a plainly new framing: wide and tight in turn, a scale step of ${MIN_SCALE_STEP} or more and the picture's far corner moving ${MIN_MOVE} of the frame or more (0.06 with the push, from the framing as it ended), a median move of 0.085 or more on the default box (it allows 0.095 at most), and over a long song the focus points spread over the frame`, () => {
+const keyOf = (f: { scale: number; x: number; y: number }) => `${f.scale.toFixed(3)}@${f.x.toFixed(3)},${f.y.toFixed(3)}`;
+
+test(`picture-cuts: every cut is a new framing: never the same twice in a row, the far corner moving ${MIN_MOVE} of the frame or more (${ZOOM_MIN_MOVE} with the push) from how the last shot ended, the same kept box in frame; and on a long song many framings: 8 or more tight ones, none on more than a fifth of the shots, focus points over the frame`, () => {
   for (const [keepName, keep] of KEEPS)
     for (const [pushName, push] of PUSHES.filter(([, p]) => p.crop !== false))
-      for (const looks of ['mixed', 'mono', 'warm']) {
-        const o = resolve(optionsOf({ shot: { looks, ...push, ...(keep && { keep }) } }));
-        for (const make of [() => ({ lines: ordinaryVerse(), manifest: MANIFEST }), demoSong]) {
+      for (const [look, given] of LOOKS) {
+        const shot = { ...((given as { shot?: object }).shot ?? {}), ...push, ...(keep && { keep }) };
+        const o = resolve(optionsOf({ ...given, shot }));
+        for (const [song, make] of [['the verse', () => ({ lines: ordinaryVerse(), manifest: MANIFEST })], ['the demo song', demoSong]] as const) {
           const { lines, manifest } = make();
           const { shots } = cutsOf(lines, o, manifest);
           assert.ok(shots.length > 30);
-          const moves: number[] = [];
-          const bar = push.zoom ? 0.06 : MIN_MOVE;
+          const floor = push.zoom ? ZOOM_MIN_MOVE : MIN_MOVE;
+          const where = `${keepName}${pushName}, ${look}, ${song}`;
           for (let i = 1; i < shots.length; i++) {
             const was = framingAt(shots[i - 1], shots[i - 1].to, o);
             const now = framingAt(shots[i], shots[i].from, o);
-            const where = `${keepName}${pushName}, ${looks}, the cut at ${shots[i].from.toFixed(2)} s`;
-            assert.ok(Math.abs(now.scale - was.scale) >= MIN_SCALE_STEP - 1e-9, `${where}: scales ${was.scale.toFixed(3)} and ${now.scale.toFixed(3)}`);
-            assert.ok(framingMove(now, was) >= bar - 1e-9, `${where}: the picture moves ${framingMove(now, was).toFixed(3)}`);
-            moves.push(framingMove(now, was));
-            assert.notEqual(shots[i - 1].look, shots[i].look, `${where}: the same look`);
+            assert.notEqual(keyOf(shots[i]), keyOf(shots[i - 1]), `${where}: the same framing twice at ${shots[i].from.toFixed(2)} s`);
+            assert.ok(framingMove(now, was) >= floor - 1e-9, `${where}: the cut at ${shots[i].from.toFixed(2)} s moves the picture ${framingMove(now, was).toFixed(3)}`);
+            assert.notEqual(shots[i - 1].look, shots[i].look, `${where}: the same look at ${shots[i].from.toFixed(2)} s`);
           }
-          const median = moves.sort((a, b) => a - b)[Math.floor(moves.length / 2)];
-          assert.ok(median >= (push.zoom ? 0.06 : keep ? 0.2 : 0.085) - 1e-9, `${keepName}${pushName}, ${looks}: median move ${median.toFixed(3)}`);
-          // wide and tight in turn: about half the shots each
+          if (song !== 'the demo song') continue;
+          const uses = new Map<string, number>();
+          for (const s of shots) uses.set(keyOf(s), (uses.get(keyOf(s)) ?? 0) + 1);
+          const most = Math.max(...uses.values());
+          assert.ok(most <= shots.length / 5, `${where}: one framing on ${most} of ${shots.length} shots`);
           const room = Math.max(...shots.map(s => s.scale)) - 1;
-          const wide = shots.filter(s => s.scale <= 1 + room / 4 + 1e-9).length;
-          assert.ok(wide >= shots.length * 0.4 && wide <= shots.length * 0.6, `${keepName}${pushName}, ${looks}: ${wide} wide of ${shots.length}`);
-          // with the push on the default box, only framings about its middle leave the push room and still jump far: no spread asked
-          if (keep || push.zoom) continue;
-          // the default box: focus points left and right, high and low, not all on one side
+          const tight = new Set(shots.filter(s => s.scale >= 1 + TIGHT * room - 1e-9).map(keyOf));
+          assert.ok(tight.size >= 8, `${where}: ${tight.size} tight framings`);
+          const box = o.shot.keep;
+          const [mx, my] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2];
           const cropped = shots.filter(s => s.scale > 1);
-          const share = (f: (s: (typeof shots)[number]) => boolean) => cropped.filter(f).length / cropped.length;
-          for (const [side, f] of [['left', (s: { x: number }) => s.x < 0.45], ['right', (s: { x: number }) => s.x > 0.55], ['high', (s: { y: number }) => s.y < 0.45], ['low', (s: { y: number }) => s.y > 0.55]] as const)
-            assert.ok(share(f) >= 0.12, `${looks}${pushName}: ${(share(f) * 100).toFixed(0)}% of the framings focus ${side}`);
+          for (const [side, f] of [['left', (s: Shot) => s.x < mx - 0.02], ['right', (s: Shot) => s.x > mx + 0.02], ['high', (s: Shot) => s.y < my - 0.02], ['low', (s: Shot) => s.y > my + 0.02]] as const)
+            assert.ok(cropped.filter(f).length >= cropped.length * 0.1, `${where}: ${cropped.filter(f).length} of ${cropped.length} framings focus ${side} of the box's middle`);
         }
       }
 });
