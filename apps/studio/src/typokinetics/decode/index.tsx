@@ -37,12 +37,18 @@ const LetterView: React.FC<{ c: Letter; unit: Unit; t: number; o: Options; famil
   // a roll or a reel: the slot is clipped and a column of glyphs slides through it
   const kind = o.scramble === 'reels' ? 'reels' : 'roll';
   const strip = stripAt(c, s.kind === 'scramble' ? s.p : 1, s.kind === 'scramble' ? s.dir : 'in', kind, o.glyphs);
+  // the column is one slot (1.1 x the size) a glyph; the window is taller and fades at its top and bottom, so a glyph
+  // passing through is seen going in and out, never cut mid-height; the landed glyph sits in the clear middle
   const H = size * 1.1;
+  const win = 1.6 * H;
   const pad = size * 0.12;
+  const fade = 'linear-gradient(to bottom, transparent 0, #000 22%, #000 78%, transparent 100%)';
   return (
-    <div style={{ position: 'absolute', left: c.x - pad, top: c.y - 0.05 * size, width: c.w + 2 * pad, height: H, overflow: 'hidden', opacity: strip.alpha }}>
+    <div
+      style={{ position: 'absolute', left: c.x - pad, top: c.y + size * 0.5 - win / 2, width: c.w + 2 * pad, height: win, overflow: 'hidden', opacity: strip.alpha, WebkitMaskImage: fade, maskImage: fade }}
+    >
       {strip.items.map((it, i) => (
-        <div key={i} style={{ ...base, left: 0, top: it.y * H, width: c.w + 2 * pad, height: H, lineHeight: `${H}px`, color: it.real ? word : scramble }}>
+        <div key={i} style={{ ...base, left: 0, top: (win - H) / 2 + it.y * H, width: c.w + 2 * pad, height: H, lineHeight: `${H}px`, color: it.real ? word : scramble }}>
           {it.ch}
         </div>
       ))}

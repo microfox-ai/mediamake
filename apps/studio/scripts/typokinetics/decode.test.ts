@@ -51,20 +51,34 @@ test('decode: the front crosses a line in a quarter to half a second and each le
   }
 });
 
-test('decode: on an ordinary song the line stands decoded for its reading time before the next one decodes over it', () => {
+test('decode: the line stands whole for its reading time wherever the spacing allows; closer lines get a shorter decode, not a shorter stand', () => {
+  // two words: 0.3 + 0.24 s to read, and the decode itself takes at least about 0.32 s, so the rule holds from 0.9 s apart
+  const standOf = (gap: number, text: string) => {
+    const p = planOf([line('a', 2, 2 + gap - 0.1, text), line('b', 2 + gap, 2 + 2 * gap - 0.1, text)]);
+    const [a, b] = p.units;
+    return { stand: Math.min(...real(b).map(c => c.inFrom)) - a.settled, decode: a.settled - a.from, a };
+  };
+  const two = 'Glasses on,';
+  for (const gap of [0.9, 1.0, 1.2, 1.6]) {
+    const { stand } = standOf(gap, two);
+    assert.ok(stand >= 0.3 + 0.12 * 2 - 1e-6, `two words at ${gap} s apart: stands ${stand.toFixed(2)} s`);
+  }
+  for (const gap of [0.55, 0.7]) {
+    const { stand, decode } = standOf(gap, two);
+    // the least spacing cannot give the reading time; the decode is then as short as it goes and the stand is what is left
+    assert.ok(decode <= 0.34, `two words at ${gap} s apart: the decode takes ${decode.toFixed(2)} s`);
+    assert.ok(stand >= gap - 0.34, `two words at ${gap} s apart: stands only ${stand.toFixed(2)} s`);
+  }
   for (const gap of [0.9, 1.2, 1.6]) {
     const words = 'run before the thunder';
-    const p = planOf([line('a', 2, 2 + gap - 0.1, words), line('b', 2 + gap, 2 + 2 * gap - 0.1, words)]);
-    const [a, b] = p.units;
-    const read = 0.3 + 0.12 * 4;
-    // whole and still: from every letter landed to the first letter of the next line starting to scramble
-    const standing = Math.min(...real(b).map(c => c.inFrom)) - a.settled;
-    if (gap >= 1.2) assert.ok(standing >= read - 1e-6, `gap ${gap}: stands ${standing.toFixed(2)} s, needs ${read.toFixed(2)}`);
-    else assert.ok(standing >= 0.3, `gap ${gap}: stands only ${standing.toFixed(2)} s`);
-    // the decode is seen: the front takes at least 0.2 s even with close lines
+    const { stand, a } = standOf(gap, words);
+    if (gap >= 1.2) assert.ok(stand >= 0.3 + 0.12 * 4 - 1e-6, `four words at ${gap} s apart: stands ${stand.toFixed(2)} s`);
     const front = Math.max(...real(a).map(c => c.inFrom)) - Math.min(...real(a).map(c => c.inFrom));
-    assert.ok(front >= 0.12, `gap ${gap}: front ${front.toFixed(2)} s`);
+    assert.ok(front >= 0.14, `gap ${gap}: front ${front.toFixed(2)} s`);
   }
+  // a roomy line keeps the full front
+  const roomy = planOf([line('a', 2, 8, 'Always cooking something')]).units[0];
+  assert.ok(Math.max(...real(roomy).map(c => c.inFrom)) - Math.min(...real(roomy).map(c => c.inFrom)) >= 0.22);
 });
 
 test('decode: a line with room stands whole for the whole of its sung time, then scrambles away and is gone', () => {
@@ -131,13 +145,13 @@ test('decode: scrambled glyphs are seeded (the same every render), step every 2 
 test('decode: capitals scramble to capitals; Telugu and Japanese scramble with the line\'s own letters, never Latin ones', () => {
   assert.deepEqual(['A', 'a', '7', 'మ', '心', ' ', '!'].map(kindOf), ['upper', 'lower', 'digit', 'other', 'other', 'keep', 'keep']);
   const u = planOf([line('a', 1, 5, 'మనసు పాట 心の歌')]).units[0];
-  const own = new Set([...'మనసుపాట心の歌'].filter(ch => ch.trim()));
+  const own = new Set([...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment('మనసు పాట 心の歌')].map(x => x.segment).filter(ch => ch.trim()));
   for (const c of real(u)) {
     assert.equal(c.kind, 'other');
     for (let s = 0; s < 40; s++) {
       const g = glyphFor(c, s, 'match');
       assert.ok(!/[A-Za-z]/.test(g), `a Latin letter "${g}" scrambles a letter of another script`);
-      assert.ok(own.has(g) || g.length > 0);
+      assert.ok(own.has(g) || '#@$%&*+=?<>/\\|~^!;:'.includes(g), `"${g}" is neither one of the line's own letters nor a symbol`);
     }
   }
   const caps = real(planOf([line('a', 1, 4, 'LOUD')]).units[0]);
@@ -148,11 +162,11 @@ test('decode: a roll or a reel slides a column of glyphs through the slot and en
   const c = real(planOf([line('a', 1, 4, 'ab')]).units[0])[0];
   for (const kind of ['roll', 'reels'] as const) {
     const end = stripAt(c, 1, 'in', kind, 'match');
-    assert.deepEqual(end.items.map(i => [i.ch, Math.round(i.y * 1e6) / 1e6 + 0]), [[c.ch, 0]], `${kind}: it ends on the real letter at rest`);
+    assert.deepEqual(end.items.filter(i => Math.abs(i.y) < 0.9).map(i => [i.ch, Math.round(i.y * 1e6) / 1e6 + 0]), [[c.ch, 0]], `${kind}: it ends on the real letter at rest`);
     const start = stripAt(c, 0, 'in', kind, 'match');
-    assert.ok(start.items.every(i => !i.real) && start.items.length >= 1, `${kind}: it starts on other glyphs`);
+    assert.ok(start.items.filter(i => Math.abs(i.y) < 1).every(i => !i.real) && start.items.length >= 1, `${kind}: it starts on other glyphs`);
     const mid = stripAt(c, 0.5, 'in', kind, 'match');
-    assert.ok(mid.items.every(i => Math.abs(i.y) < 1));
+    assert.ok(mid.items.every(i => Math.abs(i.y) < 1.3));
     const out = stripAt(c, 0.6, 'out', kind, 'match');
     assert.ok(out.alpha < 1 && out.alpha > 0);
   }
@@ -196,4 +210,31 @@ test('decode: option values of the wrong kind or an unknown choice fall back to 
   assert.equal(scrambleColourOf({ scrambleColour: '' }, { accent: '#ff0066' }), '#ff0066');
   assert.equal(scrambleColourOf({ scrambleColour: '#00ff00' }, { accent: '#ff0066' }), '#00ff00');
   assert.notEqual(scrambleColourOf({ scrambleColour: '' }).toLowerCase(), '#ffffff');
+});
+
+test('decode: at a handover between rows of different counts no old letter is off its own row or over a landed new letter', () => {
+  const pairs: [string, string][] = [
+    ['The victor decides now and then', 'Glasses on'],
+    ['Glasses on', 'The victor decides now and then'],
+    ['one two three four five', 'one two three four six'],
+  ];
+  for (const [first, second] of pairs) {
+    const p = planOf([line('a', 2, 3.1, first), line('b', 3.3, 4.6, second)]);
+    const [a, b] = p.units;
+    const rowsOf = new Set(a.rows.map(r => r.y));
+    for (const t of times(a.from, b.settled + 0.2, 200)) {
+      const olds = a.letters.filter(c => c.kind !== 'keep' && letterStateAt(c, t).kind !== 'blank');
+      const news = b.letters.filter(c => c.kind !== 'keep' && letterStateAt(c, t).kind === 'real');
+      for (const c of olds) assert.ok(rowsOf.has(c.y), `an old letter is off its row at ${t.toFixed(2)} s`);
+      for (const o of olds)
+        for (const n of news) {
+          const ox = Math.min(o.x + o.w, n.x + n.w) - Math.max(o.x, n.x);
+          const oy = Math.min(o.y + a.size, n.y + b.size) - Math.max(o.y, n.y);
+          // where an old letter and a landed new one share a place, the old one has been given up
+          if (ox > 1 && oy > 1) assert.equal(letterStateAt(o, t).kind, 'blank', `"${o.ch}" lies under the landed "${n.ch}" at ${t.toFixed(2)} s`);
+        }
+    }
+    // an old letter that is not handed on is cut, with no scramble drawn off its slot
+    for (const c of a.letters) if (c.kind !== 'keep' && c.outAt === c.outEnd) assert.equal(letterStateAt(c, c.outEnd + 1e-6).kind, 'blank');
+  }
 });

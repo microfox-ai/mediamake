@@ -58,7 +58,9 @@ const STEP = 1 / 15;
 /** The glyphs in a column that a roll or a reel slides through before the real letter. */
 const COLUMN = { roll: 4, reels: 8 } as const;
 /** The least time a decode (front plus a letter's scramble) takes. */
-const MIN_DECODE = 0.3;
+const MIN_DECODE = 0.32;
+/** The shortest the front takes, even when lines come close. */
+const MIN_FRONT = 0.15;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const inList = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => ((list as readonly string[]).includes(v as string) ? (v as T) : fallback);
@@ -177,8 +179,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const minScramble = 5 / fps;
+  // the decode starts `lead` before the line is sung, less when a neighbouring line is close: the spacing between lines
+  // is what the reading time comes out of, so the start is not moved earlier than the spacing allows
+  const leadOf = (k: number, read: number) => {
+    const gaps = [shown[k + 1] && shown[k + 1].start - shown[k].start, k > 0 ? shown[k].start - shown[k - 1].start : undefined].filter((g): g is number => g !== undefined);
+    return gaps.length ? o.lead * clamp((Math.min(...gaps) - MIN_DECODE - 0.15) / read) : o.lead;
+  };
 
-  const laid: Laid[] = shown.map(line => {
+  const laid: Laid[] = shown.map((line, k) => {
     const raw = line.text.split(/\s+/).filter(Boolean);
     const words = raw.map(w => (o.caps ? w.toLocaleUpperCase() : w));
     // smaller until the rows fit the box, wrapped again at each size so the rows stay full
@@ -227,7 +235,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       rows,
       letters,
       wordOf,
-      from: Math.max(0, line.start - o.lead),
+      from: Math.max(0, line.start - leadOf(k, 0.3 + 0.12 * raw.length)),
       read: 0.3 + 0.12 * raw.length,
     };
   });
@@ -241,7 +249,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const target = Math.max(MIN_DECODE, Math.min(wanted0.front + wanted0.scr, room));
     const shrink = Math.min(1, target / (wanted0.front + wanted0.scr));
     const scrambleFor = Math.max(minScramble, wanted0.scr * shrink);
-    const front = Math.max(0.08, Math.min(wanted0.front * shrink, target - scrambleFor));
+    const front = Math.max(MIN_FRONT, Math.min(wanted0.front * shrink, target - scrambleFor));
     let begins = l.letters.map(c => (c.kind === 'keep' ? -1 : l.from + front * fracOf(o.wave, c, l.rows)));
     let lands = begins.map(b => b + scrambleFor);
     const wt = l.line.words;
@@ -262,9 +270,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     }
     l.letters.forEach((c, i) => {
       if (c.kind === 'keep') {
-        // a space or a mark is not scrambled: it shows with the first letter of its word
+        // a space or a mark is not scrambled: it shows with the next letter (a mark at the end, when the letter before it has landed)
         const nearest = l.letters.findIndex((d, j) => j > i && d.kind !== 'keep');
-        const at = nearest >= 0 ? begins[nearest] : l.from;
+        const before = l.letters.map((d, j) => (j < i && d.kind !== 'keep' ? j : -1)).filter(j => j >= 0).pop() ?? -1;
+        const at = nearest >= 0 ? begins[nearest] : before >= 0 ? lands[before] : l.from;
         c.inFrom = c.inLand = Math.max(l.from, at);
       } else {
         c.inFrom = begins[i];
@@ -293,7 +302,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
           if (ol.kind === 'keep' || taken.has(i)) return;
           const dx = Math.abs(ol.x + ol.w / 2 - (nl.x + nl.w / 2));
           const dy = Math.abs(ol.y - nl.y);
-          if (dy <= 0.62 * Math.max(u.size, next.size) && dx <= 0.5 * Math.max(ol.w, nl.w) && dx + dy < bestCost) {
+          if (dy <= 0.3 * Math.max(u.size, next.size) && dx <= 0.5 * Math.max(ol.w, nl.w) && dx + dy < bestCost) {
             best = i;
             bestCost = dx + dy;
           }
@@ -305,10 +314,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       });
       u.letters.forEach((ol, i) => {
         if (taken.has(i)) return;
-        const at = next.from + next.front * fracOf(o.wave, ol, next.rows);
+        // a row of the old line with no row of the new line at its height is gone as the new decode starts, so the two
+        // never share a place at different heights; a row at the same height is cut as the front reaches it
+        const sameHeight = next.rows.some(r => Math.abs(r.y - ol.y) <= 0.3 * Math.max(u.size, next.size));
+        const at = sameHeight ? next.from + next.front * fracOf(o.wave, ol, next.rows) : next.from;
         ol.outAt = at;
-        // an old letter with no place in the new line is gone in a flash, so two lines do not jumble over each other
-        ol.outEnd = ol.kind === 'keep' ? at : at + 3 / fps;
+        // an old letter with no place in the new line is cut where it stands as the front reaches its row, so it is never
+        // drawn off its own row or over a landed letter of the new line
+        ol.outEnd = at;
       });
     } else if (o.exit === 'cut') {
       const at = Math.max(u.settled, Math.min(ideal, songEnd));
@@ -346,7 +359,7 @@ export const letterStateAt = (c: Letter, t: number): LetterState =>
 /** The glyph a letter shows at song time t while it changes on a step (the same step, so the same glyph, for every render of a frame). */
 export const stepGlyph = (c: Letter, t: number, set: Options['glyphs'], dir: 'in' | 'out'): string => glyphFor(c, Math.floor(t / STEP + (c.seed % 2) * 0.5) * 2 + (dir === 'in' ? 0 : 1), set);
 
-/** A roll or a reel at progress p: the glyphs in view, `y` in slot heights from the slot's own place (negative above), and how much shows. */
+/** A roll or a reel at progress p: the glyphs in view (within 1.3 slot heights; the edges fade), `y` in slot heights from the slot's own place (negative above), and how much shows. */
 export type Strip = { items: { ch: string; y: number; real: boolean }[]; alpha: number };
 export const stripAt = (c: Letter, p: number, dir: 'in' | 'out', kind: 'roll' | 'reels', set: Options['glyphs']): Strip => {
   const n = COLUMN[kind];
@@ -356,7 +369,7 @@ export const stripAt = (c: Letter, p: number, dir: 'in' | 'out', kind: 'roll' | 
   const items: Strip['items'] = [];
   for (let k = 0; k <= n; k++) {
     const y = sign * (k - n + q);
-    if (Math.abs(y) >= 1) continue;
+    if (Math.abs(y) >= 1.3) continue;
     items.push({ ch: k === n ? c.ch : glyphFor(c, 100 + k, set), y, real: k === n });
   }
   return { items, alpha: dir === 'in' ? 1 : clamp(1 - p * p, 0, 1) };
