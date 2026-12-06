@@ -53,7 +53,7 @@ export const DEFAULTS: Options = {
   size: 0.26,
   layout: 'joined',
   camera: { path: 'tumble', travel: 0.6, drift: 1 },
-  earlier: 0.4,
+  earlier: 0.3,
   keep: 3,
   words: 'none',
   accent: '#ff3b30',

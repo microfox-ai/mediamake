@@ -11,7 +11,7 @@ import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
 import { DEFAULTS, ENTRANCES, LAYOUTS, PATHS, type Options, type Path } from './options.ts';
-import { add, type Camera, DEG, dot, IDENTITY, len3, lerp3, type Q, qAngle, qAxis, qConj, qFromTo, qMul, qRot, qSlerp, scale, sub, toCamera, type V3 } from './space.ts';
+import { add, type Camera, cross, DEG, dot, IDENTITY, len3, lerp3, type Q, qAngle, qAxis, qConj, qFromTo, qMul, qRot, qSlerp, scale, sub, toCamera, type V3 } from './space.ts';
 
 /** Where the song is faster than reading, a phrase is still whole at least this long. */
 export const MIN_UP = 0.25;
@@ -40,7 +40,7 @@ export const PUSH = 0.04;
 export const READ_ANGLE = 35;
 export const WHOLE_ANGLE = 12;
 /** Into a travel, the share by which the next phrase reads (it is timed by this), is whole, and up to which the one before stays whole. */
-const READS = 0.6;
+const READS = 0.7;
 const WHOLE_IN = 0.8;
 const WHOLE_OUT = 0.3;
 /** A stacked row is drawn no more than this long before it is sung. */
@@ -50,12 +50,10 @@ export const AHEAD = 0.1;
 export const ENTER = 0.15;
 /** The camera's focal length, times the region's longer side (the CSS perspective). */
 const FOCAL = 1.25;
-/** How far the camera pulls back halfway through a travel, by path. */
-const PULL: Record<Path, number> = { tumble: 0.35, corridor: 0.25, drift: 0.3 };
+/** How close (times the region's shorter side) a word left behind may come to the phrase being read before it fades. */
+const PAD = 0.03;
 /** Planes nearer the camera than this many focal lengths fade out before they reach it. */
 const NEAR = 0.25;
-/** In a corridor, how far the camera glances down it halfway through a travel, degrees. */
-const GLANCE = 12;
 /** Most words in a phrase cut from a long line; a line of up to ONE_PHRASE words is one phrase. */
 const MAX_WORDS = 5;
 const ONE_PHRASE = 6;
@@ -66,10 +64,10 @@ const within = (v: number, a: number, b: number, fallback: number) => (Number.is
 const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
 /** Gentle in and out. */
 export const ease = (p: number) => (1 - Math.cos(Math.PI * clamp(p))) / 2;
-/** A travel's swing: slow out of one hold and into the next, quick through the middle, where neither phrase reads. */
-const swing = (p0: number) => {
+/** A travel's blend from one hold's moving pose to the next's: no slope and no curve at either end, so the travel keeps the holds' own motion there. */
+const smoother = (p0: number) => {
   const p = clamp(p0);
-  return p < 0.5 ? 16 * p ** 5 : 1 - (2 - 2 * p) ** 5 / 2;
+  return p * p * p * (p * (6 * p - 15) + 10);
 };
 const isColour = (v: unknown) => typeof v === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|[a-z]+)$/i.test(v.trim());
 
@@ -189,13 +187,16 @@ export type Unit = {
   rest: number;
   /** Its stretch of singing: the phrases of one run are drawn together, the earlier ones left behind. */
   run: number;
-  /** Its plane: centre and turn in the space. */
+  /** Its plane: centre and turn in the space, and where its centre sits on the screen at rest (px from the region's centre). */
   P: V3;
   q: Q;
+  off: [number, number];
   /** Which way the camera first comes in. */
   turn: 1 | -1;
   /** The camera's turn off square at the start and at the end of its hold, in the plane's own frame (axis times degrees). */
   arc: [V3, V3];
+  /** How far along the travel to it the camera's turn and its way are, at even steps of the travel's time (their speed plans). */
+  warp: { turn: number[]; way: number[] };
   /** Whether the travel to it is a full tumble (a turn over BIG_TURN). */
   big: boolean;
   /** Whether its marked words take the accent colour. */
@@ -306,8 +307,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const edge = edgeOf(region);
   const inset = edge * 1.5;
   const minSide = Math.min(region.width, region.height);
-  // the phrase being read fills most of the region, leaving a margin where the planes left behind show round it
-  const box = { width: Math.max(1, 0.86 * (region.width - 2 * inset)), height: Math.max(1, 0.72 * (region.height - 2 * inset)) };
+  // the phrase being read takes about three quarters of the region, leaving room where the planes left behind show beside it
+  const box = { width: Math.max(1, 0.75 * (region.width - 2 * inset)), height: Math.max(1, 0.75 * (region.height - 2 * inset)) };
   const floor = 0.045 * minSide;
   const maxRow = Math.max(floor, o.size * minSide);
   const F = FOCAL * Math.max(region.width, region.height);
@@ -467,94 +468,91 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     run.push(k === 0 || !handed[k - 1] ? (run.at(-1) ?? -1) + 1 : run[k - 1]);
   }
 
-  // ---- the planes: laid out, then placed by the path's rule
+  // ---- the planes, placed from the camera. Each phrase's block takes about three quarters of the region, set toward a
+  // side, a corner, the top or the bottom (a seeded choice, never where the last one was), and the phrase before it is
+  // seen from the camera at rest on this one deeper, turned and whole in the room left beside it: so each plane is placed
+  // nearer the camera than the last, offset from it, and the earlier ones recede behind it, inside the cone of view
   const units: Unit[] = [];
-  const bigStarts: number[] = [];
-  let lastDir = -1;
-  let face = 0;
-  let axial = 0;
   let lastAccent = -Infinity;
   const path = o.camera.path;
-  const W = F;
-  const faceNormals: V3[] = [
-    [0, 0, 1],
-    [0, -1, 0],
-    [0, 0, -1],
-    [0, 1, 0],
-  ];
+  const hx = region.width / 2 - inset;
+  const hy = region.height / 2 - inset;
+  const gap = 0.05 * minSide;
+  const margin = 0.02 * minSide;
+  const [t0, t1] = path === 'corridor' ? [40, 50] : path === 'drift' ? (o.layout === 'joined' ? [20, 26] : [22, 32]) : o.layout === 'joined' ? [38, 55] : [32, 58];
+  let lastSpot = '';
+  let lastSign = 0;
   drafts.forEach((d, k) => {
     const r = rng(hash(`${d.items.map(it => it.lineId).join('|')}|${d.words.map(w => w.text).join(' ')}|${k}`));
     const laid = fitBlock(d.words, box, maxRow, floor, measure);
     const pieces: Piece[] = laid.pieces.map((p, i) => ({ ...p, from: arr[k].from[i], len: arr[k].len[i] }));
     const prev = units[k - 1];
-    let P: V3 = [0, 0, 0];
+    // where the block sits: to a side (the room for the phrase before on the other side) or to the top or bottom
+    const roomX = 2 * hx - laid.W;
+    const roomY = 2 * hy - laid.H;
+    const mode: 'side' | 'stack' =
+      path === 'corridor' ? 'side' : path === 'drift' && o.layout === 'joined' ? 'stack' : roomX > 1.15 * roomY ? 'side' : roomY > 1.15 * roomX ? 'stack' : r() < 0.5 ? 'side' : 'stack';
+    const spots: [number, number][] = [];
+    for (const sg of [-1, 1]) for (const cr of [-1, 0, 1]) if (`${mode}${sg}${cr}` !== lastSpot && (path !== 'corridor' || sg !== lastSign)) spots.push([sg, cr]);
+    // (the block mostly changes sides, sometimes only its corner)
+    const weights = spots.map(([sg]) => (sg !== lastSign ? 3 : 1));
+    let pick = r() * weights.reduce((a, b) => a + b, 0);
+    const [sg, cr] = spots[Math.max(0, weights.findIndex(w => (pick -= w) < 0))];
+    lastSpot = `${mode}${sg}${cr}`;
+    lastSign = sg;
+    // (set in from the edge a little, so a camera still settling never takes a word over it)
+    const ex = Math.max(0, hx - laid.W / 2 - SET_IN * minSide);
+    const ey = Math.max(0, hy - laid.H / 2 - SET_IN * minSide);
+    const off: [number, number] = mode === 'side' ? [sg * ex, cr * ey] : [cr * ex, sg * ey];
+    let P: V3 = [off[0], off[1], F];
     let q: Q = IDENTITY;
-    if (path === 'corridor' && !prev) P = [0, 0, W];
     if (prev) {
-      const canBig = bigStarts.filter(t => t > start[k] - 1).length < 2;
-      const avgW = (prev.w + laid.W) / 2;
-      if (path === 'tumble') {
-        // fold the next plane off an edge of the one before, away from the camera, like the next face of a box
-        const reverse = [1, 0, 3, 2];
-        const weights = [3, 3, 1.2, 1.2].map((w, i) => (lastDir >= 0 && i === reverse[lastDir] ? 0 : w));
-        let pick = r() * weights.reduce((a, b) => a + b, 0);
-        const dir = Math.max(0, weights.findIndex(w => (pick -= w) < 0));
-        lastDir = dir;
-        const angles = canBig ? [90, 55, 35] : [20, 30];
-        const aw = canBig ? [0.3, 0.4, 0.3] : [0.5, 0.5];
-        let pa = r();
-        const theta = angles[aw.findIndex(w => (pa -= w) < 0)] ?? angles[0];
-        const joined = o.layout === 'joined';
-        const gap = joined ? 0.04 * minSide : (0.35 + 0.3 * r()) * avgW;
-        const along = joined ? 0 : (r() - 0.5) * 0.6 * Math.max(prev.h, laid.H);
-        const roll = joined ? 0 : (r() - 0.5) * 30;
-        let pivot: V3;
-        let step: Q;
-        let offset: V3;
-        if (dir === 0) {
-          pivot = [prev.w / 2 + gap, along, 0];
-          step = qAxis([0, 1, 0], -theta);
-          offset = [laid.W / 2, 0, 0];
-        } else if (dir === 1) {
-          pivot = [-prev.w / 2 - gap, along, 0];
-          step = qAxis([0, 1, 0], theta);
-          offset = [-laid.W / 2, 0, 0];
-        } else if (dir === 2) {
-          pivot = [along, -prev.h / 2 - gap, 0];
-          step = qAxis([1, 0, 0], -theta);
-          offset = [0, -laid.H / 2, 0];
-        } else {
-          pivot = [along, prev.h / 2 + gap, 0];
-          step = qAxis([1, 0, 0], theta);
-          offset = [0, laid.H / 2, 0];
+      // the room left, on the far side of the block from it (screen px from the region's centre)
+      const band: [number, number, number, number] =
+        mode === 'side'
+          ? sg < 0
+            ? [off[0] + laid.W / 2 + gap, -hy, hx, hy]
+            : [-hx, -hy, off[0] - laid.W / 2 - gap, hy]
+          : sg < 0
+            ? [-hx, off[1] + laid.H / 2 + gap, hx, hy]
+            : [-hx, -hy, hx, off[1] - laid.H / 2 - gap];
+      // turned like a wall or a floor seen from inside a box: its outer edge nearer, receding towards the middle
+      const theta = t0 + (t1 - t0) * r();
+      const roll = o.layout === 'apart' ? (r() - 0.5) * (path === 'drift' ? 16 : 24) : 0;
+      const b = -sg;
+      let R = mode === 'side' ? qAxis([0, 1, 0], b * theta) : qAxis([1, 0, 0], -b * theta);
+      if (roll) R = qMul(R, qAxis([0, 0, 1], roll));
+      const sc: [number, number] = [(band[0] + band[2]) / 2, (band[1] + band[3]) / 2];
+      const inner: [number, number, number, number] = [band[0] + margin, band[1] + margin, band[2] - margin, band[3] - margin];
+      // the shallowest depth at which the phrase before is whole inside that room
+      let D = 3.2;
+      for (let dd = 1.3; dd <= 3.2 + 1e-9; dd += 0.05) {
+        const A: V3 = [sc[0] * dd, sc[1] * dd, dd * F];
+        const fits = prev.pieces.every(x =>
+          [
+            [x.u, x.v],
+            [x.u + x.w, x.v],
+            [x.u + x.w, x.v + x.size],
+            [x.u, x.v + x.size],
+          ].every(([px, py]) => {
+            const v = add(A, qRot(R, [px, py, 0]));
+            if (v[2] < 0.3 * F) return false;
+            const X = (F * v[0]) / v[2];
+            const Y = (F * v[1]) / v[2];
+            return X >= inner[0] && X <= inner[2] && Y >= inner[1] && Y <= inner[3];
+          }),
+        );
+        if (fits) {
+          D = dd;
+          break;
         }
-        q = qMul(qMul(prev.q, step), qAxis([0, 0, 1], roll));
-        P = add(add(prev.P, qRot(prev.q, pivot)), qRot(qMul(prev.q, step), offset));
-      } else if (path === 'corridor') {
-        // along a corridor (its axis is the first phrase's reading direction): the next on the same wall, or on the next wall round
-        const turn = canBig && r() < 0.7 ? (r() < 0.5 ? 1 : 3) : 0;
-        const nf = (face + turn) % 4;
-        q = turn ? qMul(qFromTo(faceNormals[face], faceNormals[nf]), prev.q) : prev.q;
-        face = nf;
-        axial += 0.5 * (prev.w + laid.W) + (o.layout === 'joined' ? 0.06 : 0.35) * F;
-        P = add(scale(faceNormals[face], W), [axial, 0, 0]);
-      } else if (o.layout === 'joined') {
-        // one wall: the next below the one before (or beside it), the camera gliding across
-        const below = r() < 0.7;
-        const gap = 0.15 * minSide;
-        const off: V3 = below ? [(r() - 0.5) * 0.4 * avgW, (prev.h + laid.H) / 2 + gap, 0] : [(prev.w + laid.W) / 2 + gap, (r() - 0.5) * 0.4 * Math.max(prev.h, laid.H), 0];
-        q = prev.q;
-        P = add(prev.P, qRot(prev.q, off));
-      } else {
-        // floating planes at different depths, each lower, deeper and to the side: the camera pushes in, the old ones fly past
-        const side = k % 2 ? 1 : -1;
-        const off: V3 = [side * (0.15 + 0.2 * r()) * avgW, (prev.h + laid.H) / 2 + 0.05 * minSide, 0.25 * F];
-        q = qMul(qMul(prev.q, qAxis([0, 1, 0], (r() - 0.5) * 12)), qAxis([0, 0, 1], (r() - 0.5) * 8));
-        P = add(prev.P, qRot(prev.q, off));
       }
+      const A: V3 = [sc[0] * D, sc[1] * D, D * F];
+      q = qMul(prev.q, qConj(R));
+      const camPos = sub(prev.P, qRot(q, A));
+      P = add(camPos, qRot(q, [off[0], off[1], F]));
     }
     const big = !!prev && qAngle(prev.q, q) > BIG_TURN;
-    if (big) bigStarts.push(start[k]);
     const hasHero = pieces.some(p => p.hero);
     // the accent colour changes at most 3 times a second: a phrase too soon after the last coloured one keeps only its size
     const accent = hasHero && ready[k] - lastAccent >= 2 / 3;
@@ -578,29 +576,124 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       run: run[k],
       P,
       q,
+      off,
       turn: r() < 0.5 ? 1 : -1,
       arc: [
         [0, 0, 0],
         [0, 0, 0],
       ],
+      warp: { turn: [], way: [] },
       big,
       accent,
     });
   });
 
-  // ---- the camera's arc through each hold: from the side it came from, through square, to the side of the next
-  const H = ARC * o.camera.drift;
+  const cx = region.x + region.width / 2;
+  const cy = region.y + region.height / 2;
+  const sp: StylePlan = { units, o, region, cx, cy, F, fps, end: songEnd, minSide };
+  // ---- the camera's arc through each hold: from the side it came from, through square, to the side of the next, as wide
+  // as keeps the phrase before whole inside the region and clear of this one at both ends (3° at the least)
+  const Hmax = ARC * o.camera.drift;
+  const e = edgeOf(region);
+  const inside = { x: region.x + e, y: region.y + e, width: region.width - 2 * e, height: region.height - 2 * e };
+  const pad = PAD * minSide;
   units.forEach((u, k) => {
     let a = units[k - 1] ? sideOf(u, units[k - 1]) : null;
     let b = units[k + 1] ? sideOf(u, units[k + 1]) : null;
     if (!a && !b) b = [0, u.turn, 0];
     if (!a) a = scale(b!, -1);
     if (!b) b = scale(a, -1);
-    if (dot(a, b) > 0) a = scale(b, -1);
+    const prev = units[k - 1];
+    let H = Hmax;
+    if (prev && prev.run === u.run)
+      for (; H > 3.5; H -= 0.5) {
+        u.arc = [scale(a, H), scale(b, H)];
+        const ok = [0, 1].every(f => {
+          const cam = fromAim(arcAim(sp, u, f));
+          const cur = boxOf(quadsOf(sp, cam, u).flat());
+          return quadsOf(sp, cam, prev).every(qd => {
+            const bx = boxOf(qd);
+            const away = Math.max(cur[0] - bx[2], bx[0] - cur[2], cur[1] - bx[3], bx[1] - cur[3]) >= pad;
+            return away && shareIn(inside, ...bx) >= 0.975;
+          });
+        });
+        if (ok) break;
+      }
     u.arc = [scale(a, H), scale(b, H)];
   });
 
-  return { units, o, region, cx: region.x + region.width / 2, cy: region.y + region.height / 2, F, fps, end: songEnd, minSide };
+  // ---- each travel's speed plans, one for the camera's turn and one for its way: each leaves at the speed it had
+  // on the hold before and arrives at the next hold's, growing (and falling) at most RAMP times a frame, quickest
+  // between. Walked in small steps of time, each step going as far as that step's speed allows (the holds go on
+  // moving under it).
+  units.forEach((u, k) => {
+    const steps = Math.ceil(u.len * fps * 3);
+    if (steps < 2) return;
+    const dt = u.len / steps;
+    const prev = units[k - 1];
+    const e = 0.25 / fps;
+    const holdCam = (t: number) => fromAim(holdAim(sp, u, t, true));
+    const prevCam = (t: number) => (prev ? fromAim(holdAim(sp, prev, t, prev.handed)) : null);
+    // how far a step goes: the holds' own motion under it, then along the travel's path (which may double back on
+    // itself, so measured along it, not straight)
+    const goneOf =
+      <S,>(at: (t: number, x: number) => S, d: (a: S, b: S) => number) =>
+      (t0: number, a: number, t1: number, b: number) =>
+        d(at(t0, a), at(t1, b));
+    const plan1 = (gone: (t0: number, a: number, t1: number, b: number) => number, v0: number, v1: number): number[] => {
+      let R = RAMP;
+      const walk = (W: number): number[] => {
+        const warp = [0];
+        let prog = 0;
+        for (let i = 0; i < steps; i++) {
+          const t0 = u.start + i * dt;
+          const t1 = t0 + dt;
+          const m = (i + 0.5) * dt * fps;
+          const want = Math.min(v0 * R ** m, v1 * R ** (u.len * fps - m), W) * dt;
+          if (prog >= 1 || gone(t0, prog, t1, 1) <= want) prog = 1;
+          else {
+            let lo = prog;
+            let hi = 1;
+            for (let it = 0; it < 11; it++) {
+              const mid = (lo + hi) / 2;
+              if (gone(t0, prog, t1, mid) < want) lo = mid;
+              else hi = mid;
+            }
+            prog = lo;
+          }
+          warp.push(prog);
+        }
+        return warp;
+      };
+      // a travel too short for its way at that rate ramps quicker
+      while (R < 8 && walk(Infinity)[steps] < 1) R += 0.1;
+      let lo = 0;
+      let hi = 400;
+      for (let it = 0; it < 18; it++) {
+        const mid = (lo + hi) / 2;
+        if (walk(mid)[steps] < 1) lo = mid;
+        else hi = mid;
+      }
+      // (just short of getting there by the end rather than there early and waiting: the last step closes the gap)
+      const short = walk(lo);
+      const warp = short[steps] > 0.98 ? short : walk(hi);
+      warp[steps] = 1;
+      return warp;
+    };
+    const turnAt = (t: number, a: number) => travelCam(sp, k, t, a, 0).q;
+    const pa = prevCam(u.start - e);
+    const pb = prevCam(u.start + e);
+    const turnFrom = pa && pb && prev?.handed ? (qAngle(pa.q, pb.q) * DEG) / (2 * e) : 0;
+    const turnTo = (qAngle(holdCam(u.whole - e).q, holdCam(u.whole + e).q) * DEG) / (2 * e);
+    const turn = plan1(goneOf(turnAt, (a, b) => qAngle(a, b) * DEG), Math.max(0.03, turnFrom), Math.max(0.03, turnTo));
+    const turnOf = (t: number) => sample(turn, u.len > 0 ? clamp((t - u.start) / u.len) : 1);
+    const wayAt = (t: number, b: number) => travelCam(sp, k, t, turnOf(t), b).pos;
+    const wayFrom = pa && pb && prev?.handed ? len3(sub(pa.pos, pb.pos)) / (2 * e * F) : 0;
+    const wayTo = len3(sub(holdCam(u.whole - e).pos, holdCam(u.whole + e).pos)) / (2 * e * F);
+    const way = plan1(goneOf(wayAt, (a, b) => len3(sub(a, b)) / F), Math.max(0.03, wayFrom), Math.max(0.03, wayTo));
+    u.warp = { turn, way };
+  });
+  return sp;
 };
 
 /** The turn from a to b as a unit axis in a's own frame, with its angle in degrees. */
@@ -622,23 +715,48 @@ const sideOf = (u: Unit, n: Unit): V3 | null => {
   return l < 1e-6 ? null : [d[1] / l, -d[0] / l, 0];
 };
 
-/** A camera pose aimed at a target: the target, the turn, and how far in front of the camera the target is. */
-type Aim = { target: V3; q: Q; dist: number };
-const fromAim = (a: Aim): Camera => ({ q: a.q, pos: sub(a.target, scale(qRot(a.q, [0, 0, 1]), a.dist)) });
+/** A camera pose aimed at a target: the target, the turn, how far in front of the camera the target is, and where on the screen it sits (px from the region's centre). */
+type Aim = { target: V3; q: Q; dist: number; off: [number, number]; F: number };
+const fromAim = (a: Aim): Camera => ({ q: a.q, pos: sub(a.target, qRot(a.q, [(a.off[0] * a.dist) / a.F, (a.off[1] * a.dist) / a.F, a.dist])) });
+const aimOf = (p: StylePlan, target: V3, q: Q, dist: number, off: [number, number]): Aim => ({ target, q, dist, off, F: p.F });
 
+/** A travel's speed grows (and falls) at most this many times from one frame to the next. */
+const RAMP = 1.35;
+/** How far the current block sits in from the region's inset edges, × the region's shorter side. */
+const SET_IN = 0.1;
+/** The hold's arc is drawn over its length, but never quicker than over ARC_TIME (a short hold sweeps less of it). */
+const ARC_TIME = 0.5;
+/** The camera on a unit's arc at f (0 its start, 1 its end; beyond, carried on). */
+const arcAim = (p: StylePlan, u: Unit, f: number): Aim => {
+  // it leaves the side it came from and turns toward the side it goes to: where both are the same side, it swings
+  // out the other way between
+  const [a0, a1] = u.arc;
+  const s = add(a0, a1);
+  const H = len3(a0);
+  const same = H > 1e-9 && len3(a1) > 1e-9 ? clamp(dot(a0, a1) / (H * len3(a1))) : 0;
+  let v = sub(lerp3(a0, a1, f), scale(s, same * f * (1 - f)));
+  // (and so that it still turns from its start to its end, it sweeps across as well)
+  if (same > 0) {
+    let side = cross([0, 0, 1], s);
+    if (len3(side) < 0.2 * len3(s)) side = cross([1, 0, 0], s);
+    v = add(v, scale(side, (same * H * (2 * f - 1)) / len3(side)));
+  }
+  const a = len3(v);
+  return aimOf(p, u.P, a > 1e-9 ? qMul(u.q, qAxis(scale(v, 1 / a), a)) : u.q, p.F * (1 + PUSH * p.o.camera.drift * (1 - 2 * f)), u.off);
+};
 /**
  * The camera through a hold on a unit at song time t: aimed at it, one slow arc from a few degrees off on the side it
  * came from, through square, to leaning towards the next plane, pushing in all the while; a long hold arcs slower.
+ * `carry`: before and after the hold the arc carries on at its own speed (what a travel blends from and to).
  */
-export const holdAim = (p: StylePlan, u: Unit, t: number): Aim => {
-  const D = u.rest - u.whole;
-  const f = D > 1e-6 ? clamp((t - u.whole) / D) : 1;
-  const v = lerp3(u.arc[0], u.arc[1], f);
-  const a = len3(v);
-  return { target: u.P, q: a > 1e-9 ? qMul(u.q, qAxis(scale(v, 1 / a), a)) : u.q, dist: p.F * (1 + PUSH * p.o.camera.drift * (1 - 2 * f)) };
+export const holdAim = (p: StylePlan, u: Unit, t: number, carry = false): Aim => {
+  const D = Math.max(ARC_TIME, u.rest - u.whole);
+  const raw = (t - u.whole) / D;
+  const end = Math.min(1, (u.rest - u.whole) / D);
+  return arcAim(p, u, carry ? raw : clamp(raw, 0, end));
 };
 /** Where the camera comes in from, before the first phrase. */
-const farAim = (p: StylePlan, u: Unit): Aim => ({ target: u.P, q: qMul(u.q, qAxis([0, 1, 0], 22 * u.turn)), dist: 1.8 * p.F });
+const farAim = (p: StylePlan, u: Unit): Aim => aimOf(p, u.P, qMul(u.q, qAxis([0, 1, 0], 22 * u.turn)), 1.8 * p.F, u.off);
 
 /** The unit whose travel has begun last by song time t, or -1. */
 const currentIndex = (p: StylePlan, t: number): number => {
@@ -647,23 +765,68 @@ const currentIndex = (p: StylePlan, t: number): number => {
   return lo;
 };
 
-/** The camera at song time t: a pure function of t (through a hold on a phrase, or travelling between two). */
+/** A speed plan's value at x (0 to 1 of the travel's time). */
+const sample = (w: number[], x: number) => {
+  if (w.length < 2) return x;
+  const i = clamp(x) * (w.length - 1);
+  const a = Math.floor(i);
+  return a >= w.length - 1 ? 1 : lerp(w[a], w[a + 1], i - a);
+};
+/**
+ * The camera on the travel to unit k at time t, its turn `turn` and its way `way` of the way there (0 to 1 each): it
+ * turns from the pose of the hold it leaves to the pose of the hold it comes to, both still moving on their arcs, and
+ * goes from the one's place to the other's (a drift between joined phrases swings aside a little on the way).
+ */
+const travelCam = (p: StylePlan, k: number, t: number, turn: number, way: number): Camera => {
+  const u = p.units[k];
+  const prev = p.units[k - 1];
+  const fa = prev ? holdAim(p, prev, t, prev.handed) : farAim(p, u);
+  const ta = holdAim(p, u, t, true);
+  const from = fromAim(fa);
+  const to = fromAim(ta);
+  const er = smoother(turn);
+  const ew = smoother(way);
+  let q = qSlerp(from.q, to.q, er);
+  const path = p.o.camera.path;
+  const bt = 16 * turn * turn * (1 - turn) * (1 - turn);
+  if (path === 'drift' && p.o.layout === 'joined') q = qMul(q, qAxis([0, 1, 0], 6 * u.turn * bt));
+  return { q, pos: lerp3(from.pos, to.pos, ew) };
+};
+
+/**
+ * The camera at song time t: a pure function of t (through a hold on a phrase, or travelling between two). A travel is
+ * a blend from the hold it leaves, still moving on its arc, to the hold it comes to, already moving on its own, so the
+ * camera leaves at the one hold's speed and arrives at the other's, quickest between; it pulls back a little on the way.
+ */
 export const cameraAt = (p: StylePlan, t: number): Camera | null => {
   const k = currentIndex(p, t);
   if (k < 0) return p.units.length ? fromAim(farAim(p, p.units[0])) : null;
   const u = p.units[k];
   if (t >= u.whole) return fromAim(holdAim(p, u, t));
-  const prog = u.len > 0 ? clamp((t - u.start) / u.len) : 1;
-  const e = swing(prog);
-  const from = k > 0 ? holdAim(p, p.units[k - 1], u.start) : farAim(p, u);
-  const to = holdAim(p, u, u.whole);
-  const bump = Math.sin(Math.PI * prog);
-  let q = qSlerp(from.q, to.q, e);
-  const path = p.o.camera.path;
-  if (path === 'corridor') q = qMul(q, qAxis([0, 1, 0], GLANCE * bump));
-  else if (path === 'drift' && p.o.layout === 'joined') q = qMul(q, qAxis([0, 1, 0], 6 * u.turn * bump));
-  return fromAim({ target: lerp3(from.target, to.target, e), q, dist: lerp(from.dist, to.dist, e) * (1 + PULL[path] * bump) });
+  const x = u.len > 0 ? clamp((t - u.start) / u.len) : 1;
+  return travelCam(p, k, t, sample(u.warp.turn, x), sample(u.warp.way, x));
 };
+
+/** A unit's words as the camera sees them at rest (arrived, unslid): their corners on the screen, px; behind the camera, left out. */
+const quadsOf = (p: StylePlan, cam: Camera, u: Unit): [number, number][][] => {
+  const c = toCamera(cam, u.P);
+  const qm = qMul(qConj(cam.q), u.q);
+  const out: [number, number][][] = [];
+  for (const x of u.pieces) {
+    const pts = (
+      [
+        [x.u, x.v],
+        [x.u + x.w, x.v],
+        [x.u + x.w, x.v + x.size],
+        [x.u, x.v + x.size],
+      ] as const
+    ).map(([a, b]) => add(c, qRot(qm, [a, b, 0])));
+    if (pts.some(v => v[2] <= 0.05 * p.F)) continue;
+    out.push(pts.map(v => [p.cx + (p.F * v[0]) / v[2], p.cy + (p.F * v[1]) / v[2]] as [number, number]));
+  }
+  return out;
+};
+const boxOf = (pts: [number, number][]): [number, number, number, number] => [Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))];
 
 /** A word as drawn: its piece, how strongly it shows, how far it has arrived (1: there), its slide along the plane (px) and its corners on the screen. */
 export type DrawnWord = { piece: Piece; alpha: number; arrived: number; du: number; quad: [number, number][] };
@@ -721,7 +884,7 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
   if (!list.length) return [];
   const cam = cameraAt(p, t)!;
   const F = p.F;
-  const pad = 0.08 * p.minSide;
+  const pad = PAD * p.minSide;
   // (inside means inside the band where RegionClip fades the region's edge)
   const e = edgeOf(p.region);
   const r = { x: p.region.x + e, y: p.region.y + e, width: p.region.width - 2 * e, height: p.region.height - 2 * e };
@@ -737,13 +900,15 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
     const corners = [at(-u.w / 2, -u.h / 2), at(u.w / 2, -u.h / 2), at(u.w / 2, u.h / 2), at(-u.w / 2, u.h / 2)];
     const minDepth = Math.min(...corners.map(v => v[2]));
     const dist = Math.hypot(c[0], c[1], c[2]) || 1e-9;
-    // the plane's face turned to the camera: 1 square on, 0 edge on, below 0 seen from behind
-    const facing = (ez[0] * c[0] + ez[1] * c[1] + ez[2] * c[2]) / dist;
+    // the plane's face turned to the camera (front: 1 straight at it, 0 edge on, below 0 seen from behind), and how far it
+    // is turned from square on, parallel to the picture (facing, the cosine of that angle)
+    const front = (ez[0] * c[0] + ez[1] * c[1] + ez[2] * c[2]) / dist;
+    const facing = ez[2];
     const proj = (x: number, y: number): [number, number] | null => {
       const v = at(x, y);
       return v[2] > 0.05 * F ? [p.cx + (F * v[0]) / v[2], p.cy + (F * v[1]) / v[2]] : null;
     };
-    const words: { piece: Piece; qa: number; du: number; quad: [number, number][]; box: [number, number, number, number] }[] = [];
+    const words: { piece: Piece; qa: number; du: number; quad: [number, number][]; box: [number, number, number, number]; edge: number }[] = [];
     for (const piece of u.pieces) {
       const qa = piece.len > 0 ? ease((t - piece.from) / piece.len) : t >= piece.from ? 1 : 0;
       const du = piece.len > 0 ? -0.5 * piece.size * (1 - qa) : 0;
@@ -752,23 +917,29 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
       const quad = pts as [number, number][];
       const xs = quad.map(q => q[0]);
       const ys = quad.map(q => q[1]);
-      words.push({ piece, qa, du, quad, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+      const box: [number, number, number, number] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+      words.push({ piece, qa, du, quad, box, edge: edgeFactor(shareIn(r, ...box)) });
     }
     const matrix = [ex[0], ex[1], -ex[2], 0, ey[0], ey[1], -ey[2], 0, ez[0], ez[1], -ez[2], 0, c[0], c[1], F - c[2], 1];
-    return { u, c, facing, minDepth, words, matrix };
+    return { u, c, facing, front, minDepth, words, matrix };
   });
   const near = (g: (typeof geo)[number]) => clamp((g.minDepth / F - NEAR) / NEAR);
   // the current phrase: up as it comes to face the camera (solid from READ_ANGLE), and how far it reads (ready, 0 to 1)
   const g0 = geo[0];
   const cur = list[0].role === 'current';
-  const curA = cur ? list[0].base * near(g0) * clamp((g0.facing - 0.6) / 0.2) : 0;
+  const curA = cur ? list[0].base * near(g0) * clamp((g0.facing - 0.6) / 0.2) * clamp(g0.front / 0.2) : 0;
   const maxQa = Math.max(0, ...g0.words.map(w => w.qa));
+  // (and all its words inside the region: it comes in whole or not at all)
+  const within = g0.words.length === g0.u.pieces.length ? Math.min(1, ...g0.words.map(w => w.edge)) : 0;
+  // (the words that have arrived, inside: a word still sliding in may yet be over the edge)
+  const landed = Math.min(1, ...g0.words.filter(w => w.qa >= 0.9).map(w => w.edge));
   const cosR = Math.cos(READ_ANGLE * DEG);
   // (clear: the one being left is cleared off it, wholly by the time it reads; ready: it reads, its words come, and on
   // to 25°, over which the one being left goes down to a phrase left behind)
   const strong = clamp((curA - 0.45) / 0.15);
-  const clear = !moving ? 1 : cur ? clamp((g0.facing - Math.cos((READ_ANGLE + 5) * DEG)) / (cosR - Math.cos((READ_ANGLE + 5) * DEG))) * strong * clamp((maxQa - 0.45) / 0.15) : 0;
-  const ready = !moving ? 1 : cur ? clamp((g0.facing - cosR) / (Math.cos(25 * DEG) - cosR)) * strong * clamp((maxQa - 0.6) / 0.3) : 0;
+  // (full whenever it could read: up to READ_ANGLE, its plane and its words at 0.6 or more)
+  const clear = !moving ? 1 : cur ? clamp((g0.facing - Math.cos((READ_ANGLE + 5) * DEG)) / (cosR - Math.cos((READ_ANGLE + 5) * DEG))) * clamp(curA / 0.6) * clamp(landed / 0.6) * clamp((maxQa - 0.6) / 0.15) : 0;
+  const ready = !moving ? 1 : cur ? clamp((g0.facing - cosR) / (Math.cos(25 * DEG) - cosR)) * strong * within * clamp((maxQa - 0.75) / 0.15) : 0;
   const { keep, earlier } = p.o;
   const obstacles: { x0: number; y0: number; x1: number; y1: number; wLeave: number; wOld: number }[] = [];
   const out: DrawnPlane[] = [];
@@ -778,14 +949,13 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
     let planeA: number;
     if (item.role === 'current') planeA = curA;
     else {
-      const strength = item.role === 'leaving' ? lerp(1, keep > 0 ? earlier : 0, ready) : item.role === 'drop' ? earlier * (1 - ready) : 1;
-      const side = clamp((g.facing - 0.3) / 0.25);
-      const far = clamp((4 - g.c[2] / F) / 2);
+      // (further back, fainter)
+      const back = 0.7 ** Math.max(0, order - 1);
+      const strength = item.role === 'leaving' ? lerp(1, keep > 0 ? earlier : 0, ready) : item.role === 'drop' ? earlier * back * (1 - ready) : back;
+      const side = clamp((g.front - 0.3) / 0.25) * clamp((g.facing - 0.2) / 0.2);
+      const far = clamp((5 - g.c[2] / F) / 2);
       planeA = item.base * strength * near(g) * side * far;
     }
-    // how much the region's edge counts: fully for a phrase left behind or fading out, for the one being left as the next
-    // reads, and for the one coming until it reads (no piece of a plane flies in cut by the edge)
-    const edgeMix = item.role === 'current' ? (item.exiting ? 1 : moving ? 1 - ready : 0) : item.role === 'leaving' ? ready : 1;
     const words: DrawnWord[] = [];
     let [bx0, by0, bx1, by1] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const w of g.words) {
@@ -800,8 +970,8 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
         const gap = Math.max(ob.x0 - x1, x0 - ob.x1, ob.y0 - y1, y0 - ob.y1);
         cover *= 1 - (item.role === 'leaving' ? ob.wLeave : ob.wOld) * (1 - clamp(gap / pad));
       }
-      const edge = lerp(1, edgeFactor(shareIn(r, x0, y0, x1, y1)), edgeMix);
-      words.push({ piece: w.piece, alpha: planeA * w.qa * cover * edge, arrived: w.qa, du: w.du, quad: w.quad });
+      // every word, of every phrase, shows whole inside the region or not at all
+      words.push({ piece: w.piece, alpha: planeA * w.qa * cover * w.edge, arrived: w.qa, du: w.du, quad: w.quad });
     }
     if (Number.isFinite(bx0)) {
       // the current phrase pushes the one being left off itself only as it reads; any left behind, as soon as it is 0.6
@@ -849,9 +1019,9 @@ export const boxesAt = (p: StylePlan, t: number): TextBox[] => {
   return out;
 };
 
-/** Whether a plane as drawn reads: within READ_ANGLE of square, a word at 0.6 or more and every word that has arrived too. */
+/** Whether a plane as drawn reads: within READ_ANGLE of square, a word there (arrived) at 0.6 or more and every word that has arrived too. */
 export const readable = (plane: DrawnPlane): boolean =>
-  plane.facing >= Math.cos(READ_ANGLE * DEG) && plane.words.some(w => w.alpha >= 0.6) && plane.words.every(w => w.arrived < 1 || w.alpha >= 0.6);
+  plane.facing >= Math.cos(READ_ANGLE * DEG) && plane.words.some(w => w.arrived >= 0.9 && w.alpha >= 0.6) && plane.words.every(w => w.arrived < 1 || w.alpha >= 0.6);
 
 /** Whether a unit is whole at t, for the tests and the check of reading: every word drawn at 0.9 or more, within WHOLE_ANGLE of square, inside the region. */
 export const wholeAt = (p: StylePlan, index: number, t: number): boolean => {

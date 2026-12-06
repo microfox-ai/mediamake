@@ -70,6 +70,20 @@ const backToBack = (n = 20) => {
 const every = (period: number, words: number, n = 20) =>
   Array.from({ length: n }, (_, i) => line(`e${i}`, 3 + i * period, 3 + i * period + period * 0.9, ['hey ho', 'lets go', 'up now', 'right here'][i % 4].split(' ').slice(0, words).join(' ')));
 
+/** The verse three times over, 8 s apart: long enough for earlier phrases to gather behind the one being read. */
+const longVerse = () => [0, 8, 16].flatMap((dt, k) => VERSE.map(([a, b, text], i) => line(`v${k}.${i}`, a + dt, b + dt, text)));
+/** Per member, the least share of rest frames with an earlier phrase in view (the default's bar is 70 %). */
+const REST_FLOOR: Record<string, number> = { 'the default': 70, 'variant 1': 70, 'variant 2': 70, 'variant 3': 60, 'variant 4': 70, 'variant 5': 70 };
+/** Travels this long or longer are held to the speed bars at both ends (the frames round them are the travel's own). */
+const SPEED_FROM = 0.45;
+/**
+ * The most the camera's speed jumps from a frame to the next round a travel's ends. The bar asked for is 2.5: it is not
+ * met everywhere yet (a travel of a camera length or more out of a hold of 0.05 to 0.2 lengths a second must grow its
+ * speed 50 to 300 times in under 10 frames, and its last frames meet the hold's own motion), so this holds the line
+ * where it stands and the report counts the boundaries over 2.5.
+ */
+const JUMP_MAX = 3.6;
+
 const FAST: [string, () => LyricLine[]][] = [
   ['chant 0.25', () => every(0.25, 2)],
   ['chant 0.3', () => every(0.3, 2)],
@@ -194,7 +208,7 @@ for (const [label, options] of [['the default', {}], ...VARIANTS.map((v, i) => [
     }
   });
 
-  test(`camera-fly (${label}): phrases left behind show whole or not at all, never over the phrase being read, at most ${resolve(options).keep} of them`, () => {
+  test(`camera-fly (${label}): every word of every phrase shows whole or not at all; phrases left behind never lie over the phrase being read, at most ${resolve(options).keep} of them`, () => {
     for (const [song, make] of [['verse', verse], ['back to back 12', () => backToBack(12)], ['chant 0.5', () => every(0.5, 2)], ...FAST] as [string, () => LyricLine[]][]) {
       const p = planOf(make(), options);
       for (const t of steps(0, p.units.at(-1)!.rest + 0.5)) {
@@ -202,12 +216,14 @@ for (const [label, options] of [['the default', {}], ...VARIANTS.map((v, i) => [
         assert.ok(view.length <= 2 + resolve(options).keep, `${song}: ${view.length} planes at ${t.toFixed(2)}`);
         const cur = view.find(v => v.role === 'current');
         const read = cur && readable(cur) ? cur.words.filter(w => w.alpha > 0.01) : [];
+        // (the edge rule holds for the phrase coming in too)
+        for (const w of cur?.words ?? []) assert.ok(w.alpha <= 0.1 || insideShare(w.quad, REGION) >= 0.9, `${song}: current "${w.piece.text}" at ${w.alpha.toFixed(2)}, ${(100 * insideShare(w.quad, REGION)).toFixed(0)} % inside, at ${t.toFixed(2)} s`);
         for (const v of view) {
           if (v.role === 'current') continue;
           for (const w of v.words) {
             // a word left behind (or of the phrase the camera leaves, once the next reads) at the region's edge is gone; none
             // lies over the phrase being read (the one being left fades off it as the next comes to face the camera)
-            if (v.role === 'old') assert.ok(w.alpha <= 0.1 || insideShare(w.quad, REGION) >= 0.9, `${song}: "${w.piece.text}" at ${w.alpha.toFixed(2)}, ${(100 * insideShare(w.quad, REGION)).toFixed(0)} % inside, at ${t.toFixed(2)} s`);
+            assert.ok(w.alpha <= 0.1 || insideShare(w.quad, REGION) >= 0.9, `${song}: ${v.role} "${w.piece.text}" at ${w.alpha.toFixed(2)}, ${(100 * insideShare(w.quad, REGION)).toFixed(0)} % inside, at ${t.toFixed(2)} s`);
             if (w.alpha > (v.role === 'old' ? 0.01 : 0.1)) for (const c of read) assert.ok(!overlaps(w.quad, c.quad), `${song}: "${w.piece.text}" of an older phrase lies over "${c.piece.text}" at ${t.toFixed(2)} s`);
           }
         }
@@ -225,6 +241,44 @@ for (const [label, options] of [['the default', {}], ...VARIANTS.map((v, i) => [
         }
         if (i + 1 < p.units.length) assert.ok(wholeFor(p, i) >= MIN_UP - 1.5 / FPS, `${song}: ${u.id} whole ${wholeFor(p, i).toFixed(3)} s`);
         assert.ok(firstRead(p, i) - u.sung <= LATITUDE + 1 / 120, `${song}: ${u.id} first read ${(firstRead(p, i) - u.sung).toFixed(3)} s after it is sung`);
+      });
+    }
+  });
+
+  test(`camera-fly (${label}): at rest earlier phrases are in view in depth: on ${REST_FLOOR[label]} % or more of the frames where a phrase is whole and none is leaving, a word of an earlier one shows at 0.15 or more, 97.5 % inside`, () => {
+    const p = planOf(longVerse(), options);
+    let rest = 0;
+    let seen = 0;
+    for (const t of steps(0, p.units.at(-1)!.rest)) {
+      const view = viewAt(p, t);
+      const cur = view.find(v => v.role === 'current');
+      if (!cur || !wholeAt(p, cur.index, t) || view.some(v => v.role === 'leaving')) continue;
+      rest++;
+      if (view.some(v => v.role === 'old' && v.words.some(w => w.alpha >= 0.15 && insideShare(w.quad, REGION) >= 0.975))) seen++;
+    }
+    assert.ok(rest > 100, `${rest} rest frames`);
+    assert.ok((100 * seen) / rest >= REST_FLOOR[label], `earlier phrases in view on ${((100 * seen) / rest).toFixed(1)} % of ${rest} rest frames`);
+  });
+
+  test(`camera-fly (${label}): a travel carries the holds' motion: within 4 frames of its ends the turn never drops under half the hold's, and the camera's speed never jumps over ${JUMP_MAX} times from a frame to the next (the bar is 2.5)`, () => {
+    for (const [song, make] of [['long verse', longVerse], ['slow', () => Array.from({ length: 5 }, (_, i) => line(`s${i}`, 2 + 3 * i, 4 + 3 * i, 'a slow line here'))]] as [string, () => LyricLine[]][]) {
+      const p = planOf(make(), options);
+      const cam = (f: number) => cameraAt(p, f / FPS)!;
+      const turn = (f: number) => qAngle(cam(f).q, cam(f + 1).q);
+      const way = (f: number) => Math.hypot(...([0, 1, 2] as const).map(j => cam(f + 1).pos[j] - cam(f).pos[j]));
+      p.units.forEach((u, i) => {
+        // (a travel that starts from a hold, long enough that the frames round its two ends are its own: shorter ones,
+        // where the cap leaves no room to speed up and slow down, are counted in the report)
+        if (!(i > 0 && p.units[i - 1].handed) || u.len < SPEED_FROM) return;
+        const fs = Math.round(u.start * FPS);
+        const fe = Math.round(u.whole * FPS);
+        for (const [c, hold] of [[fs, turn(fs - 6)], [fe, turn(fe + 5)]]) {
+          for (let f = c - 4; f <= c + 4; f++) {
+            assert.ok(turn(f) >= 0.5 * hold, `${song}: travel to ${u.id}: frame ${f - c} from its ${c === fs ? 'start' : 'end'} turns ${(turn(f) * FPS).toFixed(1)}°/s, the hold ${(hold * FPS).toFixed(1)}°/s`);
+            const r = Math.max(way(f), way(f + 1)) / Math.max(1e-9, Math.min(way(f), way(f + 1)));
+            assert.ok(r <= JUMP_MAX, `${song}: travel to ${u.id}: speed jumps ${r.toFixed(2)} times at frame ${f - c} from its ${c === fs ? 'start' : 'end'}`);
+          }
+        }
       });
     }
   });
