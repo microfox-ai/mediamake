@@ -32,7 +32,7 @@ One question covers one song. For a change to a song that is there, list each fi
 | Length | Measured from the master, as m:ss | Copy it from a store page |
 | Use | The person. Internal only when the song was never meant for release | Assume released |
 | ISRC, release date | The DistroKid pack or the person | Guess, or build one from a pattern |
-| Record label | The DistroKid pack, else what the collection's earlier songs use | |
+| Record label | The DistroKid pack, else the collection's config (its release defaults), else what the collection's earlier songs use | |
 | DistroKid details | Browse Hack's \`distrokid_song_details\` (one JSON a song, the release as DistroKid shows it), then the pack, key by key (genres, language, explicit, songwriters, credits, AI disclosure), and the release's own keys below. Where the song details and the pack's info.json both have a value, the song details win | Fill a credit you were not given |
 | DistroKid link, album UUID, UPC, upload and release dates on DistroKid | The \`distrokid\` block of the pack's info.json (Browse Hack's \`distrokid_record_packs\` writes it once the release is submitted), or DistroKid's release page | Build a link or a UPC, or copy one from another song |
 | Store links, playlists | The person, a page you opened and saw, or DistroKid's release page (Browse Hack's Sync links) | Build a link from a title |
@@ -40,6 +40,10 @@ One question covers one song. For a change to a song that is there, list each fi
 | Transcript | \`mm transcribe\` on this master, saved with what it was made from. Check its words came back in the lyrics' script: Scribe can answer in another one even with the language set | A transcript of another version, or one in the wrong script (keep it out of the slot) |
 | Part by part | Time each stanza by matching its letters to the transcript (Indic scripts share one letter layout, so this works across scripts), then describe the music only from measurements of the master: loud or quiet for this song, rising or falling, busier or sparser. Say it is a draft | Name instruments, or claim a sound no tool measured |
 | Statistics | A platform's own page or a worker | Estimate |
+
+## The collection's config
+
+What is true of every song (the artist, the artist's description, photo and store pages, the socials, the usual label, language and genres) is kept once in the collection's config, not in each song. Read it first (\`mm library config <collection>\`): it is in the overview under the guide. A song's own value wins over it. The config is changed only by the space's owner and its admins, on their word.
 
 ## Names
 
@@ -74,7 +78,7 @@ A song has one master, one lyrics and one transcript. Putting a new one in repla
 
 export const SONGS: Template = {
   id: 'songs',
-  version: 4,
+  version: 5,
   name: 'Songs',
   noun: 'song',
   about: 'A channel’s songs: the master, the words, the release details, the links and the numbers, kept once and reused.',
@@ -104,7 +108,19 @@ export const SONGS: Template = {
     { key: 'artwork', label: 'Release artwork', accepts: ['image'], many: false },
     { key: 'distrokid-pack', label: 'DistroKid pack', accepts: ['json'], many: false, hint: 'The release folder’s info.json. Its DistroKid link, UPC and dates are copied into the song' },
   ],
+  config: [
+    { key: 'artistName', label: 'Artist name', kind: 'text', group: 'Artist', hint: 'As the stores show it' },
+    { key: 'artistDescription', label: 'Artist description', kind: 'longtext', group: 'Artist', hint: 'Who the artist is, as their store and channel pages introduce them' },
+    { key: 'artistPhoto', label: 'Artist photo', kind: 'media', group: 'Artist', hint: 'The picture the stores show for the artist' },
+    { key: 'distrokidArtist', label: 'DistroKid artist name', kind: 'text', group: 'Artist', neverGuess: true, hint: 'As it is written on DistroKid, when it differs' },
+    { key: 'artistLinks', label: 'Artist store links', kind: 'links', group: 'Links', learns: 'platform', neverGuess: true, hint: 'The artist’s page on each store (Spotify, Apple Music, YouTube Music, Amazon Music, Deezer, Tidal…): one a platform' },
+    { key: 'socialLinks', label: 'Social links', kind: 'links', group: 'Links', learns: 'social', neverGuess: true, hint: 'The YouTube channel, Instagram, TikTok, X…' },
+    { key: 'label', label: 'Record label', kind: 'text', group: 'Release defaults', hint: 'Used for a song that names none' },
+    { key: 'language', label: 'Language', kind: 'text', group: 'Release defaults', hint: 'The songs’ usual language' },
+    { key: 'genres', label: 'Genres', kind: 'tags', group: 'Release defaults', learns: 'genre', hint: 'The usual primary and secondary genre' },
+  ],
   guide: SONGS_GUIDE,
+  // version 5: the config (the artist, the artist's links and the release defaults, for the whole collection)
   // version 3: the title in its own script replaced the title in Latin letters (the title itself is the released one)
   // version 4: Description (public, was About the song) and Internal description (private: what the song is based on)
   retired: ['titleLatin'],

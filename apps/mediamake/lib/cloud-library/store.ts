@@ -64,6 +64,7 @@ import { shareDB, type SharedPlace } from './share-store';
 import { DISTROKID_FIELD, DISTROKID_PACK_SLOT, fromDistrokidPack, withPack } from './distrokid';
 import { cardThrough, visibleThrough } from './shares';
 import { TEMPLATES, upgradeTemplate } from './templates';
+import { applyConfig, cleanConfig, configAsk, configFieldsOf, configMedia, configText, emptyConfig } from './config';
 
 const COLLECTIONS = 'library_collections';
 const ENTRIES = 'library_entries';
@@ -157,8 +158,28 @@ function collectionView(doc: CollectionRecord, entries: number, full: boolean) {
     slots: template.slots.map(s => ({ key: s.key, label: s.label, accepts: s.accepts, many: s.many, ...(full && s.hint && { hint: s.hint }) })),
     learned: Object.fromEntries(Object.entries(doc.learned ?? {}).map(([list, values]) => [list, learnedOptions(values)])),
     ...(doc.columns?.length && { columns: doc.columns }),
-    ...(full && { guide: template.guide, prefs: doc.prefs }),
+    configFields: configFieldsOf(template).map(f => ({ key: f.key, label: f.label, kind: f.kind, group: f.group, ...(f.options && { options: f.options }), ...(f.learns && { learns: f.learns }), ...(f.neverGuess && { neverGuess: true }), ...(f.hint && { hint: f.hint }) })),
+    ...(full && { guide: [template.guide, configText(template, doc.config)].filter(Boolean).join('\n\n'), prefs: doc.prefs }),
   };
+}
+
+/**
+ * A collection's config as a reader gets it: its values, with a fresh link to each stored file
+ * (in the space the collection lives in), and when and by whom it last changed. No history: that is
+ * `libraryDB.configHistory`.
+ */
+async function configView(doc: CollectionRecord) {
+  const config = doc.config ?? emptyConfig();
+  const { template } = upgraded(doc);
+  const fields = { ...config.fields };
+  await Promise.all(
+    configMedia(template, fields).map(async ([key, media]) => {
+      if (!media.sha256 || !storageReady()) return;
+      const link = await createReadUrl(blobKey(doc.space, media.sha256), media.name).catch(() => undefined);
+      if (link) fields[key] = { ...media, url: link };
+    }),
+  );
+  return { fields, extra: config.extra, rev: config.rev, ...(config.updatedAt && { updatedAt: config.updatedAt, updatedBy: config.updatedBy }) };
 }
 
 /** A collection's picture as a link a page can show: its own link, or a signed one to the stored image. */
@@ -198,7 +219,7 @@ export const libraryDB = {
     const collections = await Promise.all(
       docs.map(async doc => {
         const headshot = await headshotOf(doc);
-        return { ...collectionView(doc, byCollection.get(doc.slug) ?? 0, full), ...(headshot && { headshot }), ...(opened.get(doc.slug) && { sharedWith: opened.get(doc.slug) }), ...(doc.listing && { listing: { about: doc.listing.about, rights: doc.listing.rights } }), ...(waiting.get(doc.slug) && { requests: waiting.get(doc.slug) }) };
+        return { ...collectionView(doc, byCollection.get(doc.slug) ?? 0, full), ...(full && { config: await configView(doc) }), ...(headshot && { headshot }), ...(opened.get(doc.slug) && { sharedWith: opened.get(doc.slug) }), ...(doc.listing && { listing: { about: doc.listing.about, rights: doc.listing.rights } }), ...(waiting.get(doc.slug) && { requests: waiting.get(doc.slug) }) };
       }),
     );
     // the collections other spaces opened to this one: the owner's own, live, under their id here
@@ -207,7 +228,7 @@ export const libraryDB = {
         const doc = upgraded(await db.collection<CollectionRecord>(COLLECTIONS).findOne({ space: share.from, slug: share.collection, ...LIVE }, noId));
         if (!doc) return null;
         const [entries, headshot] = await Promise.all([db.collection(ENTRIES).countDocuments({ space: share.from, collection: share.collection, ...LIVE, ...visibleThrough(share) }), headshotOf(doc)]);
-        return { ...collectionView(doc, entries, full), slug: share.as!, ...(headshot && { headshot }), shared: { by, from: share.from, collection: share.collection, role: source.role } };
+        return { ...collectionView(doc, entries, full), ...(full && { config: await configView(doc) }), slug: share.as!, ...(headshot && { headshot }), shared: { by, from: share.from, collection: share.collection, role: source.role } };
       }),
     );
     return {
@@ -334,6 +355,50 @@ export const libraryDB = {
     }
     const saved = await db.collection<CollectionRecord>(COLLECTIONS).updateOne({ space: space.id, slug, ...LIVE }, headshot ? { $set: { headshot, updatedAt: new Date().toISOString() } } : { $unset: { headshot: '' }, $set: { updatedAt: new Date().toISOString() } });
     return saved.matchedCount ? { ok: true as const, headshot: headshot ? 'set' : 'removed' } : fail(`No collection ${slug} in the ${space.name} space`, 404);
+  },
+
+  /** A collection's config, as a reader gets it (./config). `history` adds its last changes. */
+  async config(space: string, slug: string, history = false) {
+    const doc = await this.collection(space, slug);
+    if (!doc) return fail(`No collection ${slug} here`, 404);
+    const { template } = doc;
+    return {
+      collection: slug,
+      name: doc.name,
+      fields: configFieldsOf(template),
+      config: await configView(doc),
+      ...(history && { history: (doc.config?.history ?? []).slice(0, 30) }),
+    };
+  },
+
+  /**
+   * Changes a collection's config, on the word of the space's owner or an admin (the route checks
+   * who). Only the keys sent change; null clears one. A media value names a file the space already
+   * stores (uploaded like any file, by its sha256) or an https link. `dry` changes nothing and gives
+   * the sentence to ask with what would change.
+   */
+  async setConfig(space: LibrarySpace, slug: string, ask: { fields?: unknown; rev?: number; dry?: boolean }, by: string) {
+    const db = await database();
+    const doc = await this.collection(space.id, slug);
+    if (!doc) return fail(`No collection ${slug} in the ${space.name} space`, 404);
+    const cleaned = cleanConfig(doc.template, ask.fields);
+    for (const [key, media] of configMedia(doc.template, cleaned.fields)) {
+      if (!media.sha256) continue;
+      const file = await db.collection<FileRecord>(FILES).findOne({ space: space.id, sha256: media.sha256, state: 'stored' }, noId);
+      if (!file) return fail(`${key}: upload the file first (/api/library/files), then name it by its sha256`);
+      cleaned.fields[key] = { sha256: media.sha256, name: media.name && media.name !== media.sha256.slice(0, 12) ? media.name : file.name, size: file.size, contentType: file.contentType };
+    }
+    const at = new Date().toISOString();
+    const next = applyConfig(doc.config, cleaned, by, at, ask.rev);
+    if ('error' in next) return next;
+    const question = configAsk({ collection: doc.name, space: space.name, template: doc.template, changes: next.changes });
+    if (ask.dry || !next.changes.length) return { saved: false as const, ask: question, changes: next.changes, warnings: cleaned.warnings, rev: next.config.rev };
+    const saved = await db
+      .collection<CollectionRecord>(COLLECTIONS)
+      .updateOne({ space: space.id, slug, ...LIVE, 'config.rev': doc.config ? doc.config.rev : { $exists: false } }, { $set: { config: next.config, updatedAt: at } });
+    if (!saved.matchedCount) return fail('The config changed while saving: read it again', 409);
+    await event(db, space.id, 'config', by, { collection: slug });
+    return { saved: true as const, ask: question, changes: next.changes, warnings: cleaned.warnings, rev: next.config.rev };
   },
 
   async entry(space: string, collection: string, slug: string): Promise<EntryRecord | null> {
