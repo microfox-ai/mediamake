@@ -1,7 +1,7 @@
 {
   "id": "beat-flip",
   "name": "Beat Flip",
-  "about": "One heavy word at a time stomps in, big and blurred, lands hard and is cut by the next. On the beat the whole picture turns between dark and light, and the words turn with it: light ink on the dark picture, dark ink on the light one. A word that stays a while gets a stack of fading repeats above and below it, and a marked word takes the accent colour. The picture turns at most three times a second, and is left as it is between verses.",
+  "about": "One heavy word at a time stomps in, big and blurred, lands hard and is cut by the next. On the beat the whole picture turns between dark and light, and the words turn with it: light ink on the dark picture, dark ink on the light one. A word that stays a while gets a stack of fading repeats above and below it, and a marked word takes the accent colour (the video's accent colour when it gives one, else the accent option). On a fast verse a screen holds two to four words, a line's own phrase where it can, so each is still on long enough to read. The picture turns at most three times a second, and is left as it is between verses.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
@@ -36,7 +36,7 @@
     { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 1.8, "about": "Seconds a word stays after it is sung when nothing comes next" },
     { "name": "ink", "type": "colour", "default": "#121212", "about": "The words' colour on a light picture" },
     { "name": "paper", "type": "colour", "default": "#f4f2ec", "about": "The words' colour on a dark picture" },
-    { "name": "accent", "type": "colour", "default": "#e3342b", "about": "A marked word's colour when the video gives no accent; it reads on both pictures" }
+    { "name": "accent", "type": "colour", "default": "#e3342b", "about": "A marked word's colour when the video gives no accent colour (the video's wins); it reads on both pictures" }
   ],
   "references": { "pins": ["5e1e1b71d9c7", "c074b7c4dc13", "f0bd6cbff672", "ff6a73daa6a0", "b634aa882bfa", "27e6b6a35a54", "fd95b261acd6"] }
 }

@@ -88,7 +88,7 @@ export const edgeOf = (region: Region): number => Math.min(0.05 * Math.min(regio
 export const enterTime = (time: number, most: number): number => clamp(Math.min(most, time / 3, time - WHOLE), MIN_ENTER, Math.max(MIN_ENTER, most));
 
 /** A sung word, its line's end and whether it is marked. */
-type Word = { text: string; start: number; end: number; hero: boolean; lineId: string; lineEnd: number; first: boolean };
+type Word = { text: string; start: number; end: number; hero: boolean; lineId: string; lineEnd: number; lineTo: number; first: boolean };
 
 /** Which of a line's words are inside a <b> mark of its htmlText; none when the marks cannot be lined up with the words. */
 export const marksOf = (line: LyricLine, texts: string[]): boolean[] => {
@@ -127,7 +127,7 @@ const wordsOf = (lines: LyricLine[]): Word[] => {
     texts.forEach((text, i) => {
       const start = timed.length ? timed[i].start : line.start + i * step;
       const end = timed.length ? timed[i].end : line.start + (i + 1) * step;
-      out.push({ text, start: Math.max(0, start), end: Math.max(start, end), hero: marks[i], lineId: line.id, lineEnd: Math.max(line.end, end), first: i === 0 });
+      out.push({ text, start: Math.max(0, start), end: Math.max(start, end), hero: marks[i], lineId: line.id, lineEnd: Math.max(line.end, end), lineTo: line.end, first: i === 0 });
     });
   }
   // a stable sort: words of overlapping lines take their turns by time
@@ -183,10 +183,33 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
     }
     return false;
   };
+  /** The first word of the line after word j's (n at the end). */
+  const lineStop = (j: number) => {
+    let k = j + 1;
+    while (k < n && !words[k].first) k++;
+    return k;
+  };
+  /** Whether word k may join the screen that starts at word i and ends at word k - 1 (the three bounds and the 4 words). */
+  const mayTake = (i: number, k: number) =>
+    k < n && k - i < MAX_WORDS && words[k].start - words[k - 1].start < NEVER_JOIN && words[k].start - words[i].start <= EARLY + 1e-9;
+  /** Whether words [j, e) of one line can be cut into screens of their own, each whole for WHOLE within the bounds. */
+  const memo = new Map<number, boolean>();
+  const canSplit = (j: number, e: number): boolean => {
+    if (j >= e) return true;
+    const hit = memo.get(j);
+    if (hit !== undefined) return hit;
+    let ok = false;
+    for (let k = j + 1; k <= e && !ok; k++) {
+      if (k > j + 1 && !mayTake(j, k - 1)) break;
+      ok = wholeOf(j, k) >= WHOLE && canSplit(k, e);
+    }
+    memo.set(j, ok);
+    return ok;
+  };
   const groups: [number, number][] = [];
   for (let i = 0; i < n; ) {
     let j = i + 1;
-    while (j < n && j - i < MAX_WORDS && words[j].start - words[j - 1].start < NEVER_JOIN && words[j].start - words[i].start <= EARLY + 1e-9) {
+    while (mayTake(i, j)) {
       const now = wholeOf(i, j);
       if (now >= WHOLE) {
         // a line break stays the boundary once the screen is whole for WHOLE, unless the next line's first screen
@@ -196,13 +219,25 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
           j++;
           continue;
         }
-        // past the floor: take the next word only while the screen is under its small target and it brings it closer
-        if (now >= target(j - i)) break;
-        if (!(Math.abs(wholeOf(i, j + 1) - target(j - i + 1)) < Math.abs(now - target(j - i)))) break;
+        // inside a line, look one step ahead: if the rest of the line cannot stand on its own, take its next word
+        const stranded = !canSplit(j, lineStop(j - 1));
+        if (!stranded) {
+          // past the floor: take the next word only while the screen is under its small target and it brings it closer
+          if (now >= target(j - i)) break;
+          if (!(Math.abs(wholeOf(i, j + 1) - target(j - i + 1)) < Math.abs(now - target(j - i)))) break;
+          // never take a word that would leave the rest of the line stranded
+          if (j + 1 < lineStop(j - 1) && !canSplit(j + 1, lineStop(j - 1))) break;
+        }
       }
       j++;
     }
-    groups.push([i, j]);
+    // a screen with no time at all (its words start at the song's last drawable moment, or together with the next
+    // screen's) joins the screen before it, so no sung word is lost; one past the song's end cannot be drawn
+    // words sung at the very same moment as the next ones share their screen whatever its size
+    while (j < n && !(endOf(i, j) > words[i].start)) j++;
+    const last = groups.at(-1);
+    if (!(endOf(i, j) > words[i].start) && last && endOf(last[0], j) > words[last[0]].start) last[1] = j;
+    else groups.push([i, j]);
     i = j;
   }
 
@@ -244,7 +279,8 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
     const ends = !next || next.from - s.to > QUIET;
     // the last screen before a quiet stretch that stays past its line's end shows on the picture as it is: the video
     // reads a style's picture only while its lines are sung
-    const tail = ends && s.to > Math.max(...s.words.map(w => w.lineEnd)) + 1e-6;
+    const lineTo = Math.max(...s.words.map(w => w.lineTo));
+    const tail = ends && s.to > lineTo + 1e-6;
     if (starts && tail) set(s.from, null);
     else if (starts) {
       set(s.from, 'light');
@@ -252,6 +288,11 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
     } else if (tail && free(s.from, MIN_TURN)) {
       s.turns = tone !== null;
       set(s.from, null);
+    } else if (tail) {
+      // too soon after the last turn to turn back: the word leaves with its line, so its ink and the picture the video
+      // shows (it reads the style only while its lines are sung) never disagree
+      s.to = Math.max(lineTo, s.from + MIN_ENTER);
+      s.enter = enterTime(s.to - s.from, o.stomp.time);
     } else if (!tail && eligible(s, prev) && free(s.from, turnGap) && (!ends || s.to - s.from >= MIN_TURN)) {
       set(s.from, tone === 'light' ? 'dark' : 'light');
       s.turns = true;

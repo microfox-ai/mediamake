@@ -206,6 +206,7 @@ test('beat-flip: on the demo song every screen is on time, whole for 0.25 s, nev
 test('beat-flip: a line break is a screen boundary, crossed only where a screen on either side would be whole for under 0.25 s', () => {
   const cases: [string, LyricLine[], Manifest][] = [...Object.entries(FAST).map(([k, l]): [string, LyricLine[], Manifest] => [k, l, manifestOf(200)]), ...(demo ? [['the demo song', demo.lyrics, demo] as [string, LyricLine[], Manifest]] : [])];
   let crossed = 0;
+  const crossings: string[] = [];
   for (const look of LOOKS)
     for (const [name, lines, manifest] of cases) {
       const p = planOf(lines, look, manifest);
@@ -218,7 +219,21 @@ test('beat-flip: a line break is a screen boundary, crossed only where a screen 
         const brk = s.words[at].start;
         const before = brk - first - enterTime(brk - first, p.o.stomp.time);
         const after = s.to - brk - enterTime(s.to - brk, p.o.stomp.time);
-        assert.ok(before < 0.25 || after < 0.25, `${name}: "${s.words.map(w => w.text).join(' ')}" crosses a line break with ${before.toFixed(2)} s whole before it and ${after.toFixed(2)} s after`);
+        const said = `${name} ${JSON.stringify(look)}: "${s.words.map(w => w.text).join(' ')}" at ${s.from.toFixed(2)} s`;
+        assert.ok(before < 0.25 || after < 0.25, `${said} crosses a line break with ${before.toFixed(2)} s whole before it and ${after.toFixed(2)} s after`);
+        // no in-line choice was there: the screen before (of the same line) could not take the line's tail within the
+        // bounds while the next line's first words stood on their own
+        const prev = p.screens[p.screens.indexOf(s) - 1];
+        const left = s.words.slice(0, at);
+        const prevCanTake =
+          !!prev &&
+          prev.to === s.from &&
+          prev.words.at(-1)!.lineId === left[0].lineId &&
+          prev.words.length + left.length <= 4 &&
+          left.every((w, k) => w.start - (k ? left[k - 1] : prev.words.at(-1)!).start < NEVER_JOIN) &&
+          left.at(-1)!.start - prev.from <= EARLY + 1e-9;
+        assert.ok(!(prevCanTake && after >= 0.25), `${said}: the screen before could have taken "${left.map(w => w.text).join(' ')}"`);
+        crossings.push(said);
       }
     }
   assert.ok(crossed > 0, 'the fast cases cross line breaks');
@@ -379,4 +394,89 @@ test('beat-flip: an unknown choice or a value out of range draws the default loo
   const base = JSON.stringify(planOf(lines, {}).screens);
   for (const wrong of [{ flip: 'sometimes' }, { stack: 7 }, { size: 9 }, { stomp: { scale: -1 } }, { entrance: 'sideways' }, { hold: 'long' }])
     assert.equal(JSON.stringify(planOf(lines, wrong).screens), base, JSON.stringify(wrong));
+});
+
+/** The screens' texts in the order they are drawn, read from boxesAt frame by frame (the first row of each screen joined with its others). */
+const drawnScreens = (p: StylePlan, from: number, to: number) => {
+  const out: string[] = [];
+  for (const t of frames(from, to)) {
+    const s = screenAt(p, t);
+    if (!s) continue;
+    const text = boxesAt(p, t)
+      .slice(0, s.rows.length)
+      .map(b => b.text)
+      .join(' ');
+    if (out.at(-1) !== text) out.push(text);
+  }
+  return out;
+};
+
+test('beat-flip: a verse keeps its lines\' own phrases: no screen strands a line\'s last word into the next line', () => {
+  // the demo's kind of timing: words 0.15 to 0.3 s apart, each line a short phrase
+  const verse = [
+    sung('g', [16.04, 16.4], ['Glasses', 'on,'], 0.16),
+    sung('c', [16.56, 16.84], ['cape', 'on,'], 0.2),
+    sung('x', [17.04, 17.34, 17.44, 17.52], ['cross', 'on', 'a', 'chain,'], 0.3),
+    sung('q', [18.04, 18.26], ['Quincy', 'in'], 0.4),
+  ];
+  for (const look of LOOKS) {
+    const p = planOf(verse, look);
+    const texts = drawnScreens(p, 15, 20);
+    assert.equal(texts[0].toLowerCase(), 'glasses on,', JSON.stringify(texts));
+    for (const s of p.screens) assert.equal(new Set(s.words.map(w => w.lineId)).size, 1, `${JSON.stringify(look)}: "${s.words.map(w => w.text).join(' ')}" spans two lines`);
+  }
+  assert.deepEqual(drawnScreens(planOf(verse), 15, 20).slice(0, 2), ['GLASSES ON,', 'CAPE ON,']);
+});
+
+test('beat-flip: the last screen before a quiet stretch never shows ink for a picture the video is not showing', () => {
+  // words at 1.00 and 1.32 s, the line ending at 1.62 s, then quiet: too soon to turn back after the first turn
+  const lines = [sung('r', [1, 1.32], ['hold', 'tight'], 0.3)];
+  const cases: [LyricLine[], Manifest][] = [[lines, manifestOf(10)]];
+  // and random songs: short lines with quiet stretches between some of them
+  const r = rng(11);
+  for (let k = 0; k < 300; k++) {
+    let t = 0.5 + r();
+    const song: LyricLine[] = [];
+    for (let i = 0; i < 6; i++) {
+      const count = 1 + Math.floor(r() * 4);
+      const starts = Array.from({ length: count }, () => (t += 0.12 + r() * 0.5));
+      song.push(sung(`s${k}-${i}`, starts, starts.map((_, q) => WORDS[(i + q) % WORDS.length]), 0.1 + r() * 0.5));
+      t += r() < 0.4 ? 2.5 + r() * 2 : r() * 0.6;
+    }
+    cases.push([song, manifestOf(t + 1 + r() * 2, r() < 0.5 ? 0.5 : 0)]);
+  }
+  for (const look of [{}, { flip: 'words' }, { flip: 'hero' }])
+    for (const [song, manifest] of cases) {
+      const want = pictureOf(song, optionsOf(look), manifest);
+      const p = planOf(song, look, manifest);
+      // the video reads the style's picture over runs of its lines; after the last line's end it shows the picture as it is
+      const runEnd = Math.max(...song.map(l => l.end));
+      const turns = turnsOf(want, 0, manifest.audio.duration);
+      assert.ok(mostInASecond(turns) <= 3, `${mostInASecond(turns)} turns in a second`);
+      for (let t = song[0].start; t < manifest.audio.duration; t += 1 / 60) {
+        const s = screenAt(p, t);
+        if (!s || !boxesAt(p, t).length) continue;
+        assert.equal(want(t), s.tone, `at ${t.toFixed(3)} s`);
+        if (t >= runEnd) assert.equal(s.tone, null, `"${s.words.map(w => w.text).join(' ')}" is drawn for a turned picture at ${t.toFixed(3)} s, after the lines end at ${runEnd.toFixed(2)} s`);
+      }
+    }
+  // the repro keeps its word to its line's end: whole for 0.25 s or more is not possible there
+  const s = planOf(lines).screens.at(-1)!;
+  assert.ok(s.to <= 1.62 + 1e-9 || s.tone === null);
+});
+
+test('beat-flip: no sung word is lost: every word of every case is drawn on at least one frame', () => {
+  const fixtures: [LyricLine[], Manifest][] = [
+    ...Object.values(FAST).map((l): [LyricLine[], Manifest] => [l, manifestOf(200)]),
+    [[line('a', 1, 3, 'one two three'), line('z', 8.8, 10, 'to the very end')], manifestOf(10)],
+    // five words sung at once, then the next at the same moment
+    [[sung('u', [2, 2, 2, 2, 2, 2.3], ['a', 'b', 'c', 'd', 'e', 'f'], 0.4)], manifestOf(10)],
+    [[sung('v', [1, 1.32], ['hold', 'tight'], 0.3)], manifestOf(10)],
+  ];
+  for (const look of LOOKS)
+    for (const [lines, manifest] of fixtures) {
+      const p = planOf(lines, look, manifest);
+      const seen = new Set(frames(0, manifest.audio.duration).flatMap(t => boxesAt(p, t).flatMap(b => b.text.toLowerCase().split(' '))));
+      for (const w of lines.flatMap(l => l.words.length ? l.words.map(x => x.text) : l.text.split(/\s+/))) assert.ok(seen.has(w.toLowerCase()), `${JSON.stringify(look)}: "${w}" is never drawn`);
+    }
 });
