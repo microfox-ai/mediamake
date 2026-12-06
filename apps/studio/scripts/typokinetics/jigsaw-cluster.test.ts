@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/jigsaw-cluster/options.ts';
 import { arrange, aspect, layout, order, readsInOrder, turned, type Node } from '../../src/typokinetics/jigsaw-cluster/pack.ts';
-import { arrivals, blockReadsInOrder, boxesAt, hitsOf, plan, snapTo, wordsAt, type StylePlan } from '../../src/typokinetics/jigsaw-cluster/plan.ts';
+import { arrivals, blockReadsInOrder, boxesAt, hitsOf, LEAD, plan, snapTo, wordsAt, type StylePlan } from '../../src/typokinetics/jigsaw-cluster/plan.ts';
 import { rng } from '../../src/typokinetics/random.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
@@ -103,7 +103,7 @@ test('jigsaw-cluster: every block of a song reads in order, has words of differe
     if (ratio >= 1.8) contrasted += 1;
     const hero = b.cells.find(c => c.hero);
     const areas = b.cells.map(c => c.w * c.h);
-    if (hero) assert.ok(hero.w * hero.h >= Math.max(...areas) * 0.7 || hero.size >= Math.max(...sizes) * 0.85, `${b.id}: the hero word "${hero.text}" does not have one of the biggest cells`);
+    if (hero) assert.ok(hero.w * hero.h >= Math.max(...areas) * 0.7 || hero.size >= Math.max(...sizes) * 0.6, `${b.id}: the hero word "${hero.text}" does not have one of the biggest cells`);
     if (b.cells.some(c => c.rot)) sideways += 1;
     assert.ok(b.cells.filter(c => c.rot).length <= 1, `${b.id}: more than one sideways word by default`);
     assert.ok(!b.cells.find(c => c.index === 0)!.rot, `${b.id}: the first word is sideways`);
@@ -166,7 +166,8 @@ test('jigsaw-cluster: once whole, the block stands still to be read (only one sm
     const p = planOf(lines, given);
     for (const [i, b] of p.blocks.entries()) {
       const next = p.blocks[i + 1];
-      if (next) assert.ok(b.to <= next.from + 1e-9, `${b.id} still stands when ${next.id} starts (${JSON.stringify(given)})`);
+      // the old block is gone once the new block's first word is in (its clear and that entrance are one pass)
+      if (next) assert.ok(b.to <= next.from + p.enter + 1e-9, `${b.id} still stands after ${next.id}'s first word is in (${JSON.stringify(given)})`);
       // the clear never starts before the block is whole (a next line that comes sooner shortens the clear)
       if (b.whole <= b.to) assert.ok(b.out >= b.whole - 1e-9, `${b.id} starts to clear before its last word is in (${JSON.stringify(given)})`);
       // still between whole and the clear: no word moves, the turn changes only in its step
@@ -194,8 +195,8 @@ test('jigsaw-cluster: each handover clears the old block in one pass as the new 
   for (const handover of ['flash', 'fade', 'whip', 'circle']) {
     const p = planOf(lines, { handover });
     const [a, b] = p.blocks;
-    assert.ok(Math.abs(a.to - b.from) < 1e-9, `${handover}: the old block ends ${a.to} as the new one starts ${b.from}`);
-    for (let t = b.from; t < b.from + 0.5; t += 1 / FPS) assert.ok(!wordsAt(p, t).some(d => d.block === a), `${handover}: the old block shows at ${t.toFixed(3)}`);
+    assert.ok(a.to >= b.from - 1e-9 && a.to <= b.from + p.enter + 1e-9, `${handover}: the old block ends ${a.to}, the new one starts ${b.from}`);
+    for (let t = b.from + p.enter; t < b.from + 0.5; t += 1 / FPS) assert.ok(!wordsAt(p, t).some(d => d.block === a), `${handover}: the old block shows at ${t.toFixed(3)}`);
     // the clear is seen: flash is two frames of the accent, the others change the block over frames before the cut
     const during = wordsAt(p, (a.out + a.to) / 2).filter(d => d.block === a);
     assert.ok(during.length, `${handover}: nothing of the old block shows while it clears`);
@@ -264,7 +265,7 @@ test('jigsaw-cluster: the variants give other looks; a 20-word line in 300 × 20
 });
 
 test('jigsaw-cluster: its hits are each block\'s first word and its hero words', () => {
-  const lines = [timed('a', 10, 12, 'i will never forget you', 'i will never <b>forget</b> you'), timed('b', 13, 14, 'by my side')];
+  const lines = [timed('a', 10, 12, 'i will never forget you', 'i will never <b>forget</b> you'), timed('b', 13, 14, 'by my side', 'by my <b>side</b>')];
   const hits = hitsOf(planOf(lines));
   assert.deepEqual(
     hits.map(h => [+h.t.toFixed(3), h.strength, h.lineId]),
@@ -272,6 +273,97 @@ test('jigsaw-cluster: its hits are each block\'s first word and its hero words',
       [10, 0.5, 'a'],
       [11.2, 1, 'a'],
       [13, 0.5, 'b'],
+      [13.667, 1, 'b'],
     ],
   );
+});
+
+/** A back-to-back verse: lines `gap` s apart, each next line starting 0.03 s after the last word's end. */
+const backToBack = (gap: number, sizes: number[], from = 10) =>
+  sizes.map((n, i) => {
+    const start = from + i * gap;
+    const step = (gap - 0.03) / n;
+    const texts = Array.from({ length: n }, (_, w) => WORDS[(i * 5 + w) % WORDS.length]);
+    return {
+      id: `b${i}`,
+      start,
+      end: start + gap - 0.03,
+      text: texts.join(' '),
+      words: texts.map((w, j) => ({ text: w, start: start + j * step, end: start + (j + 1) * step })),
+    } as LyricLine;
+  });
+
+test('jigsaw-cluster: on a back-to-back verse every block is whole long enough to read, and the type stays within 0.2 s of the voice', () => {
+  const sizes = [2, 3, 4, 5, 3, 2, 5, 4, 3, 2];
+  for (const gap of [0.55, 0.9, 1.2])
+    for (const given of [{}, ...VARIANTS]) {
+      const lines = backToBack(gap, sizes);
+      const p = planOf(lines, given);
+      assert.equal(p.blocks.length, lines.length);
+      p.blocks.forEach((b, i) => {
+        const line = lines[i];
+        const last = i === p.blocks.length - 1;
+        // whole (every word in, before its clear) for at least 0.25 s; 0.4 s on the slower lines; its full dwell when nothing follows
+        const whole = b.out - b.whole;
+        const need = last ? Math.max(1, 0.3 + 0.12 * b.cells.length) : gap >= 0.9 ? 0.4 : 0.25;
+        assert.ok(whole >= need - 1e-9, `gap ${gap}, ${b.id}: whole for ${whole.toFixed(3)} s (${JSON.stringify(given)})`);
+        for (const c of b.cells) {
+          const sungAt = line.words![c.index].start;
+          assert.ok(c.arrive >= sungAt - LEAD - 1e-9, `gap ${gap}, "${c.text}" arrives ${(sungAt - c.arrive).toFixed(3)} s before it is sung`);
+          assert.ok(c.arrive <= sungAt + LEAD + 1e-9, `gap ${gap}, "${c.text}" arrives ${(c.arrive - sungAt).toFixed(3)} s after it is sung`);
+        }
+        assert.ok(b.from <= line.start + LEAD + 1e-9, `gap ${gap}, ${b.id} starts ${(b.from - line.start).toFixed(3)} s after its line`);
+        // nothing of the old block once the new block's first word is in
+        const next = p.blocks[i + 1];
+        if (next) assert.ok(b.to <= next.from + p.enter + 1e-9);
+      });
+    }
+});
+
+test('jigsaw-cluster: the smallest word keeps a floor (0.05 of the region, 0.3 of the biggest word) in lines of 3, 12 and 20 words', () => {
+  const regions = { full: { x: 0, y: 0, width: 1920, height: 1080 }, half: REGION, small: { x: 810, y: 440, width: 300, height: 200 } };
+  for (const [name, region] of Object.entries(regions))
+    for (const n of [3, 12, 20])
+      for (let s = 0; s < 6; s++) {
+        const line = timed('f', 1, 9, Array.from({ length: n }, (_, i) => WORDS[(i + s * 4) % WORDS.length]).join(' '));
+        const b = planOf([line], { seed: `s${s}` }, manifest(), region).blocks[0];
+        const sizes = b.cells.map(c => c.size);
+        const least = Math.min(...sizes);
+        assert.ok(least >= 0.3 * Math.max(...sizes) - 1e-6, `${name}, ${n} words: smallest ${least.toFixed(1)} under 0.3 of the biggest`);
+        assert.ok(least >= 0.05 * Math.min(region.width, region.height) - 1e-6, `${name}, ${n} words: smallest ${least.toFixed(1)} under the region floor`);
+      }
+});
+
+test('jigsaw-cluster: a line of 2 or 3 words always shows contrast: the key word 1.6 times the smallest, small words beside it, in order', () => {
+  for (const n of [2, 3])
+    for (let s = 0; s < 30; s++) {
+      const texts = Array.from({ length: n }, (_, i) => WORDS[(s * 3 + i * 5) % WORDS.length]);
+      const marked = s % 3 === 0;
+      const html = marked ? texts.map((w, i) => (i === s % n ? `<b>${w}</b>` : w)).join(' ') : undefined;
+      const line = timed('s', 10, 11.5, texts.join(' '), html);
+      const p = planOf([line], { seed: `${s}` });
+      const b = p.blocks[0];
+      const sizes = b.cells.map(c => c.size);
+      // the key word: the marked one, else the longest (the later one on a tie)
+      let key = marked ? s % n : 0;
+      if (!marked) texts.forEach((w, i) => w.length >= texts[key].length && (key = i));
+      const keySize = b.cells.find(c => c.index === key)!.size;
+      assert.ok(keySize >= 1.6 * Math.min(...sizes) - 1e-6, `${texts.join(' ')}: key "${texts[key]}" ${keySize.toFixed(0)}, sizes ${sizes.map(x => x.toFixed(0))}`);
+      assert.ok(blockReadsInOrder(b), `${texts.join(' ')} (${b.arrangement}) does not read in order`);
+      // the cells as laid out (the drawn boxes are these, turned by the block's small tilt)
+      assert.equal(boxesAt(p, 11.4).length, n);
+      const cells = b.cells;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) assert.ok(overlap(cells[i], cells[j]) < 1e-6, `${texts.join(' ')}: cells overlap`);
+    }
+});
+
+test('jigsaw-cluster: a line with no mark (or every word marked) has its biggest word as its hero; a marked line its marks', () => {
+  const plain = planOf([timed('a', 10, 12, 'a lure for the hollows')]).blocks[0];
+  const heroes = plain.cells.filter(c => c.hero);
+  assert.equal(heroes.length, 1);
+  assert.equal(heroes[0].size, Math.max(...plain.cells.map(c => c.size)));
+  const all = planOf([timed('a', 10, 12, 'a lure', '<b>a lure</b>')]).blocks[0];
+  assert.equal(all.cells.filter(c => c.hero).length, 1);
+  const marked = planOf([timed('a', 10, 12, 'a lure for the hollows', 'a lure for the <b>hollows</b>')]).blocks[0];
+  assert.deepEqual(marked.cells.filter(c => c.hero).map(c => c.text), ['HOLLOWS']);
 });

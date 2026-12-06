@@ -7,12 +7,14 @@
 // their lengths and places make them.
 //
 // Reading order: the words are laid out in order, a tree's parts left to right and top to bottom, so the block
-// reads in the line's order. Each word starts to the right of the one before it or below it (`readsInOrder`). A
-// stack sits only at the right end of a row; a sideways word is never the first, and always the last part of a
-// side-by-side split: it runs down (or up) the right side of the words before it, read after them.
+// reads in the line's order. Each word starts to the right of the one before it or below it (`readsInOrder`). In
+// the arrangements of longer lines a stack sits only at the right end of a row; in a line of two or three words the
+// small words may stand stacked on either side of the key word, or set small at its top beside it (a small leaf: its
+// letters a share of the row's height, the rest of its slot left empty). A sideways word is never the first, and
+// always the last part of a side-by-side split: it runs down (or up) the right side of the words before it.
 
-/** A word as a cell of the block. */
-export type Leaf = { k: 'w'; i: number; rot: boolean };
+/** A word as a cell of the block; `s` (upright only, in a side-by-side split) sets it at that share of its row's height, at the top. */
+export type Leaf = { k: 'w'; i: number; rot: boolean; s?: number };
 /** Parts side by side (`h`, one height) or stacked (`v`, one width). */
 export type Split = { k: 'h' | 'v'; kids: Node[] };
 export type Node = Leaf | Split;
@@ -35,7 +37,7 @@ export type Words = { m: number[]; lh: number };
 export const aspect = (n: Node, w: Words): number => {
   if (n.k === 'w') {
     const m = Math.max(1e-3, w.m[n.i]);
-    return n.rot ? w.lh / m : m / w.lh;
+    return n.rot ? w.lh / m : ((n.s ?? 1) * m) / w.lh;
   }
   if (n.k === 'h') return n.kids.reduce((s, k) => s + aspect(k, w), 0) + GH * (n.kids.length - 1);
   return 1 / (n.kids.reduce((s, k) => s + 1 / aspect(k, w), 0) + GV * (n.kids.length - 1));
@@ -44,7 +46,8 @@ export const aspect = (n: Node, w: Words): number => {
 /** The cells of a tree laid out at block width `width`, from (x, y). */
 export const layout = (n: Node, w: Words, width: number, x = 0, y = 0, out: Cell[] = []): Cell[] => {
   if (n.k === 'w') {
-    const h = width / aspect(n, w);
+    // a small word's slot is the row's height; the word takes the top `s` of it
+    const h = (width / aspect(n, w)) * (n.rot ? 1 : (n.s ?? 1));
     out.push({ i: n.i, rot: n.rot, x, y, w: width, h, size: (n.rot ? width : h) / w.lh });
     return out;
   }
@@ -67,7 +70,7 @@ export const layout = (n: Node, w: Words, width: number, x = 0, y = 0, out: Cell
 };
 
 /** The tree as a short text, to tell one arrangement from another. */
-export const signature = (n: Node): string => (n.k === 'w' ? (n.rot ? 'R' : 'w') : `${n.k}(${n.kids.map(signature).join(',')})`);
+export const signature = (n: Node): string => (n.k === 'w' ? (n.rot ? 'R' : n.s ? 's' : 'w') : `${n.k}(${n.kids.map(signature).join(',')})`);
 
 /** How many words are sideways. */
 export const turned = (n: Node): number => (n.k === 'w' ? (n.rot ? 1 : 0) : n.kids.reduce((s, k) => s + turned(k), 0));
@@ -144,6 +147,48 @@ export const arrange = (n: number, hero: number, r: () => number, sideways: numb
 
   if (budget > 0 && r() < 0.5) return panel(0, n);
   return stack(0, n);
+};
+
+/**
+ * The forms a line of two or three words is tried in, each with its key word big and the others small beside it:
+ * set small at its top on either side, stacked beside it, the last word sideways down its right, or the key word in
+ * a row of its own between the rows of the others.
+ */
+export const shortForms = (n: number, key: number): Node[] => {
+  if (n < 2 || n > 3) return [];
+  const ids = Array.from({ length: n }, (_, i) => i);
+  const before = ids.filter(i => i < key);
+  const after = ids.filter(i => i > key);
+  const out: Node[] = [];
+  for (const s of [0.36, 0.5]) out.push(split('h', ids.map(i => (i === key ? leaf(i) : { ...leaf(i), s }))));
+  // the small words stacked (two of them) or set small (one) on each side
+  const beside = (g: number[]): Node[] => (g.length >= 2 ? [split('v', g.map(i => leaf(i)))] : g.map(i => ({ ...leaf(i), s: 0.45 })));
+  out.push(split('h', [...beside(before), leaf(key), ...beside(after)]));
+  // the last word sideways down the right of the others
+  if (key < n - 1) out.push(split('h', [...ids.slice(0, n - 1).map(i => (i === key ? leaf(i) : { ...leaf(i), s: 0.45 })), leaf(n - 1, true)]));
+  // the key word in a row of its own
+  const row = (g: number[]): Node[] => (g.length ? [split('h', g.map(i => leaf(i)))] : []);
+  out.push(split('v', [...row(before), leaf(key), ...row(after)]));
+  return out;
+};
+
+/** Plain rows, words in order, `rows` of them about equally long: the arrangement with the most even sizes. */
+export const rowsOf = (m: number[], rows: number): Node => {
+  const n = m.length;
+  const total = m.reduce((a, b) => a + b, 0);
+  const kids: Node[] = [];
+  let i = 0;
+  for (let r = 0; r < rows && i < n; r++) {
+    const target = (total * (r + 1)) / rows;
+    const start = i;
+    let sum = m.slice(0, i).reduce((a, b) => a + b, 0);
+    // at least one word a row, and leave a word for each row still to come
+    do sum += m[i++];
+    while (i < n - (rows - r - 1) && sum + m[i] / 2 <= target);
+    kids.push(split('h', Array.from({ length: i - start }, (_, j) => leaf(start + j))));
+  }
+  if (i < n) kids.push(split('h', Array.from({ length: n - i }, (_, j) => leaf(i + j))));
+  return split('v', kids);
 };
 
 /**

@@ -6,7 +6,7 @@ import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
 import type { Hit, PlanInput, Region, TextBox } from '../types.ts';
 import { DEFAULTS, CASES, DIRS, ENTERS, FACE_HERO, HANDOVERS, HEROES, type Options } from './options.ts';
-import { arrange, layout, readsInOrder, signature, turned, type Cell as PackedCell, type Node, type Words } from './pack.ts';
+import { arrange, layout, readsInOrder, rowsOf, shortForms, signature, turned, type Cell as PackedCell, type Node, type Words } from './pack.ts';
 
 /** Which face a word is set in. */
 export type Face = 'word' | 'hero';
@@ -89,6 +89,10 @@ const MOST_FOR_SIDEWAYS = 9;
 const TRIES = 48;
 /** Words with no times arrive over this share of their line's time. */
 const SPREAD = 0.5;
+/** A word may come this many seconds before it is sung, and a block may stay this long into the next line. */
+export const LEAD = 0.2;
+/** A line's words are all in this long before the next line starts, where LEAD allows. */
+export const READY = 0.25;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const inList = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => ((list as readonly string[]).includes(v as string) ? (v as T) : fallback);
@@ -280,18 +284,29 @@ const cornersOf = (c: Pick<Cell, 'x' | 'y' | 'w' | 'h' | 'rot'>, s: Pick<WordSta
 /** Whether a box lies inside a region (with a pixel to spare). */
 const inside = (b: { x: number; y: number; w: number; h: number }, r: Region) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.width && b.y + b.h <= r.y + r.height;
 
-type Candidate = { node: Node; cells: PackedCell[]; width: number; height: number; score: number; sig: string };
+type Candidate = { node: Node; cells: PackedCell[]; width: number; height: number; score: number; sig: string; miss: number };
+
+/** The smallest word is never smaller than this share of the biggest… */
+export const LEAST_OF_MOST = 0.3;
+/** …nor than this share of the region's shorter side (unless the size cap is smaller). */
+export const LEAST_OF_REGION = 0.05;
+/** In a line of two or three words the key word is at least this many times the smallest. */
+export const SHORT_CONTRAST = 1.6;
 
 /**
- * The best of TRIES seeded arrangements of a line in a box: its words big (the smallest no smaller than a size that
- * reads in the region, where it can be), its sizes about `contrast` apart, its key word the biggest cell, the box
- * well filled, and not the same arrangement as the line before.
+ * The best arrangement of a line in a box, from TRIES seeded ones, the plain rows (the most even sizes) and, for two
+ * or three words, the short forms. Hard rules first: the smallest word at least `floor` px and at least 0.3 of the
+ * biggest, and in a short line the key word at least 1.6 times the smallest; of the arrangements that keep them, the
+ * one with its words big, its sizes about `contrast` apart, its key word the biggest, the box well filled, and not
+ * the same arrangement as the line before. When none keeps them, the one that misses them least (a long line in a
+ * small region: the plain rows, its sizes even, as big as they fit).
  */
 const choose = (
   words: Words,
   key: number,
   seed: string,
   box: { width: number; height: number },
+  floor: number,
   cap: number,
   contrast: number,
   sideways: number,
@@ -301,11 +316,15 @@ const choose = (
   const r = rng(hash(seed));
   const n = words.m.length;
   const a = (Math.abs(tilt) * Math.PI) / 180;
-  // the smallest word is held at least this big where it can be: big enough to read in the region
-  const floor = Math.max(12, 0.045 * Math.min(box.width, box.height));
+  const target = Math.min(contrast, 1 / LEAST_OF_MOST);
+  const short = n >= 2 && n <= 3;
+  const nodes: Node[] = [
+    ...Array.from({ length: TRIES }, () => arrange(n, key, r, sideways)),
+    ...Array.from({ length: Math.min(n, 8) }, (_, k) => rowsOf(words.m, k + 1)),
+    ...shortForms(n, key),
+  ];
   let best: Candidate | undefined;
-  for (let k = 0; k < TRIES; k++) {
-    const node = arrange(n, key, r, sideways);
+  for (const node of nodes) {
     const unit = layout(node, words, 1);
     const unitH = Math.max(...unit.map(c => c.y + c.h));
     // the block at the width that fits the box (turned), no word above the cap
@@ -316,22 +335,29 @@ const choose = (
     const sizes = unit.map(c => c.size * width);
     const least = Math.min(...sizes);
     const most = Math.max(...sizes);
+    const keySize = sizes[unit.findIndex(c => c.i === key)];
+    // how far it misses the hard rules (0: keeps them)
+    const miss =
+      Math.max(0, Math.log(floor / least)) +
+      Math.max(0, Math.log((LEAST_OF_MOST * most) / least)) +
+      (short ? Math.max(0, Math.log((SHORT_CONTRAST * least) / keySize)) : 0);
     const fill = (width * width * unitH) / (box.width * box.height);
     const sig = signature(node);
     const middle = [...sizes].sort((x, y) => x - y)[Math.floor(sizes.length / 2)];
     const score =
-      3 * Math.min(0, Math.log(least / floor)) +
       // big words are good up to where the cap would flatten the sizes: past that, the contrast decides
-      1.2 * Math.log(Math.min(middle, cap / Math.sqrt(contrast))) -
-      2 * Math.abs(Math.log(most / least / contrast)) -
+      1.2 * Math.log(Math.min(middle, cap / Math.sqrt(target))) -
+      2 * Math.abs(Math.log(most / least / target)) -
       // the key word stands out by its size
-      3 * (1 - sizes[unit.findIndex(c => c.i === key)] / most) +
+      3 * (1 - keySize / most) +
       0.8 * Math.log(Math.max(1e-6, fill)) -
       (sig === previous ? 1 : 0) -
       // a block that was to have a sideways word has one unless that costs its key word or its sizes too much
       (sideways && !turned(node) ? 0.8 : 0) +
       r() * 0.05;
-    if (!best || score > best.score) best = { node, cells: unit.map(c => ({ ...c, x: c.x * width, y: c.y * width, w: c.w * width, h: c.h * width, size: c.size * width })), width, height: unitH * width, score, sig };
+    const better = !best || miss < best.miss - 1e-9 || (Math.abs(miss - best.miss) <= 1e-9 && score > best.score);
+    if (better)
+      best = { node, cells: unit.map(c => ({ ...c, x: c.x * width, y: c.y * width, w: c.w * width, h: c.h * width, size: c.size * width })), width, height: unitH * width, score, sig, miss };
   }
   return best!;
 };
@@ -356,18 +382,55 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureFa
   const hfont = heroFontOf(o);
   const heroFace = o.hero === 'face' || hfont !== o.font;
 
-  // first the words and their times, so a block knows when the next one starts
-  const prepared = shown.map(line => {
+  const floor = Math.min(LEAST_OF_REGION * Math.min(region.width, region.height), o.size);
+  const clear = o.handover === 'flash' ? FLASH_FRAMES * frame : o.handover === 'fade' ? FADE_TIME : o.handover === 'whip' ? WHIP_FRAMES * frame : CIRCLE_TIME;
+
+  // first the words and their times. A line's words may come up to LEAD s before they are sung, so that they are all
+  // in READY s before the next line starts (the later words lead more, the first not at all, unless it is alone)
+  const sung = shown.map(line => {
     const texts = line.text.split(/\s+/).filter(Boolean);
-    const marks = heroMarks(line, texts);
-    const arrive = arrivals(line, texts.length, beats, o.snap, frame);
-    return { line, texts, marks, arrive, from: Math.max(0, arrive[0] - enter / 2) };
+    let marks = heroMarks(line, texts);
+    // a line whose words are all marked has no word that stands out by its mark
+    if (marks.every(Boolean)) marks = marks.map(() => false);
+    return { line, texts, marks, times: arrivals(line, texts.length, beats, o.snap, frame) };
+  });
+  const prepared = sung.map((p, i) => {
+    const n = p.times.length;
+    const nextStart = sung[i + 1]?.times[0] ?? Infinity;
+    // and, where the next line comes soon, early enough that with the next block held up to LEAD s the block is whole
+    // for its full dwell (the two LEADs between them: never more than LEAD s either way)
+    const read = Math.max(1, 0.3 + 0.12 * n);
+    const want = Math.max(p.times[n - 1] - (nextStart - READY), p.times[n - 1] + enter + read - (nextStart + LEAD));
+    const lead = clamp(want, 0, LEAD);
+    const led = p.times.map((t, j) => t - lead * (n > 1 ? j / (n - 1) : 1));
+    return { ...p, led, natural: Math.max(0, led[0] - enter / 2) };
   });
 
   const blocks: Block[] = [];
   let previous: string | undefined;
-  prepared.forEach(({ line, texts, marks, arrive, from }, li) => {
+  // a block may hold up to LEAD s into the next line, which then starts that much late (its words arrive as it does)
+  let from = prepared[0]?.natural ?? 0;
+  prepared.forEach(({ line, texts, marks, led }, li) => {
     const n = texts.length;
+    const arrive: number[] = [];
+    led.forEach((t, j) => arrive.push(Math.max(t, from + enter / 2, j ? arrive[j - 1] : -Infinity)));
+    const whole = arrive[n - 1] + enter / 2;
+    const read = Math.max(1, 0.3 + 0.12 * n);
+    const natural = Math.max(line.end + o.hold, whole + read) + clear;
+    const next = prepared[li + 1];
+    // the next block starts once this one has been read, but no more than LEAD s after its own time
+    const nextFrom = next ? Math.max(from + frame, clamp(whole + read, next.natural, next.natural + LEAD)) : Infinity;
+    const blockFrom = from;
+    from = nextFrom;
+    // its clear: after its dwell when there is time; else it starts as the next block does and is over by the time
+    // that block's first word is in (one pass), a flash keeping its two frames
+    const flash = o.handover === 'flash';
+    const out0 = natural <= nextFrom ? natural - clear : Math.max(whole, Math.min(nextFrom, natural - clear));
+    const end = natural <= nextFrom ? natural : Math.min(out0 + clear, Math.max(nextFrom + Math.min(clear, enter), out0 + (flash ? clear : 0)));
+    const to = Math.min(end, songEnd);
+    const out = Math.min(Math.max(blockFrom, out0), to);
+    if (!(to > blockFrom)) return;
+
     const seed = `${o.seed}|${line.text}|${li}`;
     const r = rng(hash(`${seed}|look`));
     const shownTexts = texts.map((w, i) => shownText(w, marks[i], o.caps));
@@ -378,8 +441,16 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureFa
     const tilt = tilted ? (r() < 0.5 ? -1 : 1) * o.tilt.most * (0.5 + 0.5 * r()) : 0;
     const step = tilted ? (tilt >= 0 ? -1 : 1) * o.tilt.step : 0;
     const sideways = o.rotate.on && n >= 3 && n <= MOST_FOR_SIDEWAYS && r() < o.rotate.often ? o.rotate.most : 0;
-    const pick = choose(words, key, seed, box, o.size, o.contrast, sideways, Math.abs(tilt) + Math.abs(step), previous);
+    const pick = choose(words, key, seed, box, floor, o.size, o.contrast, sideways, Math.abs(tilt) + Math.abs(step), previous);
     previous = pick.sig;
+    // with no mark, the block's biggest word (the key word on a tie) is its hero
+    const heroes = marks.some(Boolean)
+      ? marks
+      : (() => {
+          const most = Math.max(...pick.cells.map(c => c.size));
+          const big = pick.cells.find(c => c.i === key && c.size >= most * 0.999) ?? pick.cells.find(c => c.size >= most * 0.999)!;
+          return texts.map((_, i) => i === big.i);
+        })();
 
     // centred in the box
     const bx = box.x + (box.width - pick.width) / 2;
@@ -387,17 +458,6 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureFa
     const cx = bx + pick.width / 2;
     const cy = by + pick.height / 2;
     const rotOf = (rot: boolean) => (rot ? (o.rotate.dir === 'up' ? -90 : 90) : 0);
-
-    // when it is whole, read, and cleared
-    const whole = arrive[n - 1] + enter / 2;
-    const read = Math.max(1, 0.3 + 0.12 * n);
-    const clear = o.handover === 'flash' ? FLASH_FRAMES * frame : o.handover === 'fade' ? FADE_TIME : o.handover === 'whip' ? WHIP_FRAMES * frame : CIRCLE_TIME;
-    const natural = Math.max(line.end + o.hold, whole + read) + clear;
-    const next = prepared[li + 1]?.from ?? Infinity;
-    const to = Math.min(natural, next, songEnd);
-    if (!(to > from)) return;
-    // the clear starts once the block is whole: a next line that comes sooner shortens it (to a cut at the least)
-    const out = Math.min(to, Math.max(from, whole, to - clear));
 
     // the step comes once the block has been whole a while, if it is still standing then
     const stepAt = step && whole + Math.min(0.5, read * 0.4) < out ? whole + Math.min(0.5, read * 0.4) : Infinity;
@@ -417,7 +477,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureFa
       return {
         text: shownTexts[i],
         index: i,
-        hero: marks[i],
+        hero: heroes[i],
         face: faces[i],
         ...c,
         size: pc.size,
@@ -453,7 +513,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureFa
       tilt,
       stepTilt: tilt + step,
       stepAt,
-      from,
+      from: blockFrom,
       whole,
       out,
       to,
