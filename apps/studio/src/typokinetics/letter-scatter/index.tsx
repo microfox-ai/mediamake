@@ -1,6 +1,6 @@
-// letter-scatter: the line breaks into single letters that wait scattered, fly into tidy rows as it starts (on the beat
-// when it is locked), hold still to be read and fly apart as the next line forms. Everything about what is where and
-// when is in plan.ts; this file draws `lettersAt` and the hairlines between them for the current frame.
+// letter-scatter: the line breaks into single letters that fly into tidy rows as it starts (on the beat when it is
+// locked), hold still to be read, and loosen out to linger dim and scattered behind the next line. Everything about
+// what is where and when is in plan.ts; this file draws `lettersAt` and the hairlines between them for the frame.
 import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
@@ -11,8 +11,10 @@ import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, optionsOf, type Options } from './options';
 import { edgeOf, hitsOf, lettersAt, linksAt, plan, trusted } from './plan';
 
-/** The hairlines' colour when the video gives no accent: a clear blue, never the words' white. */
-const HAIRLINE = '#4d6bff';
+/** The hairlines' colour when the video gives no accent: a coral that shows on a dark or a blue picture, never the words' white. */
+const HAIRLINE = '#ff6a3d';
+/** The hero word's colour when the video gives none: a warm yellow, never the words' white. */
+const HERO = '#ffc83d';
 
 const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, options, manifest }) => {
   const optionsKey = JSON.stringify(options);
@@ -32,9 +34,10 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   if (!letters.length) return null;
   const links = linksAt(p, letters);
   const word = colours?.word ?? '#ffffff';
-  const hero = colours?.hero ?? word;
+  const hero = colours?.hero ?? HERO;
   const accent = colours?.accent ?? HAIRLINE;
-  const stroke = Math.max(1, letters[0].size * 0.012);
+  // at least 2 px, so the lines show on a full-size video
+  const stroke = Math.max(2, letters[0].size * 0.014);
   return (
     <RegionClip region={region} edge={edgeOf(region)}>
       {links.length ? (
@@ -71,7 +74,8 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             color: l.hero ? hero : word,
             opacity: l.opacity,
             textShadow: `0 0 ${Math.round(l.size * 0.05)}px rgba(0,0,0,0.55)`,
-            transform: l.turn || l.scale !== 1 ? `rotate(${l.turn.toFixed(2)}deg) scale(${l.scale.toFixed(4)})` : undefined,
+            transform:
+              l.turn || l.scale !== 1 || l.sx !== 1 ? `rotate(${l.turn.toFixed(2)}deg) scale(${(l.scale * l.sx).toFixed(4)}, ${l.scale.toFixed(4)})` : undefined,
             transformOrigin: '50% 50%',
           }}
         >
