@@ -104,13 +104,14 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const markerAlpha = markerAt(p, t);
   if (!rows.length && markerAlpha <= 0) return null;
   const word = colours?.word ?? '#ffffff';
+  // the arrow takes the video's accent colour when it gives one, else the words' colour
   const marker = p.geo.marker;
   return (
     <RegionClip region={region} edge={edgeOf(region, o)}>
       {rows.map(pose => (
         <Row key={pose.entry.id + pose.entry.at} pose={pose} family={font.family} weight={o.weight} colour={mix(o.context.colour, word, pose.lit)} />
       ))}
-      {marker && markerAlpha > 0 ? <Arrow x={marker.x} y={marker.y} size={marker.size} colour={word} alpha={markerAlpha} /> : null}
+      {marker && markerAlpha > 0 ? <Arrow x={marker.x} y={marker.y} size={marker.size} colour={colours?.accent ?? word} alpha={markerAlpha} /> : null}
     </RegionClip>
   );
 };

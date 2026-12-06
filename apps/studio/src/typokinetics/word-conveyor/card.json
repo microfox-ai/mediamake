@@ -1,7 +1,7 @@
 {
   "id": "word-conveyor",
   "name": "Word Conveyor",
-  "about": "The lyric runs as a vertical list, like a conveyor. The sung word sits sharp and white in a focus line beside a small arrow, while the words before and after it are blurred, grey and turned a little, fanned out above and below. Each time a word is sung the whole list rolls up one step: the new word rolls into the focus line, sharpening, and the old one rolls up and away, blurring. Between steps the list holds still so the word can be read. Words sung too fast to read join into steps of two or three. The words to come are from the same line and the next only, and the list empties when the singing stops. It can also put a whole line in the focus (a page of text scrolling past, one sharp phrase at each stop), roll the other way, or drop the arrow.",
+  "about": "The lyric runs as a vertical list, like a conveyor. The sung word sits sharp and white in a focus line beside a small arrow, while the words before and after it are blurred, grey and turned a little, fanned out above and below. Each time a word is sung the whole list rolls up one step: the new word rolls into the focus line, sharpening, and the old one rolls up and away, blurring. Between steps the list holds still so the word can be read. Words sung too fast to read join into steps of two or three, and lines sung too fast to read one by one share a step as two rows. The words to come are from the same line and the next only, and the list empties when the singing stops. It can also put a whole line in the focus (a page of text scrolling past, one sharp phrase at each stop), roll the other way, or drop the arrow.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
@@ -12,7 +12,7 @@
     "sustain": ["scroll", "hold"],
     "exit": ["scroll out", "blur"],
     "handover": ["scroll on"],
-    "letterforms": ["bold sans", "lowercase"],
+    "letterforms": ["bold sans"],
     "material": ["flat"],
     "graphics": ["arrow"],
     "emphasis": ["colour", "tilt"],

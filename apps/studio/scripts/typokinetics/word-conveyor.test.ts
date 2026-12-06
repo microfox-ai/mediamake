@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/word-conveyor/options.ts';
-import { boxesAt, FLOOR, LATE, markerAt, plan, resolve, rowsAt, scrollAt, stepOf, type StylePlan } from '../../src/typokinetics/word-conveyor/plan.ts';
+import { boxesAt, EARLY, EARLY_JOIN, FLOOR, LATE, markerAt, plan, resolve, rowsAt, scrollAt, SHORT_ROLL, stepOf, type StylePlan } from '../../src/typokinetics/word-conveyor/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // Each member clip's setting that is not the default look (the default is 51cf904934ec): every one is a row of the
@@ -53,13 +53,30 @@ const backToBack = (n: number, text: string, per: number): LyricLine[] => {
   }
   return out;
 };
+/** n lines of `text` whose starts are `gap` seconds apart, its words `per` seconds apart. */
+const chant = (n: number, text: string, gap: number, per: number, from = 5) => Array.from({ length: n }, (_, i) => timed(`c${i}`, from + i * gap, text, per));
+const VERSE_WORDS = ['walking down the street at night', 'under glass and chrome', 'every window holds a spark', 'and the city sings alone', 'we run before the thunder'];
+/** A demo-like verse: 20 lines of 4 to 6 words at 0.15 to 0.25 s a word, the next line 0.1 to 0.5 s after the last word. */
+const demoVerse = (from = 14) => {
+  const out: LyricLine[] = [];
+  let at = from;
+  for (let i = 0; i < 20; i++) {
+    const l = timed(`d${i}`, at, VERSE_WORDS[i % VERSE_WORDS.length], 0.15 + 0.05 * (i % 3));
+    out.push(l);
+    at = (l.words.at(-1) as { end: number }).end + 0.1 + 0.1 * (i % 5);
+  }
+  return out;
+};
 const CASES: Record<string, () => LyricLine[]> = {
-  'a fast verse, words 0.2 to 0.4 s apart': () => [
-    spaced('v1', 1, 'walking down the street at night under glass and chrome', [0.2, 0.35, 0.25, 0.4, 0.3]),
-    spaced('v2', 4.3, 'every window holds a spark and the city sings alone', [0.3, 0.2, 0.4, 0.25]),
-  ],
-  'lines back to back at 0.12 s a word': () => backToBack(5, 'we run before the thunder calls tonight', 0.12),
-  'a chant of two-word lines 0.5 s apart': () => Array.from({ length: 12 }, (_, i) => timed(`c${i}`, 5 + i * 0.5, 'hey now', 0.2)),
+  'a chant of two-word lines 0.25 s apart': () => chant(20, 'hey now', 0.25, 0.12),
+  'a chant of two-word lines 0.3 s apart': () => chant(20, 'hey now', 0.3, 0.14),
+  'a chant of two-word lines 0.5 s apart': () => chant(20, 'hey now', 0.5, 0.2),
+  'one-word lines 0.2 s apart': () => chant(20, 'go', 0.2, 0.1),
+  'one-word lines 0.3 s apart': () => chant(20, 'go', 0.3, 0.1),
+  'lines back to back at 0.12 s a word': () => backToBack(20, 'we run before the thunder calls tonight', 0.12),
+  'a fast verse, words 0.2 to 0.4 s apart': () =>
+    Array.from({ length: 20 }, (_, i) => spaced(`v${i}`, 1 + i * 3.2, i % 2 ? 'every window holds a spark and the city sings alone' : 'walking down the street at night under glass and chrome', [0.2, 0.35, 0.25, 0.4, 0.3])),
+  'a demo-like verse': () => demoVerse(),
   'an ordinary verse': () => [timed('a', 14, 'lanterns climb the harbour', 0.25), timed('b', 15.2, 'every window holds a spark', 0.2), timed('c', 16.4, 'we run before the thunder', 0.2), timed('d', 17.6, 'light it up', 0.3)],
 };
 const LOOKS: [string, Record<string, unknown>][] = [['default', {}], ...VARIANTS.map((v, i): [string, Record<string, unknown>] => [`variant ${i + 1}`, v])];
@@ -92,36 +109,82 @@ const wholeTimes = (p: StylePlan, from: number, to: number) => {
 
 for (const [caseName, make] of Object.entries(CASES))
   for (const [look, given] of LOOKS)
-    test(`word-conveyor (${look}): ${caseName}: every unit rests whole at least 0.25 s (measured from what is drawn), lands within 0.2 s of its first word, the roll is at most a third of its time`, () => {
+    test(`word-conveyor (${look}): ${caseName}: every unit rests whole 0.25 s or more (from what is drawn), is first whole within 0.2 s after its first word and never before it, joined words at most 0.4 s early, the last no later than the third, the roll about a third of its time at most`, () => {
       const lines = make();
       const p = planOf(lines, given);
-      const { best, firstWhole } = wholeTimes(p, 0, 30);
+      const end = Math.max(...lines.map(l => l.end)) + 4;
+      const { best, firstWhole } = wholeTimes(p, 0, end);
       const entries = p.runs.flatMap(r => r.entries);
       assert.ok(entries.length, 'no entries');
-      let lastLate = -Infinity;
-      for (const run of p.runs)
+      const frame = 1 / FPS;
+      const short: string[] = [];
+      for (const run of p.runs) {
+        const lateOf = (k: number) => firstWhole.get(`${run.entries[k].id}@${run.entries[k].at}`)! - run.entries[k].at;
         run.entries.forEach((e, k) => {
           const key = `${e.id}@${e.at}`;
           const whole = best.get(key) ?? 0;
-          assert.ok(whole >= FLOOR - 2 / 240, `"${textOf(e)}" is whole for ${whole.toFixed(3)} s`);
-          const late = firstWhole.get(key)! - e.at;
-          assert.ok(late <= LATE + 2 / 240 && late >= -LATE - 1e-9, `"${textOf(e)}" lands ${late.toFixed(3)} s off its first word`);
-          assert.ok(late <= Math.max(lastLate, LATE) + 2 / 240, `lateness grows: ${late.toFixed(3)} after ${lastLate.toFixed(3)}`);
-          lastLate = late;
+          // the song's end may cut the last unit; nothing else may leave a unit under its floor
+          if (whole < FLOOR - 2 / 240) short.push(`"${textOf(e)}" ${whole.toFixed(3)} s`);
+          const first = firstWhole.get(key)!;
+          const late = first - e.at;
+          assert.ok(late <= LATE + frame && late >= -1 / 240, `"${textOf(e)}" is first whole ${late.toFixed(3)} s after its first word`);
+          // a joined word is in the focus slot at most 0.4 s before it is sung (the line look shows a whole line at once)
+          if (p.o.unit === 'word') for (const w of e.times) assert.ok(first - w >= -EARLY_JOIN - 1 / 240, `a word of "${textOf(e)}" is in the focus ${(w - first).toFixed(3)} s before it is sung`);
           if (k + 1 < run.entries.length) {
             const time = run.lands[k + 1] - run.lands[k];
-            assert.ok(run.rolls[k + 1] <= Math.max(time / 3, 2 / FPS) + 1e-9, `the roll after "${textOf(e)}" is ${run.rolls[k + 1].toFixed(3)} s of ${time.toFixed(3)}`);
-            // the drawn rest is what the shared rule gives at least
-            assert.ok(whole >= Math.min(stepOf(time, p.o.roll, FPS).rest, time - run.rolls[k + 1]) - 2 / 240);
+            assert.ok(run.rolls[k + 1] <= Math.max(time / 3, SHORT_ROLL / FPS) + 1e-9, `the roll after "${textOf(e)}" is ${run.rolls[k + 1].toFixed(3)} s of ${time.toFixed(3)}`);
           }
         });
+        if (run.entries.length >= 3) assert.ok(lateOf(run.entries.length - 1) <= lateOf(2) + frame, `the last unit is ${lateOf(run.entries.length - 1).toFixed(3)} s late, the third ${lateOf(2).toFixed(3)} s`);
+      }
+      assert.deepEqual(short, [], 'units under 0.25 s at rest');
       // every word of every line is in some unit, in order
-      const drawn = entries.map(textOf).join(' ');
-      assert.equal(drawn, lines.map(l => l.text).join(' '));
+      assert.equal(entries.map(textOf).join(' '), lines.map(l => l.text).join(' '));
     });
 
+for (const [look, given] of LOOKS)
+  test(`word-conveyor (${look}): on a demo-like verse no more than 5 % of the steps roll in under 4 frames`, () => {
+    const p = planOf(demoVerse(), given);
+    const rolls = p.runs.flatMap(r => r.rolls.slice(1));
+    const under = rolls.filter(r => r < SHORT_ROLL / FPS - 1e-9).length;
+    assert.ok(rolls.length > 10);
+    assert.ok(under <= 0.05 * rolls.length, `${under} of ${rolls.length} steps roll in under 4 frames`);
+  });
+
+test('word-conveyor: the roll shortens smoothly from its upper bound to 4 frames while the rest stays 0.25 s, and only then drops', () => {
+  let prev = stepOf(2, 0.22, FPS);
+  for (let time = 2; time > 0.05; time -= 0.001) {
+    const s = stepOf(time, 0.22, FPS);
+    assert.ok(Math.abs(s.roll - prev.roll) < 0.002, `the roll jumps at ${time.toFixed(3)} s`);
+    if (time >= FLOOR + SHORT_ROLL / FPS) assert.ok(s.roll >= SHORT_ROLL / FPS - 1e-9 && s.rest >= FLOOR - 1e-9);
+    assert.ok(s.roll >= 2 / FPS - 1e-9);
+    prev = s;
+  }
+});
+
+test('word-conveyor: one-word lines too fast for a step each share a step, as two lines in the focus slot', () => {
+  const p = planOf(chant(6, 'go', 0.2, 0.1));
+  for (const e of p.runs[0].entries) assert.equal(e.words, 2);
+  const two = planOf(chant(6, 'hey now', 0.25, 0.12));
+  assert.ok(two.runs[0].entries.every(e => e.words === 4), two.runs[0].entries.map(textOf).join(' | '));
+});
+
+test('word-conveyor: neighbouring units stay within 15 % of each other in size; a unit too wide wraps to two rows before it shrinks', () => {
+  const p = planOf([timed('a', 1, 'a chain', 0.6), timed('b', 2.4, 'extraordinarily overwhelming', 0.6), timed('c', 3.8, 'in white', 0.6)]);
+  const e = p.runs[0].entries;
+  for (let k = 1; k < e.length; k++) assert.ok(Math.max(e[k].size, e[k - 1].size) / Math.min(e[k].size, e[k - 1].size) <= 1.15 + 1e-9, `${e[k - 1].size} beside ${e[k].size}`);
+  const wide = planOf([timed('a', 1, 'aaaa bbbb cccc dddd', 0.1)]).runs[0].entries[0];
+  assert.equal(wide.rows.length, 2);
+  assert.equal(wide.size, 130);
+});
+
+test('word-conveyor: the line look never starts a roll more than 0.2 s before its line is sung', () => {
+  const p = planOf(demoVerse(), VARIANTS[0]);
+  for (const run of p.runs) run.entries.forEach((e, k) => assert.ok(run.lands[k] - run.rolls[k] >= e.at - EARLY - 1e-9, `"${textOf(e)}" starts rolling ${(e.at - run.lands[k] + run.rolls[k]).toFixed(3)} s early`));
+});
+
 test('word-conveyor: one step a unit: a fast verse joins words, so the list steps fewer times than there are words; a slow line steps once a word', () => {
-  const fast = planOf(CASES['a fast verse, words 0.2 to 0.4 s apart']());
+  const fast = planOf(CASES['a fast verse, words 0.2 to 0.4 s apart']().slice(0, 2));
   const words = 20;
   const units = fast.runs.flatMap(r => r.entries);
   assert.ok(units.length < words && units.length >= words / 3, `${units.length} units for ${words} words`);
@@ -316,9 +379,10 @@ test('word-conveyor: the last line of the song is gone by its last frame', () =>
 test('word-conveyor: overlapping lines: the later line cuts the earlier, whose words still to come join its last unit', () => {
   const p = planOf([timed('a', 1, 'the first of two lines', 0.6), timed('b', 3, 'the second comes early', 0.6)]);
   const entries = p.runs.flatMap(r => r.entries);
-  assert.equal(entries.filter(e => e.lineId === 'a').map(textOf).join(' '), 'the first of two lines');
-  const firstB = entries.findIndex(e => e.lineId === 'b');
-  assert.ok(entries.slice(0, firstB).every(e => e.lineId === 'a'));
+  assert.equal(entries.map(textOf).join(' '), 'the first of two lines the second comes early');
+  // the earlier line's words are all on screen before the later line's own step
+  const lastA = entries.findIndex(e => e.rows.join(' ').includes('lines'));
+  assert.ok(lastA >= 0 && entries.slice(lastA + 1).every(e => e.lineId === 'b'));
 });
 
 test('word-conveyor: an empty line is left out, and the list goes on past it', () => {

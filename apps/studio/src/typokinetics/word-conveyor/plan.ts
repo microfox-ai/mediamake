@@ -33,6 +33,8 @@ const SHRINK = 0.05;
 const FALL = 0.7;
 /** The most rows a unit wraps into in the focus line. */
 const MOST_ROWS = 3;
+/** Neighbouring units' sizes stay within this ratio. */
+const NEIGHBOUR = 1.15;
 /** The size floor, a share of the region's shorter side. */
 const FLOOR_SIZE = 0.045;
 
@@ -64,14 +66,24 @@ export const resolve = (given: unknown): Options => {
   };
 };
 
+/** The shortest roll a unit that can join more words gets, frames: shorter, a step reads as a cut. */
+export const SHORT_ROLL = 4;
+/** A joined word (or a joined line's row) is sung at most this long after its unit's first word, seconds. */
+export const EARLY_JOIN = 0.4;
+/** A unit's roll starts at most this long before its first word is sung, seconds. */
+export const EARLY = 0.2;
+/** The most words a unit of one line takes (a unit joining two lines takes at most twice this). */
+const MOST_WORDS = 4;
+
 /**
  * The one rule for a step's time, used both to group words and to draw: a unit up for `time` seconds (from its landing
- * to the next landing) rolls in for at most `wanted` seconds and at most a third of its time, never under 2 frames;
- * when that leaves it under its sharp floor the roll drops to 2 frames. `rest` is what is left: its time sharp at rest.
+ * to the next landing) rolls in for at most `wanted` seconds and about a third of its time, but not under 4 frames;
+ * when that would leave it under its 0.25 s at rest the roll shortens smoothly (keeping the rest at 0.25 s), down to 2
+ * frames, and only then does the rest give way. `rest` is what is left: its time sharp at rest.
  */
 export const stepOf = (time: number, wanted: number, fps: number): { roll: number; rest: number } => {
-  let roll = Math.max(2 / fps, Math.min(wanted, time / 3));
-  if (time - roll < FLOOR) roll = Math.min(roll, 2 / fps);
+  let roll = Math.min(wanted, Math.max(time / 3, SHORT_ROLL / fps));
+  if (time - roll < FLOOR) roll = Math.min(roll, Math.max(2 / fps, time - FLOOR));
   return { roll, rest: time - roll };
 };
 
@@ -111,12 +123,19 @@ const wrap = (words: string[], width: number, size: number, measure: Measure): s
  * A unit's rows and size in a column `width` wide: one row at the size, shrunk to fit down to the floor; past that it
  * wraps (2 rows, then 3) at the biggest size that fits; a unit that fits no way is shrunk below the floor to fit.
  */
-const layout = (words: string[], base: number, floor: number, width: number, height: number, measure: Measure): { rows: string[]; size: number } => {
+const layout = (parts: string[][], base: number, floor: number, width: number, height: number, measure: Measure): { rows: string[]; size: number } => {
+  const words = parts.flat();
   const one = words.join(' ');
+  const fitsHeight = (rows: string[], size: number) => (rows.length - 1) * size * ROW + size <= height;
+  if (measure(one, base) <= width) return { rows: [one], size: base };
+  // at the size: a row a line (a unit joining two lines), or two rows
+  const byLine = parts.map(p => p.join(' '));
+  if (parts.length > 1 && byLine.length <= 2 && byLine.every(r => measure(r, base) <= width) && fitsHeight(byLine, base)) return { rows: byLine, size: base };
+  const two = wrap(words, width, base, measure);
+  if (two.length <= 2 && fitsHeight(two, base)) return { rows: two, size: base };
   const w1 = measure(one, base);
-  if (w1 <= width) return { rows: [one], size: base };
   const shrunk = (base * width) / w1;
-  if (shrunk >= floor) return { rows: [one], size: shrunk };
+  if (shrunk >= floor && parts.length === 1) return { rows: [one], size: shrunk };
   for (let n = 2; n <= MOST_ROWS; n++) {
     for (let size = base; size >= floor - 1e-9; size *= 0.94) {
       const rows = wrap(words, width, size, measure);
@@ -153,9 +172,12 @@ export type Entry = {
   /** The block's width (its widest row) and height. */
   w: number;
   h: number;
-  /** When its first word is sung, and how many words it has. */
+  /** When its first word is sung, when each of its words is, and how many it has. */
   at: number;
+  times: number[];
   words: number;
+  /** The last shown line it holds words of (a unit can join a second line). */
+  lastLine: number;
 };
 /** A stretch of singing: its entries, when each lands in the focus line and the roll that brings it there. */
 export type Run = {
@@ -216,14 +238,16 @@ const evenSplit = (words: string[], count: number): [number, number][] => {
 };
 
 /**
- * The plan. Each line is cut into units: in the `word` kind a word a unit, words joined (2 or 3, more only when the
- * song is that fast) while a unit would otherwise rest under 0.25 s, or while it is under a small target and the next
- * word brings it closer; in the `line` kind a line a unit, a long one in the fewest even phrases that fit. Each unit
- * lands in the focus line on its first word's time (later only to keep the one before it 0.25 s at rest, never more
- * than 0.2 s late), after a roll of at most `roll` seconds and a third of its time. A line cuts off the line before
- * it (its words still to come join that line's last unit). The list empties after the last line, and wherever the
- * next line comes more than 1.5 s after a stretch's natural end (its reading time and hold). A line with no text is
- * left out; word times are not needed. An option of the wrong kind falls back to its default.
+ * The plan. Each line is cut into units: in the `word` kind a word a unit, words joined (up to 4, sung within 0.4 s of
+ * the unit's first) while a unit would otherwise rest under 0.25 s or roll in over less than 4 frames, or while it is
+ * under a small target and the next word brings it closer; in the `line` kind a line a unit, a long one in the fewest
+ * even phrases that fit. Lines too fast for a unit each share one: the next line joins as a second row of the focus
+ * slot. Each unit lands in the focus line on its first word's time (later only to keep the one before it 0.25 s at rest
+ * with a 4-frame roll, never more than 0.2 s late; a roll never starts more than 0.2 s before the word), after a roll of
+ * at most `roll` seconds and about a third of its time. A line cuts off the line before it (its words still to come
+ * join that line's last unit). The list empties after the last line, and wherever the next line comes more than 1.5 s
+ * after a stretch's natural end (its reading time and hold). A line with no text is left out; word times are not
+ * needed. An option of the wrong kind falls back to its default.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
   const o = resolve(options);
@@ -248,14 +272,19 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     ramp: Math.max(1, edge * 0.8),
   };
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
-  const sharpOf = (time: number) => stepOf(time, o.roll, fps).rest;
+  const r4 = Math.min(o.roll, SHORT_ROLL / fps);
+  /** Whether a unit up for `time` seconds both rests its floor and rolls in over 4 frames: if not, it joins more words. */
+  const enough = (time: number) => {
+    const s = stepOf(time, o.roll, fps);
+    return s.rest >= FLOOR - 1e-9 && s.roll >= r4 - 1e-9;
+  };
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const lineWords = shown.map(l => l.text.split(/\s+/).filter(Boolean));
   const lineTimes = shown.map((l, i) => wordTimes(l, lineWords[i].length));
 
   // 1. each line's units, with when each is sung
-  type Draft = { lineOrd: number; lineId: string; texts: string[]; at: number; lineEnd: number };
-  const drafts: Draft[] = [];
+  type Unit = { lines: number[]; parts: string[][]; times: number[]; at: number; lineEnd: number; nextAt: number; lastOfLine: boolean };
+  const units: Unit[] = [];
   shown.forEach((line, li) => {
     const raw = lineWords[li];
     const times = lineTimes[li];
@@ -267,7 +296,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     // where the line's last unit really stays: until the next line, unless the list empties first
     const nextAt = nextFirst - (lineEnd + o.hold) > BREAK ? Infinity : nextFirst;
     const timeOf = (i: number, j: number) => (j + 1 < kept ? times[j + 1] : nextAt) - times[i];
-    const sharpAt = (i: number, j: number) => sharpOf(timeOf(i, j));
+    const ok = (i: number, j: number) => enough(timeOf(i, j));
+    /** A word may join a unit only when it is sung at most 0.4 s after the unit's first word. */
+    const near = (i: number, j: number) => times[j] - times[i] <= EARLY_JOIN + 1e-9;
     let groups: { i: number; j: number }[] = [];
     if (o.unit === 'line') {
       // the fewest even phrases that each fit two rows of the column at the base size
@@ -276,7 +307,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       groups = evenSplit(raw.slice(0, kept), count).map(([i, j]) => ({ i, j }));
       // a phrase that cannot rest 0.25 s joins the next one
       for (let g = 0; g + 1 < groups.length; ) {
-        if (sharpAt(groups[g].i, groups[g].j) < FLOOR - 1e-9) {
+        if (!ok(groups[g].i, groups[g].j)) {
           groups[g].j = groups[g + 1].j;
           groups.splice(g + 1, 1);
         } else g++;
@@ -288,29 +319,30 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         let i = from;
         while (i < kept) {
           let j = i;
-          while (j + 1 < kept && sharpAt(i, j) < FLOOR - 1e-9) j++;
+          while (j + 1 < kept && !ok(i, j)) j++;
           out.push({ i, j });
           i = j + 1;
         }
-        while (out.length > 1 && sharpAt(out[out.length - 1].i, out[out.length - 1].j) < FLOOR - 1e-9) out[out.length - 2].j = out.pop()!.j;
-        return out.every(g => sharpAt(g.i, g.j) >= FLOOR - 1e-9) ? out : null;
+        while (out.length > 1 && !ok(out[out.length - 1].i, out[out.length - 1].j)) out[out.length - 2].j = out.pop()!.j;
+        return out.every(g => ok(g.i, g.j)) ? out : null;
       };
       /** The small target a unit of n words is joined toward: its floor and 0.1 s a word. */
       const target = (n: number) => FLOOR + 0.1 * n;
       let i = 0;
       while (i < kept) {
         let j = i;
-        while (j + 1 < kept) {
-          const sharp = sharpAt(i, j);
-          const n = j - i + 1;
-          // too short to rest its floor: it takes the next word
-          if (sharp < FLOOR - 1e-9) {
+        while (j + 1 < kept && j - i + 1 < MOST_WORDS) {
+          // too short to rest its floor or roll in over 4 frames: it takes the next word
+          if (!ok(i, j)) {
             j++;
             continue;
           }
-          // under its small target (stopping at 3 words), the next word brings it closer (overshooting counts as far), and the rest of the line still forms its own units
+          // under its small target (stopping at 3 words), the next word brings it closer (overshooting counts as far),
+          // it is sung within 0.4 s of the first, and the rest of the line still forms its own units
+          const n = j - i + 1;
+          const sharp = stepOf(timeOf(i, j), o.roll, fps).rest;
           const deficit = target(n) - sharp;
-          if (n < 3 && deficit > 0 && Math.abs(target(n + 1) - sharpAt(i, j + 1)) < deficit && (j + 2 >= kept || floorGroups(j + 1))) {
+          if (n < 3 && deficit > 0 && near(i, j + 1) && Math.abs(target(n + 1) - stepOf(timeOf(i, j + 1), o.roll, fps).rest) < deficit && (j + 2 >= kept || floorGroups(j + 1))) {
             j++;
             continue;
           }
@@ -320,12 +352,13 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         i = j + 1;
       }
     }
-    // a last unit too short for its floor joins the one before it
-    while (groups.length > 1 && sharpAt(groups[groups.length - 1].i, groups[groups.length - 1].j) < FLOOR - 1e-9) groups[groups.length - 2].j = groups.pop()!.j;
-    // as many units, of more even sizes (3 + 1 becomes 2 + 2), when each of those still rests its floor
+    // as many units, of more even sizes (3 + 1 becomes 2 + 2), when that leaves none too short where one was, and each
+    // unit's words are sung within 0.4 s of its first
+    const size = (g: { i: number; j: number }) => g.j - g.i + 1;
     if (o.unit === 'word' && groups.length > 1) {
-      const counts = groups.map(g => g.j - g.i + 1);
-      if (Math.max(...counts) - Math.min(...counts) > 1) {
+      const counts = groups.map(size);
+      const failing = groups.some(g => !ok(g.i, g.j));
+      if (failing || Math.max(...counts) - Math.min(...counts) > 1) {
         const m = groups.length;
         const small = Math.floor(kept / m);
         const big = kept % m;
@@ -333,24 +366,70 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
           const sizes = Array.from({ length: m }, (_, k) => small + ((arrangement ? k < big : k >= m - big) ? 1 : 0));
           let i = 0;
           const even = sizes.map(n => ({ i, j: (i += n) - 1 }));
-          if (even.every(g => sharpAt(g.i, g.j) >= FLOOR - 1e-9)) {
+          if (even.every(g => ok(g.i, g.j) && near(g.i, g.j))) {
             groups = even;
             break;
           }
         }
       }
     }
-    groups.forEach(({ i, j }, k) =>
-      drafts.push({ lineOrd: li, lineId: line.id, texts: raw.slice(i, k === groups.length - 1 ? raw.length : j + 1), at: times[i], lineEnd }),
-    );
+    // a last unit still too short joins the one before it while that stays a short unit sung within 0.4 s (else the
+    // next line joins it, below)
+    while (
+      groups.length > 1 &&
+      !ok(groups[groups.length - 1].i, groups[groups.length - 1].j) &&
+      (o.unit === 'line' || (size(groups[groups.length - 1]) + size(groups[groups.length - 2]) <= MOST_WORDS && near(groups[groups.length - 2].i, groups[groups.length - 1].j)))
+    )
+      groups[groups.length - 2].j = groups.pop()!.j;
+    groups.forEach(({ i, j }, k) => {
+      const last = k === groups.length - 1;
+      units.push({ lines: [li], parts: [raw.slice(i, last ? raw.length : j + 1)], times: times.slice(i, last ? raw.length : j + 1), at: times[i], lineEnd, nextAt, lastOfLine: last });
+    });
   });
+  // lines that come too fast for even one unit each: the next line's first words join the unit in the focus slot (as
+  // a second row of it), word by word, while the unit would otherwise be too short, it holds at most 2 lines and 8
+  // words, and each joined word is sung within 0.4 s of the unit's first
+  for (let k = 0; k < units.length; k++) {
+    const u = units[k];
+    for (;;) {
+      const v = units[k + 1];
+      if (!v || (u.lastOfLine && !Number.isFinite(u.nextAt)) || enough(v.at - u.at)) break;
+      const line = v.lines[0];
+      const spans = new Set([...u.lines, line]).size;
+      if (spans > 2 || u.times.length + 1 > 2 * MOST_WORDS || v.times[0] - u.at > EARLY_JOIN + 1e-9) break;
+      // the next word moves from v to u
+      const word = v.parts[0].shift()!;
+      const time = v.times.shift()!;
+      if (!v.parts[0].length) {
+        v.parts.shift();
+        v.lines.shift();
+      }
+      if (u.lines[u.lines.length - 1] === line) u.parts[u.parts.length - 1].push(word);
+      else {
+        u.parts.push([word]);
+        u.lines.push(line);
+      }
+      u.times.push(time);
+      if (!v.times.length) {
+        u.lineEnd = v.lineEnd;
+        u.nextAt = v.nextAt;
+        u.lastOfLine = v.lastOfLine;
+        units.splice(k + 1, 1);
+      } else {
+        v.at = v.times[0];
+        u.lastOfLine = false;
+      }
+    }
+  }
+  type Draft = { lineOrd: number; lastLine: number; lineId: string; parts: string[][]; texts: string[]; times: number[]; at: number; lineEnd: number };
+  const drafts: Draft[] = units.map(u => ({ lineOrd: u.lines[0], lastLine: u.lines[u.lines.length - 1], lineId: shown[u.lines[0]].id, parts: u.parts, texts: u.parts.flat(), times: u.times, at: u.at, lineEnd: u.lineEnd }));
 
   // 2. stretches of singing: the list empties when the next line comes long after this one's natural end
   const naturalEnd = (d: Draft, land: number) => Math.max(d.lineEnd, land + Math.max(SOLO, readTime(d.texts.length))) + o.hold;
   const groupsOfRuns: Draft[][] = [];
   drafts.forEach((d, k) => {
     const prev = drafts[k - 1];
-    if (!prev || (d.lineOrd !== prev.lineOrd && d.at - naturalEnd(prev, prev.at) > BREAK)) groupsOfRuns.push([d]);
+    if (!prev || (d.lineOrd !== prev.lastLine && d.at - naturalEnd(prev, prev.at) > BREAK)) groupsOfRuns.push([d]);
     else groupsOfRuns[groupsOfRuns.length - 1].push(d);
   });
 
@@ -359,15 +438,17 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   let prevEnd = 0;
   for (const group of groupsOfRuns) {
     const lands: number[] = [];
+    // a roll longer than 0.2 s lands that much after the word, so it never starts more than 0.2 s before it
+    const shift = Math.max(0, Math.min(o.roll, EARLY + LATE) - EARLY);
     group.forEach((d, k) => {
       if (k === 0) {
         // the list comes in by a roll that starts no earlier than the song or the stretch before
-        lands.push(Math.max(d.at, Math.min(d.at + LATE, prevEnd + o.roll), prevEnd + 1 / fps));
+        lands.push(Math.max(d.at + shift, Math.min(d.at + LATE, prevEnd + o.roll), prevEnd + 1 / fps));
         return;
       }
       const prev = lands[k - 1];
-      // later only to give the one before its floor at rest, never more than 0.2 s late (unless the times leave no room at all)
-      const wanted = Math.max(d.at, prev + FLOOR + 2 / fps);
+      // later only to give the one before its floor at rest and a 4-frame roll, never more than 0.2 s late (unless the times leave no room at all)
+      const wanted = Math.max(d.at + shift, prev + FLOOR + r4);
       lands.push(Math.max(Math.min(wanted, d.at + LATE), prev + 3 / fps));
     });
     const K = group.length;
@@ -386,16 +467,16 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       const r = Math.min(stepOf(lands[k] - lands[k - 1], o.roll, fps).roll, stepOf(timeOf(k), o.roll, fps).roll);
       return Math.min(r, lands[k] - lands[k - 1]);
     });
-    // one size for a line's units: the biggest at which each fits a row, but not much under the base (a unit that
-    // still does not fit shrinks on its own, then wraps)
-    const lineBase = new Map<number, number>();
-    for (const d of group) {
-      const fits = Math.min(base, (base * width) / Math.max(1e-6, measure(d.texts.join(' '), base)));
-      lineBase.set(d.lineOrd, Math.min(lineBase.get(d.lineOrd) ?? base, Math.max(fits, floor, 0.7 * base)));
+    // lay out each entry at the base size (a unit too wide wraps to two rows before it shrinks), then keep
+    // neighbours within 15 % of each other's size, so one long unit eases the sizes around it instead of jumping
+    const laid = group.map(d => layout(d.parts, base, floor, width, box.h, measure));
+    const sizes = laid.map(l => l.size);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 1; k < sizes.length; k++) sizes[k] = Math.min(sizes[k], sizes[k - 1] * NEIGHBOUR);
+      for (let k = sizes.length - 2; k >= 0; k--) sizes[k] = Math.min(sizes[k], sizes[k + 1] * NEIGHBOUR);
     }
-    // lay out each entry, then stack them
     const entries: Entry[] = group.map((d, k) => {
-      const { rows, size } = layout(d.texts, lineBase.get(d.lineOrd) ?? base, floor, width, box.h, measure);
+      const { rows, size } = sizes[k] < laid[k].size - 1e-9 ? layout(d.parts, sizes[k], Math.min(floor, sizes[k]), width, box.h, measure) : laid[k];
       const rowW = rows.map(r => measure(r, size));
       return {
         id: `${d.lineId}:${k}`,
@@ -407,7 +488,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         w: Math.max(...rowW),
         h: (rows.length - 1) * size * ROW + size,
         at: d.at,
+        times: d.times,
         words: d.texts.length,
+        lastLine: d.lastLine,
       };
     });
     entries.forEach((e, k) => (e.id = `${e.lineId}:${k - entries.findIndex(x => x.lineId === e.lineId)}`));
@@ -415,7 +498,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     for (let k = 1; k < K; k++) centres.push(centres[k - 1] + (entries[k - 1].h + entries[k].h) / 2 + GAP * base);
     // a row to come shows once the focus is on its line or the line before: it comes in with that line's first roll
     const firstOf = new Map<number, number>();
-    entries.forEach((e, k) => firstOf.has(e.lineOrd) || firstOf.set(e.lineOrd, k));
+    entries.forEach((e, k) => {
+      for (let l = e.lineOrd; l <= e.lastLine; l++) if (!firstOf.has(l)) firstOf.set(l, k);
+    });
     const shownFrom: number[] = [];
     const shownOver: number[] = [];
     entries.forEach(e => {
