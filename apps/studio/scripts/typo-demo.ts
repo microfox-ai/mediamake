@@ -241,6 +241,31 @@ const SCENE_LINES = /^const \w+\b[^\n]*score=\{SCORE\}[^\n]*\/>;$/gm;
  * share one copy. Unchanged (null) when there is no subject layer or every lyrics scene has its subject; the note when
  * the props can't be read, the lyrics have no cover (her cut-out lines up with the cover only) or SUBJECT is taken.
  */
+/**
+ * Whether the base seems to have a subject layer this command cannot read: a layer whose name is not a plain string
+ * but says "subject", an element of `layers` that is not a layer object (a spread from a helper, a call) and mentions
+ * a subject, or a `layers` that is not a list and does. A base with nothing of the kind has no subject layer.
+ */
+const looksLikeSubject = (file: ts.SourceFile, list: ts.ArrayLiteralExpression | undefined): boolean => {
+  const says = (n: ts.Node) => /subject/i.test(n.getText(file));
+  if (!list) {
+    let other: ts.Expression | undefined;
+    const find = (n: ts.Node): void => {
+      if (other) return;
+      if (ts.isPropertyAssignment(n) && ts.isIdentifier(n.name) && n.name.text === 'layers') other = n.initializer;
+      else n.forEachChild(find);
+    };
+    find(file);
+    return !!other && says(other);
+  }
+  return list.elements.some(e => {
+    const own = layerObject(e);
+    if (!own) return says(e);
+    const name = ownProperty(own, 'name');
+    return !!name && !(ts.isPropertyAssignment(name) && ts.isStringLiteralLike(name.initializer)) && says(name);
+  });
+};
+
 const withSubject = (index: string): { index: string } | { note: string } | null => {
   const note = { note: NO_SUBJECT_NOTE };
   const file = parseTsx(index);
@@ -249,7 +274,7 @@ const withSubject = (index: string): { index: string } | { note: string } | null
     const name = o && ownProperty(o, 'name');
     return !!name && ts.isPropertyAssignment(name) && ts.isStringLiteralLike(name.initializer) && /\bsubject\b/.test(name.initializer.text);
   });
-  if (!list || !own) return null;
+  if (!own) return looksLikeSubject(file, list) ? note : null;
   const lines = [...index.matchAll(SCENE_LINES)].map(m => m[0]);
   if (!lines.length || lines.every(l => /\bsubject=/.test(l))) return null;
   if (!lines.every(l => /\bcover=/.test(l))) return note;
@@ -261,9 +286,13 @@ const withSubject = (index: string): { index: string } | { note: string } | null
   else if (value && ts.isObjectLiteralExpression(value) && (ownProperty(value, 'image') || ownProperty(value, 'stages'))) {
     if (/\b(const|let|var|function|class)\s+SUBJECT\b/.test(index)) return note;
     name = 'SUBJECT';
-    // the statement that holds `layers`, at the top level
-    let top: ts.Node = list;
-    while (top.parent && !ts.isSourceFile(top.parent)) top = top.parent;
+    // the statement that holds `layers`, at the top level; a list inside a function or a block is left alone (her
+    // props could use its local bindings, which a top-level const would not see)
+    let top: ts.Node = list!;
+    while (top.parent && !ts.isSourceFile(top.parent)) {
+      if (ts.isFunctionLike(top.parent) || ts.isBlock(top.parent)) return note;
+      top = top.parent;
+    }
     const start = value.getStart(file);
     // her props as written, their indentation taken back by the property's own
     const lineStart = index.lastIndexOf('\n', props!.getStart(file)) + 1;

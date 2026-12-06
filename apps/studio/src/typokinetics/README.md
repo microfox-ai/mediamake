@@ -327,7 +327,9 @@ now on. Rumble, rebuilt from an approved video, is exempt: on fast stretches its
 `{ src, over? }`. `src` is the cover's still. When the video cuts its picture into a clean plate and a cut-out subject
 (the cover draws the plate, the `Subject` layer her over it), `src` is the plate, the empty picture, and `over` is her
 cut-out's still, lying frame-aligned over it. So a style never draws `artwork.src` alone: it draws the artwork with
-`artworkFill` or `artworkImage` (`artwork.ts`), which lay `over` on `src` with one size and position.
+`artworkFill`, `artworkImage` or `artworkLayers` (`artwork.ts`), which lay `over` on `src`. Every layer is drawn in the
+same box with the same fit, the cover's (CSS `background-size: cover` = SVG `preserveAspectRatio="xMidYMid slice"`),
+also when a style fits a part of the picture into a shape: the subject then stays on her place in the plate.
 
 `artworkFill` is a frame-sized layer of the picture, positioned from the frame's origin, for a shape whose top-left
 corner is at `at`:
@@ -343,6 +345,13 @@ style that lays out the layer itself, e.g. letters filled with the picture:
 
 ```tsx
 <div style={{ backgroundImage: artworkImage(artwork), backgroundSize: 'cover', backgroundPosition: 'center', backgroundClip: 'text', color: 'transparent' }} />
+```
+
+`artworkLayers(artwork)` is the list of pictures, bottom to top (`[src]` or `[src, over]`; `[]` with no artwork), for
+a style that draws them itself, e.g. as SVG `<image>`s, each in the same box:
+
+```tsx
+{artworkLayers(artwork).map(src => <image key={src} href={src} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice" />)}
 ```
 
 A video made from a look with a `subject` gives her to the lyrics (`TypeScore`'s `subject`); a hand-built video passes

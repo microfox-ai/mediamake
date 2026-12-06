@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
-import { artworkFill, artworkImage } from '../../src/typokinetics/artwork.ts';
+import { artworkFill, artworkImage, artworkLayers } from '../../src/typokinetics/artwork.ts';
 import { cutMotion, INVERT, pictureFilter, typeCuts } from '../../src/typokinetics/picture.ts';
 import { isPictureWant, layerParts, pictureState, scorePicture, scoreWantsBehind, type StyleTable } from '../../src/typokinetics/score.ts';
 import { splitByScore } from '../../src/typokinetics/sections.ts';
@@ -147,6 +147,18 @@ test('artworkFill: a frame-sized cover of the artwork, placed from the frame ori
 test('artworkImage: the cover still alone, or the cut-out subject over it, as one CSS background-image value', () => {
   assert.equal(artworkImage({ src: 'http://x/a b.png' }), 'url("http://x/a b.png")');
   assert.equal(artworkImage({ src: 'http://x/plate.png', over: 'http://x/cut "1".png' }), 'url("http://x/cut \\"1\\".png"), url("http://x/plate.png")');
+});
+
+test('artworkLayers: the pictures bottom to top, none with no artwork; artworkImage is them top first as url() values', () => {
+  assert.deepEqual(artworkLayers(undefined), []);
+  assert.deepEqual(artworkLayers({ src: 'p.png' }), ['p.png']);
+  assert.deepEqual(artworkLayers({ src: 'p.png', over: 's.png' }), ['p.png', 's.png']);
+  for (const a of [{ src: 'p.png' }, { src: 'http://x/p "1".png', over: 'http://x/s b.png' }]) {
+    const layers = artworkLayers(a);
+    assert.equal(artworkImage(a), [...layers].reverse().map(h => `url(${JSON.stringify(h)})`).join(', '));
+    // the artwork's own list is not turned round by artworkImage
+    assert.deepEqual(artworkLayers(a), layers);
+  }
 });
 
 test('artworkFill: with an `over`, the same layer with both pictures, one size and position for both', () => {
@@ -736,4 +748,38 @@ test('repointDemo: a demo made before the subject step (front and behind lyrics 
   assert.ok(out.index.includes(SCENE('cover={COVER} subject={SUBJECT}')), out.index);
   assert.ok(out.index.includes(SCENE('cover={COVER} subject={SUBJECT}', true)), out.index);
   assert.equal(out.index.match(/typeScore: SCORE/g)?.length, 2);
+});
+
+test('repointDemo: a layer that looks like a subject layer but cannot be read (a name that is not a string, layers from a helper) gets the note', () => {
+  for (const layer of [
+    // the name is not a plain string
+    "    layer({ scene: ShakeSubject, at: 'all', name: SUBJECT_NAME, props: { image: 'cut.png' } }),",
+    "    layer({ scene: ShakeSubject, at: 'all', name: `subject ${1}`, props: { image: 'cut.png' } }),",
+    // layers spread from a helper
+    '    ...subjectLayers(PLATE),',
+  ]) {
+    const base = withSubjectLayer(layer);
+    assert.ok(parsesAsTsx(base), layer);
+    const out = demoOf(base);
+    assert.ok(parsesAsTsx(out.index), out.index);
+    assert.deepEqual(out.notes, [NO_SUBJECT_NOTE], layer);
+    // the file as the command leaves it with no subject step: the layer as it was, no SUBJECT, no subject=, no behind
+    assert.ok(out.index.includes(layer), out.index);
+    assert.doesNotMatch(out.index, /SUBJECT\b(?!_NAME)|subject=|Behind/);
+    assert.ok(out.index.includes('const TS: SceneComponent = props => <TypeScore {...props} score={SCORE} region={REGION} cover={COVER} />;'), out.index);
+  }
+});
+
+test('repointDemo: a layers list inside a function is not hoisted from (her props could use its locals): the note, the file unchanged', () => {
+  const local = withSubjectLayer("    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { image: cut, cover: COVER } }),").replace(
+    /export default defineProject\(\{([\s\S]*)\}\);\n$/,
+    (_, body) => `const make = (cut: string) => defineProject({${body}});\nexport default make('cut.png');\n`,
+  );
+  assert.ok(parsesAsTsx(local), local);
+  assert.match(local, /const make = \(cut: string\) => defineProject/);
+  const out = demoOf(local);
+  assert.ok(parsesAsTsx(out.index), out.index);
+  assert.ok(out.notes?.includes(NO_SUBJECT_NOTE), JSON.stringify(out.notes));
+  assert.doesNotMatch(out.index, /SUBJECT|subject=/);
+  assert.ok(out.index.includes("props: { image: cut, cover: { ...COVER, typeScore: SCORE } }"), out.index);
 });

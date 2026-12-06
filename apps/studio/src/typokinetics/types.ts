@@ -1,6 +1,7 @@
 import type React from 'react';
 import type { LyricLine, Manifest, SceneProps } from '../kit/index.ts';
 import type { FontSet } from '../mediamake/look.ts';
+import type { Artwork } from './artwork.ts';
 
 /** The rectangle of the picture a style draws in, in composition pixels. */
 export type Region = { x: number; y: number; width: number; height: number };
@@ -17,7 +18,7 @@ export type TypokineticProps<O = Record<string, unknown>> = SceneProps<{
    * artworkImage (artwork.ts), which lay both over the frame, never with `src` alone. Missing when the video has no still
    * picture: the style then draws its type alone.
    */
-  artwork?: { src: string; over?: string };
+  artwork?: Artwork;
 }>;
 /** A moment the type can react to: t in song seconds, strength 0..1. */
 export type Hit = { t: number; strength: number; lineId: string };

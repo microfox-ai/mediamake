@@ -10,16 +10,26 @@ import type React from 'react';
 export type Artwork = { src: string; over?: string };
 
 /**
- * The CSS `background-image` value of the artwork: `url("over"), url("src")` (the subject on top of the plate) when
- * there is an `over`, else `url("src")`. Give every layer the same size and position (one value of each: CSS repeats
- * it), as `artworkFill` does, so the subject stays on its place in the plate.
+ * The artwork's pictures, bottom to top: `[src]`, or `[src, over]` with the subject; an empty list with no artwork.
+ * Draw every one in the same box with the same fit, the way the video draws the cover (cover-fit, centred: CSS
+ * `background-size: cover`, SVG `preserveAspectRatio="xMidYMid slice"`), also when a style fits a part of the picture
+ * into a shape, so the subject stays on its place in the plate. For SVG:
+ *   {artworkLayers(artwork).map(src => <image key={src} href={src} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice" />)}
  *
  * Both are still copies: neither follows the cover's motion (its slow zoom, kicks, shake, a re-crop) nor the subject's
  * own (its depth, tremor, dance or stages after the first).
  */
+export const artworkLayers = (artwork: Artwork | undefined): string[] =>
+  artwork ? [artwork.src, ...(artwork.over ? [artwork.over] : [])] : [];
+
+/**
+ * The CSS `background-image` value of the artwork: its layers top first, `url("over"), url("src")` (the subject on
+ * top of the plate) when there is an `over`, else `url("src")`. Give every layer the same size and position (one
+ * value of each: CSS repeats it), as `artworkFill` does. Still copies, as `artworkLayers` says.
+ */
 export const artworkImage = (artwork: Artwork): string =>
-  [artwork.over, artwork.src]
-    .filter((s): s is string => !!s)
+  artworkLayers(artwork)
+    .reverse()
     .map(s => `url(${JSON.stringify(s)})`)
     .join(', ');
 
