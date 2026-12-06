@@ -8,16 +8,23 @@ import {
   BEAT_SWELL,
   blurOf,
   boxesAt,
+  DISP,
+  GENTLE_BLUR,
+  GENTLE_MAX,
   liveAt,
   plan,
   poseAt,
+  PUSH,
   pushOf,
   REST_BLUR,
   REST_DISP,
   swellAt,
   timeline,
+  VISIBLE,
+  type Pose,
   type StylePlan,
 } from '../../src/typokinetics/liquid-warp/plan.ts';
+import { splitByScore } from '../../src/typokinetics/sections.ts';
 import type { Region } from '../../src/typokinetics/types.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
@@ -40,6 +47,9 @@ const VARIANTS: Record<string, unknown>[] = [
 ];
 
 conform('liquid-warp', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+
+/** How far the liquid moves a letter each way at a pose, as a part of the size (the levels' measure). */
+const eachWay = (pose: Pose, look: keyof typeof PUSH) => (pose.warp * DISP * PUSH[look]) / 2;
 
 // the style's own cases
 const FPS = 30;
@@ -196,12 +206,16 @@ for (const [name, options] of ALL) {
     for (const [what, lines] of [['the verse', VERSE] as [string, LyricLine[]], ...FAST_CASES]) {
       const p = planOf(lines, options, REGION, beats);
       for (const { block, frames } of posesOf(p)) {
-        for (const r of runsOf(frames, f => f.pose.warp >= 0.3)) assert.ok(lengthOf(r) <= 0.5 + 1e-6, `${what}: a peak of ${lengthOf(r).toFixed(2)} s at ${r[0].toFixed(2)}`);
+        for (const r of runsOf(frames, f => f.pose.level === 'peak')) assert.ok(lengthOf(r) <= 0.5 + 1e-6, `${what}: a peak of ${lengthOf(r).toFixed(2)} s at ${r[0].toFixed(2)}`);
         for (const { t, pose } of frames) {
+          if (pose.level === 'gentle') {
+            assert.ok(eachWay(pose, p.o.look) <= GENTLE_MAX + 1e-9 && blurOf(block, pose) <= GENTLE_BLUR && pose.opacity >= 0.999, `${what}: at ${t.toFixed(2)} s a gentle frame is too strong`);
+            continue;
+          }
           if (!pose.rest) continue;
           assert.ok(pushOf(block, p.o, pose) / 2 <= REST_DISP * block.size + 1e-6, `${what}: at ${t.toFixed(2)} s at rest the letters move ${(pushOf(block, p.o, pose) / 2).toFixed(2)} px`);
           assert.ok(blurOf(block, pose) <= REST_BLUR, `${what}: at ${t.toFixed(2)} s at rest the letters are blurred`);
-          assert.equal(pose.opacity, 1);
+          assert.ok(pose.opacity >= 0.999);
         }
       }
     }
@@ -234,11 +248,12 @@ test('liquid-warp: on the verse at the default, every block is at rest at least 
     for (const l of block.lines)
       for (const w of l.words) {
         const pose = poseAt(block, p.o, p.frame, w.start, block.size)!;
-        assert.ok(pose.warp < 0.3, `${block.id}: "${w.text}" starts at ${w.start} s while the block is at a peak (${pose.warp.toFixed(2)})`);
+        assert.notEqual(pose.level, 'peak', `${block.id}: "${w.text}" starts at ${w.start} s while the block is at a peak (${eachWay(pose, p.o.look).toFixed(3)} of the size)`);
       }
   }
-  // the long line gets a ripple in its held tail
+  // the long line gets a ripple in its held tail, and gentle waves
   assert.ok(p.blocks[0].swells.length >= 1, 'the held line gets no ripple');
+  assert.ok(p.blocks[0].waves.length >= 1, 'the held line gets no gentle wave');
 });
 
 test('liquid-warp: no word starts under a peak on the fast cases either, at the default', () => {
@@ -249,7 +264,7 @@ test('liquid-warp: no word starts under a peak on the fast cases either, at the 
         for (const w of l.words) {
           if (w.start < block.from || w.start >= block.to) continue;
           const pose = poseAt(block, p.o, p.frame, w.start, block.size)!;
-          assert.ok(pose.warp < 0.3, `${what}: "${w.text}" of ${l.id} starts at ${w.start.toFixed(2)} s under a peak (${pose.warp.toFixed(2)})`);
+          assert.notEqual(pose.level, 'peak', `${what}: "${w.text}" of ${l.id} starts at ${w.start.toFixed(2)} s under a peak (${eachWay(pose, p.o.look).toFixed(3)} of the size)`);
         }
   }
 });
@@ -267,8 +282,13 @@ test('liquid-warp: at a handover the block pools into blobs and the next comes o
   // the default handover splits about 0.4 s; the verse's 0.5 s lines get the plain cut
   const glasses = p.blocks.find(b => b.lines[0].id === 'v2')!;
   assert.ok(glasses.exit <= 1 / FPS + 1e-9, `the 0.5 s line leaves through ${glasses.exit.toFixed(3)} s of blobs`);
-  const quincy = p.blocks.find(b => b.lines[0].id === 'v6')!;
-  assert.ok(quincy.enter > 0.1 && quincy.enter <= 0.2 + 1e-9, `a line 0.8 s long comes out of blobs over ${quincy.enter.toFixed(3)} s`);
+  const halves = p.blocks.filter(b => !b.soloIn).map(b => b.enter);
+  assert.ok(halves.some(h => h > 0.1 && h <= 0.15 + 1e-9), `no handover splits the default's 0.3 s: ${halves.map(h => h.toFixed(3)).join(', ')}`);
+  // the pooling at a block's end starts LAST_WORD (0.25 s) after its last word starts, or the handover is the cut
+  for (const b of p.blocks) {
+    const last = Math.max(...b.lines.flatMap(l => l.words.map(w => w.start)));
+    if (b.exit > 1 / FPS + 1e-9) assert.ok(b.to - b.exit >= last + 0.25 - 1e-6, `${b.id} pools ${(b.to - b.exit - last).toFixed(3)} s after its last word starts`);
+  }
   // one block at a time
   for (const t of framesOf(p)) assert.ok(p.blocks.filter(b => t >= b.from && t < b.to).length <= 1, `two blocks at ${t.toFixed(2)} s`);
 });
@@ -302,11 +322,11 @@ test('liquid-warp: on the beat the ripples fall on the beats and peak for 0.2 s 
   const beats = Array.from({ length: 80 }, (_, i) => 10 + i * 0.5);
   const p = planOf(VERSE, { warp: { on: 'beat' } }, REGION, beats);
   const swells = p.blocks.flatMap(b => b.swells);
-  assert.ok(swells.length >= 3, `${swells.length} ripples on the beat`);
+  assert.ok(swells.length >= 2, `${swells.length} ripples on the beat`);
   for (const s of swells) assert.ok(beats.some(b => Math.abs(b - s) < 1e-9), `a ripple at ${s} is not on a beat`);
   // a ripple's peak (not the blobs of an entrance or an exit)
   for (const { block, frames } of posesOf(p))
-    for (const r of runsOf(frames, f => swellAt(block, f.t) * p.o.warp.strength >= 0.3)) assert.ok(lengthOf(r) <= 0.2 + 1e-6, `a beat peak of ${lengthOf(r).toFixed(2)} s`);
+    for (const r of runsOf(frames, f => (swellAt(block, f.t) * p.o.warp.strength * DISP * PUSH[p.o.look]) / 2 > GENTLE_MAX)) assert.ok(lengthOf(r) <= 0.2 + 1e-6, `a beat peak of ${lengthOf(r).toFixed(2)} s`);
   assert.ok(BEAT_SWELL / 2 <= 0.2);
   // with no beats: the same as between words
   const none = timeline(VERSE, { warp: { on: 'beat' } }, manifestOf(30), FPS);
@@ -365,4 +385,75 @@ test('liquid-warp: a value out of range or an unknown choice draws the default l
   const base = JSON.stringify(planOf(lines).blocks);
   for (const bad of [{ look: 'lava' }, { warp: { on: 'sometimes' } }, { warp: { strength: 7 } }, { ripple: { scale: -1 } }, { handover: 'slow' }, { size: 9 }])
     assert.equal(JSON.stringify(planOf(lines, bad).blocks), base, JSON.stringify(bad));
+});
+
+// The demo song's timing (line times and word starts only, no words), its sections and its beats: the bars below are
+// measured on it.
+const SONG_TIMES: [number, number, number[]][] = JSON.parse('[[0.02,1.21,[0.02,0.7]],[2.04,3.05,[2.04,2.66]],[4.04,4.88,[4.04,4.66]],[6.02,6.74,[6.02,6.64]],[8,9.07,[8,8.68]],[9.78,10.95,[9.78,10.66]],[12.03,12.95,[12.03,12.68]],[13.78,16.04,[13.78,14,14.56]],[16.04,16.56,[16.04,16.4]],[16.56,17.04,[16.56,16.84]],[17.04,17.82,[17.04,17.34,17.44,17.52]],[18.04,18.84,[18.04,18.26,18.54]],[18.84,19.82,[18.84,18.92,19.04,19.34,19.42,19.56]],[19.98,20.86,[19.98,20.3,20.44,20.54,20.7]],[20.86,21.76,[20.86,21.02,21.28,21.42,21.54]],[21.96,22.86,[21.96,22.04,22.24,22.44,22.56]],[22.86,23.98,[22.86,22.96,23.26,23.4]],[23.98,24.82,[23.98,24.06,24.34,24.45,24.57]],[24.82,25.96,[24.82,24.94,25.04,25.32,25.4,25.48]],[26.04,26.82,[26.04,26.46]],[26.82,27.88,[26.82,26.9,27.0,27.22,27.4,27.5]],[27.88,28.32,[27.88]],[28.32,28.94,[28.32,28.44,28.57]],[28.94,29.82,[28.94,29.04,29.34,29.44,29.54]],[29.82,30.82,[29.82,29.92,30.02,30.13,30.5]],[30.82,31.74,[30.82,30.9,31.02,31.2,31.3,31.54]],[31.84,32.84,[31.84,31.94,32.2,32.54]],[32.84,33.34,[32.84,32.9,33.08]],[33.34,33.88,[33.34,33.4,33.5]],[33.88,34.86,[33.88,34.04,34.34,34.47]],[34.86,35.83,[34.86,34.94,35.02,35.22,35.33,35.56]],[36.04,36.83,[36.04,36.34]],[36.83,37.94,[36.83,37.04,37.59]],[37.94,38.83,[37.94,38.2,38.46]],[38.83,39.83,[38.83,39.04,39.3,39.44,39.52]],[39.83,40.72,[39.83,39.96,40.28,40.4]],[40.72,41.94,[40.72,40.94,41.08,41.45]],[41.94,42.78,[41.94,42.04,42.28,42.4,42.54]],[42.78,43.78,[42.78,42.92,43.02,43.28,43.4,43.5]],[43.92,44.78,[43.92,44.1,44.32,44.42]],[44.78,45.84,[44.78,44.9,45.08,45.26,45.38]],[45.84,46.71,[45.84,45.92,46.06,46.14,46.26,46.43]],[46.71,47.82,[46.71,46.9,47.02,47.2]],[47.82,48.84,[47.82,48.0,48.54]],[48.84,49.82,[48.84,49.01,49.54]],[49.82,50.82,[49.82,49.98,50.46]],[50.82,52.06,[50.82,50.94,51.04,51.56]],[52.06,52.82,[52.06,52.16,52.44,52.54]],[52.82,53.94,[52.82,52.94,53.04,53.34,53.54]],[53.94,54.86,[53.94,54.1,54.42]],[54.86,55.78,[54.86,54.94,55,55.44,55.66]],[55.78,56.84,[55.78,56.0,56.54]],[56.84,57.82,[56.84,57.01,57.56]],[57.82,58.82,[57.82,57.98,58.45]],[58.82,60.02,[58.82,58.94,59.04,59.54]],[60.14,60.82,[60.14,60.3,60.44,60.54]],[60.82,61.92,[60.82,60.92,61.04,61.32,61.56]],[61.92,62.86,[61.92,62.09,62.32]],[62.86,63.84,[62.86,62.94,63.09,63.44,63.66]],[64.02,64.81,[64.02,64.65]],[66.03,66.8,[66.03,66.65]],[68.04,68.78,[68.04,68.66]],[70.02,70.72,[70.02,70.64]],[72.04,72.8,[72.04,72.64]],[74.02,74.81,[74.02,74.68]],[76.03,76.74,[76.03,76.66]],[77.76,79.75,[77.76,78.02,78.54]],[79.75,80.84,[79.75,80.56]],[80.84,81.94,[80.84,80.94,81.08,81.52]],[81.94,82.84,[81.94,82.04,82.3,82.42,82.52]],[82.84,83.86,[82.84,82.94,83.02,83.2,83.38,83.47]],[83.86,84.84,[83.86,84.28,84.44,84.5]],[84.84,85.9,[84.84,84.95,85,85.33,85.54]],[85.9,86.92,[85.9,86.02,86.22,86.3,86.5]],[86.92,87.75,[86.92,87.04,87.34,87.47]],[87.75,88.78,[87.75,88.26,88.66]],[88.78,89.92,[88.78,88.92,89,89.34,89.44,89.54]],[89.92,90.74,[89.92,90,90.3,90.44,90.48]],[90.74,91.92,[90.74,90.94,91.02,91.28,91.4]],[91.92,92.8,[91.92,92.02,92.22,92.42,92.5]],[92.8,93.92,[92.8,92.92,93.02,93.34,93.42,93.54]],[93.92,95.06,[93.92,94.04,94.21,94.4,94.5]],[95.06,95.66,[95.06,95.32,95.4]],[95.66,96.82,[95.66,95.76,96.08,96.34,96.58]],[96.82,97.81,[96.82,96.95,97.02,97.2,97.52]],[97.81,98.84,[97.81,98.02,98.26,98.42,98.5]],[98.84,99.62,[98.84,98.94,99.04,99.28]],[99.88,100.82,[99.88,99.98,100.22,100.45]],[100.82,101.75,[100.82,100.92,101.04,101.18,101.4]],[101.75,102.62,[101.75,101.86,101.97,102.32,102.42]],[102.72,103.76,[102.72,102.92,103.04,103.22,103.32,103.44]],[103.76,104.78,[103.76,103.85,104.06,104.22,104.33,104.52]],[104.78,105.82,[104.78,104.92,105.02,105.2,105.52]],[105.82,106.84,[105.82,105.92,106.02,106.28,106.42]],[106.84,107.78,[106.84,106.95,107.32,107.42,107.54]],[107.78,108.84,[107.78,107.92,108.02,108.28,108.42]],[108.84,109.84,[108.84,109.04,109.32,109.44]],[109.84,110.8,[109.84,109.9,110.07,110.44,110.57]],[110.8,111.28,[110.8,110.9]],[111.28,111.84,[111.28,111.38,111.48]],[111.84,112.82,[111.84,112,112.34]],[112.82,113.82,[112.82,113,113.34]],[113.82,114.8,[113.82,114,114.45]],[114.8,115.92,[114.8,114.94,115.04,115.57]],[116.07,116.82,[116.07,116.17,116.44,116.54]],[116.82,117.92,[116.82,116.94,117.04,117.34,117.56]],[117.92,118.86,[117.92,118.08,118.44]],[118.86,119.78,[118.86,118.96,119.06,119.44,119.64]],[119.78,120.84,[119.78,120.0,120.52]],[120.84,121.82,[120.84,121,121.54]],[121.82,122.8,[121.82,122.0,122.44]],[122.8,123.92,[122.8,122.94,123.04,123.52]],[124.06,124.8,[124.06,124.12,124.44,124.56]],[124.8,125.92,[124.8,124.94,125.04,125.44,125.56]],[125.92,126.84,[125.92,126.09,126.31]],[126.84,127.88,[126.84,126.96,127.06,127.44,127.66]],[128,129.07,[128,128.68]],[130.0,131.08,[130.0,130.68]],[131.94,133.08,[131.94,132.68]],[134.02,135.07,[134.02,134.68]],[136.04,137.07,[136.04,136.74]],[137.99,138.68,[137.99,138.54]],[139.79,140.69,[139.79,140.05]],[141.8,143.9,[141.8,142.04,142.5]],[143.9,144.8,[143.9,143.96,144.02,144.36,144.47,144.58]],[144.8,145.85,[144.8,144.9,145.0,145.34,145.46,145.58]],[145.85,146.84,[145.85,145.92,146.08,146.34,146.42,146.52]],[146.84,147.8,[146.84,146.94,147.04,147.31,147.4,147.5]],[147.8,148.36,[147.8,147.94,148.04]],[148.36,148.88,[148.36,148.46]],[148.88,149.35,[148.88,149.06]],[149.35,149.86,[149.35,149.6]],[149.86,150.84,[149.86,149.92,150.06,150.34,150.42,150.56]],[150.84,151.84,[150.84,150.96,151.04,151.2,151.3,151.52]],[151.84,152.84,[151.84,151.92,152.06,152.2,152.3,152.56]],[152.84,153.82,[152.84,152.9,153.06,153.2,153.3,153.42]],[153.82,154.84,[153.82,153.92,154.04,154.35,154.54]],[154.84,155.73,[154.84,154.9,155,155.23]],[155.73,156.94,[155.73,156,156.3,156.4,156.5]],[156.94,157.92,[156.94,157.04,157.3,157.4,157.5]],[157.92,158.86,[157.92,158.06,158.33]],[158.86,159.33,[158.86,158.94,159.1]],[159.33,160.33,[159.33,159.96,160.08]],[161.84,162.84,[161.84,162.02,162.52]],[162.84,163.84,[162.84,163.01,163.54]],[163.84,164.8,[163.84,163.98,164.44]],[164.8,166.06,[164.8,164.94,165.04,165.54]],[166.06,166.82,[166.06,166.16,166.44,166.54]],[166.82,167.94,[166.82,166.92,167.04,167.42,167.54]],[167.94,168.86,[167.94,168.08,168.32]],[168.86,169.78,[168.86,168.96,169.06,169.47,169.64]],[169.78,170.82,[169.78,170.0,170.54]],[170.82,171.82,[170.82,171.02,171.56]],[171.82,172.82,[171.82,171.98,172.44]],[172.82,173.97,[172.82,172.94,173.04,173.54]],[174.08,174.82,[174.08,174.18,174.44,174.54]],[174.82,175.97,[174.82,174.94,175.04,175.42,175.54]],[175.97,176.86,[175.97,176.06,176.32]],[176.86,177.88,[176.86,176.96,177.06,177.47,177.66]],[178.02,179.07,[178.02,178.68]],[180.04,181.07,[180.04,180.7]],[182.04,182.94,[182.04,182.64]],[184.04,184.81,[184.04,184.62]],[186,187.07,[186,186.7]],[188.02,189.07,[188.02,188.7]],[190.05,190.94,[190.05,190.64]],[191.76,198.53,[191.76,192.02,192.48]],[199.56,200.49,[199.56,199.8,200.04]]]');
+const SONG_SECTIONS: [string, number, number][] = [
+  ['intro', 0, 15.59], ['verse-1', 15.59, 47.56], ['chorus-1', 47.56, 63.99], ['chant-1', 63.99, 79.56], ['verse-2', 79.56, 111.56], ['chorus-2', 111.56, 127.99],
+  ['chant-2', 127.99, 143.57], ['bridge', 143.57, 161.57], ['chorus-3', 161.57, 177.99], ['chant-3', 177.99, 199.57], ['outro', 199.57, 200.5],
+];
+const SONG_LINES: LyricLine[] = SONG_TIMES.map(([start, end, starts], i) =>
+  starts.length ? { ...timedLine(`s${i}`, starts, ['la'], Math.max(0.1, end - starts.at(-1)!)), start, end } : ({ id: `s${i}`, text: 'la la', start, end, words: [] } as unknown as LyricLine),
+);
+const SONG_BEATS = Array.from({ length: 401 }, (_, i) => 0.088 + (i * (200.072 - 0.088)) / 400);
+const SONG_MANIFEST = {
+  lyrics: SONG_LINES,
+  sections: SONG_SECTIONS.map(([label, from, to]) => ({ label, from, to })),
+  beats: { bpm: 120, list: SONG_BEATS.map(t => ({ t, strength: 0.5 })) },
+  audio: { src: '', duration: 200.5 },
+} as unknown as Manifest;
+const sectionOfTime = (t: number) => SONG_SECTIONS.find(([, a, b]) => t >= a && t < b)?.[0].replace(/-\d+$/, '') ?? 'none';
+
+test('liquid-warp: on the demo song at the default, the liquid runs while a block holds and the block is still read', () => {
+  const p = plan({ lines: SONG_LINES, region: REGION, options: optionsOf({}), manifest: SONG_MANIFEST, fps: FPS, measure: STAND_IN_MEASURE });
+  let hold = 0;
+  let shown = 0;
+  let long = 0;
+  let longShows = 0;
+  for (const { block, frames } of posesOf(p)) {
+    const a = block.from + block.enter;
+    const z = block.to - block.exit;
+    const inHold = frames.filter(f => f.t >= a && f.t < z);
+    const visible = inHold.filter(f => eachWay(f.pose, p.o.look) > VISIBLE).length;
+    hold += inHold.length;
+    shown += visible;
+    if (['verse', 'chorus', 'bridge'].includes(sectionOfTime(block.sung)) && z - a >= 0.9) {
+      long++;
+      if (visible > 0) longShows++;
+    }
+    // at rest at least half of its time on screen, 0.25 s at a time; never a peak as a word starts
+    const rest = frames.filter(f => f.pose.rest).length;
+    assert.ok(rest >= frames.length / 2, `${block.id} is at rest for ${rest} of its ${frames.length} frames`);
+    for (const r of runsOf(frames, f => f.pose.rest)) assert.ok(lengthOf(r) >= 0.25 - 1e-6, `${block.id}: a rest of ${lengthOf(r).toFixed(2)} s at ${r[0].toFixed(2)}`);
+    for (const l of block.lines)
+      for (const w of l.words)
+        if (w.start >= block.from && w.start < block.to)
+          assert.notEqual(poseAt(block, p.o, p.frame, w.start, block.size)!.level, 'peak', `${block.id}: a word starts at ${w.start} s under a peak`);
+    // read once plainly first: the first 0.25 s after it arrives is at rest
+    const arrive = frames.find(f => f.pose.rest);
+    if (arrive)
+      for (const f of frames.filter(f => f.t >= arrive.t && f.t < arrive.t + 0.25 - 1e-6 && f.t < z)) assert.ok(f.pose.rest, `${block.id} moves at ${f.t.toFixed(2)} s, before it is read`);
+  }
+  assert.ok(longShows >= 0.7 * long, `${longShows} of the ${long} verse, chorus and bridge blocks that hold 0.9 s show a ripple`);
+  assert.ok(shown >= 0.25 * hold, `a ripple shows over ${((100 * shown) / hold).toFixed(1)} % of the holds`);
+});
+
+test('liquid-warp: two parts of a score never draw on top of each other', () => {
+  const score = { default: 'liquid-warp', chorus: ['liquid-warp', { warp: { on: 'beat' } }], chant: ['liquid-warp', { reflection: true }] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parts = splitByScore(SONG_LINES, (SONG_MANIFEST as any).sections, score as any, ['liquid-warp']);
+  assert.equal(parts.length, 3);
+  const plans = parts.map(part => plan({ lines: part.lines, region: REGION, options: optionsOf(part.options), manifest: SONG_MANIFEST, fps: FPS, measure: STAND_IN_MEASURE }));
+  let both = 0;
+  for (let i = 0; i < 200.5 * FPS; i++) {
+    const t = i / FPS;
+    const strong = plans.filter(p => (liveAt(p, t)?.pose.opacity ?? 0) > 0.2).length;
+    both = strong > 1 ? both + 1 : 0;
+    assert.ok(both <= 2, `two parts draw together at ${t.toFixed(2)} s`);
+  }
+  // with no lyrics in the manifest a part plans on its own lines, as before
+  const alone = plan({ lines: parts[0].lines, region: REGION, options: optionsOf({}), manifest: { ...SONG_MANIFEST, lyrics: [] }, fps: FPS, measure: STAND_IN_MEASURE });
+  assert.equal(alone.blocks.length, plans[0].blocks.length);
 });

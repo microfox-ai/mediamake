@@ -1,6 +1,13 @@
 // liquid-warp's plan: a line (or a few short lines) at a time as one centred block of rows. The block wobbles in out
-// of blobs, holds still and readable, a liquid ripple passes through it in the gaps between sung words (or on the
-// beat), and at the next block it pools into blobs that the next block comes out of. Pure, with no JSX, so it is
+// of blobs, is read once plainly at rest, then a gentle liquid ripple runs through it in waves (with rests between),
+// a stronger ripple passes in the gaps between sung words (or on the beat), and at the next block it pools into blobs
+// that the next block comes out of.
+//
+// Three levels of warp, measured as how far the liquid moves a letter each way, as a part of the size:
+// - rest: at most REST_DISP (1.5 %), blur at most REST_BLUR (0.5 px), full strength: plainly readable;
+// - gentle: over that up to GENTLE_MAX (6 %), blur at most GENTLE_BLUR (1 px), full strength: visibly liquid, every
+//   letter still read (the waves of the hold run at GENTLE, 5 %, at the default strength);
+// - peak: anything more (the strong ripples and the blobs of an entrance, an exit or a handover). Pure, with no JSX, so it is
 // tested in node with a stand-in measure; index.tsx only draws it for the current frame.
 //
 // The timing half (`timeline`: which lines share a block, when each block shows, how strongly it is warped at each
@@ -48,6 +55,26 @@ export const SWELL = 0.55;
 export const BEAT_SWELL = 0.26;
 /** A ripple's peak keeps this far from a word's start. */
 const WORD_MARGIN = 0.05;
+/** The gentle level: a wave of the hold moves the letters this much each way at the default strength... */
+export const GENTLE = 0.05;
+/** ...never more than this (above it is a peak)... */
+export const GENTLE_MAX = 0.06;
+/** ...and blurs them at most this many px. */
+export const GENTLE_BLUR = 1;
+/** A ripple shows (as liquid, not as a shimmer) from this much each way. */
+export const VISIBLE = 0.03;
+/** After a block arrives it is read at rest this long before the liquid moves. */
+const READ_FIRST = 0.25;
+/** A gentle wave lasts from MIN_WAVE (when the room is short) to MAX_WAVE; waves sit WAVE_GAP apart (at rest). */
+const MIN_WAVE = 0.25;
+const MAX_WAVE = 0.8;
+const WAVE_GAP = 0.3;
+/** A wave's rise and fall. */
+const RAMP = 0.1;
+/** How far a wave runs on into the stronger warp it meets. */
+const JOIN = 0.3;
+/** The pooling at a block's end starts at least this long after its last word starts, where the gap allows. */
+const LAST_WORD = 0.25;
 /** How much further each look pushes than the ripple. */
 export const PUSH: Record<Look, number> = { ripple: 1, smear: 1.3, fringe: 1.15 };
 /** Rows sit this many sizes apart. */
@@ -116,6 +143,9 @@ const unitsOf = (lines: LyricLine[]): Unit[] => {
   return out.map((u, i) => ({ u, i })).sort((a, b) => a.u.start - b.u.start || a.i - b.i).map(x => x.u);
 };
 
+/** A gentle wave: from and to in song seconds, the length of its rise and of its fall (none where it runs on into a stronger warp). */
+export type Wave = { from: number; to: number; rampIn: number; rampOut: number };
+
 /** A block as timed: its lines, when it shows, its entrance and exit, and the ripples that pass through it. */
 export type Timed = {
   id: string;
@@ -134,6 +164,8 @@ export type Timed = {
   /** The ripples' middles, and how long each lasts. */
   swells: number[];
   swell: number;
+  /** The gentle waves of the hold. */
+  waves: Wave[];
   /** One noise field a block: the same on every frame and every render. */
   seed: number;
 };
@@ -189,19 +221,38 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
     const read = Math.max(DWELL, 0.3 + 0.12 * words[k].length);
     return Math.max(sung[k] + 2 * frame, Math.min(Math.max(lastEnd + o.hold, sung[k] + read), lineEnd + AFTER_LINE - o.exit));
   });
-  const soloLead = leadFor(o.enter, frame);
-  // a block hands over to the next when its hold and exit would run into the next one's arrival
-  const hands = sung.map((_, k) => k + 1 < m && natural[k] + o.exit > sung[k + 1] - soloLead);
-  // each block's span from its first word: to the next first word, or to its own end
-  const span = sung.map((s, k) => (hands[k] ? sung[k + 1] - s : natural[k] + o.exit - s + soloLead));
-  // the half of the handover at the start of each block (index k: between k - 1 and k)
-  // and short enough that the block before has pooled only after its last word has started (the blobs never fall
-  // on a word's start)
   const lastStart = words.map(ws => Math.max(...ws.map(w => w.start)));
+  // the next line of another part of the score (any line of the song that is not one of these and starts after the
+  // block's last line): the block has gone, its exit included, our own handover's length before it starts
+  const own = new Set(units.map(u => u.id));
+  const foreign = (manifest.lyrics ?? [])
+    .filter(l => !own.has(l.id) && l.text?.trim())
+    .map(l => (l.words?.find(w => w.text.trim())?.start ?? l.start))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const limit = groups.map(g => {
+    const after = foreign.find(t => t > g.at(-1)!.start + 1e-6);
+    return after === undefined ? Infinity : after - o.handover;
+  });
+  // a block with nothing after it: the exit it wants, shortened (down to a frame) to end before the next part
+  const exitWant = sung.map(() => o.exit);
+  for (let k = 0; k < m; k++) {
+    if (!(natural[k] + o.exit > limit[k])) continue;
+    exitWant[k] = Math.max(frame, Math.min(o.exit, limit[k] - Math.max(lastStart[k] + LAST_WORD, sung[k] + 2 * frame)));
+    natural[k] = Math.max(sung[k] + 2 * frame, Math.min(natural[k], limit[k] - exitWant[k]));
+  }
+  const soloLead = leadFor(o.enter, frame);
+  // a block hands over to the next when its hold and exit would run into the next one's arrival, unless a line of
+  // another part comes between them
+  const hands = sung.map((_, k) => k + 1 < m && natural[k] + exitWant[k] > sung[k + 1] - soloLead && !(limit[k] + o.handover < sung[k + 1]));
+  // each block's span from its first word: to the next first word, or to its own end
+  const span = sung.map((s, k) => (hands[k] ? sung[k + 1] - s : natural[k] + exitWant[k] - s + soloLead));
+  // the half of the handover at the start of each block (index k: between k - 1 and k), short enough that the block
+  // before starts to pool LAST_WORD after its last word starts; where that leaves no room, the two-frame cut
   const half = sung.map((s, k) => {
     if (!(k > 0 && hands[k - 1])) return 0;
-    const h = Math.min(halfFor(span[k - 1], o.handover / 2, frame), halfFor(span[k], o.handover / 2, frame), (s - lastStart[k - 1] - WORD_MARGIN) / 1.15);
-    return Math.max(frame, h);
+    const h = Math.min(halfFor(span[k - 1], o.handover / 2, frame), halfFor(span[k], o.handover / 2, frame), (s - lastStart[k - 1] - LAST_WORD) / 1.65);
+    return h < 2 * frame ? frame : h;
   });
 
   const build = (): Timed[] => {
@@ -214,11 +265,13 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
       // blobs are past their peak by the first word and the block is at rest soon after
       const from = Math.max(0, sung[k] - leadFor(enter, frame), groups[k].at(-1)!.start - EARLY);
       enter = Math.min(enter, Math.max(frame, (sung[k] - from) / 0.65));
+      // at the song's very start there is no room for blobs before the first word: the block cuts in plain
+      if (sung[k] - from < frame - 1e-9) enter = 0;
       let to: number;
       let exit: number;
       if (soloOut) {
-        exit = Math.max(frame, Math.min(o.exit, (natural[k] - from) / 3));
-        to = natural[k] + exit;
+        exit = Math.max(frame, Math.min(exitWant[k], (natural[k] - from) / 3));
+        to = Math.min(natural[k] + exit, limit[k]);
       } else {
         exit = half[k + 1];
         to = Math.max(0, sung[k + 1] - leadFor(half[k + 1], frame));
@@ -245,6 +298,7 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
         soloOut,
         swells: [],
         swell: SWELL,
+        waves: [],
         seed: (hash(`${groups[k].map(u => u.words.map(w => w.text).join(' ')).join('|')}|${k}`) % 9973) + 1,
       });
     }
@@ -283,8 +337,8 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
         for (const t of beats) {
           const s = t - BEAT_SWELL / 2;
           const e = t + BEAT_SWELL / 2;
-          // the ripple may run on into the block's exit (it pools into the blobs), but peaks before the block ends
-          if (s < free - 1e-9 || t > b.to - frame) continue;
+          // a rest of WHOLE before the exit too
+          if (s < free - 1e-9 || e + WHOLE > z + 1e-9) continue;
           b.swells.push(t);
           free = e + WHOLE;
         }
@@ -304,11 +358,74 @@ export const timeline = (lines: LyricLine[], options: unknown, manifest: Manifes
         }
       }
     }
+
+  // the gentle waves of the hold, in what is left at rest: the block is read at rest for READ_FIRST after it arrives,
+  // stays at rest for half its time on screen and for WHOLE at a time; a wave runs into the exit or a strong ripple,
+  // or leaves a rest of WHOLE before it
+  const height = gentleWarp(o);
+  if (height > 0)
+    for (const b of blocks) {
+      const frames: { t: number; rest: boolean }[] = [];
+      for (let t = b.from; t < b.to - 1e-9; t += frame) frames.push({ t, rest: poseAt(b, o, frame, t)?.rest ?? false });
+      const restCount = frames.filter(f => f.rest).length;
+      let budget = (restCount - frames.length / 2 - 1.5) * frame;
+      // the stretches at rest, as [first, end) times
+      const runs: [number, number][] = [];
+      for (let i = 0; i < frames.length; i++) {
+        if (!frames[i].rest) continue;
+        let j = i;
+        while (j + 1 < frames.length && frames[j + 1].rest) j++;
+        runs.push([frames[i].t, frames[j].t + frame]);
+        i = j;
+      }
+      runs.forEach(([s0, e], r) => {
+        // the first stretch is read plainly first; a stretch that runs to the block's end keeps a rest of WHOLE
+        const s = r === 0 ? s0 + READ_FIRST : s0;
+        const intoNext = e < b.to - 1e-9;
+        let cur = intoNext ? e : e - WHOLE;
+        let joinsEnd = intoNext;
+        const placed: Wave[] = [];
+        while (budget >= MIN_WAVE - 1e-9 && cur - s >= MIN_WAVE - 1e-9) {
+          let len = Math.min(MAX_WAVE, budget, cur - s);
+          if (len < MIN_WAVE - 1e-9) break;
+          // the rest left before the wave is none (the wave runs on from what is before it) or WHOLE at least
+          const before = cur - len - s;
+          if (before > 1e-6 && before < WHOLE) len = cur - s <= Math.min(MAX_WAVE, budget) ? cur - s : cur - s - WHOLE;
+          if (len < MIN_WAVE - 1e-9) break;
+          const start = cur - len;
+          // a wave that meets what is not at rest (an exit, a ripple) runs on into it with no fall, so no sliver of
+          // rest is left between them
+          const joinsStart = r > 0 && start - s < 1e-6;
+          placed.push({ from: joinsStart ? start - JOIN : start, to: joinsEnd ? cur + JOIN : cur, rampIn: joinsStart ? 0 : RAMP, rampOut: joinsEnd ? 0 : RAMP });
+          budget -= len + frame;
+          cur = start - WAVE_GAP;
+          joinsEnd = false;
+        }
+        b.waves.push(...placed.reverse());
+      });
+      b.waves.sort((x, y) => x.from - y.from);
+    }
   return { blocks, o, frame, beatsUsed: onBeat };
 };
 
-/** How a block is drawn at song time t: how far the liquid pushes (in DISP), how much it pools, its strength, its rows' slide. */
-export type Pose = { warp: number; pool: number; opacity: number; slide: number; rest: boolean };
+/** The gentle waves' height in DISP for a look: GENTLE each way at the default strength, never over GENTLE_MAX. */
+export const gentleWarp = (o: Options): number => (2 * Math.min(GENTLE_MAX, (GENTLE * o.warp.strength) / 0.7)) / (DISP * PUSH[o.look]);
+
+/** How high the gentle waves are at t (0 to 1): a smooth rise, a hold and a smooth fall. */
+export const waveAt = (b: Timed, t: number): number => {
+  let most = 0;
+  for (const w of b.waves) {
+    if (t < w.from || t >= w.to) continue;
+    const rise = w.rampIn > 0 ? smooth((t - w.from) / Math.min(w.rampIn, (w.to - w.from) / 4)) : 1;
+    const fall = w.rampOut > 0 ? smooth((w.to - t) / Math.min(w.rampOut, (w.to - w.from) / 4)) : 1;
+    most = Math.max(most, rise * fall);
+  }
+  return most;
+};
+
+/** How a block is drawn at song time t: how far the liquid pushes (in DISP), how much it pools, its strength, its rows' slide, its level. */
+export type Level = 'rest' | 'gentle' | 'peak';
+export type Pose = { warp: number; pool: number; opacity: number; slide: number; rest: boolean; level: Level };
 
 const bump = (t: number, c: number, len: number) => (Math.abs(t - c) < len / 2 ? 0.5 * (1 + Math.cos((2 * Math.PI * (t - c)) / len)) : 0);
 
@@ -322,18 +439,25 @@ export const swellAt = (b: Timed, t: number): number => b.swells.reduce((most, c
  */
 export const poseAt = (b: Timed, o: Options, frame: number, t: number, size = 100): Pose | null => {
   if (t < b.from || t >= b.to) return null;
-  const k = b.enter <= frame + 1e-9 ? (t < b.from + frame - 1e-9 ? 0 : 1) : clamp((t - b.from) / (b.enter - frame));
+  const k = b.enter <= 1e-9 ? 1 : b.enter <= frame + 1e-9 ? (t < b.from + frame - 1e-9 ? 0 : 1) : clamp((t - b.from) / (b.enter - frame));
   const u = b.exit <= 1e-9 ? 0 : b.exit <= frame + 1e-9 ? (t >= b.to - frame - 1e-9 ? 1 : 0) : clamp((t - (b.to - b.exit)) / (b.exit - frame));
   const blob = Math.max(1 - smooth(k), smooth(u));
   const swell = swellAt(b, t) * o.warp.strength;
-  const warp = Math.max(REST_WARP, blob, swell);
-  const pool = Math.max(blob, swellAt(b, t) * SWELL_POOL * Math.min(1, o.warp.strength / 0.7));
-  const inOp = b.soloIn ? smooth(k / 0.7) : lerp(0.65, 1, smooth(k / 0.6));
-  const outOp = b.soloOut ? 1 - smooth((u - 0.3) / 0.7) : lerp(1, 0.65, smooth((u - 0.4) / 0.6));
+  const warp = Math.max(REST_WARP, blob, swell, b.waves.length ? waveAt(b, t) * gentleWarp(o) : 0);
+  // a ripple pools the letters only over its top half
+  // the blobs pool only over the strongest part of an entrance or an exit, so the letters are sharp by the first word
+  const pool = Math.max(clamp((blob - 0.25) / 0.75), Math.max(0, 2 * swellAt(b, t) - 1) * SWELL_POOL * Math.min(1, o.warp.strength / 0.7));
+  const inOp = b.soloIn ? smooth(k / 0.7) : lerp(0.85, 1, smooth(k / 0.6));
+  const outOp = b.soloOut ? 1 - smooth((u - 0.3) / 0.7) : lerp(1, 0.85, smooth((u - 0.4) / 0.6));
   const opacity = Math.min(inOp, outOp);
   const slide = Math.max(0.6 * blob, swell);
-  const rest = (warp * DISP * PUSH[o.look]) / 2 <= REST_DISP + 1e-9 && pool * POOL * size <= REST_BLUR && opacity >= 0.999;
-  return { warp, pool, opacity, slide: rest ? 0 : slide, rest };
+  const each = (warp * DISP * PUSH[o.look]) / 2;
+  const blur = pool * POOL * size;
+  const whole = opacity >= 0.999;
+  const level: Level =
+    each <= REST_DISP + 1e-9 && blur <= REST_BLUR && whole ? 'rest' : each <= GENTLE_MAX + 1e-9 && blur <= GENTLE_BLUR && whole ? 'gentle' : 'peak';
+  const rest = level === 'rest';
+  return { warp, pool, opacity, slide: rest ? 0 : slide, rest, level };
 };
 
 /** A row of a block, placed in frame pixels; `sign` is the way it slides. */

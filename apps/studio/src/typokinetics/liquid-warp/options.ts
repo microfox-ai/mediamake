@@ -47,7 +47,7 @@ export const DEFAULTS: Options = {
   reflection: false,
   warp: { on: 'between', strength: 0.7, rest: 0.4 },
   ripple: { scale: 0.35, flow: 0.6 },
-  handover: 0.4,
+  handover: 0.3,
   enter: 0.3,
   exit: 0.35,
   hold: 0.6,
