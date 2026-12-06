@@ -5,6 +5,7 @@ export const TYPOKINETIC_IDS = [
   'bar-wipe',
   'boiling-block',
   'comet-streak',
+  'echo-stack',
   'glitch-cut',
   'kinetic',
   'new-look-per-line',
