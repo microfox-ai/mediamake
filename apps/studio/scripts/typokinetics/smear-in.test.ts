@@ -1,0 +1,166 @@
+// smear-in's tests: the conformance tests every style passes, then the style's own.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import { DEFAULTS, optionsOf } from '../../src/typokinetics/smear-in/options.ts';
+import { boxesAt, liveAt, plan, resolve } from '../../src/typokinetics/smear-in/plan.ts';
+import { phaseAt } from '../../src/typokinetics/smear-in/smear.ts';
+import { conform, STAND_IN_MEASURE } from './conformance.ts';
+
+// Each member clip's setting that is not the default look (the default is 653cbceeac7b): every one is a row of the
+// member → setting table in the report, and the Review Focus tests run on each.
+const VARIANTS: Record<string, unknown>[] = [
+  // 484c6ba07521: small plain caps, a white blurred bar flashing across each word, no glow or streaks
+  { font: 'Inter', weight: 500, size: 72, tracking: 0.08, bar: true, rays: false, glow: { strength: 0 }, smear: { length: 0.5, frames: 3 }, wobble: 0 },
+  // ba9c069a8287: italic condensed words whipped in from the side, a green glow, no streaks
+  { font: 'Barlow Condensed', weight: 700, slant: 12, glow: { colour: '#7dff3a', strength: 0.35 }, rays: false, smear: { direction: 'left', length: 1.6, frames: 4, exitFrames: 4 } },
+  // 6e0b16567ade: a whole title at once, neon, strong glow and streaks
+  { show: 'line', font: 'Orbitron', weight: 800, size: 120, glow: { colour: '#ff3cac', strength: 1.6 }, smear: { direction: 'alternate', length: 1.2 } },
+];
+
+conform('smear-in', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+
+// the style's own cases
+const REGION = { x: 960, y: 0, width: 960, height: 1080 };
+const MANIFEST = { lyrics: [], beats: { bpm: null, list: [] }, sections: [], audio: { src: '', duration: 40 } } as unknown as Manifest;
+const line = (id: string, start: number, end: number, text: string, metadata?: Record<string, unknown>): LyricLine => {
+  const texts = text.split(/\s+/).filter(Boolean);
+  const step = (end - start) / texts.length;
+  const words = texts.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 0.9) * step }));
+  return { id, start, end, text, words, ...(metadata && { metadata }) } as unknown as LyricLine;
+};
+const planOf = (lines: LyricLine[], options: unknown = {}, manifest = MANIFEST, region = REGION) =>
+  plan({ lines, region, options: optionsOf(options), manifest, fps: 30, measure: STAND_IN_MEASURE });
+
+test('smear-in: one word a screen, held until the next arrives (a hard cut in the same spot)', () => {
+  const p = planOf([line('a', 2, 4, 'one two three four')]);
+  assert.deepEqual(p.units.map(u => u.rows[0].text), ['ONE', 'TWO', 'THREE', 'FOUR']);
+  for (let t = 2; t < 4.4; t += 0.02) assert.ok(boxesAt(p, t).length >= 1, `nothing at ${t.toFixed(2)} s`);
+  const a = boxesAt(p, 2.4)[0];
+  const b = boxesAt(p, 3.0)[0];
+  // the same spot (the middle of the region), whatever the word
+  assert.ok(Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < 40);
+  assert.equal(boxesAt(p, 1.99).length, 0);
+});
+
+test('smear-in: the smear sharpens over several frames, then the word holds sharp', () => {
+  const p = planOf([line('a', 2, 4, 'one two three')]);
+  const u = p.units[0];
+  assert.ok(u.spec.enterTime >= 3 / 30 - 1e-9 && u.spec.enterTime <= 6 / 30, `the smear takes ${u.spec.enterTime} s`);
+  const smears = Array.from({ length: 6 }, (_, i) => phaseAt(u.spec, u.spec.from + i / 30, 1)!.s);
+  assert.ok(smears[0] > 0.9);
+  for (let i = 1; i < 5; i++) assert.ok(smears[i] < smears[i - 1], `frame ${i} is not sharper than frame ${i - 1}`);
+  assert.ok(smears[4] < 0.1);
+  // sharp and still enough through the hold
+  for (let t = u.spec.from + u.spec.enterTime; t < u.spec.exitFrom - 0.01; t += 0.02) assert.ok(phaseAt(u.spec, t, 1)!.s < 1e-6);
+});
+
+test('smear-in: the smear takes at most a third of a short unit, and a short word joins its neighbour', () => {
+  // 0.15 s a word: they join so each screen is up 0.25 s or more
+  const fast = line('f', 1, 2.5, 'a b c d e f g h i j');
+  const p = planOf([fast]);
+  assert.ok(p.units.length < 10);
+  for (const u of p.units) {
+    assert.ok(u.rows[0].text.split(' ').length <= 3, `${u.rows[0].text} joins more than 3 words`);
+    assert.ok(u.spec.exitFrom - u.spec.from >= 0.2, `"${u.rows[0].text}" is sharp for ${(u.spec.exitFrom - u.spec.from).toFixed(2)} s`);
+    assert.ok(u.spec.enterTime <= (u.spec.exitFrom - u.spec.from) / 3 + 1e-9);
+  }
+  const all = p.units.map(u => u.rows[0].text.replace(/ /g, '')).join('');
+  assert.equal(all, 'ABCDEFGHIJ');
+});
+
+test('smear-in: the old word smears off in the frames in which the next smears in; it is not carved from its reading time', () => {
+  const p = planOf([line('a', 2, 4, 'one two three four')]);
+  const [one, two] = p.units;
+  assert.equal(one.spec.exitFrom, two.spec.from);
+  assert.ok(one.spec.to - one.spec.exitFrom <= 3 / 30 + 1e-9);
+  assert.ok(one.spec.exitFrom - one.spec.from >= 0.3, 'read time of the first word');
+});
+
+test('smear-in: a unit with no next one holds for its reading time, then smears away', () => {
+  const p = planOf([line('a', 2, 2.5, 'solo')]);
+  const u = p.units[0];
+  assert.ok(u.spec.exitFrom - u.spec.from >= 0.9, `holds ${u.spec.exitFrom - u.spec.from} s`);
+  assert.ok(u.spec.to > u.spec.exitFrom);
+  assert.deepEqual(boxesAt(p, u.spec.to + 0.01), []);
+  const longer = planOf([line('a', 2, 2.5, 'solo')], { hold: 2 }).units[0];
+  assert.ok(longer.spec.exitFrom > u.spec.exitFrom + 0.9, 'a longer hold really holds longer');
+});
+
+test('smear-in: the glow is steady: the word shows at the same strength all through its hold', () => {
+  const p = planOf([line('a', 2, 5, 'steady')]);
+  const u = p.units[0];
+  const alphas = new Set<number>();
+  for (let t = u.spec.from + u.spec.enterTime + 0.01; t < u.spec.exitFrom; t += 0.03) alphas.add(phaseAt(u.spec, t, 1)!.alpha);
+  assert.deepEqual([...alphas], [1]);
+  // the wobble is small
+  for (let t = u.spec.from; t < u.spec.exitFrom; t += 0.02) {
+    const ph = phaseAt(u.spec, t, 1)!;
+    assert.ok(Math.abs(ph.wx) < 0.02 && Math.abs(ph.wy) < 0.02 && Math.abs(ph.rot) < 1);
+  }
+});
+
+test('smear-in: a frame is the same whatever was drawn before it', () => {
+  const p = planOf([line('a', 2, 5, 'same every time')]);
+  const u = p.units[1];
+  const ts = Array.from({ length: 30 }, (_, i) => u.spec.from + i * 0.03);
+  const forwards = ts.map(t => JSON.stringify(phaseAt(u.spec, t, 1)));
+  const backwards = [...ts].reverse().map(t => JSON.stringify(phaseAt(u.spec, t, 1))).reverse();
+  assert.deepEqual(backwards, forwards);
+});
+
+test('smear-in: a hero word (a <b> mark) smears longer; a line whose words are all marked has no hero', () => {
+  const p = planOf([line('a', 1, 4, 'we run harbour tonight', { htmlText: 'we run <b>harbour</b> tonight' })]);
+  const [we, , harbour] = p.units;
+  assert.equal(harbour.hero, true);
+  assert.equal(we.hero, false);
+  assert.ok(harbour.spec.enterTime > we.spec.enterTime);
+  assert.ok(harbour.trail > we.trail);
+  const all = planOf([line('b', 1, 3, 'all marked', { htmlText: '<b>all</b> <b>marked</b>' })]);
+  assert.ok(all.units.every(u => !u.hero));
+});
+
+test('smear-in: a word arrives on a beat within 0.08 s of its time, and on its own time otherwise', () => {
+  const beats = { ...MANIFEST, beats: { bpm: 120, list: [{ t: 2.05, strength: 1 }, { t: 3.2, strength: 1 }] } } as unknown as Manifest;
+  const p = planOf([line('a', 2, 4, 'one two')], {}, beats);
+  assert.equal(p.units[0].spec.from, 2.05);
+  assert.equal(p.units[1].spec.from, 3);
+  const off = planOf([line('a', 2, 4, 'one two')], { beats: false }, beats);
+  assert.equal(off.units[0].spec.from, 2);
+});
+
+test('smear-in: the line before is cut off when the next line starts, and the direction sets the side', () => {
+  const p = planOf([line('a', 1, 6, 'one two three four five six'), line('b', 2.5, 4, 'later')]);
+  for (const { unit } of liveAt(p, 3)) assert.equal(unit.lineId, 'b');
+  const left = planOf([line('a', 1, 3, 'one two three')], { smear: { direction: 'left' } });
+  assert.ok(left.units.every(u => u.spec.side === -1));
+  const alt = planOf([line('a', 1, 3, 'one two three')], { smear: { direction: 'alternate' } });
+  assert.deepEqual(alt.units.map(u => u.spec.side), [-1, 1, -1]);
+});
+
+test("smear-in: show 'line' draws the whole line at once", () => {
+  const p = planOf([line('a', 1, 5, 'a longer line of words to wrap over rows in the region')], { show: 'line', size: 140 });
+  assert.equal(p.units.length, 1);
+  assert.equal(boxesAt(p, 3).map(b => b.text).join(' '), 'A LONGER LINE OF WORDS TO WRAP OVER ROWS IN THE REGION');
+});
+
+test('smear-in: every variant is a different plan from the default', () => {
+  const lines = [line('a', 1, 4, 'we run harbour tonight', { htmlText: 'we run <b>harbour</b> tonight' })];
+  const key = (o: unknown) => JSON.stringify(planOf(lines, o).units.map(u => [u.rows, u.size, u.spec, u.slide, u.trail]) .concat([[JSON.stringify(resolve(o))]] as never));
+  const base = key({});
+  for (const v of VARIANTS) assert.notEqual(key(v), base, `${JSON.stringify(v)} plans like the default`);
+});
+
+test('smear-in: a value of the wrong kind or an unknown choice plans the default look', () => {
+  const given = { size: 'big', show: 'everything', smear: { direction: 'up', length: 'long', frames: -3 }, glow: 4, rays: 'yes', hold: -1 };
+  const o = resolve(given);
+  assert.equal(o.size, DEFAULTS.size);
+  assert.equal(o.show, 'word');
+  assert.equal(o.smear.direction, 'right');
+  assert.equal(o.smear.length, DEFAULTS.smear.length);
+  assert.equal(o.smear.frames, 1);
+  assert.deepEqual(o.glow, DEFAULTS.glow);
+  assert.equal(o.rays, true);
+  assert.equal(o.hold, 0);
+  assert.doesNotThrow(() => planOf([line('a', 1, 2, 'fine')], given));
+});
