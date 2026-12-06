@@ -5,6 +5,7 @@ export const TYPOKINETIC_IDS = [
   'comet-streak',
   'glitch-cut',
   'kinetic',
+  'new-look-per-line',
   'rumble',
   'subtitle-line',
   'write-on',

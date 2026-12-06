@@ -9,6 +9,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'comet-streak': () => import('./comet-streak/index.tsx'),
   'glitch-cut': () => import('./glitch-cut/index.tsx'),
   'kinetic': () => import('./kinetic/index.tsx'),
+  'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
   'write-on': () => import('./write-on/index.tsx'),
