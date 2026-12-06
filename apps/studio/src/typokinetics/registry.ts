@@ -30,6 +30,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'liquid-warp': () => import('./liquid-warp/index.tsx'),
   'neon-sign': () => import('./neon-sign/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
+  'particle-form': () => import('./particle-form/index.tsx'),
   'picture-cuts': () => import('./picture-cuts/index.tsx'),
   'picture-in-letters': () => import('./picture-in-letters/index.tsx'),
   'poster-collage': () => import('./poster-collage/index.tsx'),

@@ -26,6 +26,7 @@ export const TYPOKINETIC_IDS = [
   'liquid-warp',
   'neon-sign',
   'new-look-per-line',
+  'particle-form',
   'picture-cuts',
   'picture-in-letters',
   'poster-collage',
