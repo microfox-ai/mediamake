@@ -14,6 +14,7 @@ export const TYPOKINETIC_IDS = [
   'letter-scatter',
   'new-look-per-line',
   'rumble',
+  'spotlight-stack',
   'static-hold',
   'still-poster',
   'subtitle-line',

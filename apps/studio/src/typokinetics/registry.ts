@@ -18,6 +18,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'letter-scatter': () => import('./letter-scatter/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
+  'spotlight-stack': () => import('./spotlight-stack/index.tsx'),
   'static-hold': () => import('./static-hold/index.tsx'),
   'still-poster': () => import('./still-poster/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
