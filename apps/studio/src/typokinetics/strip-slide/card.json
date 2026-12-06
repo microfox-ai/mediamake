@@ -1,0 +1,40 @@
+{
+  "id": "strip-slide",
+  "name": "Strip Slide",
+  "about": "A word at a time, big and centred, cut into horizontal strips that slide in from opposite sides and snap together just as it is sung. It holds with the strips a hair apart, then the next word slides in through the same cuts and pushes it out the far side; with a gap after it, its strips slide apart. Where the singing is too fast for a slide to show, two or three words share the screen on one or two rows and assemble together; then the key word (the marked word, else the line's longest) is solid in the key colour and the others are outlined. The cuts can run down the words instead (strips sliding up and down). White words suit a dark picture: on a light one set colour.word to a dark colour.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["one word centred", "centred", "two rows", "stacked rows"],
+    "enter": ["slide", "wipe"],
+    "sustain": ["hold", "static"],
+    "exit": ["scroll out", "replaced by the next", "fade"],
+    "handover": ["push", "wipe"],
+    "letterforms": ["bold sans", "condensed", "uppercase", "outline"],
+    "material": ["flat", "outline", "cutout"],
+    "graphics": ["none"],
+    "emphasis": ["outline versus solid", "colour", "hero word", "red"],
+    "drivenBy": "words"
+  },
+  "tags": ["sliced letters", "offset strips", "slit", "split text", "strips slide together", "solid and outline rows", "sports intro"],
+  "suits": ["verse", "chorus", "intro", "chant", "bridge"],
+  "needs": ["word times (without them a line's words are spread evenly over it)", "hero marks (optional, for the key word; a line with none takes its longest word)"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "font", "type": "choice", "default": "Anton", "choices": ["Anton", "Oswald"], "about": "The face: an ultra-bold condensed sans, or a lighter condensed sans" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capitals instead of the lyric as written" },
+    { "name": "size", "type": "number", "default": 260, "min": 16, "max": 400, "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller region scales it, a long word makes it smaller" },
+    { "name": "direction", "type": "choice", "default": "horizontal", "choices": ["horizontal", "vertical"], "about": "Cuts across the words (strips slide left and right) or down them (strips slide up and down)" },
+    { "name": "strips", "type": "number", "default": 4, "min": 2, "max": 10, "about": "How many strips a word of the usual size is cut into; more strips draw more copies of the word" },
+    { "name": "offset", "type": "number", "default": 0.02, "min": 0, "max": 0.035, "about": "How far apart the strips stay while a word holds, as a share of its size (0.02 = 2 % each way, about 5 px at the usual size); 0 turns it off" },
+    { "name": "slide", "type": "number", "default": 0.22, "min": 0.08, "max": 0.4, "about": "The most seconds the strips take to slide together; fast singing shortens it" },
+    { "name": "outline", "type": "choice", "default": "others", "choices": ["others", "off"], "about": "Solid against outline: where words share a screen, the key word solid and the others outlined, or every word solid" },
+    { "name": "key", "type": "choice", "default": "colour", "choices": ["colour", "none"], "about": "The key word in the key colour, or in the words' own; the colour never changes more than 3 times a second" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to how long a screen stays when the song leaves a gap after it" },
+    { "name": "colour.word", "type": "colour", "default": "", "about": "The words' colour; empty takes the video's, else white" },
+    { "name": "colour.key", "type": "colour", "default": "", "about": "The key word's colour; empty takes the video's hero colour, else a red" }
+  ],
+  "references": { "pins": ["4a8243424ac1", "5198d35dda27", "deb652caa803", "b030a8a0cd40", "9e7636d8848f", "c97ea84292e1"] }
+}
