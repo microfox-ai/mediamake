@@ -432,22 +432,80 @@ test("strip-slide: a part's last screen is gone before the next line of another 
     }
 });
 
-test('strip-slide: a screen left on its own slides apart, then is gone; a slow word holds its reading time, and hold lengthens it', () => {
-  const lines = run(3, 3, 2, 2);
+/** The longest run of drawn frames from 0.25 s into a line to its end with no readable screen, in frames. */
+const longestBlank = (p: StylePlan, l: LyricLine) => {
+  let run = 0;
+  let most = 0;
+  for (const t of drawnFrames(l.start + 0.25, l.end)) {
+    run = readable(p, t).length ? 0 : run + 1;
+    most = Math.max(most, run);
+  }
+  return most;
+};
+
+test('strip-slide: a screen holds still while its line is sung (until the next screen of the line, or the line\'s end), then its last screen slides apart; hold lengthens the stay', () => {
+  // words 2 s apart inside each line: each screen holds until the next of its line pushes it out, the line's last until
+  // the line ends (2 s after its last word), then slides apart in the 1 s before the next line; nothing sits on for
+  // seconds after the line has ended
+  const lines = run(3, 3, 2, 3);
   for (const given of LOOKS) {
     const p = planOf(lines, given);
-    for (const u of p.units) {
-      assert.equal(u.leave, 'apart');
-      const m = measured(p, u);
-      assert.ok(m.wholeFor >= 0.3 + 0.12 * u.words.length - 1e-6);
-      assert.ok(u.gone - u.whole <= 1.25, `"${textOf(u)}" stays ${(u.gone - u.whole).toFixed(2)} s`);
+    for (const l of lines) {
+      const mine = p.units.filter(u => u.lineIds.includes(l.id));
+      mine.slice(0, -1).forEach(u => assert.equal(u.leave, 'push', `"${textOf(u)}" leaves before the next screen of its line`));
+      const last = mine.at(-1)!;
+      assert.equal(last.leave, 'apart');
+      assert.ok(last.exit >= l.end - 1e-6, `"${textOf(last)}" leaves at ${last.exit.toFixed(2)} s, before its line ends at ${l.end}`);
+      assert.ok(last.gone <= l.end + 1.25, `"${textOf(last)}" stays ${(last.gone - l.end).toFixed(2)} s after its line`);
+      assert.ok(longestBlank(p, l) <= 8, `${JSON.stringify(given)}: "${l.text}" blank for ${longestBlank(p, l)} frames`);
+      for (const u of mine) assert.ok(measured(p, u).wholeFor >= 0.3 + 0.12 * u.words.length - 1e-6);
       // sliding apart: strips move away from true and fade
-      const mid = (u.exit + u.gone) / 2;
-      const ss = poseAt(p, mid).filter(s => s.unit === u.id);
-      assert.ok(ss.length && ss.every(s => s.opacity < 1 && offTrue(p, u, s) > 0));
+      const ss = poseAt(p, (last.exit + last.gone) / 2).filter(s => s.unit === last.id);
+      assert.ok(ss.length && ss.every(s => s.opacity < 1 && offTrue(p, last, s) > 0));
+      // the long hold is still: the same strips, the same offsets, the same colour on every frame of it
+      const still = drawnFrames(last.whole + F, last.exit - F).map(t => JSON.stringify(poseAt(p, t).filter(s => s.unit === last.id).map(s => [s.strip, s.dx, s.dy, s.opacity, s.role, s.outline])));
+      assert.ok(still.length > 30 && still.every(x => x === still[0]), 'the hold moves');
     }
     const held = planOf(lines, { ...given, hold: 0.5 });
-    held.units.forEach((u, k) => assert.ok(u.gone > p.units[k].gone + 0.4));
+    const lastOf = (q: StylePlan) => q.units.filter(u => u.leave === 'apart');
+    lastOf(held).forEach((u, k) => assert.ok(u.gone > lastOf(p)[k].gone + 0.4));
+  }
+});
+
+test('strip-slide (fix 1): slow lines, with word times or without, in any script, never go blank while sung (only a handover, at most 8 frames)', () => {
+  const cases: Record<string, LyricLine[]> = {
+    'a one-word line of 2 s with no times': [line('a', 'thunder', 1, 3)],
+    '"hello there" over 5 s with no times': [line('a', 'hello there', 1, 6)],
+    'spaceless Japanese over 3 s': [line('a', 'あなたの不安にスピーディーに対応', 1, 4)],
+    'one long sung word (2.5 s)': [line('a', 'we hold on', 1, 5, [1, 1.45, 2.5])],
+    'the demo\'s slow chant line (191.76-198.53 s)': [
+      line('p', 'the arrow storm', 189.9, 191.5, [189.9, 190.4, 190.9]),
+      line('v', 'The victor decides!', 191.76, 198.535, [191.76, 192.02, 192.48], 'The victor <b>decides!</b>'),
+    ],
+  };
+  for (const given of LOOKS)
+    for (const [name, lines] of Object.entries(cases)) {
+      const p = planOf(lines, given, REGION, manifestOf(200.5));
+      for (const l of lines) assert.ok(longestBlank(p, l) <= 8, `${JSON.stringify(given)} ${name}: "${l.text}" blank for ${longestBlank(p, l)} drawn frames`);
+      // and it is gone within the tail after the line, nothing left long after
+      const l = lines.at(-1)!;
+      for (const t of drawnFrames(l.end + 2, l.end + 3)) assert.deepEqual(boxesAt(p, t), [], `${name}: left at ${t.toFixed(2)}`);
+    }
+});
+
+test('strip-slide (fix 1): the part bound still cuts a long hold (splitByScore): the slow line is gone 0.2 s and a frame before another part\'s line', () => {
+  for (const given of LOOKS) {
+    const lines = [
+      { ...line('v', 'The victor decides!', 191.76, 198.535, [191.76, 192.02, 192.48]), metadata: { section: 'verse' } },
+      { ...line('c', 'light it up', 195, 196.5, [195, 195.4, 195.8]), metadata: { section: 'chorus' } },
+    ] as LyricLine[];
+    const mine = splitByScore(lines, [], { default: 'strip-slide', chorus: 'other' } as never, ['strip-slide', 'other']).find(x => x.id === 'strip-slide')!;
+    const p = plan({ lines: mine.lines, region: REGION, options: optionsOf(given), manifest: manifestOf(200.5, lines), fps: FPS, measure: STAND_IN_MEASURE });
+    const last = p.units.at(-1)!;
+    assert.ok(last.gone <= 195 - MARGIN - F + 1e-6, `${JSON.stringify(given)}: drawn until ${last.gone.toFixed(2)} s`);
+    for (const t of drawnFrames(195 - MARGIN, 196.5)) assert.deepEqual(boxesAt(p, t), []);
+    // and it held until the bound's exit, not blank before
+    assert.ok(last.exit >= 195 - MARGIN - F - 0.2 - 1e-6);
   }
 });
 

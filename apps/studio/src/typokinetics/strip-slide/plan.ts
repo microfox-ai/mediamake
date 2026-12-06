@@ -32,9 +32,9 @@ const CLEAR = 1.9;
 export const OUT = 0.2;
 /** A screen holds until the next one when that comes within this long of its reading time's end, s. */
 const BRIDGE = 0.35;
-/** The longest a screen holds its last word's sung length past being whole, s. */
+/** The longest a screen holds its last word's sung length past being whole when its line has ended, s. */
 const SUSTAIN = 1;
-/** A line's last screen, with a gap after it, stays at least this long whole, s. */
+/** A line's last screen, with a gap after it, stays at least this long whole (and at least until its line ends), s. */
 const LINE_TAIL = 0.8;
 /** A unit of another part may start this early: a part's last screen is gone this long (plus a frame) before its line, s. */
 export const MARGIN = 0.2;
@@ -374,7 +374,11 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     slide = Math.min(slide, limit - start);
     const whole = start + slide;
     const n = j - i + 1;
-    const natural = Math.max(whole + read(n), Math.min(S[j].end, whole + SUSTAIN), S[j].last ? whole + LINE_TAIL : 0) + o.hold;
+    // while its line is sung something of it stays: a screen holds, still, until the next screen of its line takes over,
+    // and a line's last screen until the line ends; the sustain and tail are only for the time after that
+    const nextInLine = ranges[u + 1] && S[ranges[u + 1][0]].line === S[j].line ? next : 0;
+    const lineEnd = S[j].last && Number.isFinite(S[j].line.end) ? S[j].line.end : 0;
+    const natural = Math.max(whole + read(n), Math.min(S[j].end, whole + SUSTAIN), S[j].last ? whole + LINE_TAIL : 0, nextInLine, lineEnd) + o.hold;
     let exit: number;
     let gone: number;
     let leave: Unit['leave'] = 'apart';
