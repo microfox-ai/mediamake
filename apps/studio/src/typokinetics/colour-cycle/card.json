@@ -1,7 +1,7 @@
 {
   "id": "colour-cycle",
   "name": "Colour Cycle",
-  "about": "A whole line appears at once, in rows fitted to the width and centred, and its colour steps fast through a palette while it holds; the next line cuts in on a new palette. Each line gets its own palette (hot: #ff3b5c #ffd60a #35f08a #ff8a1f #ff4fa3 #c06bff; sunset: #ff5e5b #ffb347 #ffe66d #ff7eb6 #ffd1a9 #ff8f5a; ice: #4fa6ff #35e0ff #8f9bff #5dffd6 #c7e6ff #7ab8ff; acid: #c6ff3d #ff3df2 #3dfff0 #fff23d #ff8a3d; the video's own colours join the mix), picked from the line's text so a line always gets the same one. Options pulse the colour between two or three glows instead, step on the song's beats, or let coloured outlines converge into the word. The colours are made for a dark picture, so the look needs one under it; the colour block behind the words of the clip it came from is left out, only the letters change colour. Taking the palette from the artwork is not possible yet.",
+  "about": "A whole line appears at once, in rows fitted to the width and centred, and its colour steps through a palette while it holds, about two colours a second; the next line cuts in on a new palette. Each line gets its own palette (hot: #ff3b5c #ffd60a #35f08a #ff8a1f #ff4fa3 #c06bff; sunset: #ff5e5b #ffb347 #ffe66d #ff7eb6 #ffd1a9 #ff8f5a; ice: #4fa6ff #35e0ff #8f9bff #5dffd6 #c7e6ff #7ab8ff; acid: #c6ff3d #ff3df2 #3dfff0 #fff23d #ff8a3d; the video's own colours join the mix), picked from the line's text so a line always gets the same one. Options pulse the colour between two or three glows instead, step on the song's beats, or let coloured outlines converge into the word. The colours are made for a dark picture, so the look needs one under it; the colour block behind the words of the clip it came from is left out, only the letters change colour. Taking the palette from the artwork is not possible yet.",
   "from": "2026-12",
   "traits": {
     "unit": "sentence",
@@ -16,6 +16,7 @@
       "slide"
     ],
     "sustain": [
+      "flicker",
       "pulse",
       "glow"
     ],
@@ -143,10 +144,10 @@
     {
       "name": "step.seconds",
       "type": "number",
-      "default": 0.1,
+      "default": 0.5,
       "min": 0,
       "max": 3,
-      "about": "Seconds between two colours (0.1 is a step every 3 frames at 30 fps); 0 holds one colour a line"
+      "about": "Seconds between two colours (0.5 is about two colours a second; the first change comes 0.3 s after the line arrives); 0 holds one colour a line. Under about 0.34 a whole line flickers and can be uncomfortable to watch"
     },
     {
       "name": "step.on",
@@ -156,7 +157,7 @@
         "time",
         "beat"
       ],
-      "about": "Step at a steady speed, or on each beat of the song (only when its beats are about 0.6 s apart or less, else the steady speed)"
+      "about": "Step at a steady speed, or on each beat of the song (only when its beats are about 0.6 s apart or less; beats closer than 0.34 s step on every second one; a line with no beat in it uses the steady speed)"
     },
     {
       "name": "pulse.seconds",

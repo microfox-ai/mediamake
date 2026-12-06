@@ -49,17 +49,46 @@ test('colour-cycle: rows are fitted to the width, centred, and a long line is sm
   for (const b of two) assert.ok(b.w > widest * 0.6, `"${b.text}" is much narrower than the widest row`);
 });
 
-test('colour-cycle: the colour steps all through the hold, a hard change every step, never the same twice in a row', () => {
-  const p = planOf([line('a', 1, 4, 'whole line')]);
+/** The colours seen, and the times they change, over [from, to) of a line, at each frame of 30 fps. */
+const watch = (p: ReturnType<typeof planOf>, from: number, to: number) => {
+  const s = p.screens[0];
+  const cols = paletteFor(p.options.palette, undefined, s.seed);
   const seen: string[] = [];
-  for (let t = 1.2; t < 3.9; t += 1 / 30) seen.push(coloursAtT(p, t));
-  let changes = 0;
-  for (let i = 1; i < seen.length; i++) if (seen[i] !== seen[i - 1]) changes++;
-  assert.ok(new Set(seen).size >= 5, 'several colours');
-  // a step every 3 frames
-  assert.ok(changes >= seen.length / 4, `${changes} changes in ${seen.length} frames`);
-  // twelve frames in a row show several different colours
-  assert.ok(new Set(seen.slice(10, 22)).size >= 3);
+  const changes: number[] = [];
+  for (let t = from; t < to; t += 1 / 30) {
+    const c = colourAt(s, p.options, cols, t).colour;
+    if (seen.length && c !== seen[seen.length - 1]) changes.push(t);
+    seen.push(c);
+  }
+  return { colours: new Set(seen).size, changes };
+};
+
+test('colour-cycle: at the default the colour steps through a verse line, a hard change about twice a second', () => {
+  for (const [len, least] of [[0.6, 2], [0.9, 2], [1.2, 3]] as const) {
+    const p = planOf([line('a', 1, 1 + len, 'a verse line')]);
+    assert.ok(watch(p, 1.01, 1 + len).colours >= least, `${len} s line shows fewer than ${least} colours`);
+  }
+  const held = watch(planOf([line('a', 1, 4, 'whole line')]), 1.01, 3.9);
+  assert.ok(held.colours >= 5, 'a long line steps through several colours');
+  for (let i = 1; i < held.changes.length; i++) assert.ok(held.changes[i] - held.changes[i - 1] >= 0.33, 'two changes closer than 0.33 s');
+  assert.ok(held.changes[0] - 1 < 0.35, 'the first change comes about 0.3 s after the line arrives');
+});
+
+test('colour-cycle: the fast step is still there as an option', () => {
+  const fast = watch(planOf([line('a', 1, 4, 'whole line')], { step: { seconds: 0.1 } }), 1.01, 3.9);
+  assert.ok(fast.changes.length >= 15);
+});
+
+test('colour-cycle: on the beat no two changes are closer than 0.33 s, whatever the beats; a line with no beat in it still changes colour', () => {
+  for (const gap of [0.25, 0.3, 0.5]) {
+    const beats = Array.from({ length: 80 }, (_, i) => 0.2 + i * gap);
+    const w = watch(planOf([line('a', 1, 5, 'on the beat')], BEAT, manifestOf(beats)), 1.01, 4.9);
+    assert.ok(w.changes.length >= 3, `beats ${gap} s apart: the colour barely changes`);
+    for (let i = 1; i < w.changes.length; i++) assert.ok(w.changes[i] - w.changes[i - 1] >= 0.33, `beats ${gap} s apart: changes ${(w.changes[i] - w.changes[i - 1]).toFixed(2)} s apart`);
+  }
+  const none = watch(planOf([line('a', 20, 24, 'on the beat')], BEAT, manifestOf(Array.from({ length: 30 }, (_, i) => i * 0.5))), 20.01, 23.9);
+  assert.ok(none.colours >= 3, 'a line with close beats elsewhere but none inside its time never changes colour');
+  assert.ok(watch(planOf([line('a', 1, 4, 'x')], BEAT), 1.01, 3.9).colours >= 3);
 });
 
 test('colour-cycle: step.seconds 0 holds one colour a line; a slower step changes less often', () => {

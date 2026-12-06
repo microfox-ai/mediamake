@@ -37,6 +37,10 @@ const FULL = 0.62;
 const MAX_ROWS = 6;
 /** Beats this far apart or closer step the colour on the beat; sparser beats leave the steady speed. */
 const BEAT_MAX = 0.6;
+/** On the beat, no two colour changes are closer than this: beats closer than it are stepped on every second (or third...) one. */
+const BEAT_MIN = 0.34;
+/** The first colour change of a line comes this long after it arrives (or at the step, when that is shorter). */
+const FIRST_STEP = 0.3;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const ease = (k: number) => 1 - Math.pow(1 - clamp(k), 3);
@@ -148,7 +152,10 @@ const beatsFor = (manifest: PlanInput<Options>['manifest'], from: number, to: nu
   const gaps = all.slice(1).map((t, i) => t - all[i]).sort((a, b) => a - b);
   const median = gaps[Math.floor(gaps.length / 2)];
   if (!(median > 0 && median <= BEAT_MAX)) return null;
-  return all.filter(t => t > from && t <= to);
+  const stride = Math.max(1, Math.ceil(BEAT_MIN / median));
+  const inside = all.filter(t => t > from && t <= to).filter((_, i) => i % stride === 0);
+  // a line with no beat in its time steps at the steady speed
+  return inside.length ? inside : null;
 };
 
 /**
@@ -218,7 +225,8 @@ export const colourAt = (s: Screen, o: Options, colours: string[], t: number): {
   let step = 0;
   if (o.step.seconds > 0 || s.beats) {
     if (s.beats) step = s.beats.filter(b => b <= t).length;
-    else step = Math.max(0, Math.floor((t - s.from) / o.step.seconds));
+    // the first change comes FIRST_STEP after the line arrives, then one every step
+    else step = Math.max(0, Math.floor((t - s.from + o.step.seconds - Math.min(FIRST_STEP, o.step.seconds)) / o.step.seconds));
   }
   return { colour: colours[step % n], glow: 1, step };
 };

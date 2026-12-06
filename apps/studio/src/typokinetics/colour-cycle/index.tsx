@@ -10,12 +10,16 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, optionsOf, type Options } from './options';
-import { GHOSTS, paletteFor } from './palette';
+import { GHOSTS, luminance, paletteFor } from './palette';
 import { arrivalAt, colourAt, ease, edgeOf, plan, presenceAt, screensAt, trusted, type Screen } from './plan';
 
 /** The halo of a line: text-shadow layers in its colour, radii scaled from the row's size, softly dark inside for reading. */
 const shadowOf = (colour: string, size: number, glow: number): string => {
-  const dark = `0 0 ${(size * 0.08).toFixed(1)}px rgba(0,0,0,0.55)`;
+  // a pale colour gets a stronger dark edge so it keeps apart from a light picture
+  const pale = luminance(colour) > 0.6;
+  const dark = pale
+    ? `0 0 ${(size * 0.05).toFixed(1)}px rgba(0,0,0,0.85), 0 0 ${(size * 0.12).toFixed(1)}px rgba(0,0,0,0.7)`
+    : `0 0 ${(size * 0.08).toFixed(1)}px rgba(0,0,0,0.55)`;
   if (glow <= 0.02) return dark;
   const r = [0.04, 0.12, 0.32].map(k => (k * size).toFixed(1));
   return [dark, `0 0 ${r[0]}px ${colour}`, `0 0 ${r[1]}px ${colour}`, `0 0 ${r[2]}px ${colour}`].join(', ');

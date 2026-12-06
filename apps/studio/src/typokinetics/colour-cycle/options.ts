@@ -30,7 +30,7 @@ export type Options = {
   per: string;
   /** `steps` (hard changes) or `pulse` (a smooth blend between the palette's colours). */
   mode: string;
-  /** Steps: the seconds between two colours (0 holds one colour a line), and what they are timed to. */
+  /** Steps: the seconds between two colours (0 holds one colour a line; under about 0.34 a whole line flickers), and what they are timed to. */
   step: { seconds: number; on: string };
   /** Pulse: seconds for the colour to go once through the palette. */
   pulse: { seconds: number };
@@ -58,7 +58,7 @@ export const DEFAULTS: Options = {
   palette: 'mixed',
   per: 'line',
   mode: 'steps',
-  step: { seconds: 0.1, on: 'time' },
+  step: { seconds: 0.5, on: 'time' },
   pulse: { seconds: 1.2 },
   glow: { on: false, strength: 1 },
   enter: 'fade',
