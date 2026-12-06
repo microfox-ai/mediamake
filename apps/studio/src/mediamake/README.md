@@ -59,8 +59,11 @@ mm wave-lab <slug> final      # the picked look, four moments
 A storyboard may also have a `type` step (T1, T2, …): a type score naming a typokinetic style per section of the
 song (`src/typokinetics`). A picked `type` replaces the preset captions. Two settings for it sit on the storyboard's
 `base`: `typeRegion` says where the type goes, and `picture` says whether the picture is `'dark'` (the default) or
-`'light'`. A style that wants the other kind of picture under its words (rumble) then gets one layer under the
-lyrics that inverts the picture whenever it asks; a score with no such style gets no layer:
+`'light'`. With a type step the video always has one picture layer directly under the lyrics: it inverts the picture
+when a style wants the other kind under its words (rumble), grades it and lays a flash over it when a style asks, and
+draws nothing while none asks. A re-crop (`cut`) a style asks for goes into the cover's motion, which the cover, the
+subject, the overlays and the visualizers that follow it share. With a `subject`, a second lyrics layer directly under
+her draws the styles that ask to be behind her (the shelf's README, "What a style may ask of the picture"):
 
 ```ts
 base: { typeRegion: { x: 960, y: 80, width: 880, height: 920 }, picture: 'dark' },
@@ -68,8 +71,9 @@ type: { T1: { default: 'kinetic', chorus: 'comet-streak' } },
 pick: { wave: 'W2', type: 'T1' },
 ```
 
-Layers come in order: picture, overlays, waves, title, lyrics, texts. Lyrics and waves run at
-`'all'`, so caption times stay the song's own.
+Layers come in order: picture, overlays, waves (with a subject: the overlays and visualizers behind her, the lyrics
+behind her when there is a type step, the subject, then the front overlays and strips), title, captions, the type
+picture layer, lyrics, texts. Lyrics and waves run at `'all'`, so caption times stay the song's own.
 
 ## Projects made from a mediamake timeline
 

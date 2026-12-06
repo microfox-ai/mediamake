@@ -314,7 +314,8 @@ together (in a video made from a look; a hand-built video gives its cover props 
 turns a tone into a state; `isPictureWant(x)` says whether an answer is one the video can apply.
 
 **The cap.** A style changes the picture's tone, starts a flash or cuts **at most 3 times a second**, and a flash is gone
-**within 0.2 s**. The conformance tests check it when a style gives its `picture` to `conform`.
+**within 0.2 s**. The conformance tests check it when a style gives its `picture` to `conform`. The cap binds every style built from
+now on. Rumble, rebuilt from an approved video, is exempt: on fast stretches its tone flips up to about 5 times a second.
 
 **The artwork.** A style that draws pieces of the picture itself (inside its letters, in panels) gets `artwork`. To lay a
 piece exactly over the same piece of the picture behind, use `artworkFill` (`artwork.ts`): a frame-sized layer of the
@@ -336,7 +337,8 @@ export default { Scene, defaults: DEFAULTS, behind: o => o.depth === 'behind' } 
 ```
 
 A video made from a look with both a type step and a `subject` draws a second `TypeScore` (`layer: 'behind'`) directly
-under the subject, and the top one with `layer: 'front'`. With no subject there is one lyrics layer, and a behind style
+under the subject, and the top one with `layer: 'front'`. The picture layer sits above both, so a behind style's letters are
+inverted, graded and flashed with the picture (they are part of it), while the front letters are not. With no subject there is one lyrics layer, and a behind style
 draws in front, as every style does; its card says so. `scoreWantsBehind(score, lines, styles)` says whether any style
 the score reaches asks.
 
