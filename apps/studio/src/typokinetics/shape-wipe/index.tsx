@@ -1,6 +1,7 @@
 // shape-wipe: a line at a time, centred. A big flat shape (a blob that opens into a ring, discs, brush strokes, clouds,
 // wedges, claw slashes) grows over the old line until it fills the region, the words swap under it, and it opens off
-// the new line. Under the full cover the picture can swap its palette (`picture`, from the same timing). Everything
+// the new line. With the wipe the picture eases to a new palette, and under the full cover it may turn light or dark
+// (`picture`, from the same timing); a shape that would vanish on that picture gets a rim (colour.ts). Everything
 // about what is where and when is in timing.ts, plan.ts and shapes.ts; this file draws it for the current frame.
 import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
@@ -9,34 +10,21 @@ import { useSongTime } from '../../kit/hooks';
 import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { TypeColours, Typokinetic, TypokineticProps } from '../types';
+import { lightness, rimOf, shapeColourOf } from './colour';
 import { DEFAULTS, type Options } from './options';
 import { edgeOf, liveAt, plan, type Unit } from './plan';
-import { palettesOf, pictureOf, resolve } from './timing';
+import { pictureOf, resolve } from './timing';
 
-/** The look's own shape colour and rim, when the video gives no accent and the score names none. */
-const CORAL = '#ff5a3c';
-const RIM = '#ffd23f';
-
-const lightness = (c: string): number | null => {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
-  if (!m) return null;
-  const h = m[1].length === 3 ? [...m[1]].map(x => x + x).join('') : m[1];
-  const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-
-/** The shape's colour: the score's, else the video's accent (from the artwork), else coral. */
-export const shapeColourOf = (o: Pick<Options, 'colour'>, colours?: TypeColours) => o.colour || colours?.accent || CORAL;
+export { shapeColourOf };
 
 /**
  * The words' ink for a screen: on its resting disc, the one that reads on the disc; else the one that suits the
- * palette's tone (dark words on a light picture, light on a dark one); on the picture as it is, the video's own word
+ * picture's tone (dark words on a light picture, light on a dark one); on the picture as it is, the video's own word
  * colour.
  */
 const inkOf = (u: Unit, o: Options, colours: TypeColours | undefined, shape: string) => {
   if (u.rest) return (lightness(shape) ?? 0) > 0.55 ? o.ink.dark : o.ink.light;
-  const tone = palettesOf(o)[u.palette]?.tone;
-  return tone === 'light' ? o.ink.dark : tone === 'dark' ? o.ink.light : (colours?.word ?? o.ink.light);
+  return u.tone === 'light' ? o.ink.dark : u.tone === 'dark' ? o.ink.light : (colours?.word ?? o.ink.light);
 };
 
 const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, options, manifest }) => {
@@ -58,8 +46,10 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const rests = live.units.flatMap(x => (x.rest ? [x.rest] : []));
   if (!live.now && !live.units.length) return null;
   const fill = shapeColourOf(o, colours);
-  const rim = o.rim === 'none' ? null : o.rim || RIM;
-  const rimWidth = Math.max(2, 0.006 * Math.min(region.width, region.height));
+  // a rim that keeps the shape seen on the tones it passes between (the rest discs: on the tone they sit on)
+  const short = Math.min(region.width, region.height);
+  const tones = live.pass ? [live.pass.before, live.pass.tone] : live.units.map(x => x.unit.tone);
+  const { colour: rim, width: rimWidth } = rimOf(fill, o, tones, colours, short);
   const svg = (paths: string[], key: string) =>
     paths.length ? (
       <svg key={key} width={width} height={height} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>

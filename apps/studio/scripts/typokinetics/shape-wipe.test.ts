@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import type { PictureState } from '../../src/typokinetics/types.ts';
 import { isPictureWant } from '../../src/typokinetics/score.ts';
 import { DEFAULTS, optionsOf, SHAPES } from '../../src/typokinetics/shape-wipe/options.ts';
+import { lightness, pictureLightness, rimOf, shapeColourOf, shapeShows } from '../../src/typokinetics/shape-wipe/colour.ts';
 import { boxesAt, coveredAt, liveAt, plan, unitAt, type StylePlan } from '../../src/typokinetics/shape-wipe/plan.ts';
 import { MID, shapeOf } from '../../src/typokinetics/shape-wipe/shapes.ts';
-import { palettesOf, pictureAt, pictureOf, timingOf } from '../../src/typokinetics/shape-wipe/timing.ts';
+import { gradeAt, pictureOf, toneAt } from '../../src/typokinetics/shape-wipe/timing.ts';
 import { conform, pictureProblems, STAND_IN_MEASURE } from './conformance.ts';
 
 // one entry a member clip that differs from the default look; the report has the member → setting table
@@ -20,7 +22,7 @@ const VARIANTS = [
   // ca63632e2518: a curtain of cartoon clouds closes and parts
   { shape: 'clouds', colour: '#f6c22e', rim: '#5a3d12' },
   // 53efe24c0c64: black beams cut across from a point, condensed credits
-  { shape: 'rays', colour: '#111111', rim: 'none', font: 'Oswald', weight: 600, caps: true, swap: { tone: false } },
+  { shape: 'rays', colour: '#111111', rim: 'none', font: 'Oswald', weight: 600, caps: true, swap: { tone: 'never' } },
   // a9cefb2f258f: claw scratches tear the colour fields
   { shape: 'scratch', colour: '#ff2e63', rim: '#141414', font: 'Oswald', weight: 700, caps: true },
   // 9be8d22ad626: a white shape grows from a corner to fill the frame
@@ -190,71 +192,170 @@ test('shape-wipe: on an ordinary verse the wipe is the move: nearly every line c
   }
 });
 
-/** Every change of the picture's state over a song, at 1/60 s. */
-const changesOf = (want: (t: number) => unknown, from: number, to: number) => {
-  const out: { t: number; state: string }[] = [];
-  let prev = JSON.stringify(want(from));
-  for (let t = from; t <= to; t += 1 / 60) {
-    const now = JSON.stringify(want(t));
-    if (now !== prev) out.push({ t, state: now });
+/** A song shaped like the demo's: a line sung at 0.02 s, an intro of short lines, a verse, a chorus and a fast chant, in sections. */
+const DEMO_SECTIONS = [
+  { label: 'intro', from: 0, to: 15.6 },
+  { label: 'verse-1', from: 15.6, to: 47.6 },
+  { label: 'chorus-1', from: 47.6, to: 64 },
+  { label: 'chant-1', from: 64, to: 80 },
+];
+const demoSong = (): LyricLine[] => {
+  const out: LyricLine[] = [];
+  const words = ['draw it', 'quincy in white', 'in the middle of the rain', 'first day i met him', 'a lure for the hollows', 'hey ho'];
+  let n = 0;
+  for (let t = 0.02; t < 14; t += 2) out.push(line(`d${n++}`, t, words[n % 2], 0.3, 0.25));
+  for (let t = 15.7; t < 46; t += 1.9) out.push(line(`d${n++}`, t, words[2 + (n % 3)], 0.2, 0.18));
+  for (let t = 47.7; t < 63; t += 1.6) out.push(line(`d${n++}`, t, words[3 + (n % 2)], 0.18, 0.16));
+  for (let t = 64.1; t < 78; t += 0.5) out.push(line(`d${n++}`, t, words[5], 0.2, 0.18));
+  return out;
+};
+const DEMO = (): [string, LyricLine[], Manifest] => ['demo-shaped song', demoSong(), manifestOf(80, DEMO_SECTIONS)];
+const SONGS = (): [string, LyricLine[], Manifest][] => [
+  ...FAST().map(([song, given]) => [song, [...given], manifestOf(60)] as [string, LyricLine[], Manifest]),
+  ['verse and a gap', [...verse(), line('late', 40, 'after a long gap'), line('late2', 41, 'and one more')], manifestOf(60)],
+  ['verse in sections', verse(), manifestOf(60, [{ label: 'verse-1', from: 0, to: 18 }, { label: 'chorus-1', from: 18, to: 60 }])],
+  DEMO(),
+];
+
+/** The frames (30 fps) over a song. */
+const frames = (to: number) => Array.from({ length: Math.ceil(to * 30) + 1 }, (_, k) => k / 30);
+/** The share of the region the drawn shape covers at t, on a 21 × 21 grid. */
+const coverShare = (p: StylePlan, t: number) => {
+  const now = liveAt(p, t).now;
+  if (!now) return 0;
+  const r = p.region;
+  let n = 0;
+  for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) if (now.covers(r.x + 1 + ((r.width - 2) * i) / 20, r.y + 1 + ((r.height - 2) * j) / 20)) n++;
+  return n / 441;
+};
+/** The frames where the picture's tone turns. */
+const toneTurns = (want: (t: number) => PictureState | null, to: number) => {
+  const out: number[] = [];
+  let prev = want(0)?.tone ?? null;
+  for (const t of frames(to)) {
+    const now = want(t)?.tone ?? null;
+    if (now !== prev) out.push(t);
     prev = now;
   }
   return out;
 };
+const hueStep = (a: number, b: number) => Math.abs(((((b - a) % 360) + 540) % 360) - 180);
 
 for (const [name, options] of LOOKS)
-  test(`shape-wipe (${name}): the palette swaps only under a full cover, at most 3 changes (tone or grade) a second, null outside the runs`, () => {
-    for (const [song, given] of [...FAST(), ['verse and a gap', [...verse(), line('late', 40, 'after a long gap'), line('late2', 41, 'and one more')]]] as const) {
-      const lines: LyricLine[] = [...given];
-      const m = manifestOf(60);
+  test(`shape-wipe (${name}): the tone turns only on a frame the shape covers (99.5 % or more of the region), at most 3 a second; the palette eases with no jumps; null outside the runs`, () => {
+    for (const [song, lines, m] of SONGS()) {
+      const end = m.audio.duration;
       const want = pictureOf(lines, options, m);
-      assert.deepEqual(pictureProblems(want, -0.5, 59), [], song);
-      for (let t = -1; t < 60; t += 0.25) assert.ok(isPictureWant(want(t)), `${song}: not a picture want at ${t}`);
+      assert.deepEqual(pictureProblems(want, -0.5, end - 1), [], song);
+      for (let t = -1; t < end; t += 0.25) assert.ok(isPictureWant(want(t)), `${song}: not a picture want at ${t}`);
       const p = planOf(lines, options, REGION, m);
-      const changes = changesOf(want, -0.5, 59);
-      for (let i = 0; i + 3 < changes.length; i++) assert.ok(changes[i + 3].t - changes[i].t >= 1 - 1e-6, `${song}: 4 picture changes within a second at ${changes[i].t.toFixed(2)}`);
-      // each change comes at the middle of a pass that keeps its shape, and that shape covers the whole region then
-      for (const ch of changes) {
-        const pass = p.passes.find(x => Math.abs(x.c - ch.t) <= 1 / 60 + 1e-9);
-        assert.ok(pass, `${song}: a picture change at ${ch.t.toFixed(3)} s with no pass`);
-        if (pass!.palette !== null || ch.state !== 'null') assert.ok(pass!.geo, `${song}: the palette swaps at ${ch.t.toFixed(2)} s under no shape`);
-        if (pass!.geo) {
-          const at = pass!.geo.at(MID);
-          for (const [x, y] of [[REGION.x + 5, REGION.y + 5], [REGION.x + REGION.width / 2, REGION.y + REGION.height / 2], [REGION.x + REGION.width - 5, REGION.y + REGION.height - 5]])
-            assert.ok(at.covers(x, y), `${song}: the region shows at the swap at ${ch.t.toFixed(2)}`);
-        }
+      const turns = toneTurns(want, end);
+      for (let i = 0; i + 3 < turns.length; i++) assert.ok(turns[i + 3] - turns[i] >= 1 - 1e-6, `${song}: 4 tone turns within a second at ${turns[i].toFixed(2)}`);
+      // every turn of the tone is on a frame the drawn shape covers the whole region on
+      for (const t of turns) assert.ok(coverShare(p, t) >= 0.995, `${song}: the tone turns at ${t.toFixed(3)} s with ${(100 * coverShare(p, t)).toFixed(1)} % of the region covered`);
+      // the palette never jumps between two frames: at most 40 degrees of hue and 0.15 of saturation a frame
+      let prev = gradeAt(p.timing, 0);
+      for (const t of frames(end)) {
+        const g = gradeAt(p.timing, t);
+        assert.ok(hueStep(prev.hue, g.hue) <= 40 && Math.abs(g.saturate - prev.saturate) <= 0.15, `${song}: the palette jumps at ${t.toFixed(3)} s`);
+        prev = g;
       }
+      // one new palette a wipe, each eased over a pass that keeps its shape (or the run's last, back to the picture), at most 3 starting in a second
+      const eases = p.passes.filter(x => x.ease);
+      for (const x of eases) assert.ok(x.geo || x.neu === null, `${song}: a palette eases in at ${x.s.toFixed(2)} under no shape`);
+      for (let i = 0; i + 3 < eases.length; i++) assert.ok(eases[i + 3].ease![0] - eases[i].ease![0] >= 1 - 1e-6, `${song}: 4 palettes start within a second`);
       // null before the first line, after the last and across a gap of 2 s or more
       assert.equal(want(-0.5), null);
-      assert.equal(want(59), null);
+      assert.equal(want(end - 0.5), null, song);
       if (song === 'verse and a gap') for (const t of [32, 35, 38]) assert.equal(want(t), null, `${song}: a palette in the gap at ${t}`);
-      // a screen's words always suit the picture under them: its palette is the picture's while it shows
-      const pals = palettesOf(p.options);
+      // a screen's words always suit the picture under them: its tone is the picture's on every frame it shows
       p.units.forEach(u => {
-        for (let t = u.from + 0.001; t < u.to; t += 0.05) assert.deepEqual(pictureAt(p.timing, t), pals[u.palette] ?? null, `${song}: ${u.id} at ${t.toFixed(2)}`);
+        for (const t of frames(end)) if (t + 1e-4 >= u.from && t + 1e-4 < u.to) assert.equal(toneAt(p.timing, t), u.tone, `${song}: ${u.id} at ${t.toFixed(3)}`);
       });
     }
   });
 
-test('shape-wipe: the default swaps the palette calmly: at most once every 1.5 s on the verse, never with swap off', () => {
-  const lines = verse();
-  const want = pictureOf(lines, {}, manifestOf(60));
-  const changes = changesOf(want, 0, 59);
-  assert.ok(changes.length >= 2, `only ${changes.length} swaps on the verse`);
-  for (let i = 1; i < changes.length; i++) assert.ok(changes[i].t - changes[i - 1].t >= 1.5 - 1e-6 || changes[i].state === 'null', 'two swaps within 1.5 s');
-  assert.equal(changesOf(pictureOf(lines, { swap: { when: 'off' } }, manifestOf(60)), 0, 59).length, 0);
-  // sections: a swap only where the section changes; none when the song has no sections
-  assert.equal(changesOf(pictureOf(lines, { swap: { when: 'sections' } }, manifestOf(60)), 0, 30).length, 0);
-  const sections = [{ label: 'verse-1', from: 0, to: 18 }, { label: 'chorus-1', from: 18, to: 60 }];
-  const s = changesOf(pictureOf(lines, { swap: { when: 'sections' } }, manifestOf(60, sections)), 0, 30);
-  assert.ok(s.length >= 1 && s[0].t > 17 && s[0].t < 19.5, `section swaps at ${s.map(c => c.t.toFixed(2))}`);
-  // marked: only on the marked line (v2)
-  const marked = changesOf(pictureOf(lines, { swap: { when: 'marked' } }, manifestOf(60)), 0, 30).filter(c => c.state !== 'null');
-  const v2 = planOf(lines).timing.screens.find(sc => sc.id === 'v2')!;
-  assert.equal(marked.length, 1);
-  assert.ok(Math.abs(marked[0].t - v2.first) < 0.4, `the marked swap at ${marked[0].t}, the line at ${v2.first}`);
-  // tone off: the hue changes, never the tone
-  for (const c of changesOf(pictureOf(lines, { swap: { tone: false } }, manifestOf(60)), 0, 59)) assert.ok(!c.state.includes('tone'), c.state);
+test('shape-wipe: by default the tone turns only where a section starts (every 8 s or more with no sections); a new palette comes with most lines', () => {
+  const [, lines, m] = DEMO();
+  const p = planOf(lines, {}, REGION, m);
+  const turns = toneTurns(pictureOf(lines, {}, m), 80).filter(t => toneAt(p.timing, t) !== null);
+  assert.ok(turns.length >= 2, `${turns.length} tone turns on the demo-shaped song`);
+  for (const t of turns) {
+    const pass = p.passes.find(x => Math.abs(x.c - t) < 1e-3)!;
+    const k = pass.neu!;
+    const sc = p.timing.screens;
+    // the first shaped arrival of its section
+    assert.notEqual(sc[k].section, sc[k - 1].section === sc[k].section ? sc.slice(0, k).reverse().find(x => x.section !== sc[k].section)?.section ?? null : sc[k - 1].section, `a tone turn at ${t.toFixed(2)} inside a section`);
+    assert.ok(DEMO_SECTIONS.some(s => t >= s.from - 0.3 && t - s.from < 4), `a tone turn at ${t.toFixed(2)} s, far from a section start`);
+  }
+  // with no sections: at least 8 s apart
+  const plain = toneTurns(pictureOf(verse(), {}, manifestOf(60)), 60);
+  for (let i = 1; i < plain.length; i++) assert.ok(plain[i] - plain[i - 1] >= 8 - 1e-6 || i === plain.length - 1, `tone turns ${plain[i - 1].toFixed(2)} and ${plain[i].toFixed(2)}`);
+  // a new palette with most verse lines
+  const v = planOf(verse(), {}, REGION, manifestOf(60));
+  const arrivals = v.passes.filter(x => x.neu !== null);
+  assert.ok(arrivals.filter(x => x.ease).length >= arrivals.length - 2, `${arrivals.filter(x => x.ease).length} of ${arrivals.length} lines bring a palette`);
+  // 'lines' turns the tone with every palette, 'never' never; swap off keeps the palette
+  const lt = planOf(verse(), { swap: { tone: 'lines' } }, REGION, manifestOf(60));
+  assert.ok(lt.passes.filter(x => x.tone !== x.before && x.neu !== null).length >= 3);
+  assert.equal(toneTurns(pictureOf(verse(), { swap: { tone: 'never' } }, manifestOf(60)), 60).length, 0);
+  assert.equal(toneTurns(pictureOf(verse(), { swap: { tone: false } }, manifestOf(60)), 60).length, 0, 'tone: false is never');
+  const off = planOf(verse(), { swap: { when: 'off' } }, REGION, manifestOf(60));
+  assert.ok(off.passes.every(x => !x.ease || x.grade === 0), 'a palette with the swap off');
+  // marked: a new palette only on the marked line (v2)
+  const mk = planOf(verse(), { swap: { when: 'marked' } }, REGION, manifestOf(60));
+  const eased = mk.passes.filter(x => x.ease && x.grade !== 0);
+  assert.equal(eased.length, 1);
+  assert.equal(mk.timing.screens[eased[0].neu!].id, 'v2');
+});
+
+for (const [name, options] of LOOKS)
+  test(`shape-wipe (${name}): the shape always shows against the picture it passes over: its colour, or a rim that reads on both tones`, () => {
+    for (const [song, lines, m] of SONGS())
+      for (const word of ['#ffffff', '#16130f']) {
+        const colours = { word, hero: word };
+        const p = planOf(lines, options, REGION, m);
+        const fill = shapeColourOf(p.options, colours);
+        for (const x of p.passes.filter(q => q.geo)) {
+          const rim = rimOf(fill, p.options, [x.before, x.tone], colours, 960);
+          for (const tone of [x.before, x.tone]) assert.ok(shapeShows(fill, rim, pictureLightness(tone, colours)), `${song} (words ${word}): the shape at ${x.s.toFixed(2)} vanishes on ${tone ?? 'the picture'}`);
+        }
+      }
+    // the member colours that need it get a dark rim on a light picture and a light one on a dark picture
+    assert.ok((lightness(rimOf('#ffffff', { rim: 'none', ink: DEFAULTS.ink }, ['light'], undefined, 960).colour!) ?? 1) < 0.3);
+    assert.ok((lightness(rimOf('#111111', { rim: 'none', ink: DEFAULTS.ink }, ['dark'], undefined, 960).colour!) ?? 0) > 0.7);
+    assert.equal(rimOf('#ff2e63', { rim: 'none', ink: DEFAULTS.ink }, ['light', 'dark'], undefined, 960).colour, null);
+  });
+
+/** When a word of screen i first shows clear of the shape (the whole word, nothing over it). */
+const firstClear = (p: StylePlan, i: number): number => {
+  const u = p.units[i];
+  for (let t = u.from - 0.05; t < u.to + 0.05; t += 1 / 240) {
+    const live = liveAt(p, t);
+    const e = live.units.find(x => x.unit === u);
+    if (!e || e.rise <= 0) continue;
+    const clear = u.words.some(w => [0.08, 0.5, 0.92].every(fx => [0.2, 0.8].every(fy => !live.now?.covers(w.x + w.w * fx, w.y + e.dy + w.size * fy))));
+    if (clear) return t;
+  }
+  return NaN;
+};
+
+for (const [name, options] of LOOKS)
+  test(`shape-wipe (${name}): a line's first word is clear no more than 0.2 s after it is sung, the song's first line too`, () => {
+    for (const [song, lines, m] of SONGS()) {
+      const p = planOf(lines, options, REGION, m);
+      p.units.forEach((u, i) => {
+        const late = firstClear(p, i) - p.timing.screens[i].first;
+        assert.ok(late <= 0.2 + 1 / 60, `${song}: ${u.id} first clear ${late.toFixed(3)} s after it is sung`);
+      });
+    }
+  });
+
+test('shape-wipe: big wipes use the room the caps leave: about 0.6 s on the demo-shaped verse', () => {
+  const [, lines, m] = DEMO();
+  const p = planOf(lines, {}, REGION, m);
+  const big = p.passes.filter(x => x.geo && x.neu !== null && x.c > 16 && x.c < 46).map(x => x.d).sort((a, b) => a - b);
+  assert.ok(big[Math.floor(big.length / 2)] >= 0.5, `median verse wipe ${big[Math.floor(big.length / 2)].toFixed(2)} s`);
 });
 
 test('shape-wipe: each shape choice draws its own shape; a wrong choice draws the blob', () => {

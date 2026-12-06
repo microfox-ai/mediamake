@@ -6,15 +6,21 @@ export const SHAPES = ['blob', 'circles', 'brush', 'clouds', 'rays', 'scratch'] 
 export type ShapeKind = (typeof SHAPES)[number];
 /** Where a blob grows from. */
 export const ORIGINS = ['centre', 'corner'] as const;
-/** When a wipe also swaps the picture's palette. */
+/** When a wipe also eases the picture to a new palette (a hue step, a little more saturation). */
 export const SWAPS = ['lines', 'sections', 'marked', 'off'] as const;
+/** When a wipe also turns the picture light or dark (a hard change, under the shape's full cover). */
+export const TONES = ['sections', 'lines', 'never'] as const;
 
 export type Options = {
   /** The shape: `blob` (grows and opens into a ring), `circles` (discs roll in and part), `brush` (thick strokes sweep across), `clouds` (lumpy banks close and part), `rays` (wedges open from a point), `scratch` (four slashes). */
   shape: (typeof SHAPES)[number];
   /** The shape's colour; empty takes the video's accent colour, else the look's own coral. */
   colour: string;
-  /** A thin rim round the shape; empty takes the video's hero colour when it differs from the shape, else a warm yellow; 'none' for no rim. */
+  /**
+   * A thin rim round the shape; empty is a warm yellow, 'none' for no rim. Where the shape's colour would vanish on the
+   * picture it passes over (a white shape on a light picture, a black one on a dark), it gets a rim that shows on it
+   * whatever this says.
+   */
   rim: string;
   /** Where a blob grows from: the middle of the region or one of its corners. */
   origin: (typeof ORIGINS)[number];
@@ -22,8 +28,12 @@ export type Options = {
   wipe: number;
   /** Circles only: one disc stays behind a short line as the shape's last pose, the words sitting on it. */
   rest: boolean;
-  /** The palette swap under the shape: when it happens, the least seconds between two, and whether it may turn the picture light or dark. */
-  swap: { when: (typeof SWAPS)[number]; gap: number; tone: boolean };
+  /**
+   * The palette under the shape: when a wipe eases the picture to a new palette (`when`), the least seconds between two
+   * (`gap`), and when a wipe also turns the picture light or dark (`tone`: where a section starts, with every palette,
+   * or never). `tone: true` reads as 'sections' and `false` as 'never'.
+   */
+  swap: { when: (typeof SWAPS)[number]; gap: number; tone: (typeof TONES)[number] };
   /** The words' size, as a part of the region's shorter side. A long line or a small region makes them smaller. */
   size: number;
   /** A Google font, by its family name. */
@@ -43,9 +53,9 @@ export const DEFAULTS: Options = {
   colour: '',
   rim: '',
   origin: 'centre',
-  wipe: 0.5,
+  wipe: 0.6,
   rest: false,
-  swap: { when: 'lines', gap: 1.5, tone: true },
+  swap: { when: 'lines', gap: 1, tone: 'sections' },
   size: 0.1,
   font: 'Fredoka',
   weight: 600,

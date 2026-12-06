@@ -3,17 +3,17 @@
 // no JSX, so it is tested in node with a stand-in measure; index.tsx draws `liveAt(plan, t)`.
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
 import type { Options } from './options.ts';
-import { shapeOf, type Field, type Rest, type Shape, type ShapeNow } from './shapes.ts';
-import { MIN_WHOLE, timingOf, type Pass, type Timing } from './timing.ts';
+import { MID, shapeOf, type Field, type Rest, type Shape, type ShapeNow } from './shapes.ts';
+import { EPS, HOLD, MIN_WHOLE, timingOf, type Pass, type Timing, type Tone } from './timing.ts';
 
 /** A word in its place, frame pixels: its left, top, width and size. */
 export type PWord = { text: string; x: number; y: number; w: number; size: number };
 /**
- * A screen as it is drawn: its words, the palette it is shown on, the disc it rests on (circles with `rest` only), and
+ * A screen as it is drawn: its words, the tone of the picture it is shown on, the disc it rests on (circles with `rest` only), and
  * when it shows: from its arrival's full cover (`from`) to its leaving pass's (`to`). `entrance` > 0 when it came by a
  * cut (no shape): it rises in over that long.
  */
-export type Unit = { id: string; words: PWord[]; size: number; palette: number; rest: Rest | null; from: number; to: number; arrive: number; leave: number; entrance: number };
+export type Unit = { id: string; words: PWord[]; size: number; tone: Tone; rest: Rest | null; from: number; to: number; arrive: number; leave: number; entrance: number };
 export type PassGeo = Pass & { geo: Shape | null };
 export type StylePlan = { units: Unit[]; passes: PassGeo[]; timing: Timing; options: Options; region: Region; edge: number; songEnd: number };
 
@@ -101,7 +101,7 @@ export const plan = ({ lines, region, options, manifest, measure }: PlanInput<Op
     const wordCount = lay.words.length;
     const rr = 0.5 * Math.hypot(lay.block.w, lay.block.h) + 0.35 * lay.size;
     const rest = o.rest && o.shape === 'circles' && a.shape && wordCount <= 5 && lay.rows <= 2 && rr <= short / 2 - 2 ? { x: lay.block.x + lay.block.w / 2, y: lay.block.y + lay.block.h / 2, r: rr } : null;
-    return { id: sc.id, words: lay.words, size: lay.size, palette: sc.palette, rest, from, to, arrive, leave, entrance: a.shape ? 0 : clamp(leaveFrom - from - MIN_WHOLE - 0.01, 1 / 30, RISE.seconds) };
+    return { id: sc.id, words: lay.words, size: lay.size, tone: sc.tone, rest, from, to, arrive, leave, entrance: a.shape ? 0 : clamp(leaveFrom - from - MIN_WHOLE - 0.01, 1 / 30, RISE.seconds) };
   });
   const passes: PassGeo[] = timing.passes.map(p => ({
     ...p,
@@ -110,11 +110,23 @@ export const plan = ({ lines, region, options, manifest, measure }: PlanInput<Op
   return { units, passes, timing, options: o, region, edge, songEnd: timing.songEnd };
 };
 
+/**
+ * How far through its pass the shape is at t, 0..1: it reaches its full cover (MID) HOLD s before the pass's middle and
+ * keeps it until HOLD s after, so the frame on the middle (where the tone may turn) always shows the region covered.
+ */
+export const phaseOf = (pass: Pass, t: number): number => {
+  const h = Math.min(HOLD, 0.45 * MID * pass.d, 0.45 * (1 - MID) * pass.d) / pass.d;
+  const p = clamp((t - pass.s) / pass.d);
+  if (p < MID - h) return (MID * p) / (MID - h);
+  if (p <= MID + h) return MID;
+  return MID + ((1 - MID) * (p - MID - h)) / (1 - MID - h);
+};
+
 /** What shows at song time t: the pass under way and its shape now, the screens that show and how far each has risen in. */
 export const liveAt = (p: StylePlan, t: number) => {
   const pass = p.passes.find(x => x.geo && t >= x.s && t < x.s + x.d) ?? null;
-  const now: ShapeNow | null = pass?.geo ? pass.geo.at(clamp((t - pass.s) / pass.d)) : null;
-  const units = t >= p.songEnd ? [] : p.units.filter(u => t >= u.from && t < u.to);
+  const now: ShapeNow | null = pass?.geo ? pass.geo.at(phaseOf(pass, t)) : null;
+  const units = t >= p.songEnd ? [] : p.units.filter(u => t + EPS >= u.from && t + EPS < u.to);
   return {
     pass,
     now,
