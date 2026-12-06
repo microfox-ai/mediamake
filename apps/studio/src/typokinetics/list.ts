@@ -9,6 +9,7 @@ export const TYPOKINETIC_IDS = [
   'echo-stack',
   'glitch-cut',
   'kinetic',
+  'letter-scatter',
   'new-look-per-line',
   'rumble',
   'static-hold',
