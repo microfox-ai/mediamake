@@ -1,0 +1,48 @@
+{
+  "id": "particle-form",
+  "name": "Particle Form",
+  "about": "Each word (or a few words joined, when the song is fast) gathers out of a cloud of small particles that fly together onto its letters, starting a moment before it is sung, and condenses into sharp real text. It holds with a soft halo and a few specks drifting round it, then its particles fly on and become the next word in one pass; with no word soon after, it breaks back into particles that blow away. The particles land on points read from the style's own letters, so the cloud takes the shape of the word before the text appears. Options: dots, sparks or shards; light, medium or heavy; which way they travel; a plain break or fade instead of becoming the next word; and a bright point that crosses a word that holds, scattering the letters near it. White words suit a dark picture: on a light one set the video's word colour dark and particles.colour to a dark or saturated colour.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["one word centred", "two rows", "centred"],
+    "enter": ["letters fly in", "blur in"],
+    "sustain": ["glow", "drift"],
+    "exit": ["dissolve", "replaced by the next"],
+    "handover": ["next word forms"],
+    "letterforms": ["bold sans", "uppercase"],
+    "material": ["particles", "glow"],
+    "graphics": ["particles"],
+    "emphasis": ["none"],
+    "drivenBy": "words"
+  },
+  "tags": ["particles", "assemble", "disintegrate", "dots", "sparks", "shards", "morph", "halo", "one word at a time"],
+  "suits": ["verse", "intro", "bridge", "outro", "chorus"],
+  "needs": [
+    "word times help: with none, a line's words share its time equally",
+    "a dark picture for white words (on a light one, a dark word colour and particle colour)"
+  ],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "size", "type": "number", "default": 0.15, "min": 0.03, "max": 0.6, "about": "The words' size as a share of the region's shorter side; a long unit gets smaller, a lone held word a little bigger" },
+    { "name": "font", "type": "font", "default": "Montserrat", "about": "A Google font, by its family name (Playfair Display gives the serif look)" },
+    { "name": "weight", "type": "number", "default": 800, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "particles.shape", "type": "choice", "default": "dot", "choices": ["dot", "spark", "shard"], "about": "What a particle is: a round dot, a short streak along its path, or a thin turning shard" },
+    { "name": "particles.count", "type": "choice", "default": "medium", "choices": ["light", "medium", "heavy"], "about": "How many particles make a word: about 14, 28 or 56 a letter. Measured on a 10-second preview here: light about 1 min, medium about 1 min, heavy about 1.2 min" },
+    { "name": "particles.colour", "type": "colour", "default": "", "about": "The particles' colour while they fly; empty takes the video's accent colour, else a pale blue. The held word takes the words' colour" },
+    { "name": "particles.scale", "type": "number", "default": 1, "min": 0.2, "max": 4, "about": "How big a particle is, 1 as designed" },
+    { "name": "direction", "type": "choice", "default": "right", "choices": ["in", "up", "down", "left", "right", "scatter"], "about": "The way the particles travel: right, left, up or down (in from one side, away to the other), in (in from all round and back out), or scatter (from anywhere in the region)" },
+    { "name": "exit", "type": "choice", "default": "become", "choices": ["become", "break", "fade"], "about": "How a word leaves: become (its particles fly on into the next word when it comes soon, else it breaks), break (it breaks into particles that blow away), fade (it fades; only the entrance is particles)" },
+    { "name": "gather", "type": "number", "default": 0.33, "min": 0.05, "max": 1, "about": "Seconds the particles take to gather into a word, at most; it starts 0.15 s before the word is sung, and a fast song shortens it (to 2 frames). A gather over 0.35 s cannot finish within 0.2 s of the word and is cut to fit" },
+    { "name": "halo", "type": "boolean", "default": true, "about": "A soft glow round the held word, in the particles' colour" },
+    { "name": "specks", "type": "boolean", "default": true, "about": "A few specks drift round the held word, never across its letters" },
+    { "name": "sweep", "type": "boolean", "default": false, "about": "A bright point crosses a word that holds long enough (after it has been read): the letters near it scatter into particles and form again. A word with letters knocked loose is not counted as whole" },
+    { "name": "hold", "type": "number", "default": 0.3, "min": 0, "max": 5, "about": "Seconds a line's last word stays after the line ends before it breaks, when no word comes sooner" }
+  ],
+  "references": {
+    "pins": ["558ad9f7a5a8", "877e62e51542", "cfe19254a54c", "f1ee5c7909b7", "9a29c7d007d6", "cf4832e2243c", "ef8fa9256238", "683074dd848e", "7074bdb0c759", "97258fb9c235"]
+  }
+}
