@@ -27,6 +27,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'line-build': () => import('./line-build/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'picture-cuts': () => import('./picture-cuts/index.tsx'),
+  'picture-in-letters': () => import('./picture-in-letters/index.tsx'),
   'poster-collage': () => import('./poster-collage/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
   'shape-wipe': () => import('./shape-wipe/index.tsx'),
