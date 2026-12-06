@@ -1,0 +1,48 @@
+{
+  "id": "picture-in-letters",
+  "name": "Picture in Letters",
+  "about": "Huge stacked words that act as windows onto the picture. A line (a long one cut into phrases) is set as rows of one or two words, each row fitted to the region's width in a heavy narrow face, the stack filling the region. Each row appears whole as its first word is sung. While rows are up the whole picture behind is dimmed and calmed (eased in and out, never a jump), and inside the letters the picture shows at full brightness with a small fixed lift (brightness 1.2) and a thin light outline round each letter, so the letters read as windows even on a dark picture; by default a bigger copy pans slowly inside them. The hero row (a <b> marked word, which gets a row of its own, else a seeded row of a set of two rows or more) is solid in the accent colour: the video's accent, else its hero colour, else a warm red. Sets change by a cut; where the song leaves room after a set, a circle opens from its middle over the region and the undimmed picture returns through it. Fast lines stack as more rows of one set. With no picture to show, the windows are a two-colour fill.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "picture-interplay",
+    "layout": ["stacked rows", "one word filling the frame"],
+    "enter": ["cut", "fade"],
+    "sustain": ["hold", "camera move"],
+    "exit": ["wipe", "cut", "replaced by the next"],
+    "handover": ["hard cut", "wipe"],
+    "letterforms": ["condensed", "bold sans", "uppercase"],
+    "material": ["video fill", "flat", "outline"],
+    "graphics": ["circle"],
+    "frame": ["dark", "full frame"],
+    "emphasis": ["colour", "outline versus solid", "hero word", "size"],
+    "picture": ["inside letters", "mask", "tinted", "full frame"],
+    "drivenBy": "words"
+  },
+  "tags": ["knockout", "text mask", "picture in letters", "image fill", "stacked rows", "iris wipe", "circle wipe"],
+  "suits": ["verse", "chorus", "hook", "intro"],
+  "needs": [
+    "Word times, so each row shows as it is sung (without them a line's words are spread over its time).",
+    "The video's still picture (artwork) to show inside the letters; without it the windows are a two-colour fill.",
+    "A <b> mark to choose the hero row; without one a seeded row is the hero."
+  ],
+  "options": [
+    { "name": "font", "type": "font", "default": "Anton", "about": "A Google font, by its family name; a heavy, narrow face keeps the windows wide" },
+    { "name": "weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Words in capitals" },
+    { "name": "windows", "type": "choice", "default": "all-but-hero", "choices": ["all-but-hero", "all", "alternate", "none"], "about": "Which rows are windows onto the picture: every row but the solid hero row, every row, every other row (the others solid), or none (all solid, the picture left as it is)" },
+    { "name": "inside", "type": "choice", "default": "pan", "choices": ["pan", "zoom", "still", "cycle"], "about": "The picture inside the letters: a bigger copy panning slowly, a slow push in, the same piece as behind (the plain knockout), or a new crop about three times a second" },
+    { "name": "mono", "type": "boolean", "default": false, "about": "The picture inside the letters in black and white" },
+    { "name": "reveal", "type": "boolean", "default": false, "about": "The letters land solid and the picture fades into them over 0.4 s" },
+    { "name": "exit", "type": "choice", "default": "circle", "choices": ["circle", "cut"], "about": "How a set leaves where the song leaves room: a circle opens from its middle onto the full picture (at most 2 a second, over the words at most 40 % of any 2 s; else a cut), or a cut" },
+    { "name": "perRow", "type": "number", "default": 2, "min": 1, "max": 3, "about": "The most words a row takes (one more in a wide region); every row is fitted to the region's width" },
+    { "name": "dim.brightness", "type": "number", "default": 0.32, "min": 0.1, "max": 1, "about": "The brightness of the picture behind while rows are up (1 = as it is)" },
+    { "name": "dim.saturate", "type": "number", "default": 0.55, "min": 0, "max": 1.5, "about": "The saturation of the picture behind while rows are up (1 = as it is)" },
+    { "name": "lift", "type": "number", "default": 1.2, "min": 0.5, "max": 2, "about": "The fixed brightness lift of the picture inside the letters (1 = as it is)" },
+    { "name": "outline", "type": "number", "default": 0.018, "min": 0, "max": 0.08, "about": "The thin light outline round each window letter, as a part of its size; 0 is none" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The hero row's colour; empty takes the video's accent colour, else its hero colour, else a warm red" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 1.8, "about": "Seconds a set stays after its last word when nothing comes next" }
+  ],
+  "references": { "pins": ["68bb5e1aa797", "94f9e576f047", "7c846bcd80ab", "45406606dcfc", "78d370f107db", "86da37ea1ac5", "29baa7f328f8", "7dcd0d178940", "89da4eb4c99b"] }
+}

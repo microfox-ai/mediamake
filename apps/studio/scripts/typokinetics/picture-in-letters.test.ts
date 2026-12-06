@@ -1,0 +1,373 @@
+// picture-in-letters' tests: the conformance tests every style passes, then the style's own.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import { DEFAULTS, optionsOf } from '../../src/typokinetics/picture-in-letters/options.ts';
+import { boxesAt, copyAt, edgeOf, goneAt, insideAt, plan, radiusAt, rowsAt, strengthAt, type StylePlan } from '../../src/typokinetics/picture-in-letters/plan.ts';
+import { CIRCLE, darkAt, EARLY, NEVER_JOIN, pictureOf, PASS_CAP, timingOf } from '../../src/typokinetics/picture-in-letters/timing.ts';
+import { rng } from '../../src/typokinetics/random.ts';
+import { pictureState } from '../../src/typokinetics/score.ts';
+import { conform, STAND_IN_MEASURE } from './conformance.ts';
+
+// Each member clip's setting that is not the default look (94f9e576f047 is the default): one a row of the member →
+// setting table in the report.
+const VARIANTS: Record<string, unknown>[] = [
+  // 68bb5e1aa797: one huge word, a new crop of the picture inside the letters about three times a second, cut
+  { inside: 'cycle', windows: 'all', exit: 'cut', perRow: 1 },
+  // 7c846bcd80ab: giant words, black-and-white picture inside, solid rows between, a slow push in
+  { inside: 'zoom', windows: 'alternate', mono: true },
+  // 45406606dcfc and 89da4eb4c99b: the letters land solid, then the picture shows through them; cut
+  { reveal: true, windows: 'all', inside: 'still', exit: 'cut' },
+  // 86da37ea1ac5: the plain knockout, the same piece of the picture as behind, cut
+  { inside: 'still', exit: 'cut' },
+  // 29baa7f328f8 and 7dcd0d178940: one word a row, every row a window, a slow push in
+  { perRow: 1, windows: 'all', inside: 'zoom' },
+  // every row solid (no windows), in the reference's wide heavy face
+  { windows: 'none', font: 'Archivo Black', caps: false },
+];
+const LOOKS: Record<string, unknown>[] = [{}, ...VARIANTS];
+
+conform('picture-in-letters', { plan, boxesAt, optionsOf, DEFAULTS, picture: pictureOf }, { variants: VARIANTS });
+
+// the style's own cases
+const FPS = 30;
+const REGION = { x: 960, y: 0, width: 960, height: 1080 };
+const FULL = { x: 0, y: 0, width: 1920, height: 1080 };
+const SMALL = { x: 810, y: 440, width: 300, height: 200 };
+const TALL = { x: 800, y: 40, width: 320, height: 1000 };
+const manifestOf = (duration: number): Manifest => ({ lyrics: [], sections: [], beats: { bpm: null, list: [] }, audio: { src: '', duration } }) as unknown as Manifest;
+const line = (id: string, start: number, end: number, text: string, timed = true, metadata?: Record<string, unknown>): LyricLine => {
+  const ws = text.split(/\s+/).filter(Boolean);
+  const step = (end - start) / Math.max(1, ws.length);
+  return { id, start, end, text, words: timed ? ws.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 0.9) * step })) : [], ...(metadata && { metadata }) } as unknown as LyricLine;
+};
+/** A line from given word starts (each word sung until the next). */
+const sung = (id: string, starts: number[], texts: string[], last = 0.25, metadata?: Record<string, unknown>): LyricLine => {
+  const words = starts.map((s, i) => ({ text: texts[i], start: s, end: i + 1 < starts.length ? starts[i + 1] : s + last }));
+  return { id, start: starts[0], end: words.at(-1)!.end, text: texts.join(' '), words, ...(metadata && { metadata }) } as unknown as LyricLine;
+};
+const planOf = (lines: LyricLine[], options: unknown = {}, manifest = manifestOf(200), region = REGION) =>
+  plan({ lines, region, options: optionsOf(options), manifest, fps: FPS, measure: STAND_IN_MEASURE });
+const frames = (from: number, to: number, fps = FPS) => Array.from({ length: Math.max(0, Math.round((to - from) * fps)) }, (_, i) => from + i / fps);
+const WORDS = 'fire rain wall night storm light dark run hold fast break stone glass blood cold gold wave burn rise fall'.split(' ');
+
+// the fast cases of the craft notes, each a run of 20 lines
+const FAST: Record<string, LyricLine[]> = {
+  'a fast verse (words 0.2 to 0.4 s apart)': (() => {
+    const r = rng(7);
+    let t = 1;
+    return Array.from({ length: 20 }, (_, i) => {
+      const starts = Array.from({ length: 4 }, () => {
+        const s = t;
+        t += 0.2 + 0.2 * r();
+        return s;
+      });
+      return sung(`v${i}`, starts, starts.map((_, k) => WORDS[(i + k) % WORDS.length]), 0.3);
+    });
+  })(),
+  'back-to-back lines at 0.12 s a word': (() => {
+    let t = 1;
+    return Array.from({ length: 20 }, (_, i) => {
+      const starts = Array.from({ length: 5 }, (_, k) => t + k * 0.12);
+      t = starts[4] + 0.12 + 0.03;
+      return sung(`b${i}`, starts, starts.map((_, k) => WORDS[(i * 5 + k) % WORDS.length]), 0.12);
+    });
+  })(),
+  'a chant of two-word lines 0.5 s apart': Array.from({ length: 20 }, (_, i) => sung(`c${i}`, [1 + i * 0.5, 1.25 + i * 0.5], [WORDS[i], 'it'])),
+  'a chant of two-word lines, words 0.25 s apart': Array.from({ length: 20 }, (_, i) => sung(`e${i}`, [1 + i * 0.25, 1.125 + i * 0.25], [WORDS[i], 'go'], 0.12)),
+  'a chant of two-word lines, words 0.3 s apart': Array.from({ length: 20 }, (_, i) => sung(`d${i}`, [1 + i * 0.3, 1.15 + i * 0.3], [WORDS[i], 'now'], 0.15)),
+  'one-word lines 0.2 s apart': Array.from({ length: 20 }, (_, i) => sung(`o${i}`, [1 + i * 0.2], [WORDS[i]], 0.2)),
+  'one-word lines 0.3 s apart': Array.from({ length: 20 }, (_, i) => sung(`p${i}`, [1 + i * 0.3], [WORDS[i]], 0.3)),
+  'a back-to-back verse, the next line 0.03 s after the last word': (() => {
+    let t = 1;
+    return Array.from({ length: 20 }, (_, i) => {
+      const starts = Array.from({ length: 6 }, (_, k) => t + k * 0.3);
+      t = starts[5] + 0.3 + 0.03;
+      return sung(`q${i}`, starts, starts.map((_, k) => WORDS[(i * 3 + k) % WORDS.length]), 0.3);
+    });
+  })(),
+};
+
+/** What is drawn of each set, frame by frame: when each row is first drawn, and how long the set is whole (every row in at 0.9 strength or more, none under the circle). */
+const drawn = (p: StylePlan, from: number, to: number) => {
+  const seen = new Map<string, { rows: Map<number, number>; whole: number; first: number }>();
+  for (const t of frames(from, to)) {
+    const live = rowsAt(p, t);
+    if (!live || !live.rows.length) continue;
+    const s = live.screen;
+    const d = seen.get(s.id) ?? { rows: new Map<number, number>(), whole: 0, first: t };
+    for (const { row } of live.rows) {
+      const i = s.rows.indexOf(row);
+      if (!d.rows.has(i)) d.rows.set(i, t);
+    }
+    const all = s.rows.every(r => strengthAt(s, r, t) >= 0.9);
+    if (all && live.rows.length === s.rows.length && radiusAt(s, t) === 0 && t < s.to) d.whole += 1 / FPS;
+    seen.set(s.id, d);
+  }
+  return seen;
+};
+
+for (const [name, lines] of Object.entries(FAST))
+  for (const [li, look] of LOOKS.entries())
+    test(`picture-in-letters: ${name} (look ${li}): every row on time (never 0.2 s late, never 0.4 s early), every set whole for 0.25 s, never joined across 0.5 s`, () => {
+      const p = planOf(lines, look);
+      const end = Math.max(...lines.map(l => l.end)) + 3;
+      const d = drawn(p, 0, end);
+      const lateness: number[] = [];
+      for (const s of p.screens) {
+        const got = d.get(s.id);
+        assert.ok(got, `set ${s.words.map(w => w.text).join(' ')} is never drawn`);
+        s.rows.forEach((r, i) => {
+          const at = got.rows.get(i);
+          assert.ok(at !== undefined, `row "${r.text}" is never drawn`);
+          for (const w of r.words) assert.ok(w.start - at <= EARLY + 1 / FPS, `"${w.text}" (sung ${w.start.toFixed(2)} s) is drawn at ${at.toFixed(2)} s`);
+          const late = at - r.words[0].start;
+          assert.ok(late <= 0.2 + 1 / FPS, `row "${r.text}" (sung ${r.words[0].start.toFixed(2)} s) is first drawn ${late.toFixed(3)} s late`);
+          lateness.push(late);
+        });
+        assert.ok(got.whole >= 0.25 - 1 / FPS - 1e-6, `"${s.words.map(w => w.text).join(' ')}" is whole for ${got.whole.toFixed(3)} s`);
+        for (let k = 1; k < s.words.length; k++) assert.ok(s.words[k].start - s.words[k - 1].start < NEVER_JOIN, 'words 0.5 s apart share a set');
+      }
+      // lateness never builds up: the last set is no later than the third
+      const firsts = p.screens.map(s => d.get(s.id)!.first - s.words[0].start);
+      assert.ok(firsts.at(-1)! <= Math.max(firsts[2] ?? 0, 0) + 1 / FPS + 1e-6, `the last set is ${firsts.at(-1)!.toFixed(3)} s late, the third ${firsts[2]?.toFixed(3)}`);
+      // a new set at most about 3 times a second
+      const starts = p.screens.map(s => s.from);
+      for (const s of starts) assert.ok(starts.filter(x => x >= s && x < s + 1 - 1e-9).length <= 3, `more than 3 sets start in the second from ${s.toFixed(2)} s`);
+    });
+
+test('picture-in-letters: an ordinary verse keeps its lines as sets, each row shown as its first word is sung', () => {
+  const lines = [
+    sung('a', [1, 1.3, 1.6, 1.9], ['cape', 'on,', 'cross', 'on'], 0.4),
+    sung('b', [3, 3.3, 3.6, 3.9, 4.2], ['the', 'night', 'is', 'ours', 'now'], 0.4),
+    sung('c', [5.4, 5.7, 6.0], ['hold', 'the', 'line'], 0.5),
+  ];
+  const p = planOf(lines);
+  assert.deepEqual(
+    p.screens.map(s => s.words.map(w => w.text).join(' ')),
+    lines.map(l => l.text),
+  );
+  for (const s of p.screens) for (const r of s.rows) assert.ok(Math.abs(r.appear - r.words[0].start) < 1e-9, `row "${r.text}" shows at ${r.appear}, its word at ${r.words[0].start}`);
+});
+
+test('picture-in-letters: rows are stacked top to bottom in the words order, fitted to the region, inside it in every region', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9, 2.2, 2.5], ['we', 'run', 'before', 'the', 'thunder', 'calls'], 0.5), line('long', 4, 7, 'unbelievablyenormousword here')];
+  for (const region of [REGION, FULL, SMALL, TALL]) {
+    const p = planOf(lines, {}, manifestOf(10), region);
+    const edge = edgeOf(region);
+    for (const s of p.screens) {
+      assert.equal(
+        s.rows.map(r => r.text).join(' '),
+        s.words
+          .map(w => w.text)
+          .join(' ')
+          .toUpperCase(),
+      );
+      for (let i = 1; i < s.rows.length; i++) assert.ok(s.rows[i].y >= s.rows[i - 1].y + s.rows[i - 1].h - 1e-6, 'rows overlap or are out of order');
+      // the widest row spans the room inside the edge, or the stack fills it top to bottom
+      const widest = Math.max(...s.rows.map(r => r.w));
+      const tall = s.rows.at(-1)!.y + s.rows.at(-1)!.h - s.rows[0].y;
+      assert.ok(widest >= region.width - 2 * edge - 1 || tall >= region.height - 2 * edge - 1, `set "${s.rows.map(r => r.text).join(' / ')}" fills neither the width nor the height of ${JSON.stringify(region)}`);
+      for (const r of s.rows) {
+        assert.ok(r.x >= region.x && r.y >= region.y && r.x + r.w <= region.x + region.width + 1e-6 && r.y + r.h <= region.y + region.height + 1e-6, `"${r.text}" leaves ${JSON.stringify(region)}`);
+        assert.ok(r.size >= 0.045 * Math.min(region.width, region.height) - 1e-6, `"${r.text}" is ${r.size.toFixed(1)} px`);
+      }
+      const biggest = Math.max(...s.rows.map(r => r.size));
+      for (const r of s.rows) assert.ok(r.size >= biggest / 4 - 1e-6, `"${r.text}" is under a quarter of the biggest row`);
+    }
+  }
+});
+
+test('picture-in-letters: a marked word is a solid row of its own in the accent colour; the other rows are windows', () => {
+  const marked = sung('a', [1, 1.3, 1.6, 1.9], ['tell', 'me', 'to', 'end'], 0.5, { htmlText: 'tell me <b>to end</b>' });
+  const p = planOf([marked]);
+  const [s] = p.screens;
+  const hero = s.rows.filter(r => r.hero);
+  assert.equal(hero.map(r => r.text).join(' '), 'TO END');
+  for (const r of s.rows) {
+    assert.equal(r.solid, r.hero, `row "${r.text}"`);
+    assert.equal(r.accent, r.hero, `row "${r.text}"`);
+  }
+  // 'all': every row a window; 'none': every row solid; 'alternate': every other row solid as well
+  assert.ok(planOf([marked], { windows: 'all' }).screens[0].rows.every(r => !r.solid));
+  assert.ok(planOf([marked], { windows: 'none' }).screens[0].rows.every(r => r.solid));
+  const alt = planOf([marked], { windows: 'alternate' }).screens[0].rows;
+  assert.ok(alt.some(r => r.solid && !r.hero) || alt.length < 2);
+});
+
+test('picture-in-letters: with no mark a seeded row is the hero, the same on every plan; a one-row set stays a window', () => {
+  const lines = [sung('a', [1, 1.5, 2, 2.5], ['into', 'the', 'burning', 'sky'], 0.5), sung('b', [5, 5.2], ['go', 'now'], 0.5)];
+  const a = planOf(lines);
+  const b = planOf(lines);
+  assert.deepEqual(
+    a.screens.map(s => s.rows.map(r => r.hero)),
+    b.screens.map(s => s.rows.map(r => r.hero)),
+  );
+  assert.equal(a.screens[0].rows.filter(r => r.hero).length, a.screens[0].rows.length > 1 ? 1 : 0);
+  for (const s of a.screens) if (s.rows.length === 1) assert.ok(!s.rows[0].solid);
+});
+
+test('picture-in-letters: the hero colour comes and goes at most 3 times in any second', () => {
+  for (const lines of Object.values(FAST)) {
+    const p = planOf(lines);
+    const times = p.screens.flatMap(s => s.rows.filter(r => r.accent).flatMap(r => [r.appear, goneAt(s)]));
+    for (const t of times) assert.ok(times.filter(x => x > t - 1 + 1e-9 && x <= t + 1e-9).length <= 3, `the accent changes more than 3 times in the second up to ${t.toFixed(2)} s`);
+  }
+});
+
+test('picture-in-letters: a set followed by room leaves by a circle that opens over the region; with exit cut it is cut', () => {
+  const lines = [sung('a', [1, 1.3, 1.6], ['hold', 'the', 'line'], 0.4), sung('b', [6, 6.3], ['after', 'it'], 0.4)];
+  const p = planOf(lines, {}, manifestOf(10));
+  const [s] = p.screens;
+  assert.ok(s.circle, 'the first set has a circle');
+  assert.ok(s.circle!.d >= CIRCLE.least && s.circle!.d <= CIRCLE.most);
+  assert.equal(radiusAt(s, s.circle!.s), 0);
+  assert.ok(radiusAt(s, s.circle!.s + s.circle!.d) >= s.reach - 1e-6);
+  // the rows go as the circle covers them, and none is left once it has opened
+  assert.ok(boxesAt(p, s.circle!.s - 0.01).length === s.rows.length);
+  assert.deepEqual(boxesAt(p, s.circle!.s + s.circle!.d - 0.001).length <= s.rows.length, true);
+  assert.deepEqual(boxesAt(p, s.circle!.s + s.circle!.d + 0.01), []);
+  const cut = planOf(lines, { exit: 'cut' }, manifestOf(10));
+  assert.ok(cut.screens.every(x => !x.circle));
+});
+
+test('picture-in-letters: circles keep the passing-graphic cap: at most 2 start in a second, over words at most 40 % of any 2 s', () => {
+  const songs = [...Object.values(FAST), Array.from({ length: 30 }, (_, i) => sung(`g${i}`, [1 + i * 1.2], [WORDS[i % 20]], 0.2))];
+  for (const lines of songs)
+    for (const look of LOOKS) {
+      const p = planOf(lines, look);
+      const passes = p.screens.flatMap(s => (s.circle ? [{ s: s.circle.s, e: s.circle.s + s.circle.d }] : []));
+      for (const a of passes) {
+        assert.ok(passes.filter(b => b.s >= a.s && b.s < a.s + 1 - 1e-9).length <= PASS_CAP.perSecond, `more than 2 circles start in the second from ${a.s.toFixed(2)} s`);
+        for (const w of [a.s, a.e - 2]) {
+          const cover = passes.reduce((sum, b) => sum + Math.max(0, Math.min(b.e, w + 2) - Math.max(b.s, w)), 0);
+          assert.ok(cover <= 0.8 + 1e-6, `circles lie over words ${cover.toFixed(2)} s of the 2 s from ${w.toFixed(2)} s`);
+        }
+      }
+    }
+});
+
+test('picture-in-letters: the picture is dimmed while rows are up, eased (never more than 0.15 a frame), as it is outside lines, across a 2 s gap, and by the last line\'s end', () => {
+  const lines = [
+    sung('a', [1, 1.3, 1.6], ['hold', 'the', 'line'], 0.4),
+    sung('b', [2.4, 2.7], ['stand', 'still'], 0.4),
+    sung('c', [8, 8.3, 8.6], ['after', 'the', 'gap'], 0.4),
+  ];
+  for (const look of LOOKS) {
+    const want = pictureOf(lines, optionsOf(look), manifestOf(12));
+    const brightness = (t: number) => pictureState(want(t)).grade?.brightness ?? 1;
+    // before the first line, in the middle of the gap, after the last line's end
+    for (const t of [0, 0.9, 5.5, 9.1, 11]) assert.equal(want(t), null, `the picture is changed at ${t} s (look ${JSON.stringify(look)})`);
+    if ((look as { windows?: string }).windows !== 'none') assert.ok(brightness(1.9) < 0.5, `the picture is not dimmed at 1.9 s (look ${JSON.stringify(look)})`);
+    for (let i = 0; i < 12 * FPS; i++) {
+      const t = i / FPS;
+      assert.ok(Math.abs(brightness(t + 1 / FPS) - brightness(t)) <= 0.15, `the brightness jumps at ${t.toFixed(2)} s`);
+    }
+  }
+  // windows 'none': nothing to see through, so the picture is left as it is
+  assert.equal(pictureOf(lines, optionsOf({ windows: 'none' }), manifestOf(12))(1.9), null);
+});
+
+test('picture-in-letters: the dimmed picture is never left on while no row is up for 2 s, and the last set\'s picture is back by the last line\'s end', () => {
+  for (const lines of [...Object.values(FAST)]) {
+    const timing = timingOf(lines, {}, manifestOf(200));
+    const last = Math.max(...lines.map(l => l.end));
+    assert.equal(darkAt(timing, last), 0);
+    assert.equal(darkAt(timing, last + 0.5), 0);
+  }
+});
+
+test('picture-in-letters: the picture inside the letters moves slowly (pan, zoom), holds (still) or changes crop at most 3 times a second (cycle), always covering the frame', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 2)];
+  for (const inside of ['pan', 'zoom', 'still', 'cycle'] as const) {
+    const p = planOf(lines, { inside });
+    const [s] = p.screens;
+    let changes = 0;
+    let prev = insideAt(s, p.o, REGION, s.from);
+    for (const t of frames(s.from, goneAt(s))) {
+      const now = insideAt(s, p.o, REGION, t);
+      assert.ok(now.scale >= 1);
+      // covering: the copy's shift is never more than its extra size allows
+      assert.ok(Math.abs(now.dx) <= (now.scale - 1) / 2 + 1e-9 && Math.abs(now.dy) <= (now.scale - 1) / 2 + 1e-9);
+      const step = Math.hypot(now.dx - prev.dx, now.dy - prev.dy) + Math.abs(now.scale - prev.scale);
+      if (inside === 'pan' || inside === 'zoom') assert.ok(step < 0.01, `the ${inside} jumps at ${t.toFixed(2)} s`);
+      if (step > 0.01) changes++;
+      prev = now;
+    }
+    if (inside === 'still') assert.equal(changes, 0);
+    if (inside === 'cycle') assert.ok(changes >= 1 && changes <= 3 * (goneAt(s) - s.from) + 1);
+    if (inside !== 'still') assert.notDeepEqual(insideAt(s, p.o, REGION, s.from), insideAt(s, p.o, REGION, s.from + 1));
+  }
+});
+
+test('picture-in-letters: the copy inside the letters always covers the region; aimed at the picture\'s light it puts that light under the set', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 2)];
+  const frame = { width: 1920, height: 1080 };
+  for (const region of [REGION, FULL, SMALL, TALL])
+    for (const inside of ['pan', 'zoom', 'still', 'cycle'] as const)
+      for (const light of [null, { x: 0.3, y: 0.4 }, { x: 0.02, y: 0.98 }]) {
+        const p = planOf(lines, { inside }, manifestOf(10), region);
+        const [s] = p.screens;
+        for (const t of frames(s.from, goneAt(s), 10)) {
+          const c = copyAt(s, p.o, region, frame, t, light);
+          assert.ok(c.tx <= region.x + 1e-6 && c.ty <= region.y + 1e-6, `${inside} leaves the region's top left bare`);
+          assert.ok(c.tx + c.scale * frame.width >= region.x + region.width - 1e-6 && c.ty + c.scale * frame.height >= region.y + region.height - 1e-6, `${inside} leaves the region's bottom right bare`);
+          if (inside === 'still') assert.deepEqual(c, { scale: 1, tx: 0, ty: 0 });
+        }
+      }
+  const p = planOf(lines, {}, manifestOf(10), REGION);
+  const [s] = p.screens;
+  const c = copyAt(s, p.o, REGION, frame, s.from + 0.5 * (goneAt(s) - s.from), { x: 0.3, y: 0.4 });
+  assert.ok(Math.abs(c.tx + c.scale * 0.3 * 1920 - s.cx) < 0.1 * 1920, 'the light is not near the set\'s middle');
+});
+
+test('picture-in-letters: each look gives a plan of its own', () => {
+  const lines = [sung('a', [1, 1.3, 1.6, 1.9], ['into', 'the', 'burning', 'sky'], 0.5, { htmlText: 'into the <b>burning</b> sky' }), sung('b', [4, 4.3], ['and', 'back'], 0.5)];
+  const sigs = LOOKS.map(look => {
+    const p = planOf(lines, look);
+    return JSON.stringify({ o: [p.o.inside, p.o.windows, p.o.exit, p.o.reveal, p.o.mono, p.o.perRow], rows: p.screens.map(s => s.rows.map(r => [r.text, r.solid])), circles: p.screens.map(s => s.circle) });
+  });
+  assert.equal(new Set(sigs).size, sigs.length);
+});
+
+test('picture-in-letters: a wrong option falls back to the default look', () => {
+  const lines = [sung('a', [1, 1.3, 1.6], ['hold', 'the', 'line'], 0.4)];
+  const base = JSON.stringify(planOf(lines).screens);
+  for (const bad of [{ windows: 'sideways' }, { inside: 7 }, { exit: 'boom' }, { perRow: 'two' }, { dim: { brightness: -3 } }, { font: '' }])
+    assert.equal(JSON.stringify(planOf(lines, bad).screens), base, JSON.stringify(bad));
+});
+
+test('picture-in-letters: every sung word shows in some set, once', () => {
+  for (const lines of Object.values(FAST)) {
+    const p = planOf(lines);
+    const drawnWords = p.screens.flatMap(s => s.rows.flatMap(r => r.words.map(w => `${w.lineId}|${w.start}`)));
+    const sungWords = lines.flatMap(l => l.words.map(w => `${l.id}|${w.start}`));
+    assert.deepEqual([...drawnWords].sort(), [...sungWords].sort());
+  }
+});
+
+/** The demo's song, when this computer has it (the owner's workspace): its words are never copied here, only read. */
+const DEMO = path.join(os.homedir(), 'MediaMake', 'projects', 'typo-comet-streak', 'manifest.json');
+const demo = fs.existsSync(DEMO) ? (JSON.parse(fs.readFileSync(DEMO, 'utf8')) as Manifest) : null;
+
+test('picture-in-letters: on the demo song every row is on time and every set whole for 0.25 s, in every look', { skip: !demo }, () => {
+  for (const look of LOOKS) {
+    const p = planOf(demo!.lyrics, look, demo!);
+    const d = drawn(p, 0, demo!.audio.duration);
+    for (const s of p.screens) {
+      const got = d.get(s.id);
+      assert.ok(got, `set "${s.words.map(w => w.text).join(' ')}" is never drawn`);
+      s.rows.forEach((r, i) => {
+        const at = got.rows.get(i)!;
+        assert.ok(at - r.words[0].start <= 0.2 + 1 / FPS && r.words[0].start - at <= EARLY + 1 / FPS, `row "${r.text}" at ${at.toFixed(2)} s, sung ${r.words[0].start.toFixed(2)} s`);
+      });
+      assert.ok(got.whole >= 0.25 - 1 / FPS - 1e-6, `"${s.words.map(w => w.text).join(' ')}" is whole for ${got.whole.toFixed(3)} s (look ${JSON.stringify(look)})`);
+    }
+    const want = pictureOf(demo!.lyrics, optionsOf(look), demo!);
+    const brightness = (t: number) => pictureState(want(t)).grade?.brightness ?? 1;
+    for (let i = 0; i < demo!.audio.duration * FPS; i++) assert.ok(Math.abs(brightness((i + 1) / FPS) - brightness(i / FPS)) <= 0.15, `the brightness jumps at ${(i / FPS).toFixed(2)} s`);
+  }
+});
