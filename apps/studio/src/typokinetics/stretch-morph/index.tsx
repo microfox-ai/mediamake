@@ -1,5 +1,5 @@
-// stretch-morph: one word fills the region at a time, tall and condensed. Between words the letters stretch into
-// bands and ovals (a slit-scan smear of trailing copies) and unstretch into the next word; the inks take turns word by
+// stretch-morph: one word fills the region at a time, tall and condensed. Between words the letters stretch and fade
+// into clean bands and ovals across the region, which shrink back onto the next word; the inks take turns word by
 // word. Everything about what is where and when, and how stretched a word is at a moment, is in plan.ts; this file
 // draws that for the current frame.
 import React, { useMemo } from 'react';
@@ -10,7 +10,7 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, type Options } from './options';
-import { echoesAt, edgeOf, liveAt, pictureOf, plan, resolve, sliceReach, type Pose, type Unit } from './plan';
+import { bandsAt, edgeOf, liveAt, pictureOf, plan, resolve, sliceReach, type Pose, type Unit } from './plan';
 
 /** The rows of a unit at rest, in one colour (px in the block). */
 const Rows: React.FC<{ unit: Unit; family: string; o: Options; colour: string }> = ({ unit, family, o, colour }) => (
@@ -106,15 +106,28 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
     <RegionClip region={region} edge={edgeOf(region)}>
       {live.map(({ unit, pose }) => {
         const colour = unit.ink === 1 ? second : first;
-        const trail = echoesAt(unit, o, t);
+        const bands = bandsAt(p, unit, t);
         return (
           <React.Fragment key={unit.id}>
-            {trail
-              .map((e, k) => (
-                <Block key={`e${k}`} unit={unit} pose={e} family={font.family} o={o} colour={colour} opacity={pose.alpha * 0.45 * (1 - (k + 1) / (trail.length + 1))} />
-              ))
-              .reverse()}
-            <Block unit={unit} pose={pose} family={font.family} o={o} colour={colour} opacity={pose.alpha} />
+            <Block unit={unit} pose={pose} family={font.family} o={o} colour={colour} opacity={pose.alpha * pose.letters} />
+            {bands.map((b, k) => (
+              <div
+                key={`b${k}`}
+                style={{
+                  position: 'absolute',
+                  left: b.x,
+                  top: b.y,
+                  width: b.w,
+                  height: b.h,
+                  borderRadius: b.r,
+                  // a filled bar, or an oval drawn as a ring of the ink
+                  background: b.ring ? undefined : colour,
+                  border: b.ring ? `${b.ring.toFixed(1)}px solid ${colour}` : undefined,
+                  boxSizing: 'border-box',
+                  opacity: b.alpha * pose.alpha,
+                }}
+              />
+            ))}
           </React.Fragment>
         );
       })}

@@ -31,11 +31,29 @@ export type Unit = {
   /** How far it stretches as it comes in, and as it goes: 1 a full morph (bands across the region), SMALL a short squash inside its own box. */
   reachIn: number;
   reachOut: number;
+  /** How far its letters stretch along the axis at the most in a full morph: up to MAX_LETTER, and never much past the region (the bands carry the rest). */
+  room: number;
 };
-export type StylePlan = { units: Unit[]; options: Options };
+export type StylePlan = { units: Unit[]; options: Options; region: Region };
 
 /** The stretch of a unit at a moment: its scale across and up, how smeared it is, and how far its slices are pulled apart. */
-export type Pose = { sx: number; sy: number; blur: number; slice: number; alpha: number; phase: 'in' | 'hold' | 'out'; /** 0 at rest, 1 at the most stretched. */ m: number };
+export type Pose = {
+  sx: number;
+  sy: number;
+  blur: number;
+  slice: number;
+  alpha: number;
+  phase: 'in' | 'hold' | 'out';
+  /** How far the unit is from rest, its reach applied: 0 at rest, 1 all bands. */
+  m: number;
+  /** How strongly the letters show (they fade under the bands at the peak of a full morph), 0 to 1. */
+  letters: number;
+  /** How strongly the bands show, 0 to 1, and how far they reach from the letters to across the region, 0 to 1. */
+  bands: number;
+  span: number;
+};
+/** A band or oval of a full morph, in frame pixels: a rounded bar filled with the ink, or an oval ring (`ring` its line's width). */
+export type Band = { x: number; y: number; w: number; h: number; r: number; ring: number; alpha: number };
 
 /** Rows sit this many times their height apart. */
 const PITCH = 1.02;
@@ -45,8 +63,10 @@ const BEAT_SNAP = 0.08;
 const BIG_GAP = 0.8;
 /** No word is drawn smaller than this share of the region's shorter side. */
 const FLOOR = 0.045;
-/** The reach of a handover that does not get the full morph: a short squash that stays inside the word's own box. */
-export const SMALL = 0.18;
+/** The reach of a handover that does not get the full morph: a squash along the axis to 1 - SMALL that eases out inside the word's own box (under the pass threshold). */
+export const SMALL = 0.28;
+/** Letters are never stretched past this along the axis: the bands carry the rest of the stretch. */
+export const MAX_LETTER = 2.5;
 /** A full morph is a pass of a big graphic across the region: at most 2 start in any second, they start at least this far apart, and they cover at most this share of any 2 seconds. */
 const PASS_GAP = 0.55;
 const PASS_COVER = 0.38;
@@ -95,12 +115,17 @@ export const edgeOf = (region: Region): number => Math.max(2, Math.min(region.wi
  * gets at least 2 frames, a short handover none, and a short arrival a third of the full one. The morph lengths are
  * upper bounds that give way to the song: the stretch-away shortens first, then the unstretch (to 2 frames if it must,
  * and never more than a third of the unit). The whole time is the reading time (0.3 s and 0.12 s a word) when the
- * song allows, at least `floor` when it can be had. The grouping (with both full, the longest) and the drawing both
- * use this.
+ * song allows, at least `floor` when it can be had. A unit is whole by `WHOLE_BY` after its first word is sung, so the
+ * unstretch also ends by then (`late`: how far after that word the unit arrives, its beat snap). The grouping (with
+ * both full, the longest) and the drawing both use this.
  */
-export const timingOf = (time: number, words: number, full: { in: boolean; out: boolean }, o: Pick<Options, 'morph'>, fps: number, floor: number) => {
+/** A unit is whole at most this long after its first word is sung. */
+export const WHOLE_BY = 0.35;
+
+export const timingOf = (time: number, words: number, full: { in: boolean; out: boolean }, o: Pick<Options, 'morph'>, fps: number, floor: number, late = 0) => {
   const read = 0.3 + 0.12 * words;
-  let enter = Math.max(1 / fps, Math.min(full.in ? o.morph.in : o.morph.in * 0.4, time / 3));
+  const by = Math.max(2 / fps, WHOLE_BY - Math.max(0, late) - 1 / fps);
+  let enter = Math.max(1 / fps, Math.min(full.in ? o.morph.in : Math.min(o.morph.in, 4 / fps), time / 3, by));
   let exit = full.out && o.morph.out > 0 ? Math.min(o.morph.out, Math.max(2 / fps, time - enter - read)) : 0;
   if (time - enter - exit < floor) exit = Math.max(0, Math.min(exit, time - enter - floor));
   if (time - enter - exit < floor) enter = Math.min(enter, Math.max(2 / fps, time - floor - exit));
@@ -171,7 +196,7 @@ const greedy = (words: string[], k: number, width: (s: string) => number): strin
   return rows;
 };
 
-type Draft = { id: string; lineId: string; texts: string[]; at: number; end: number; words: number };
+type Draft = { id: string; lineId: string; texts: string[]; at: number; sung: number; end: number; words: number };
 
 /**
  * A unit for each word of a line, the word filling the region. Words join into short units of 2 or 3 (more only when
@@ -201,8 +226,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const shown = [...lines].filter(l => l.text.trim() && Number.isFinite(l.start)).sort((a, b) => a.start - b.start);
   /** The least whole time, joining or not. */
   const floor = o.join <= 0 ? 0 : Math.min(o.join, 0.25);
-  /** The target a unit is joined toward while it is under it: 0.1 s past the floor and 0.1 s a word, so a unit has room for a full morph. */
-  const target = (n: number) => (o.join <= 0 ? 0 : o.join + 0.1 + 0.1 * n);
+  /** The small target a unit is joined toward while it is under it: the floor and 0.1 s a word. */
+  const target = (n: number) => (o.join <= 0 ? 0 : o.join + 0.1 * n);
   const wholeOf = (time: number, n: number) => timingOf(time, n, { in: true, out: true }, o, fps, floor).whole;
   const caps = (s: string) => (o.caps ? s.toLocaleUpperCase() : s);
 
@@ -243,7 +268,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         }
         // under its small target (units joined this way stop at 3 words), the next word brings it closer, and the rest of the line still forms its own units
         const deficit = target(n) - whole;
-        if (n < 3 && deficit > 0 && Math.max(0, target(n + 1) - wholeAt(i, j + 1)) < deficit && (j + 2 >= raw.length || restForms(j + 1))) {
+        // words 0.5 s or more apart are never joined this way
+        if (n < 3 && deficit > 0 && times[j + 1].start - times[j].start < 0.5 && Math.max(0, target(n + 1) - wholeAt(i, j + 1)) < deficit && (j + 2 >= raw.length || restForms(j + 1))) {
           j++;
           continue;
         }
@@ -259,6 +285,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       lineId: line.id,
       texts: raw.slice(i, j + 1).map(caps),
       at: times[i].start,
+      sung: times[i].start,
       end: j === raw.length - 1 && Number.isFinite(line.end) ? Math.max(line.end, times[j].end) : times[j].end,
       words: j - i + 1,
     }));
@@ -304,14 +331,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     sl.touching = !!next && Math.abs(sl.d.at + sl.time - next.d.at) < 1e-6;
   });
   const fullOut = (k: number) => (slots[k].touching ? slots[k + 1].full : slots[k].soloOut);
-  const timingAt = (k: number) => timingOf(slots[k].time, slots[k].d.words, { in: slots[k].full, out: fullOut(k) }, o, fps, floor);
+  const timingAt = (k: number) => timingOf(slots[k].time, slots[k].d.words, { in: slots[k].full, out: fullOut(k) }, o, fps, floor, slots[k].d.at - slots[k].d.sung);
   /** Where slot k's stretch is above x (its own reach applied), song seconds. */
   const above = (k: number, x: number): [number, number][] => {
     const sl = slots[k];
     const { enter, exit } = timingAt(k);
     const out: [number, number][] = [];
-    const rIn = sl.full ? 1 : SMALL;
-    if (rIn > x) out.push([sl.d.at, sl.d.at + enter * (1 - Math.pow(x / rIn, 1 / IN_CURVE))]);
+    if (sl.full) out.push([sl.d.at, sl.d.at + enter * (1 - Math.pow(x, 1 / IN_CURVE))]);
+    else if (SMALL > x) out.push([sl.d.at, sl.d.at + enter * (1 - Math.sqrt(x / SMALL))]);
     if (exit > 0 && fullOut(k)) out.push([sl.d.at + sl.time - exit * (1 - Math.sqrt(x)), sl.d.at + sl.time]);
     return out;
   };
@@ -401,6 +428,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       slices: Array.from({ length: o.slices }, () => rand() * 2 - 1),
       reachIn: slots[k].full ? 1 : SMALL,
       reachOut: exit > 0 ? 1 : 0,
+      room: Math.min(MAX_LETTER, Math.max(1.1, (o.axis === 'horizontal' ? region.width / bw : region.height / bh) * 1.1)),
     });
   });
 
@@ -427,60 +455,104 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     if (o.swap === 'picture' && ink === 1 && !(next && next.from <= u.to + 1e-6)) changes.push(u.to);
     u.ink = ink;
   });
-  return { units, options: o };
+  return { units, options: o, region };
 };
 
-/** How far the letters stretch at the most, along the axis and across it, as the word comes in. */
-const enterScale = (o: Options) => ({ along: 1 + 11 * o.morph.stretch, across: 1 + 0.9 * o.morph.stretch });
+const smooth = (a: number, b: number, v: number) => {
+  const x = clamp((v - a) / (b - a));
+  return x * x * (3 - 2 * x);
+};
 
 /**
- * A unit's stretch at song time t, or null when it is not on screen. `m` is how stretched it is, its reach applied (0
- * at rest, 1 the full morph). A full arrival starts as the word blown up far along the axis (its letters are bands and
- * ovals across the region) and unstretches into the word, spending most of its frames in the middle of the morph; a
- * short arrival is a squash across the axis inside the word's own box. Whole, it is at rest. A full leaving flattens
- * into a thin band along the axis. A pure function of t.
+ * A full morph at stretch m (0 the word at rest, 1 all bands): the letters stretch along the axis up to MAX_LETTER
+ * and flatten a little across it, then fade under clean bands and ovals that grow out of them to span the region.
+ */
+const fullShape = (m: number, o: Options, room: number) => ({
+  along: 1 + (room - 1) * Math.min(1, o.morph.stretch) * smooth(0, 0.6, m),
+  across: 1 - 0.3 * m,
+  letters: 1 - 0.8 * smooth(0.4, 0.9, m),
+  bands: smooth(0.15, 0.6, m),
+  span: smooth(0.2, 1, m),
+});
+
+/**
+ * A unit's look at song time t, or null when it is not on screen. A full arrival starts as bands and ovals across the
+ * region (one set for each row of letters, or a bar for each letter on the vertical axis) that shrink onto the word
+ * and cross-fade into its letters, spending most of its frames in the middle of the morph; a full leaving is the same
+ * in reverse. A short arrival squashes the word along the axis inside its own box and eases it back. Whole, it is at
+ * rest. A pure function of t.
  */
 export const poseAt = (u: Unit, o: Options, t: number): Pose | null => {
   if (!(t >= u.from && t < u.to)) return null;
   const horizontal = o.axis === 'horizontal';
   const set = (along: number, across: number, rest: Omit<Pose, 'sx' | 'sy'>): Pose =>
     horizontal ? { sx: along, sy: across, ...rest } : { sx: across, sy: along, ...rest };
+  const full = (m: number, phase: 'in' | 'out', alpha: number) => {
+    const f = fullShape(m, o, u.room);
+    return set(f.along, f.across, { blur: 0.004 * m, slice: m, alpha, phase, m, letters: f.letters, bands: f.bands, span: f.span });
+  };
   if (t < u.from + u.enter) {
     const e = clamp((t - u.from) / Math.max(1e-6, u.enter));
-    const m = Math.pow(1 - e, IN_CURVE);
-    if (u.reachIn < 1) return set(1, 1 - u.reachIn * m, { blur: 0.004 * m, slice: u.reachIn * m, alpha: 1, phase: 'in', m: u.reachIn * m });
-    const s = enterScale(o);
-    // the size falls faster than m, so the middle frames show bands and an oval shrinking onto the word
-    const k = Math.pow(m, 1.6);
-    return set(1 + (s.along - 1) * k, 1 + (s.across - 1) * k, { blur: 0.012 * m, slice: m, alpha: 1, phase: 'in', m });
+    if (u.reachIn < 1) {
+      const m = SMALL * (1 - e) * (1 - e);
+      return set(1 - m, 1, { blur: 0, slice: m, alpha: 1, phase: 'in', m, letters: 1, bands: 0, span: 0 });
+    }
+    return full(Math.pow(1 - e, IN_CURVE), 'in', 1);
   }
   if (t >= u.exitFrom) {
     const q = clamp((t - u.exitFrom) / Math.max(1e-6, u.to - u.exitFrom));
-    const m = q * q;
-    return set(1 + 0.6 * o.morph.stretch * m, 1 - 0.9 * m, { blur: 0.01 * m, slice: m, alpha: 1 - 0.3 * q, phase: 'out', m });
+    return full(q * q, 'out', 1);
   }
-  return { sx: 1, sy: 1, blur: 0, slice: 0, alpha: 1, phase: 'hold', m: 0 };
+  return { sx: 1, sy: 1, blur: 0, slice: 0, alpha: 1, phase: 'hold', m: 0, letters: 1, bands: 0, span: 0 };
 };
 
 /**
- * The copies that trail a full morph (the slit-scan smear), nearest first: coming in, copies each a step bigger than
- * the word, their edges stacked into bands; going, copies between the flat band and the word at rest, where it has
- * just been. None while the word is whole or on a short handover. A pure function of t.
+ * The bands and ovals of a unit at song time t, in frame pixels (none while it is whole or on a short handover). On
+ * the horizontal axis each row of letters gives a bar along its top and its foot and an oval ring between, with
+ * `echoes` thinner stripes stacked above and below; on the vertical axis each letter gives an upright rounded bar.
+ * They start the length of the stretched letters and grow to span the region along the axis. Not lyric text: no box.
  */
-export const echoesAt = (u: Unit, o: Options, t: number): Pose[] => {
-  const now = poseAt(u, o, t);
-  if (!now || now.phase === 'hold' || o.echoes <= 0 || now.m < 0.01) return [];
-  if (now.phase === 'in' && u.reachIn < 1) return [];
-  const horizontal = o.axis === 'horizontal';
-  const along = horizontal ? now.sx : now.sy;
-  const across = horizontal ? now.sy : now.sx;
-  return Array.from({ length: o.echoes }, (_, i) => {
-    const k = i + 1;
-    const grow = 1 + 0.07 * k * Math.sqrt(now.m);
-    const a = now.phase === 'in' ? along * grow : along;
-    const c = now.phase === 'in' ? across * (1 + 0.05 * k * Math.sqrt(now.m)) : across + (1 - across) * (k / (o.echoes + 1));
-    return horizontal ? { ...now, sx: a, sy: c } : { ...now, sx: c, sy: a };
-  });
+export const bandsAt = (p: StylePlan, u: Unit, t: number): Band[] => {
+  const o = p.options;
+  const pose = poseAt(u, o, t);
+  if (!pose || pose.bands <= 0.001) return [];
+  const { block } = u;
+  const mx = block.x + block.w / 2;
+  const my = block.y + block.h / 2;
+  const rowH = u.size * o.tall;
+  const out: Band[] = [];
+  if (o.axis === 'horizontal') {
+    const reach = p.region.width * 1.15;
+    for (const r of u.rows) {
+      const h = rowH * pose.sy;
+      const top = my + (block.y + r.y - my) * pose.sy;
+      const len = r.w * pose.sx + (reach - r.w * pose.sx) * pose.span;
+      const x = mx - len / 2;
+      const bar = h * 0.15;
+      out.push({ x, y: top, w: len, h: bar, r: bar / 2, ring: 0, alpha: pose.bands });
+      out.push({ x, y: top + h - bar, w: len, h: bar, r: bar / 2, ring: 0, alpha: pose.bands });
+      const ovalH = h * 0.5;
+      out.push({ x: x + len * 0.04, y: top + (h - ovalH) / 2, w: len * 0.92, h: ovalH, r: ovalH / 2, ring: h * 0.11, alpha: pose.bands });
+      for (let k = 1; k <= o.echoes; k++) {
+        const thin = bar * Math.pow(0.7, k);
+        const a = pose.bands * (1 - k / (o.echoes + 1)) * 0.8;
+        out.push({ x, y: top - k * bar * 1.6, w: len, h: thin, r: thin / 2, ring: 0, alpha: a });
+        out.push({ x, y: top + h - bar + k * bar * 1.6 + (bar - thin), w: len, h: thin, r: thin / 2, ring: 0, alpha: a });
+      }
+    }
+  } else {
+    const reach = p.region.height * 1.15;
+    for (const r of u.rows) {
+      const letters = [...r.text].filter(ch => ch.trim());
+      if (!letters.length) continue;
+      const step = (r.w * pose.sx) / letters.length;
+      const left = mx + (block.x + r.x - mx) * pose.sx;
+      const len = rowH * pose.sy + (reach - rowH * pose.sy) * pose.span;
+      const w = step * 0.42;
+      letters.forEach((_, i) => out.push({ x: left + (i + 0.5) * step - w / 2, y: my - len / 2, w, h: len, r: w / 2, ring: 0, alpha: pose.bands }));
+    }
+  }
+  return out;
 };
 
 /** How far the slices of a unit are pulled apart at the most, px (the box grows by it on each side). */

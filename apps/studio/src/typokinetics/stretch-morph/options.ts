@@ -30,7 +30,7 @@ export type Options = {
     /** How far the letters stretch at the most, 1 as the reference. */
     stretch: number;
   };
-  /** Copies of the word that trail its stretch (the slit-scan smear), 0 for none. */
+  /** Thin stripes stacked above and below each row's bands in a full morph (the slit-scan smear), 0 for none. */
   echoes: number;
   /** Thin upright slices the word breaks into as it stretches, each smearing sideways its own way; 0 for none. */
   slices: number;
@@ -57,8 +57,8 @@ export const DEFAULTS: Options = {
   fill: 0.92,
   tall: 1.35,
   axis: 'horizontal',
-  morph: { in: 0.3, out: 0.16, stretch: 1 },
-  echoes: 5,
+  morph: { in: 0.5, out: 0.3, stretch: 1 },
+  echoes: 2,
   slices: 0,
   swap: 'ink',
   inkA: '',
