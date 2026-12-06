@@ -781,8 +781,9 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
       const far = clamp((4 - g.c[2] / F) / 2);
       planeA = item.base * strength * near(g) * side * far;
     }
-    // how much the region's edge counts: fully for a phrase left behind or fading out, for the one being left as the next reads
-    const edgeMix = item.role === 'current' ? (item.exiting ? 1 : 0) : item.role === 'leaving' ? ready : 1;
+    // how much the region's edge counts: fully for a phrase left behind or fading out, for the one being left as the next
+    // reads, and for the one coming until it reads (no piece of a plane flies in cut by the edge)
+    const edgeMix = item.role === 'current' ? (item.exiting ? 1 : moving ? 1 - ready : 0) : item.role === 'leaving' ? ready : 1;
     const words: DrawnWord[] = [];
     let [bx0, by0, bx1, by1] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const w of g.words) {
