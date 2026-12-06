@@ -8,6 +8,7 @@ export const TYPOKINETIC_IDS = [
   'colour-cycle',
   'comet-streak',
   'decode',
+  'doodle-punch',
   'echo-stack',
   'glitch-cut',
   'glow-on',

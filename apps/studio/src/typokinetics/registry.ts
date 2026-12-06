@@ -12,6 +12,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'colour-cycle': () => import('./colour-cycle/index.tsx'),
   'comet-streak': () => import('./comet-streak/index.tsx'),
   'decode': () => import('./decode/index.tsx'),
+  'doodle-punch': () => import('./doodle-punch/index.tsx'),
   'echo-stack': () => import('./echo-stack/index.tsx'),
   'glitch-cut': () => import('./glitch-cut/index.tsx'),
   'glow-on': () => import('./glow-on/index.tsx'),
