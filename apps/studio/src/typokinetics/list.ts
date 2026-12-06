@@ -40,6 +40,7 @@ export const TYPOKINETIC_IDS = [
   'stretch-morph',
   'stretch-skew',
   'subtitle-line',
+  'text-ring',
   'torn-paper',
   'weight-wave',
   'word-conveyor',

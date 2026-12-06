@@ -44,6 +44,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'stretch-morph': () => import('./stretch-morph/index.tsx'),
   'stretch-skew': () => import('./stretch-skew/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
+  'text-ring': () => import('./text-ring/index.tsx'),
   'torn-paper': () => import('./torn-paper/index.tsx'),
   'weight-wave': () => import('./weight-wave/index.tsx'),
   'word-conveyor': () => import('./word-conveyor/index.tsx'),
