@@ -1,0 +1,263 @@
+// The picture contract of the shelf: the state a style publishes (tone, grade, flash, cut), the artwork it gets, and
+// the behind layer. Proven with small test-only styles here, not with a style on the shelf.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import { artworkFill } from '../../src/typokinetics/artwork.ts';
+import { cutMotion, INVERT, pictureFilter } from '../../src/typokinetics/picture.ts';
+import { isPictureWant, layerParts, pictureState, scorePicture, scoreWantsBehind, type StyleTable } from '../../src/typokinetics/score.ts';
+import { splitByScore } from '../../src/typokinetics/sections.ts';
+import type { PictureState, PictureWant } from '../../src/typokinetics/types.ts';
+import { RUMBLE_DEFAULTS, rumblePicture } from '../../src/typokinetics/rumble/build.ts';
+import { pictureOf as newLookPicture } from '../../src/typokinetics/new-look-per-line/plan.ts';
+import { pictureProblems } from './conformance.ts';
+
+const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const line = (id: string, start: number, end: number, section?: string): LyricLine => ({
+  id,
+  text: id,
+  start,
+  end,
+  words: [],
+  ...(section && { metadata: { section } }),
+});
+const MANIFEST = {
+  slug: 't',
+  lyrics: [],
+  sections: [{ label: 'verse-1', from: 0, to: 4 }, { label: 'chorus-1', from: 4, to: 8 }],
+  beats: { bpm: null, list: [] },
+  audio: { src: '', duration: 10 },
+} as unknown as Manifest;
+
+test('pictureState: a tone becomes { tone }, null becomes {}, a state stays as it is', () => {
+  assert.deepEqual(pictureState('light'), { tone: 'light' });
+  assert.deepEqual(pictureState('dark'), { tone: 'dark' });
+  assert.deepEqual(pictureState(null), {});
+  const s: PictureState = { tone: 'dark', flash: 0.5, cut: { scale: 1.3, x: 0.2, y: 0.8 } };
+  assert.equal(pictureState(s), s);
+});
+
+test('isPictureWant: tones and well-formed states pass; the rest is refused', () => {
+  for (const ok of ['light', 'dark', null, {}, { tone: null }, { grade: { brightness: 0, contrast: 2, saturate: 0, hue: -90, blur: 0 } }, { flash: 0 }, { flash: 1 }, { cut: { scale: 1, x: 0, y: 1 } }])
+    assert.equal(isPictureWant(ok), true, JSON.stringify(ok));
+  for (const bad of [
+    'grey',
+    undefined,
+    3,
+    [],
+    { tone: 'grey' },
+    { flash: 1.2 },
+    { flash: -0.1 },
+    { flash: NaN },
+    { cut: { scale: 0.9, x: 0.5, y: 0.5 } },
+    { cut: { scale: 1.2, x: 1.1, y: 0.5 } },
+    { cut: { scale: 1.2, x: 0.5 } },
+    { cut: { scale: Infinity, x: 0.5, y: 0.5 } },
+    { grade: { brightness: -1 } },
+    { grade: { blur: -2 } },
+    { grade: { hue: Infinity } },
+    { grade: { glow: 1 } },
+    { zoom: 2 },
+  ])
+    assert.equal(isPictureWant(bad), false, JSON.stringify(bad));
+});
+
+// a test-only style that publishes states: a cut on the first half of each of its lines, a short flash at its start
+const statePicture = (lines: LyricLine[]) => (t: number): PictureWant => {
+  const l = lines.find(x => x.start <= t && t < x.end);
+  if (!l) return null;
+  const k = t - l.start;
+  return { tone: 'light', grade: { saturate: 0 }, ...(k < 0.1 && { flash: 1 - k / 0.1 }), ...(k < (l.end - l.start) / 2 && { cut: { scale: 1.5, x: 0.25, y: 0.75 } }) };
+};
+const STYLES: StyleTable = {
+  plain: { defaults: {} },
+  states: { defaults: {}, picture: statePicture },
+  toned: { defaults: {}, picture: () => () => 'dark' },
+  under: { defaults: { under: true }, behind: (o: { under: boolean }) => o.under },
+  back: { defaults: {}, behind: true },
+};
+
+test('scorePicture passes a state through, split by section as it does for tones', () => {
+  const lines = [line('v', 1, 3), line('c', 5, 7)];
+  const want = scorePicture(lines, { default: 'states', chorus: 'toned' }, MANIFEST, STYLES);
+  assert.deepEqual(want(1.05), statePicture([lines[0]])(1.05));
+  assert.deepEqual(Object.keys(want(1.05) as object).sort(), ['cut', 'flash', 'grade', 'tone']);
+  assert.deepEqual(want(2.5), { tone: 'light', grade: { saturate: 0 } });
+  assert.equal(want(5.5), 'dark');
+  for (const t of [0.5, 3.5, 8]) assert.equal(want(t), null, String(t));
+  // its own stretch only: the chorus line is not the state style's
+  assert.equal(scorePicture(lines, { default: 'plain', verse: 'states' }, MANIFEST, STYLES)(5.5), null);
+});
+
+test("pictureFilter: the tone as before, then the grade in its fixed order; values that change nothing are left out", () => {
+  assert.equal(pictureFilter({}, 'dark'), '');
+  assert.equal(pictureFilter(pictureState('light'), 'dark'), INVERT);
+  assert.equal(pictureFilter(pictureState('dark'), 'dark'), '');
+  assert.equal(pictureFilter(pictureState('dark'), 'light'), 'invert(1) hue-rotate(180deg)');
+  assert.equal(
+    pictureFilter({ tone: 'light', grade: { blur: 2, saturate: 0.5, contrast: 1.2, brightness: 0.8, hue: 30 } }, 'dark'),
+    'invert(1) hue-rotate(180deg) hue-rotate(30deg) brightness(0.8) contrast(1.2) saturate(0.5) blur(2px)',
+  );
+  assert.equal(pictureFilter({ grade: { brightness: 1, contrast: 1, saturate: 1, hue: 0, blur: 0 } }, 'dark'), '');
+  assert.equal(pictureFilter({ grade: { saturate: 0 }, flash: 1 }, 'dark'), 'saturate(0)');
+});
+
+test('cutMotion: no cut is the same motion; a cut scales what the camera shows about its focus point', () => {
+  const size = { width: 1920, height: 1080 };
+  const m = { scale: 1.1, dx: 12, dy: -7, ox: 825.6, oy: 302.4 };
+  assert.equal(cutMotion(m, undefined, size), m);
+  assert.equal(cutMotion(m, { scale: 1, x: 0.3, y: 0.3 }, size), m);
+  const at = (mm: typeof m, [x, y]: [number, number]) => [mm.ox + mm.scale * (x + mm.dx - mm.ox), mm.oy + mm.scale * (y + mm.dy - mm.oy)];
+  const cut = { scale: 1.4, x: 0.25, y: 0.75 };
+  const c = cutMotion(m, cut, size);
+  assert.equal(c.ox, m.ox);
+  assert.equal(c.oy, m.oy);
+  for (const p of [[0, 0], [960, 540], [1920, 1080], [300, 900]] as [number, number][]) {
+    const [x0, y0] = at(m, p);
+    const [x1, y1] = at(c, p);
+    assert.ok(Math.abs(x1 - (480 + 1.4 * (x0 - 480))) < 1e-6 && Math.abs(y1 - (810 + 1.4 * (y0 - 810))) < 1e-6, JSON.stringify(p));
+  }
+});
+
+test('artworkFill: a frame-sized cover of the artwork, placed from the frame origin, not the shape', () => {
+  const frame = { width: 1920, height: 1080 };
+  const s = artworkFill({ src: 'http://x/a b.png' }, frame, { x: 300, y: 120 });
+  assert.equal(s.position, 'absolute');
+  assert.equal(s.left, -300);
+  assert.equal(s.top, -120);
+  assert.equal(s.width, 1920);
+  assert.equal(s.height, 1080);
+  assert.equal(s.backgroundImage, 'url("http://x/a b.png")');
+  assert.equal(s.backgroundSize, 'cover');
+  assert.equal(s.backgroundPosition, 'center');
+  const whole = artworkFill({ src: 'a.png' }, frame, { x: 0, y: 0 });
+  assert.equal(whole.left, 0);
+  assert.equal(whole.top, 0);
+});
+
+test("layerParts: 'behind' keeps the parts whose style asks for it (a flag, or a function of the merged options), 'front' the others, none all", () => {
+  const lines = [line('a', 1, 2), line('b', 5, 6), line('c', 9, 9.5)];
+  const sections = [...MANIFEST.sections, { label: 'bridge-1', from: 8, to: 10 }];
+  const score = { default: 'plain', chorus: 'under', bridge: ['under', { under: false }] } as never;
+  const parts = splitByScore(lines, sections, score, Object.keys(STYLES));
+  assert.equal(parts.length, 3);
+  assert.deepEqual(layerParts(parts, STYLES, 'behind').map(p => p.lines[0].id), ['b']);
+  assert.deepEqual(layerParts(parts, STYLES, 'front').map(p => p.lines[0].id), ['a', 'c']);
+  assert.equal(layerParts(parts, STYLES), parts);
+});
+
+test('scoreWantsBehind: a style the score names (with its options) or a line names asks to be behind', () => {
+  const lines = [line('a', 1, 2)];
+  assert.equal(scoreWantsBehind({ default: 'plain' }, lines, STYLES), false);
+  assert.equal(scoreWantsBehind({ default: 'plain', chorus: 'back' }, lines, STYLES), true);
+  assert.equal(scoreWantsBehind({ default: 'plain', chorus: 'under' }, lines, STYLES), true);
+  assert.equal(scoreWantsBehind({ default: 'plain', chorus: ['under', { under: false }] } as never, lines, STYLES), false);
+  assert.equal(scoreWantsBehind({ default: 'plain' }, [{ ...line('a', 1, 2), metadata: { type: 'back' } }], STYLES), true);
+});
+
+test('pictureProblems: a want that is not one, more than 3 changes a second, a flash lit past 0.2 s', () => {
+  assert.deepEqual(pictureProblems(() => 'dark', 0, 5), []);
+  assert.deepEqual(pictureProblems(statePicture([line('a', 1, 2), line('b', 3, 4)]), -0.5, 5), []);
+  assert.match(pictureProblems(() => 'grey', 0, 1).join('\n'), /not a tone or a picture state/);
+  // a tone flipping every 0.2 s: 5 changes in a second
+  assert.match(pictureProblems(t => (Math.floor(t / 0.2) % 2 ? 'light' : 'dark'), 0, 2).join('\n'), /picture changes in the second/);
+  // exactly 3 a second passes
+  assert.deepEqual(pictureProblems(t => (Math.floor(t / 0.34) % 2 ? 'light' : 'dark'), 0, 3), []);
+  // a flash held for 0.3 s
+  assert.match(pictureProblems(t => ({ flash: t >= 1 && t < 1.3 ? 0.5 : 0 }), 0, 2).join('\n'), /flash has been lit/);
+  // a cut and a flash at the same moment are one change
+  assert.deepEqual(pictureProblems(t => (t >= 1 ? { cut: { scale: 1.2, x: 0.5, y: 0.5 }, flash: t < 1.1 ? 1 : 0 } : {}), 0, 2), []);
+});
+
+// the styles on the shelf that publish a picture, against the cap (the conformance check, run here on their pictures)
+const SONG = [line('a', 0.6, 3.2), line('b', 3.6, 5.0), line('c', 5.4, 8.2), line('d', 8.6, 11.4)].map(l => ({
+  ...l,
+  text: 'we run before the thunder calls',
+  words: 'we run before the thunder calls'.split(' ').map((w, i) => ({ text: w, start: l.start + (i * (l.end - l.start)) / 6, end: l.start + ((i + 0.9) * (l.end - l.start)) / 6 })),
+}));
+const BARE = { ...MANIFEST, sections: [], audio: { src: '', duration: 12.5 } } as unknown as Manifest;
+
+test('the shelf: glow-on, colour-cycle and smear-in (always dark) and new-look-per-line pass the picture cap', () => {
+  assert.deepEqual(pictureProblems(() => 'dark', -0.5, 12.5), []);
+  assert.deepEqual(pictureProblems(newLookPicture(SONG, {}, BARE), -0.5, 12.5), []);
+  assert.deepEqual(pictureProblems(newLookPicture(SONG, { flip: true } as never, BARE), -0.5, 12.5), []);
+});
+
+test("the shelf: rumble's picture is a tone at every moment (how often it flips is in the report, not capped here)", () => {
+  const want = rumblePicture(SONG, RUMBLE_DEFAULTS, BARE);
+  for (let t = -0.5; t < 12.5; t += 1 / 30) assert.equal(isPictureWant(want(t)), true);
+});
+
+// lookLayers, built from the real lookVideo.tsx (esbuild, into a temp folder) and called with plain looks
+const lookLayersOf = async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-test-'));
+  const out = path.join(tmp, 'lookVideo.mjs');
+  await build({
+    entryPoints: [path.join(STUDIO, 'src', 'mediamake', 'lookVideo.tsx')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    jsx: 'automatic',
+    outfile: out,
+    logLevel: 'error',
+    loader: { '.png': 'empty', '.css': 'empty' },
+  });
+  const mod = await import(pathToFileURL(out).href);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  return mod.lookLayers as (look: unknown) => { scene: { name: string }; name?: string; props?: Record<string, unknown> }[];
+};
+const plainLayers = (layers: { scene: { name: string }; name?: string; props?: Record<string, unknown> }[]) =>
+  layers.map(l => ({ scene: l.scene.name, name: l.name, props: l.props }));
+
+test('lookLayers: one type layer without a subject, two with one (behind directly under the subject, front on top)', async () => {
+  const lookLayers = await lookLayersOf();
+  const fonts = { highlight: { font: 'A' }, sub: { font: 'B' } };
+  const type = { default: 'kinetic' };
+  const cover = { image: 'art.png', motion: 'still' };
+  const wave = { kind: 'bars' };
+  const overlay = { src: 'o.mp4' };
+
+  const bare = { fonts, cover, wave, overlays: [overlay] };
+  const typed = { ...bare, type };
+  const before = plainLayers(lookLayers(bare));
+  const after = plainLayers(lookLayers(typed));
+  // a look with no type: the layers as they were (no type layers, no score on the picture's cover)
+  assert.deepEqual(before.map(l => l.scene), ['CoverBackdrop', 'OverlayVideo', 'WaveformLayer']);
+  assert.deepEqual(before[0].props, cover);
+  assert.deepEqual(before[1].props, { ...overlay, cover });
+  // with a type and no subject: the same layers, the picture's cover carrying the score for its cuts, then the
+  // picture layer and one lyrics layer with every part (no `layer`) and the cover for the artwork
+  assert.deepEqual(after.map(l => l.scene), ['CoverBackdrop', 'OverlayVideo', 'WaveformLayer', 'TypePicture', 'TypeScore']);
+  assert.deepEqual(after[0].props, { ...cover, typeScore: type });
+  assert.deepEqual(after[1].props, { ...overlay, cover: { ...cover, typeScore: type } });
+  assert.deepEqual(after[2].props, before[2].props);
+  const lyrics = after[4];
+  assert.equal(lyrics.props?.layer, undefined);
+  assert.equal(lyrics.props?.cover, cover);
+  assert.deepEqual(Object.keys(lyrics.props ?? {}).sort(), ['colours', 'cover', 'fonts', 'region', 'score']);
+
+  // a type with no cover: the picture's layers get just the score; a visualizer that had no cover still has none
+  const viz = plainLayers(lookLayers({ fonts, type, wave: { kind: 'orb' } }));
+  assert.deepEqual(viz[0].props, { typeScore: type });
+  assert.equal(viz.find(l => l.scene === 'WaveformLayer')?.props?.cover, undefined);
+  assert.ok(Object.hasOwn(viz.find(l => l.scene === 'TypeScore')!.props!, 'cover'));
+
+  // with a subject: a behind layer directly under the subject, the top one in front
+  const subject = { image: 'cut.png' };
+  const withSubject = plainLayers(lookLayers({ ...typed, subject }));
+  const names = withSubject.map(l => l.scene);
+  assert.deepEqual(names, ['CoverBackdrop', 'OverlayVideo', 'TypeScore', 'Subject', 'WaveformLayer', 'TypePicture', 'TypeScore']);
+  const [behind, front] = withSubject.filter(l => l.scene === 'TypeScore');
+  assert.equal(behind.props?.layer, 'behind');
+  assert.equal(front.props?.layer, 'front');
+  assert.deepEqual({ ...behind.props, layer: 'front' }, front.props);
+  assert.deepEqual(withSubject[3].props, { ...subject, cover: { ...cover, typeScore: type } });
+  // without a type, a subject gets no type layers
+  assert.deepEqual(plainLayers(lookLayers({ ...bare, subject })).map(l => l.scene), ['CoverBackdrop', 'OverlayVideo', 'Subject', 'WaveformLayer']);
+});

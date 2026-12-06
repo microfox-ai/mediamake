@@ -3,7 +3,20 @@
 export * from './types';
 export * from './list';
 export * from './sections';
-export { scoreHits, scorePicture, scoreWantsPicture, styleIds, type StyleTable } from './score';
+export {
+  asksBehind,
+  isPictureWant,
+  layerParts,
+  pictureState,
+  scoreHits,
+  scorePicture,
+  scoreWantsBehind,
+  scoreWantsPicture,
+  styleIds,
+  type StyleTable,
+} from './score';
+export { cutMotion, pictureFilter } from './picture';
+export { artworkFill } from './artwork';
 export { loadStyles, useStyles } from './useStyles';
 export { TypeScore, type TypeScoreProps } from './TypeScore';
 export { TypePicture, type TypePictureProps } from './TypePicture';
