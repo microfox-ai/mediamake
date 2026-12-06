@@ -10,6 +10,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'beat-flip': () => import('./beat-flip/index.tsx'),
   'boiling-block': () => import('./boiling-block/index.tsx'),
   'breathing-rows': () => import('./breathing-rows/index.tsx'),
+  'camera-fly': () => import('./camera-fly/index.tsx'),
   'canvas-travel': () => import('./canvas-travel/index.tsx'),
   'colour-cycle': () => import('./colour-cycle/index.tsx'),
   'comet-streak': () => import('./comet-streak/index.tsx'),

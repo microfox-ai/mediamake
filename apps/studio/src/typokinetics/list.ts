@@ -6,6 +6,7 @@ export const TYPOKINETIC_IDS = [
   'beat-flip',
   'boiling-block',
   'breathing-rows',
+  'camera-fly',
   'canvas-travel',
   'colour-cycle',
   'comet-streak',
