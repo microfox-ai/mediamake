@@ -78,9 +78,11 @@ export const repointDemo = (files: DemoFiles, o: DemoTarget): DemoFiles => {
 
 /**
  * The base's lyrics scene (the `const X … score={SCORE} … />;` line) gets `cover={COVER}` when the base has a `const
- * COVER`, so its styles get the artwork. When `layers` has a layer named after the subject (its name says "subject"),
- * a copy of that scene with `layer="behind"` goes in a new layer directly under it and the first one gets
- * `layer="front"`, as lookLayers does for a look with a subject. A base that has them already is left as it is.
+ * COVER`, so its styles get the artwork, and every layer that takes COVER (`props: COVER`, `cover: COVER`) gets it with
+ * `typeScore: SCORE`, so a re-crop a style asks for moves the picture. When `layers` has a layer named after the subject
+ * (its name says "subject"), a copy of the lyrics scene with `layer="behind"` goes in a new layer directly under it,
+ * in the same wrapper as the lyrics layer (its camera), and the first one gets `layer="front"`, as lookLayers does for a
+ * look with a subject. What a base has already is left as it is.
  */
 const withCoverAndBehind = (text: string): string => {
   let index = text;
@@ -88,14 +90,23 @@ const withCoverAndBehind = (text: string): string => {
   const first = sceneLine();
   if (!first) return index;
   const name = first[1];
-  if (/^const COVER\b/m.test(index) && !/\bcover=/.test(first[0])) index = index.replace(first[0], () => first[0].replace(/\s*\/>;$/, ' cover={COVER} />;'));
+  const layers = () => index.indexOf('layers: [');
+  if (/^const COVER\b/m.test(index)) {
+    if (!/\bcover=/.test(first[0])) index = index.replace(first[0], () => first[0].replace(/\s*\/>;$/, ' cover={COVER} />;'));
+    const at = layers();
+    if (at >= 0) index = index.slice(0, at) + index.slice(at).replace(/\b(props|cover): COVER\b/g, (_, key) => `${key}: { ...COVER, typeScore: SCORE }`);
+  }
   if (/layer="behind"/.test(index)) return index;
-  const layers = index.indexOf('layers: [');
-  const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.exec(index.slice(Math.max(0, layers)));
-  const layerAt = layers >= 0 && subject ? index.lastIndexOf('layer({', layers + subject.index) : -1;
-  if (layerAt < layers || layerAt < 0) return index;
+  const from = layers();
+  if (from < 0) return index;
+  const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.exec(index.slice(from));
+  const layerAt = subject ? index.lastIndexOf('layer({', from + subject.index) : -1;
+  // the lyrics layer's scene, as written (a wrapper round it keeps the lyrics in the picture's camera)
+  const use = new RegExp(`scene: ([^\\n]*\\b${name}\\b[^\\n]*?),\\s*$`, 'm').exec(index.slice(from));
+  if (layerAt < from || !use) return index;
+  const scene = use[1].replace(new RegExp(`\\b${name}\\b`), `${name}Behind`);
   const indent = index.slice(index.lastIndexOf('\n', layerAt) + 1, layerAt);
-  index = `${index.slice(0, layerAt)}layer({ scene: ${name}Behind, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n${indent}${index.slice(layerAt)}`;
+  index = `${index.slice(0, layerAt)}layer({ scene: ${scene}, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n${indent}${index.slice(layerAt)}`;
   const line = sceneLine()!;
   const front = line[0].replace(/\s*\/>;$/, ' layer="front" />;');
   const behind = front.replace(`const ${name}`, `const ${name}Behind`).replace('layer="front"', 'layer="behind"');
