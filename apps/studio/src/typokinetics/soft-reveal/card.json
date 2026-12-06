@@ -1,0 +1,40 @@
+{
+  "id": "soft-reveal",
+  "name": "Soft Reveal",
+  "about": "One line at a time. A soft front moves along the line: behind it the letters are sharp, inside it they come up from blur (or from nothing, or from behind a feathered mask), ahead of it nothing shows. The line then holds whole to be read, and the same front sweeps it away as the next line's front brings that one in, in the same place.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["centred"],
+    "enter": ["blur in", "fade", "wipe"],
+    "sustain": ["hold", "static"],
+    "exit": ["blur", "fade", "wipe"],
+    "handover": ["wipe", "cross-fade"],
+    "letterforms": ["condensed", "uppercase"],
+    "material": ["flat", "glow"],
+    "emphasis": ["none"],
+    "drivenBy": "words"
+  },
+  "tags": ["soft front", "blur in", "fade by letter", "mask reveal", "rolling reveal", "gradient mask", "minimal"],
+  "suits": ["verse", "chorus", "bridge"],
+  "needs": ["line times; word times only when the front follows the voice"],
+  "options": [
+    { "name": "size", "type": "number", "default": 100, "min": 24, "max": 400, "about": "Size of the words, px; a long line or a small region makes them smaller" },
+    { "name": "font", "type": "font", "default": "Barlow Condensed", "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 700, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "align", "type": "choice", "default": "center", "choices": ["center", "right"], "about": "The line centred in its region, or against the right side" },
+    { "name": "front", "type": "choice", "default": "blur", "choices": ["blur", "fade", "mask"], "about": "What the front does: letters come up from blur, fade in, or are uncovered by a feathered mask over the row" },
+    { "name": "direction", "type": "choice", "default": "ltr", "choices": ["ltr", "rtl"], "about": "Which way the front travels: left to right, or right to left" },
+    { "name": "sweep.in", "type": "number", "default": 0.45, "min": 0.1, "max": 3, "about": "Seconds the front takes to bring a line in (at most a third of a fast line's time)" },
+    { "name": "sweep.out", "type": "number", "default": 0.45, "min": 0.1, "max": 3, "about": "Seconds the front takes to take a line out" },
+    { "name": "sweep.width", "type": "number", "default": 0.3, "min": 0.05, "max": 1.5, "about": "How wide the front's soft edge is, as a share of the line's width" },
+    { "name": "blur", "type": "number", "default": 0.28, "min": 0, "max": 1, "about": "How blurred a letter is at the front's far edge, as a share of the size (the blur front)" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds a line stays whole after its reading time, before it leaves" },
+    { "name": "lead", "type": "number", "default": 0.1, "min": 0, "max": 0.2, "about": "Seconds the front starts before the line is sung" },
+    { "name": "follow", "type": "boolean", "default": false, "about": "Tie the front to the word times, so it travels with the voice" }
+  ],
+  "references": { "pins": ["598d1a74c397", "4e65935682f1", "56e307b72a02", "07868ce6ab74"] }
+}

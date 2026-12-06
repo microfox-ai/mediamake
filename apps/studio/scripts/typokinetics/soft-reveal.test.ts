@@ -1,0 +1,203 @@
+// soft-reveal's tests: the conformance tests every style passes, then the style's own.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import { DEFAULTS, optionsOf } from '../../src/typokinetics/soft-reveal/options.ts';
+import { boxesAt, frontAt, maskEdges, piecesAt, plan, trusted } from '../../src/typokinetics/soft-reveal/plan.ts';
+import { conform, STAND_IN_MEASURE } from './conformance.ts';
+
+// one a row of the member → setting table in the report
+export const VARIANTS = [
+  { front: 'fade', direction: 'rtl', align: 'right', caps: false, font: 'Inter', weight: 500, sweep: { width: 0.45 } }, // 598d1a74c397: a plain line fades in from its right end, soft mask
+  { front: 'mask', caps: false, font: 'Playfair Display', weight: 800 }, // 56e307b72a02: a serif word drawn in by a moving cut
+  { front: 'mask', sweep: { width: 1.2, in: 0.8, out: 0.8 } }, // 4e65935682f1: one wide feathered edge over the whole line
+  { follow: true }, // the front travels with the voice
+  { direction: 'rtl' },
+];
+
+conform('soft-reveal', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+
+// the style's own cases
+const REGION = { x: 960, y: 0, width: 960, height: 1080 };
+const MANIFEST = { lyrics: [], beats: { bpm: null, list: [] }, sections: [], audio: { src: '', duration: 40 } } as unknown as Manifest;
+const timed = (id: string, start: number, text: string, per = 0.4): LyricLine => {
+  const ws = text.split(/\s+/);
+  const words = ws.map((w, i) => ({ text: w, start: start + i * per, end: start + (i + 0.9) * per }));
+  return { id, start, end: start + ws.length * per, text, words } as unknown as LyricLine;
+};
+const planOf = (lines: LyricLine[], options: unknown = {}, region = REGION) =>
+  plan({ lines, region, options: optionsOf(options), manifest: MANIFEST, fps: 30, measure: STAND_IN_MEASURE });
+const grid = (a: number, b: number, step = 0.02) => Array.from({ length: Math.round((b - a) / step) + 1 }, (_, i) => a + i * step);
+const textAt = (p: ReturnType<typeof planOf>, t: number) => boxesAt(p, t).map(b => b.text).join('');
+/** Times a line is whole: every letter shows at full strength. */
+const wholeTimes = (p: ReturnType<typeof planOf>, id: string, a: number, b: number) =>
+  grid(a, b).filter(t => {
+    const live = piecesAt(p, t).filter(x => x.screen.id === id);
+    const all = p.screens.find(s => s.id === id)!.pieces.length;
+    return live.length === all && live.every(x => x.alpha > 0.995 && x.blur < 0.01);
+  });
+
+test('soft-reveal: the front sweeps the letters in reading order, sharp behind it, blurred inside it, nothing ahead', () => {
+  const p = planOf([timed('a', 2, 'light up the harbour wall now')]);
+  const s = p.screens[0];
+  const t = s.enter.t[0] + (s.enter.t.at(-1)! - s.enter.t[0]) * 0.5;
+  const live = piecesAt(p, t);
+  assert.ok(live.length > 0 && live.length < s.pieces.length, 'part of the line shows halfway through the sweep');
+  const sharp = live.filter(x => x.alpha > 0.995 && x.blur < 0.01);
+  const soft = live.filter(x => x.blur > 0.05);
+  assert.ok(sharp.length > 0 && soft.length > 0, 'some letters are sharp, some are still coming up');
+  // every sharp letter is left of every soft one, and every soft one is left of the unseen ones
+  const maxSharp = Math.max(...sharp.map(x => x.piece.u));
+  const minSoft = Math.min(...soft.map(x => x.piece.u));
+  assert.ok(maxSharp < minSoft + 1e-6, 'sharp letters lie behind the soft ones');
+  const unseen = s.pieces.filter(pc => !live.some(x => x.piece === pc));
+  assert.ok(unseen.length > 0 && unseen.every(pc => pc.u >= Math.max(...live.map(x => x.piece.u)) - 1e-6), 'the letters not yet there lie ahead');
+});
+
+test('soft-reveal: the front is visible over several of 12 consecutive frames at the demo pace', () => {
+  // lines 0.55 to 1.2 s apart (the demo's verse)
+  const lines = [timed('a', 14, 'lanterns climb the harbour', 0.2), timed('b', 15.2, 'every window holds a spark', 0.2), timed('c', 15.9, 'we run before the thunder', 0.2)];
+  const p = planOf(lines);
+  const pass = p.screens[1].enter;
+  const frames = Array.from({ length: 12 }, (_, i) => pass.t[0] - 0.05 + i / 15);
+  const mixed = frames.filter(t => {
+    const live = piecesAt(p, t).filter(x => x.screen.id === 'b');
+    const all = p.screens[1].pieces.length;
+    return live.length > 0 && live.length <= all && live.some(x => x.blur > 0.05) && live.some(x => x.alpha > 0.99 && x.blur < 0.01);
+  });
+  assert.ok(mixed.length >= 3, `the front shows on ${mixed.length} of 12 frames`);
+});
+
+test('soft-reveal: the sweep is about 0.45 s and leaves the line whole for its reading time (0.3 s + 0.12 s a word)', () => {
+  const p = planOf([timed('a', 3, 'one two three four five', 0.5)]);
+  const s = p.screens[0];
+  assert.ok(Math.abs(s.enter.t.at(-1)! - s.enter.t[0] - 0.45) < 1e-6);
+  assert.ok(s.enter.t[0] >= 3 - 0.2 - 1e-9, 'it starts at most 0.2 s before the first word');
+  const whole = wholeTimes(p, 'a', 2.5, 8);
+  assert.ok(whole.at(-1)! - whole[0] >= 0.3 + 0.12 * 5 - 0.03, `whole for ${(whole.at(-1)! - whole[0]).toFixed(2)} s`);
+  // a short line with nothing after it stays about a second
+  const q = planOf([timed('a', 3, 'light it', 0.2)]);
+  const w = wholeTimes(q, 'a', 2.5, 8);
+  assert.ok(w.at(-1)! - w[0] >= 0.95, 'about a second');
+});
+
+test('soft-reveal: on a fast line the sweep is at most about a third of its time', () => {
+  const p = planOf([timed('a', 3, 'quick now', 0.15)]);
+  const s = p.screens[0];
+  assert.ok(s.enter.t.at(-1)! - s.enter.t[0] <= 0.3 / 3 + 0.12 + 1e-6);
+});
+
+test('soft-reveal: back to back, the next line starts 0.03 s after the last word and every line is whole at least 0.25 s', () => {
+  const lines: LyricLine[] = [];
+  let at = 4;
+  for (let i = 0; i < 5; i++) {
+    const l = timed(`l${i}`, at, 'we run before the thunder calls', 0.35);
+    lines.push(l);
+    at = l.words.at(-1)!.end + 0.03;
+  }
+  const p = planOf(lines);
+  for (const l of lines) {
+    const whole = wholeTimes(p, l.id, l.start - 0.3, l.end + 1.5);
+    assert.ok(whole.length >= 13, `${l.id} is whole for ${(whole.length * 0.02).toFixed(2)} s`);
+    // the next line's front starts no more than 0.2 s before or after it is sung
+  }
+  p.screens.slice(1).forEach((s, i) => {
+    const start = lines[i + 1].start;
+    assert.ok(s.enter.t[0] >= start - 0.2 - 1e-9 && s.enter.t[0] <= start + 0.2 + 1e-9, `line ${i + 1} starts its front at ${s.enter.t[0]}, sung at ${start}`);
+  });
+});
+
+test('soft-reveal: a handover is one pass: the old line goes out ahead of the front as the new one comes in behind it', () => {
+  const p = planOf([timed('a', 4, 'the first line of the verse', 0.3), timed('b', 6.0, 'the second one follows on', 0.3)]);
+  assert.equal(p.screens[0].exit, p.screens[1].enter, 'the same front');
+  for (const t of grid(5.6, 6.9)) {
+    const live = piecesAt(p, t);
+    const old = live.filter(x => x.screen.id === 'a');
+    const next = live.filter(x => x.screen.id === 'b');
+    // old letters are on the right of every new letter that is stronger than they are
+    for (const n of next) for (const o of old) if (n.alpha > 0.5 && o.alpha > 0.5) assert.ok(n.piece.u <= o.piece.u + 1e-6 || n.alpha < 0.99 || o.alpha < 0.99, 'new behind, old ahead');
+  }
+  // never both whole at full strength over the same place
+  for (const t of grid(5.6, 6.9)) {
+    const live = piecesAt(p, t);
+    const strong = (id: string) => live.filter(x => x.screen.id === id && x.alpha > 0.99);
+    for (const a of strong('a')) for (const b of strong('b')) assert.ok(Math.abs(a.piece.x - b.piece.x) > 1 || a.piece.row !== b.piece.row, 'both at full strength in one place');
+  }
+});
+
+test('soft-reveal: a line that is not followed soon leaves by its own front, and the region is empty until the next', () => {
+  const p = planOf([timed('a', 2, 'just this one', 0.3), timed('b', 12, 'much later', 0.3)]);
+  assert.notEqual(p.screens[0].exit, p.screens[1].enter);
+  assert.equal(textAt(p, 8), '');
+  assert.notEqual(textAt(p, 2.9), '');
+  const gone = p.screens[0].exit.t.at(-1)!;
+  assert.equal(textAt(p, gone + 0.05), '');
+});
+
+test('soft-reveal: right to left sweeps from the right end, and the fade front does not blur', () => {
+  const p = planOf([timed('a', 2, 'always cooking something', 0.4)], { direction: 'rtl', front: 'fade' });
+  const s = p.screens[0];
+  const t = s.enter.t[0] + (s.enter.t.at(-1)! - s.enter.t[0]) * 0.45;
+  const live = piecesAt(p, t);
+  assert.ok(live.length > 0 && live.every(x => x.blur === 0));
+  assert.ok(Math.min(...live.map(x => x.piece.x)) > Math.min(...s.pieces.map(x => x.x)), 'the left end is not there yet');
+  assert.ok(Math.max(...live.map(x => x.piece.x)) >= Math.max(...s.pieces.map(x => x.x)) - 1e-6, 'the right end is');
+});
+
+test('soft-reveal: follow ties the front to the word times and finishes at most 0.2 s after the last word begins', () => {
+  const line = timed('a', 3, 'one two three four five six', 0.5);
+  const p = planOf([line], { follow: true });
+  const s = p.screens[0];
+  assert.ok(s.enter.t.at(-1)! <= line.words.at(-1)!.start + 0.2 + 1e-6, `${s.enter.t.at(-1)} against ${line.words.at(-1)!.start}`);
+  // at the time word 3 begins, the front has not passed the last word
+  const at = line.words[2].start;
+  assert.ok(piecesAt(p, at).length < s.pieces.length);
+  const free = planOf([line]);
+  assert.notDeepEqual(s.enter.t, free.screens[0].enter.t);
+});
+
+test('soft-reveal: the mask front is a feathered edge over the row, in px from its left', () => {
+  const p = planOf([timed('a', 2, 'one line here', 0.3)], { front: 'mask' });
+  const s = p.screens[0];
+  const mid = (s.enter.t[0] + s.enter.t.at(-1)!) / 2;
+  const e = maskEdges(p, s, 0, mid).enter;
+  assert.ok(e[1] > e[0] && e[0] > -p.boxWidth && e[1] < 2 * p.boxWidth);
+  assert.equal(frontAt(s.enter, s.enter.t[0] - 1), s.enter.u[0]);
+});
+
+test('soft-reveal: a long line wraps into rows (three at most) and no word is smaller than the floor', () => {
+  const small = { x: 0, y: 0, width: 300, height: 200 };
+  const words = Array.from({ length: 20 }, (_, i) => `word${i}`).join(' ');
+  const p = planOf([timed('a', 0, words, 0.3)], {}, small);
+  assert.ok(new Set(p.screens[0].rows.map(r => r.y)).size <= 3);
+  assert.ok(p.screens[0].size >= 0.045 * 200, `size ${p.screens[0].size}`);
+  const full = planOf([timed('a', 0, 'we run before the thunder calls', 0.3)]);
+  assert.ok(new Set(full.screens[0].rows.map(r => r.y)).size <= 2);
+});
+
+test('soft-reveal: Telugu and Japanese words are kept as written (a script that joins is one piece)', () => {
+  const p = planOf([timed('a', 0, 'మనసు 心 love', 0.3)], { caps: true });
+  const texts = p.screens[0].pieces.map(x => x.text);
+  assert.ok(texts.includes('మనసు'));
+  assert.ok(texts.includes('心'));
+  assert.ok(texts.includes('L') && texts.includes('E'));
+});
+
+test('soft-reveal: a marked word is a hero piece, and a wrong option falls back to the default look', () => {
+  const l = { ...timed('a', 0, 'light the harbour', 0.3), metadata: { htmlText: 'light the <b>harbour</b>' } } as LyricLine;
+  const p = planOf([l]);
+  const heroes = new Set(p.screens[0].pieces.filter(x => x.hero).map(x => x.word));
+  assert.deepEqual([...heroes], [2]);
+  const o = trusted({ front: 'sideways', direction: 5, sweep: { in: 'x', width: -3 }, lead: 9 });
+  assert.equal(o.front, DEFAULTS.front);
+  assert.equal(o.direction, DEFAULTS.direction);
+  assert.equal(o.sweep.in, DEFAULTS.sweep.in);
+  assert.ok(o.sweep.width >= 0.05);
+  assert.ok(o.lead <= 0.2);
+});
+
+test('soft-reveal: each variant gives a different plan', () => {
+  const lines = [timed('a', 2, 'one line of words', 0.3), timed('b', 5, 'and another line', 0.3)];
+  const plans = [{}, ...VARIANTS].map(v => JSON.stringify(planOf(lines, v)));
+  assert.equal(new Set(plans).size, plans.length);
+});
