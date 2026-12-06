@@ -190,8 +190,14 @@ export type StylePlan = {
   seed: number;
 };
 
-/** The longest an entrance may take on a block shown for `time` seconds: STEP, at most a third, never under 2 frames. */
-const enterOf = (time: number, most: number, frame: number) => clamp(Math.min(most, time / 3), Math.min(2 * frame, Math.max(0, time)), Math.max(2 * frame, most));
+/** WHOLE in the video's frames: the least whole time a block is drawn for, as a count of frames (8 at 30 fps). */
+export const wholeTime = (frame: number) => Math.ceil(WHOLE / frame - 1e-9) * frame;
+/**
+ * The longest an entrance may take on a block shown for `time` seconds: `most`, at most a third, and short enough to
+ * leave the block whole for WHOLE counted in drawn frames; never under 2 frames.
+ */
+const enterOf = (time: number, most: number, frame: number) =>
+  clamp(Math.min(most, time / 3, time - wholeTime(frame)), Math.min(2 * frame, Math.max(0, time)), Math.max(2 * frame, most));
 
 /**
  * Which words share a block: the cut with the fewest blocks where every block is whole for WHOLE, a line break the
@@ -210,7 +216,7 @@ const groupWords = (words: Word[], endOf: (i: number, j: number) => number, fram
     const time = endOf(i, j) - words[i].start;
     const whole = time - enterOf(time, STEP, frame);
     let c = 1;
-    if (whole < WHOLE - 1e-9) c += 100 + 1000 * (WHOLE - whole);
+    if (whole < wholeTime(frame) - 1e-9) c += 100 + 1000 * (wholeTime(frame) - whole);
     for (let k = i + 1; k < j; k++) if (words[k].first) c += 30;
     return c;
   };
@@ -295,7 +301,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     if (Number.isFinite(other) && !(nextStart <= other + PART_MARGIN + frame - 1e-6)) to = Math.min(to, other);
     // never gone before it has been whole for WHOLE (when the song lasts that long)
     const time = to - words[i].start;
-    const least = WHOLE + enterOf(Math.max(time, WHOLE * 1.5), STEP, frame);
+    const least = wholeTime(frame) + enterOf(Math.max(time, wholeTime(frame) * 1.5), STEP, frame);
     return Math.min(Math.max(to, words[i].start + least), songEnd, nextStart);
   };
 
@@ -369,7 +375,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     // the exit at the end of a run: back to one block, then a fade; the fade shortens first, then the zoom back goes
     const read = Math.max(WHOLE, 0.3 + 0.12 * p.words.length);
     const lastSung = p.words[p.words.length - 1].start;
-    const settled = Math.max(p.from + p.enter + WHOLE, lastSung + WHOLE);
+    const settled = Math.max(p.from + p.enter + wholeTime(frame), lastSung + WHOLE);
     if (ends) p.fadeOut = Math.max(0, Math.min(FADE_OUT, p.to - settled));
     const exitAt = ends ? p.to - p.fadeOut - STEP : Infinity;
     // the hold: once its words have been read, the tiles keep living on the beats (or every HOLD_GAP without them)

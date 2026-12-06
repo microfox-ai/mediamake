@@ -354,3 +354,45 @@ test("tile-repeat: in a score, a part's block is gone before another part's next
     }
   }
 });
+
+/** The video's frames at `fps` (song time k / fps) from `from` up to `to`. */
+const framesAt = (fps: number, from: number, to: number) => {
+  const a = Math.ceil(from * fps - 1e-6);
+  const b = Math.floor(to * fps + 1e-6);
+  return Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => (a + i) / fps);
+};
+/** The longest run of drawn frames (at `fps`) a block is whole: shown, at rest, at 0.9 of full strength or more. */
+const wholeFrames = (p: StylePlan, q: StylePlan['pieces'][number], fps: number) => {
+  let run = 0;
+  let best = 0;
+  for (const t of framesAt(fps, q.from, q.to + 1 / fps)) {
+    const d = drawAt(p, t);
+    run = d?.piece === q && d.rest && d.alpha >= 0.9 ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  return best;
+};
+
+test('tile-repeat: every block of 0.3 s or longer is whole for 0.25 s counted in drawn frames, at 24, 30 and 60 fps', () => {
+  const songs: [string, LyricLine[], Manifest][] = [
+    ...CASES.map(([name, lines]) => [name, lines, manifestOf(60, BEATS)] as [string, LyricLine[], Manifest]),
+    ...CASES.map(([name, lines]) => [`${name} (no beats)`, lines, manifestOf(60)] as [string, LyricLine[], Manifest]),
+    ...(demo ? [['the demo song', demo.lyrics, demo] as [string, LyricLine[], Manifest]] : []),
+  ];
+  for (const fps of [24, 30, 60])
+    for (const look of LOOKS)
+      for (const [name, lines, manifest] of songs) {
+        const p = plan({ lines, region: REGION, options: optionsOf(look), manifest, fps, measure: STAND_IN_MEASURE });
+        const need = Math.ceil(WHOLE * fps - 1e-9);
+        for (const q of p.pieces) {
+          if (q.to - q.from < 0.3) continue;
+          const got = wholeFrames(p, q, fps);
+          assert.ok(got >= need, `${say(look)} ${name} at ${fps} fps: the block at ${q.from.toFixed(2)} s (${(q.to - q.from).toFixed(3)} s) is whole for ${got} frames, under ${need}`);
+        }
+        // never late: a block's first drawn frame is at most 0.2 s after its first word
+        for (const q of p.pieces) {
+          const first = framesAt(fps, q.from - 0.3, q.from + 0.3).find(t => drawAt(p, t)?.piece === q);
+          assert.ok(first !== undefined && first - q.words[0].start <= 0.2 + 1e-6, `${say(look)} ${name} at ${fps} fps: late at ${q.from.toFixed(2)} s`);
+        }
+      }
+});
