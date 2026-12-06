@@ -11,6 +11,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'kinetic': () => import('./kinetic/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
+  'still-poster': () => import('./still-poster/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
   'write-on': () => import('./write-on/index.tsx'),
 };
