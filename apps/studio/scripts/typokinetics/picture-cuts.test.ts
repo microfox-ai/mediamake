@@ -267,7 +267,7 @@ for (const [keepName, keep] of KEEPS)
       }
     });
 
-test(`picture-cuts: no two shots in a row share a framing (a scale step of ${MIN_SCALE_STEP} or more and a move of ${MIN_MOVE} of the frame or more, from the framing as it ended), and over a long song the focus points spread over the frame`, () => {
+test(`picture-cuts: every cut is a plainly new framing: wide and tight in turn, a scale step of ${MIN_SCALE_STEP} or more and the picture's far corner moving ${MIN_MOVE} of the frame or more (0.06 with the push, from the framing as it ended), a median move of 0.085 or more on the default box (it allows 0.095 at most), and over a long song the focus points spread over the frame`, () => {
   for (const [keepName, keep] of KEEPS)
     for (const [pushName, push] of PUSHES.filter(([, p]) => p.crop !== false))
       for (const looks of ['mixed', 'mono', 'warm']) {
@@ -276,15 +276,25 @@ test(`picture-cuts: no two shots in a row share a framing (a scale step of ${MIN
           const { lines, manifest } = make();
           const { shots } = cutsOf(lines, o, manifest);
           assert.ok(shots.length > 30);
+          const moves: number[] = [];
+          const bar = push.zoom ? 0.06 : MIN_MOVE;
           for (let i = 1; i < shots.length; i++) {
             const was = framingAt(shots[i - 1], shots[i - 1].to, o);
             const now = framingAt(shots[i], shots[i].from, o);
             const where = `${keepName}${pushName}, ${looks}, the cut at ${shots[i].from.toFixed(2)} s`;
             assert.ok(Math.abs(now.scale - was.scale) >= MIN_SCALE_STEP - 1e-9, `${where}: scales ${was.scale.toFixed(3)} and ${now.scale.toFixed(3)}`);
-            assert.ok(framingMove(now, was) >= MIN_MOVE - 1e-9, `${where}: the picture moves ${framingMove(now, was).toFixed(3)}`);
+            assert.ok(framingMove(now, was) >= bar - 1e-9, `${where}: the picture moves ${framingMove(now, was).toFixed(3)}`);
+            moves.push(framingMove(now, was));
             assert.notEqual(shots[i - 1].look, shots[i].look, `${where}: the same look`);
           }
-          if (keep) continue;
+          const median = moves.sort((a, b) => a - b)[Math.floor(moves.length / 2)];
+          assert.ok(median >= (push.zoom ? 0.06 : keep ? 0.2 : 0.085) - 1e-9, `${keepName}${pushName}, ${looks}: median move ${median.toFixed(3)}`);
+          // wide and tight in turn: about half the shots each
+          const room = Math.max(...shots.map(s => s.scale)) - 1;
+          const wide = shots.filter(s => s.scale <= 1 + room / 4 + 1e-9).length;
+          assert.ok(wide >= shots.length * 0.4 && wide <= shots.length * 0.6, `${keepName}${pushName}, ${looks}: ${wide} wide of ${shots.length}`);
+          // with the push on the default box, only framings about its middle leave the push room and still jump far: no spread asked
+          if (keep || push.zoom) continue;
           // the default box: focus points left and right, high and low, not all on one side
           const cropped = shots.filter(s => s.scale > 1);
           const share = (f: (s: (typeof shots)[number]) => boolean) => cropped.filter(f).length / cropped.length;
@@ -375,13 +385,52 @@ for (const [pushName, push] of PUSHES.slice(1).concat([[', pushing in, with a fl
           JSON.stringify(prev?.grade ?? null) !== JSON.stringify(now?.grade ?? null) ||
           ((now?.flash ?? 0) > 0 && (prev?.flash ?? 0) === 0);
         if (jump) jumps.push(t);
-        else if (a && b && b.scale > a.scale) pushed++;
+        else if (a && b && b.scale !== a.scale) pushed++;
         prev = now;
       }
       for (let a = 0; a < jumps.length; a++) assert.ok(jumps.filter(j => j >= jumps[a] && j < jumps[a] + 1 - 1e-9).length <= 3, `${caseName}: jumps in the second from ${jumps[a].toFixed(2)}`);
       assert.ok(pushed > 0, `${caseName}: the picture never pushes in`);
     }
   });
+
+for (const [keepName, keep] of KEEPS)
+  for (const [pushName, push] of PUSHES.slice(1).concat([[', pushing in, with a flash', { zoom: true, flash: true }]]))
+    test(`picture-cuts: ${keepName}${pushName}: every shot's push is ${ZOOM_RATE} a second over its first 0.4 s (0.048 or so), in or out, for the default and every variant, on every case`, () => {
+      for (const [look, given] of LOOKS) {
+        const options = { ...given, shot: { ...((given as { shot?: object }).shot ?? {}), ...push, ...(keep && { keep }) } };
+        const o = resolve(optionsOf(options));
+        for (const [caseName, make] of Object.entries(CASES)) {
+          const { lines, manifest } = make();
+          const want = pictureOf(lines, options, manifest);
+          for (const s of cutsOf(lines, o, manifest).shots) {
+            const span = Math.min(0.4, s.to - s.from);
+            const at = (t: number) => pictureState(want(t)).cut!.scale;
+            // measured from the published state, a frame into the shot to the end of its first 0.4 s
+            const a = s.from + 1 / 240;
+            const b = s.from + span - 1 / 240;
+            const pushed = Math.abs(at(b) - at(a));
+            assert.ok(pushed >= ZOOM_RATE * (b - a) - 1e-6, `${look}, ${caseName}: the shot at ${s.from.toFixed(2)} s moves ${pushed.toFixed(3)} over ${(b - a).toFixed(2)} s`);
+          }
+        }
+      }
+    });
+
+test('picture-cuts: a kept box as large as the frame leaves no room to re-frame: the crop and the push do nothing, nothing throws, the cut is the look (and flash) alone, and the cap holds', () => {
+  for (const keep of [{ x0: 0, y0: 0, x1: 1, y1: 1 }, { x0: 0.01, y0: 0.01, x1: 0.99, y1: 0.99 }])
+    for (const shot of [{}, { zoom: true }, { flash: true }, { zoom: true, flash: true, crop: false }])
+      for (const [caseName, make] of Object.entries(CASES)) {
+        const { lines, manifest } = make();
+        const options = { shot: { ...shot, keep } };
+        const want = pictureOf(lines, options, manifest);
+        const end = Math.max(...lines.map(l => l.end)) + 4;
+        assert.deepEqual(pictureProblems(want, -0.5, end), [], `${caseName} ${JSON.stringify(shot)}`);
+        for (let t = 0; t < end; t += 0.1) {
+          const cut = pictureState(want(t)).cut;
+          if (cut) assert.equal(cut.scale, 1, `${caseName} ${JSON.stringify(shot)} at ${t.toFixed(1)} s`);
+        }
+        assert.ok(planOf(lines, options, REGION, manifest).units.length > 0);
+      }
+});
 
 test('picture-cuts: the picture is as it is before the first word, after the last, and across a gap of 2 s or more; it cuts back to it as the last word is cut', () => {
   const lines = [timed('a', 3, 'one two three', 0.5), timed('b', 20, 'four five six', 0.5)];
@@ -426,7 +475,7 @@ test('picture-cuts: what the video does per cut follows shot.crop, shot.zoom, sh
   const s = shots[2];
   const t1 = s.from + 0.01;
   const t2 = Math.min(s.to - 0.01, s.from + 0.3);
-  assert.ok(z(t2).scale > z(t1).scale);
+  assert.ok(Math.abs(z(t2).scale - z(t1).scale) >= 0.12 * (t2 - t1) - 1e-6, 'the push moves (in on a wide shot, out on a tight one)');
   assert.equal(z(t1).x, z(t2).x);
   assert.deepEqual(z(t2), z(t2));
 });

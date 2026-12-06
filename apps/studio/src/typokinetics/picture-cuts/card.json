@@ -36,8 +36,8 @@
     { "name": "hero.scale", "type": "number", "default": 1.5, "min": 1, "max": 2.5, "about": "How much bigger a hero word (a <b> mark) is" },
     { "name": "hero.colour", "type": "colour", "default": "#ffd23f", "about": "A hero word's colour when the video gives no accent colour" },
     { "name": "hero.caps", "type": "boolean", "default": true, "about": "A hero word in capitals" },
-    { "name": "shot.crop", "type": "boolean", "default": true, "about": "Each cut re-frames the picture: a new crop of the artwork, up to 1.4 times closer, never the same framing twice in a row" },
-    { "name": "shot.zoom", "type": "boolean", "default": false, "about": "The picture pushes in through each shot, about a tenth closer a second, stopping before the kept part would leave the frame" },
+    { "name": "shot.crop", "type": "boolean", "default": true, "about": "Each cut re-frames the picture: wide and close in turn, using all the room the kept part leaves (up to 1.4 times closer), never the same framing twice in a row" },
+    { "name": "shot.zoom", "type": "boolean", "default": false, "about": "The picture moves through each shot, about a tenth a second: a wide shot pushes in, a close one pulls out, never letting the kept part leave the frame" },
     { "name": "shot.grade", "type": "boolean", "default": true, "about": "Each cut gives the picture another colour look" },
     { "name": "shot.flash", "type": "boolean", "default": false, "about": "A short flash of light over the picture on each cut (gone in a tenth of a second)" },
     { "name": "shot.strength", "type": "number", "default": 0.45, "min": 0, "max": 1, "about": "How bright the flash is" },
@@ -45,7 +45,7 @@
     { "name": "shot.keep.x0", "type": "number", "default": 0.08, "min": 0, "max": 1, "about": "The part of the picture every framing keeps whole in frame (the subject): its left edge, as a share of the frame's width" },
     { "name": "shot.keep.y0", "type": "number", "default": 0.08, "min": 0, "max": 1, "about": "The kept part's top edge, as a share of the frame's height" },
     { "name": "shot.keep.x1", "type": "number", "default": 0.92, "min": 0, "max": 1, "about": "The kept part's right edge. A small box around the subject lets the framings close in on it" },
-    { "name": "shot.keep.y1", "type": "number", "default": 0.92, "min": 0, "max": 1, "about": "The kept part's bottom edge" }
+    { "name": "shot.keep.y1", "type": "number", "default": 0.92, "min": 0, "max": 1, "about": "The kept part's bottom edge. A kept box as large as the frame leaves no room to re-frame: then a cut is its colour look (and flash) alone" }
   ],
   "references": { "pins": ["8d4500c925a7", "2f6b1700e5c1", "04735e80668e", "0703e9680794", "5d795062593d", "b8cccb75b294", "51ffdeb500dd", "5bdd10e90f1b", "1e07a7be4f52", "d5a4ecc67059"] }
 }
