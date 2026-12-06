@@ -1,0 +1,48 @@
+{
+  "id": "label-strips",
+  "name": "Label Strips",
+  "about": "Each line arrives as a few small label strips stacked with a slight stagger and tilt. A strip slides in from a side, its words wipe on as they are sung, and the line's key word slams in below as a big label with its letters cut out, so the picture shows through them. While the line holds the strips jitter a pixel or two. The next line's strips slide over it and tear the old ones away in the same pass. No panel is filled behind the words: a small strip is an outline (or rules, corner ticks, or the letters cut out of it), with torn, clean or taped ends.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "graphics",
+    "layout": ["stacked rows", "changes per line"],
+    "enter": ["slide", "wipe", "slam"],
+    "sustain": ["hold", "wobble"],
+    "exit": ["wipe", "replaced by the next"],
+    "handover": ["push", "swap"],
+    "letterforms": ["condensed", "uppercase", "mixed faces"],
+    "material": ["flat", "cutout", "paper"],
+    "graphics": ["box", "frame", "rule", "sticker"],
+    "emphasis": ["size", "hero word", "outline versus solid"],
+    "picture": ["inside letters"],
+    "drivenBy": "words"
+  },
+  "tags": ["label", "strip", "tape", "torn paper", "knockout", "cut-out word", "collage", "subtitle bar", "word by word"],
+  "suits": ["verse", "pre-chorus", "chorus", "chant"],
+  "needs": ["line times; word times make the words wipe on as sung", "hero marks pick the big word (else the longest word that is not a small common one)"],
+  "options": [
+    { "name": "size", "type": "number", "default": 76, "min": 16, "max": 240, "about": "Size of the strips' words, px; a long line or a small region makes them smaller" },
+    { "name": "bigScale", "type": "number", "default": 2.4, "min": 1, "max": 5, "about": "How much bigger the big word is than the strips' words" },
+    { "name": "font", "type": "font", "default": "Oswald", "about": "The strips' Google font" },
+    { "name": "weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The strips' font weight" },
+    { "name": "bigFont", "type": "font", "default": "Anton", "about": "The big word's Google font" },
+    { "name": "bigWeight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The big word's font weight" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "strip", "type": "choice", "default": "knockout", "choices": ["knockout", "outline", "rules", "ticks"], "about": "How a strip is drawn: the words cut out of a solid strip (the picture shows through them), an outline, a rule above and below, or corner ticks" },
+    { "name": "edge", "type": "choice", "default": "torn", "choices": ["torn", "clean", "tape"], "about": "A strip's ends: torn, straight, or a piece of tape across one end" },
+    { "name": "big", "type": "choice", "default": "knockout", "choices": ["knockout", "plain", "off"], "about": "The key word as a big label below: cut out of a solid label, in the strip colour, or none (every word on strips)" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The strips' colour; empty takes the video's accent colour, else a red" },
+    { "name": "mix", "type": "boolean", "default": true, "about": "Strips take turns in the strip colour and the words' colour" },
+    { "name": "flip", "type": "boolean", "default": false, "about": "Each line flips in place over the one before, its strips taking turns cut out and outlined" },
+    { "name": "align", "type": "choice", "default": "stagger", "choices": ["stagger", "left", "center"], "about": "Strips set off from each other, stacked on the left, or centred" },
+    { "name": "tilt", "type": "number", "default": 2.5, "min": 0, "max": 12, "about": "The most a strip is tilted, degrees" },
+    { "name": "jitter", "type": "number", "default": 1.5, "min": 0, "max": 8, "about": "How far the strips jitter while they hold, px (0 is still)" },
+    { "name": "speed", "type": "number", "default": 1, "min": 0.4, "max": 3, "about": "How quick the slides, wipes and tears are: 2 is twice as quick" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to the least time a line stands whole before it is torn away" }
+  ],
+  "references": {
+    "pins": ["bf900704b53d", "483acc577c91", "2cb1de981d3e", "d471c14e3826", "e1ede031a22c", "d63c00ec5113", "f603e5f133cf"]
+  }
+}
