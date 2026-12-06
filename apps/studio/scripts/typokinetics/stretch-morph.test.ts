@@ -1,0 +1,326 @@
+// stretch-morph's tests: the conformance tests every style passes, then the style's own.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import type { Region } from '../../src/typokinetics/types.ts';
+import { DEFAULTS, optionsOf } from '../../src/typokinetics/stretch-morph/options.ts';
+import { boxesAt, echoesAt, liveAt, pictureOf, plan, poseAt, resolve, type StylePlan, type Unit } from '../../src/typokinetics/stretch-morph/plan.ts';
+import { conform, STAND_IN_MEASURE } from './conformance.ts';
+
+// The looks besides the default (the default is a5b7b648bdad): every one is a row of the member → setting table in
+// the report, and the Review Focus tests run on each.
+const VARIANTS: Record<string, unknown>[] = [
+  // 94939ffcd7eb: the word breaks into thin upright slices that smear sideways and snap back sharp, one colour
+  { slices: 28, echoes: 2, swap: 'off', font: 'Bebas Neue', tall: 1.6, morph: { in: 0.35, out: 0.25, stretch: 0.45 } },
+  // the stretch axis turned: the letters stretch into tall columns between words
+  { axis: 'vertical' },
+  // the colours swap through the picture: every other word is dark ink on the picture flipped light
+  { swap: 'picture' },
+];
+
+// the look crops giant stretched letters at the region's edge on purpose; at rest every word is inside (tested below)
+conform('stretch-morph', { plan, boxesAt, optionsOf, DEFAULTS }, { bleeds: true, variants: VARIANTS });
+
+// the style's own cases
+const FPS = 30;
+const REGION = { x: 960, y: 0, width: 960, height: 1080 };
+const REGIONS: Region[] = [{ x: 0, y: 0, width: 1920, height: 1080 }, REGION, { x: 810, y: 440, width: 300, height: 200 }];
+const MANIFEST = { lyrics: [], beats: { bpm: null, list: [] }, sections: [], audio: { src: '', duration: 120 } } as unknown as Manifest;
+const line = (id: string, start: number, end: number, text: string, timed = true): LyricLine => {
+  const texts = text.split(/\s+/).filter(Boolean);
+  const step = (end - start) / texts.length;
+  const words = timed ? texts.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 0.9) * step })) : [];
+  return { id, start, end, text, words } as unknown as LyricLine;
+};
+const planOf = (lines: LyricLine[], options: unknown = {}, manifest = MANIFEST, region: Region = REGION): StylePlan =>
+  plan({ lines, region, options: optionsOf(options), manifest, fps: FPS, measure: STAND_IN_MEASURE });
+const textOf = (u: Unit) => u.rows.map(r => r.text).join(' ');
+const LOOKS: [string, Record<string, unknown>][] = [['the default', {}], ...VARIANTS.map((v, i): [string, Record<string, unknown>] => [`variant ${i + 1}`, v])];
+
+/**
+ * What is drawn, measured from the poses: for each unit, how long it is whole (at rest: no stretch, no blur, full
+ * strength) from the end of its entrance to the start of its exit or its cut, and how long its entrance takes.
+ */
+const drawn = (p: StylePlan) =>
+  p.units.map(u => {
+    const step = 1 / 600;
+    let first = -1;
+    let last = -1;
+    for (let t = u.from; t < u.to; t += step) {
+      const pose = poseAt(u, p.options, t)!;
+      const whole = pose.m === 0 && pose.sx === 1 && pose.sy === 1 && pose.blur === 0 && pose.alpha >= 0.9;
+      if (whole) {
+        if (first < 0) first = t;
+        last = t + step;
+      } else if (first >= 0) break;
+    }
+    return { u, whole: first < 0 ? 0 : last - first, entrance: first < 0 ? u.to - u.from : first - u.from, time: u.to - u.from };
+  });
+
+const fastVerse = () => [
+  line('v1', 1, 4.6, 'walking down the street at night under glass and chrome'),
+  line('v2', 4.7, 7.8, 'every window holds a spark and the city sings alone'),
+];
+const backToBack = () => {
+  const words = Array.from({ length: 16 }, (_, i) => `w${i}`).join(' ');
+  return [line('a', 1, 1 + 16 * 0.12, words), line('b', 1 + 16 * 0.12 + 0.03, 6, 'and then the next line starts at once')];
+};
+const chant = () => Array.from({ length: 16 }, (_, i) => line(`c${i}`, 2 + i * 0.5, 2 + i * 0.5 + 0.45, i % 2 ? 'go now' : 'hey you'));
+
+for (const [label, options] of LOOKS) {
+  for (const [name, lines] of [['a fast verse (0.2 to 0.4 s a word)', fastVerse()], ['a back-to-back line at 0.12 s a word', backToBack()], ['a chant of two-word lines 0.5 s apart', chant()]] as const) {
+    test(`stretch-morph (${label}): on ${name} every unit is drawn whole for 0.25 s, its entrance at most a third of it`, () => {
+      const p = planOf(lines as LyricLine[], options);
+      assert.ok(p.units.length > 0);
+      for (const { u, whole, entrance, time } of drawn(p)) {
+        assert.ok(whole >= 0.25 - 2 / 600, `"${textOf(u)}" is whole for ${whole.toFixed(3)} s`);
+        assert.ok(entrance <= Math.max(time / 3, 2 / FPS) + 2 / 600, `"${textOf(u)}" takes ${entrance.toFixed(3)} s of ${time.toFixed(3)} s to come in`);
+      }
+      // every word is drawn, in order
+      const all = p.units.map(textOf).join(' ');
+      assert.equal(all, (lines as LyricLine[]).map(l => l.text.toUpperCase()).join(' '));
+    });
+  }
+}
+
+test('stretch-morph: one word fills the region at a time, held until the handover, all in the same spot', () => {
+  const p = planOf([line('a', 2, 8, 'one two three four')]);
+  assert.deepEqual(p.units.map(textOf), ['ONE', 'TWO', 'THREE', 'FOUR']);
+  for (let t = 2; t < 8; t += 0.02) assert.equal(liveAt(p, t).length, 1, `not one word at ${t.toFixed(2)} s`);
+  const mids = p.units.map(u => u.block.x + u.block.w / 2);
+  for (const m of mids) assert.ok(Math.abs(m - mids[0]) < 1);
+  // a word fills the region's width (less its edge) or its height
+  for (const u of p.units) assert.ok(u.block.w >= 0.85 * (REGION.width * 0.92) || u.block.h >= 0.85 * REGION.height, `"${textOf(u)}" is ${u.block.w.toFixed(0)} × ${u.block.h.toFixed(0)}`);
+  assert.equal(boxesAt(p, 1.99).length, 0);
+});
+
+test('stretch-morph: the handover: the word flattens into a band, the next arrives blown up into bands and unstretches into place', () => {
+  const p = planOf([line('a', 2, 6, 'one two three four')]);
+  const [a, b] = p.units;
+  assert.equal(a.to, b.from);
+  // the old word stretches away in the frames just before the next arrives
+  const going = poseAt(a, p.options, a.to - 1 / FPS)!;
+  assert.equal(going.phase, 'out');
+  assert.ok(going.sy < 0.6 && going.sx > 1.1, `it leaves as ${going.sx.toFixed(2)} × ${going.sy.toFixed(2)}`);
+  // the new one is blown up far along the axis on its first frame, then settles over several frames
+  const first = poseAt(b, p.options, b.from)!;
+  assert.ok(first.sx > 10 && first.sy > 1.5 && first.sx > first.sy * 2, `it arrives as ${first.sx.toFixed(2)} × ${first.sy.toFixed(2)}`);
+  const xs = Array.from({ length: 8 }, (_, i) => poseAt(b, p.options, b.from + i / FPS)?.sx ?? 1);
+  for (let i = 1; i < xs.length; i++) assert.ok(xs[i] <= xs[i - 1], `frame ${i} is more stretched than frame ${i - 1}`);
+  assert.ok(b.enter >= 6 / FPS, `the unstretch takes ${b.enter.toFixed(3)} s`);
+  // and the handover runs over several frames in a row: the old word's band and the new one's unstretch
+  const moving = Array.from({ length: 12 }, (_, i) => a.exitFrom - 2 / FPS + i / FPS).filter(t => liveAt(p, t).some(x => x.pose.m > 0.02)).length;
+  assert.ok(moving >= 7, `only ${moving} of 12 frames at the handover move`);
+  // the stretch axis turns the bands
+  const v = planOf([line('a', 2, 6, 'one two three four')], { axis: 'vertical' });
+  const vFirst = poseAt(v.units[1], v.options, v.units[1].from)!;
+  assert.ok(vFirst.sy > vFirst.sx * 2, 'the vertical axis does not stretch up');
+});
+
+test('stretch-morph: the smear is trailing copies of where the word was a moment ago, only while it moves', () => {
+  const p = planOf([line('a', 2, 6, 'one two three four')]);
+  const b = p.units[1];
+  const t = b.from + b.enter * 0.4;
+  const now = poseAt(b, p.options, t)!;
+  const trail = echoesAt(b, p.options, t);
+  assert.ok(trail.length >= 3);
+  for (const e of trail) assert.ok(e.sx > now.sx, 'a copy of the entrance is not more stretched than the word');
+  assert.deepEqual(echoesAt(b, p.options, b.from + b.enter + 0.05), []);
+  assert.deepEqual(echoesAt(b, resolve({ echoes: 0 }), t), []);
+});
+
+test('stretch-morph: whole means at rest: no stretch, no blur and full strength from the end of the entrance to the exit', () => {
+  const p = planOf([line('a', 2, 5, 'steady words')]);
+  for (const u of p.units)
+    for (let t = u.from + u.enter + 1e-4; t < u.exitFrom; t += 0.01) assert.deepEqual(poseAt(u, p.options, t), { sx: 1, sy: 1, blur: 0, slice: 0, alpha: 1, phase: 'hold', m: 0 });
+});
+
+test('stretch-morph: a slow word keeps its reading time whole, and a longer morph is really longer', () => {
+  const p = planOf([line('a', 1, 5, 'one two three four')]);
+  for (const { u, whole } of drawn(p)) assert.ok(whole >= 0.3 + 0.12 * u.words - 0.01, `"${textOf(u)}" whole ${whole.toFixed(2)} s`);
+  const slow = planOf([line('a', 1, 5, 'one two three four')], { morph: { in: 0.5, out: 0.3 } });
+  assert.ok(slow.units[1].enter > p.units[1].enter && slow.units[0].to - slow.units[0].exitFrom > p.units[0].to - p.units[0].exitFrom);
+});
+
+test('stretch-morph: on a fast line the exit gives way first, then the entrance', () => {
+  // words 0.45 s apart: room for the entrance and the reading time, little for the exit
+  const p = planOf([line('a', 1, 1 + 6 * 0.45, 'a b c d e f'), line('z', 4.5, 6, 'later')], { join: 0 });
+  const u = p.units[1];
+  assert.ok(u.enter >= 0.14, `the entrance gave way first (${u.enter})`);
+  assert.ok(u.to - u.exitFrom < DEFAULTS.morph.out, 'the exit kept its full length');
+  // 0.15 s apart, no joining: no exit at all, the entrance a third
+  const q = planOf([line('a', 1, 1 + 6 * 0.15, 'a b c d e f'), line('z', 4, 6, 'later')], { join: 0 }).units[1];
+  assert.equal(q.to, q.exitFrom);
+  assert.ok(q.enter <= 0.15 / 3 + 1e-9);
+});
+
+test('stretch-morph: a unit with no next one soon holds for its reading time, then stretches away; a 20 s gap is empty', () => {
+  const p = planOf([line('a', 2, 2.5, 'solo'), line('b', 25, 26, 'after')]);
+  const u = p.units[0];
+  assert.ok(u.exitFrom - u.from - u.enter >= 0.9 - 1e-9, `holds ${(u.exitFrom - u.from - u.enter).toFixed(2)} s`);
+  assert.ok(u.to - u.exitFrom >= DEFAULTS.morph.out - 1e-9);
+  for (let t = u.to; t < 25; t += 0.05) assert.deepEqual(liveAt(p, t), [], `something sits on screen at ${t.toFixed(2)} s`);
+  const longer = planOf([line('a', 2, 2.5, 'solo')], { hold: 2 }).units[0];
+  assert.ok(longer.exitFrom > u.exitFrom + 0.9, 'a longer hold really holds longer');
+});
+
+const demoVerse = () =>
+  [
+    ['CROSS ON A CHAIN, FIRST', 16.1, 17.0],
+    ['in the middle of rain', 17.4, 18.3],
+    ['first day I met him', 19.4, 20.3],
+    ['I threw down the bait', 20.8, 21.7],
+  ].map(([text, a, b], i) => line(`d${i}`, a as number, b as number, text as string));
+
+test('stretch-morph: on a demo-like verse (5 words in 0.9 s) a line is 2 or 3 units, never the whole line', () => {
+  for (const [label, options] of LOOKS) {
+    const p = planOf(demoVerse(), options);
+    for (const id of ['d0', 'd1', 'd2', 'd3']) {
+      const mine = p.units.filter(u => u.lineId === id);
+      assert.ok(mine.length >= 2 && mine.length <= 3, `${label}: ${id} is ${mine.length} units: ${mine.map(textOf).join(' | ')}`);
+    }
+  }
+});
+
+test('stretch-morph: a 5-word line 0.6 to 1.2 s long is never one whole unit when a split of 2 or 3 gives each 0.25 s whole', () => {
+  for (let len = 0.6; len <= 1.2001; len += 0.04) {
+    const p = planOf([line('a', 1, 1 + len, 'w0 w1 w2 w3 w4'), line('b', 1 + len, 4, 'the next line')]);
+    const units = p.units.filter(u => u.lineId === 'a').length;
+    const step = len / 5;
+    const splits = [[2, 3], [3, 2], [1, 4], [4, 1], [1, 2, 2], [2, 1, 2], [2, 2, 1], [1, 1, 3], [1, 3, 1], [3, 1, 1]].filter(sp => sp.every(k => k * step - 2 / FPS >= 0.25 - 1e-9));
+    if (splits.length) assert.ok(units >= 2, `${len.toFixed(2)} s: a whole-line unit though ${JSON.stringify(splits[0])} works`);
+  }
+});
+
+test('stretch-morph: at rest every word is inside the region, never under the small-word floor, a joined unit stacked in rows', () => {
+  for (const [label, options] of LOOKS)
+    for (const region of REGIONS) {
+      const p = planOf([...fastVerse(), ...backToBack().map(l => ({ ...l, start: l.start + 10, end: l.end + 10, words: l.words.map(w => ({ ...w, start: w.start + 10, end: w.end + 10 })) }))], options, MANIFEST, region);
+      const floor = 0.045 * Math.min(region.width, region.height);
+      for (const u of p.units) {
+        const t = u.from + u.enter + 1e-4;
+        if (t >= u.exitFrom) continue;
+        for (const b of boxesAt(p, t)) {
+          assert.ok(b.x >= region.x - 0.5 && b.y >= region.y - 0.5 && b.x + b.w <= region.x + region.width + 0.5 && b.y + b.h <= region.y + region.height + 0.5, `${label}: "${b.text}" at rest is outside ${JSON.stringify(region)}`);
+          assert.ok(b.h >= floor - 1e-6, `${label}: "${b.text}" is ${b.h.toFixed(1)} px tall, under the floor ${floor.toFixed(1)}`);
+        }
+        // in a region taller than wide, a joined unit stacks into rows (in a wide one a row may fill it best)
+        if (u.words >= 3 && region.height > region.width) assert.ok(u.rows.length >= 2, `${label}: "${textOf(u)}" is one row`);
+      }
+    }
+});
+
+test('stretch-morph: Telugu and Japanese words are whole words in the boxes, never cut inside a letter', () => {
+  const p = planOf([line('te', 1, 4, 'మనసు 心 love'), line('te2', 4.5, 7, 'పాట కల', false)]);
+  const texts = new Set(p.units.flatMap(u => u.rows.flatMap(r => r.text.split(' '))));
+  for (const w of ['మనసు', '心', 'LOVE', 'పాట', 'కల']) assert.ok(texts.has(w), `"${w}" is not drawn whole`);
+});
+
+test('stretch-morph: a frame is the same whatever was drawn before it', () => {
+  const p = planOf(fastVerse());
+  const ts = Array.from({ length: 60 }, (_, i) => 1 + i * 0.05);
+  const forwards = ts.map(t => JSON.stringify([boxesAt(p, t), liveAt(p, t).map(x => echoesAt(x.unit, p.options, t))]));
+  const backwards = [...ts].reverse().map(t => JSON.stringify([boxesAt(p, t), liveAt(p, t).map(x => echoesAt(x.unit, p.options, t))])).reverse();
+  assert.deepEqual(backwards, forwards);
+});
+
+/** The moments the colour changes on screen: a unit whose ink differs from the one before it. */
+const inkChanges = (p: StylePlan) => p.units.flatMap((u, k) => (k > 0 && u.ink !== p.units[k - 1].ink ? [u.from] : []));
+const atMost3ASecond = (changes: number[], what: string) => {
+  for (let t = 0; t < 30; t += 0.05) assert.ok(changes.filter(c => c > t && c <= t + 1).length <= 3, `${what}: more than 3 colour changes from ${t.toFixed(2)} s`);
+};
+
+test('stretch-morph: the inks take turns on every word, never more than 3 changes a second', () => {
+  const slow = planOf([line('a', 1, 7, 'one two three four five six')]);
+  assert.deepEqual(slow.units.map(u => u.ink), [0, 1, 0, 1, 0, 1]);
+  for (const [label, lines] of [['fast verse', fastVerse()], ['back to back', backToBack()], ['chant', chant()]] as const) {
+    const p = planOf(lines as LyricLine[], { join: 0 });
+    atMost3ASecond(inkChanges(p), label);
+    atMost3ASecond(inkChanges(planOf(lines as LyricLine[])), `${label}, joined`);
+  }
+  // the cap really holds some swaps back on a fast line, and keeps the rest
+  const fast = planOf([line('a', 1, 1 + 20 * 0.2, Array.from({ length: 20 }, (_, i) => `w${i}`).join(' '))], { join: 0 });
+  const changes = inkChanges(fast);
+  assert.ok(changes.length > 0 && changes.length < fast.units.length - 1);
+  assert.ok(planOf(fastVerse(), { swap: 'off' }).units.every(u => u.ink === 0));
+});
+
+test('stretch-morph: the picture swap flips the picture light under every other word, never more than 3 times a second', () => {
+  const lines = [line('a', 1, 7, 'one two three four five six'), line('b', 12, 13, 'alone')];
+  const p = planOf(lines, { swap: 'picture' });
+  const want = pictureOf(lines, { swap: 'picture' }, MANIFEST);
+  for (const u of p.units) assert.equal(want(u.from + u.enter + 0.01), u.ink === 1 ? 'light' : 'dark');
+  assert.equal(want(10), 'dark');
+  assert.ok(p.units.some(u => u.ink === 1));
+  // on a fast chant, the flips of the picture (both ways, a gap counts) stay under the cap
+  const c = chant();
+  const pc = pictureOf(c, { swap: 'picture', join: 0 }, MANIFEST);
+  const flips: number[] = [];
+  let last = pc(0);
+  for (let t = 0; t < 12; t += 1 / 120) {
+    const now = pc(t);
+    if (now !== last) flips.push(t);
+    last = now;
+  }
+  atMost3ASecond(flips, 'picture flips');
+  // the other swaps want a dark picture under their light ink
+  assert.equal(pictureOf(lines, {}, MANIFEST)(3), 'dark');
+});
+
+test('stretch-morph: the slices are pulled apart only while the word stretches, each its own way, and snap back sharp', () => {
+  const p = planOf([line('a', 2, 6, 'one two three four')], VARIANTS[0]);
+  const b = p.units[1];
+  assert.equal(b.slices.length, 28);
+  assert.ok(new Set(b.slices.map(s => s.toFixed(3))).size > 20);
+  const moving = boxesAt(p, b.from + 1 / FPS)[0];
+  const still = boxesAt(p, b.from + b.enter + 0.05)[0];
+  const rest = (moving.w - still.w * poseAt(b, p.options, b.from + 1 / FPS)!.sx) / 2;
+  assert.ok(rest > 1, 'the slices are not pulled apart');
+  assert.equal(poseAt(b, p.options, b.from + b.enter + 0.05)!.slice, 0);
+  // the same slices every time for the same words
+  assert.deepEqual(planOf([line('a', 2, 6, 'one two three four')], VARIANTS[0]).units[1].slices, b.slices);
+});
+
+test('stretch-morph: overlapping lines: the later line cuts the earlier one off', () => {
+  const p = planOf([line('a', 1, 6, 'one two three four five six'), line('b', 2.5, 4, 'later')]);
+  for (const { unit } of liveAt(p, 3)) assert.equal(unit.lineId, 'b');
+  for (let t = 0; t < 7; t += 0.02) assert.ok(liveAt(p, t).length <= 1);
+});
+
+test("stretch-morph: the song's last line stretches away before its last frame", () => {
+  const m = { ...MANIFEST, audio: { src: '', duration: 10 } } as unknown as Manifest;
+  const p = planOf([line('a', 8, 9.8, 'the very end')], {}, m);
+  assert.ok(p.units.at(-1)!.to <= 10 - 1 / FPS + 1e-9);
+  assert.deepEqual(boxesAt(p, 10 - 1 / FPS), []);
+});
+
+test('stretch-morph: a word arrives on a beat within 0.08 s of its time, and on its own time otherwise', () => {
+  const beats = { ...MANIFEST, beats: { bpm: 120, list: [{ t: 2.05, strength: 1 }, { t: 3.2, strength: 1 }] } } as unknown as Manifest;
+  const p = planOf([line('a', 2, 4, 'one two')], {}, beats);
+  assert.equal(p.units[0].from, 2.05);
+  assert.equal(p.units[1].from, 3);
+  assert.equal(planOf([line('a', 2, 4, 'one two')], { beats: false }, beats).units[0].from, 2);
+});
+
+test('stretch-morph: every variant is a different plan from the default', () => {
+  const lines = [line('a', 1, 4, 'we run the harbour tonight')];
+  const key = (o: unknown) => JSON.stringify([planOf(lines, o).units, resolve(o), boxesAt(planOf(lines, o), planOf(lines, o).units[1].from + 0.02)]);
+  const base = key({});
+  for (const v of VARIANTS) assert.notEqual(key(v), base, `${JSON.stringify(v)} plans like the default`);
+});
+
+test('stretch-morph: a value of the wrong kind or an unknown choice plans the default look', () => {
+  const given = { fill: 'big', axis: 'sideways', swap: 'rainbow', morph: { in: 'slow', out: -3, stretch: 99 }, echoes: 'many', slices: -4, inkB: 'not a colour!', tall: 0 };
+  const o = resolve(given);
+  assert.equal(o.fill, DEFAULTS.fill);
+  assert.equal(o.axis, 'horizontal');
+  assert.equal(o.swap, 'ink');
+  assert.equal(o.morph.in, DEFAULTS.morph.in);
+  assert.equal(o.morph.out, 0);
+  assert.equal(o.morph.stretch, 3);
+  assert.equal(o.echoes, DEFAULTS.echoes);
+  assert.equal(o.slices, 0);
+  assert.equal(o.inkB, DEFAULTS.inkB);
+  assert.equal(o.tall, 1);
+  assert.doesNotThrow(() => planOf([line('a', 1, 2, 'fine')], given));
+});
