@@ -35,6 +35,7 @@ export const TYPOKINETIC_IDS = [
   'rumble',
   'shape-wipe',
   'smear-in',
+  'soft-fade',
   'soft-reveal',
   'spotlight-stack',
   'static-hold',
