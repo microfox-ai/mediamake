@@ -7,6 +7,7 @@ import type { Typokinetic } from './types.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic<any> }>> = {
   'bar-wipe': () => import('./bar-wipe/index.tsx'),
+  'beat-flip': () => import('./beat-flip/index.tsx'),
   'boiling-block': () => import('./boiling-block/index.tsx'),
   'breathing-rows': () => import('./breathing-rows/index.tsx'),
   'canvas-travel': () => import('./canvas-travel/index.tsx'),

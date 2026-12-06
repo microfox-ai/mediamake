@@ -3,6 +3,7 @@
 /** The ids of the styles on the shelf. */
 export const TYPOKINETIC_IDS = [
   'bar-wipe',
+  'beat-flip',
   'boiling-block',
   'breathing-rows',
   'canvas-travel',
