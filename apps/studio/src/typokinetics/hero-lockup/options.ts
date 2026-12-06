@@ -37,7 +37,7 @@ export type Options = {
   };
   /** The small words' face, their size beside the hero and how strongly they show. */
   filler: Face & {
-    /** The small words' size as a share of the hero's (never below 0.22, and never below a size that reads). */
+    /** The small words' size as a share of the hero's (never below 0.25, and never below a size that reads). */
     ratio: number;
     /** How strongly the small words show, 0.4 to 1. */
     opacity: number;

@@ -34,7 +34,7 @@
     { "name": "filler.font", "type": "font", "default": "Barlow Condensed", "about": "The small words' Google font" },
     { "name": "filler.weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The small words' font weight" },
     { "name": "filler.italic", "type": "boolean", "default": false, "about": "The small words in their font's italic" },
-    { "name": "filler.ratio", "type": "number", "default": 0.32, "min": 0.22, "max": 0.8, "about": "The small words' size beside the key word's (they never get smaller than reads well)" },
+    { "name": "filler.ratio", "type": "number", "default": 0.32, "min": 0.25, "max": 0.8, "about": "The small words' size beside the key word's (they never get smaller than reads well)" },
     { "name": "filler.opacity", "type": "number", "default": 1, "min": 0.4, "max": 1, "about": "How strongly the small words show (lower keeps them quieter)" },
     { "name": "size", "type": "number", "default": 0.36, "min": 0.1, "max": 0.6, "about": "The key word's largest size, as a share of the region's shorter side; a long key word gets smaller to fit" },
     { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },

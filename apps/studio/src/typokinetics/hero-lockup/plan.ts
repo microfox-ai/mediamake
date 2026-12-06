@@ -19,8 +19,10 @@ export type Lockup = {
   pieces: Piece[];
   cx: number;
   cy: number;
-  /** When its first word is sung: it arrives here (its pass in runs from here). */
+  /** When it arrives: its pass in runs from here (its first word, or up to LATITUDE before or after it). */
   at: number;
+  /** When its first word is sung. */
+  sung: number;
   /** The pass that brings it in, or null (a cut). */
   inPass: Pass | null;
   /** When its exit starts; with no pass out (a cut) it is gone here. */
@@ -33,8 +35,14 @@ export type StylePlan = { lockups: Lockup[]; passes: Pass[]; o: Options; region:
 /** A plan's input, with the hero's own measure (its own font); the small words' measure is used when there is none. */
 export type HeroInput = PlanInput<Options> & { measureHero?: Measure };
 
-/** No lockup is up for less than this (pieces that would be are joined). */
+/** Where the song is faster than reading, a lockup is still whole at least this long. */
 export const MIN_UP = 0.25;
+/** How far a lockup may arrive ahead of its first word, or stay into the next one's time (the next arriving late). */
+export const LATITUDE = 0.2;
+/** A phrase's reading time: 0.3 s and 0.12 s a word. */
+export const readOf = (words: number) => 0.3 + 0.12 * words;
+/** The pass in for a lockup with `gap` seconds to its next: the option, at most a third of that gap, at least 2 frames. */
+const passFor = (o: { pass: number }, gap: number, fps: number) => Math.max(2 / fps, Math.min(o.pass, gap / 3));
 /** Most words in a phrase lockup (a joined one may hold more). */
 const MAX_WORDS = 5;
 /** Rows of small words sit this many times their size apart. */
@@ -64,7 +72,7 @@ export const resolve = (given: unknown): Options => {
     filler: {
       ...o.filler,
       weight: within(o.filler.weight, 100, 900, DEFAULTS.filler.weight),
-      ratio: within(o.filler.ratio, 0.22, 0.8, DEFAULTS.filler.ratio),
+      ratio: within(o.filler.ratio, 0.25, 0.8, DEFAULTS.filler.ratio),
       opacity: within(o.filler.opacity, 0.4, 1, DEFAULTS.filler.opacity),
     },
     size: within(o.size, 0.1, 0.6, DEFAULTS.size),
@@ -265,7 +273,7 @@ const layAt = (pre: string[], hero: string | null, post: string[], H: number, F:
 
 /**
  * The lockup at the largest hero size that fits the box: the hero as big as `size` allows and no wider than the box,
- * the small words `ratio` of it but never below the floor (a twentieth of the region's shorter side, and 0.22 of the
+ * the small words `ratio` of it but never below the floor (0.045 of the region's shorter side, and 0.25 of the
  * hero). When it does not fit, the hero gets smaller first (the lockup loses contrast before the small words get
  * unreadable); only when hero and small words are one size does it all get smaller together.
  */
@@ -296,9 +304,11 @@ const fit = (pre: string[], hero: string | null, post: string[], o: Options, box
 /**
  * A lockup for each phrase of each line with text. A line of 2 to 5 words is one phrase; a longer line is cut into
  * phrases of 1 to 5 words round their heroes, which follow each other at their word times (spread evenly over the line
- * when it has none). A phrase up for less than MIN_UP is joined to its neighbour. Each lockup appears whole as its first
- * word is sung and holds (growing by `push`) until the next one arrives: then one pass of `pass` seconds takes it off and
- * brings the next in. With nothing close behind it holds for its reading time (about a second for a short phrase), never
+ * when it has none), and only where each phrase gets its reading time (0.3 s and 0.12 s a word) whole; else the pieces
+ * are joined. A lockup arrives at its first word (up to LATITUDE before or after it, to give it or the one before its
+ * reading time), is whole once its pass in is over, and holds (growing by `push`) until the next one arrives: then one
+ * pass takes it off and brings the next in. Where the song is faster than reading, each is still whole MIN_UP (its pass
+ * in gets shorter). With nothing close behind it holds for its reading time (about a second for a short phrase), never
  * long after its line ends, then leaves in a pass of its own. Nothing shows before 0 s or on the song's last frame. An
  * option of the wrong kind falls back to its default.
  */
@@ -315,7 +325,7 @@ export const plan = (input: HeroInput): StylePlan => {
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
 
-  type Draft = { id: string; lineId: string; laid: Laid; at: number; end: number; read: number; seed: number };
+  type Draft = { id: string; lineId: string; laid: Laid; sung: number; end: number; read: number; seed: number };
   const drafts: Draft[] = [];
   for (const line of shown) {
     const raw = line.text.split(/\s+/).filter(Boolean);
@@ -334,10 +344,15 @@ export const plan = (input: HeroInput): StylePlan => {
       return last;
     });
     let cards = cardsOf(raw, marks, o);
-    // a card up for less than MIN_UP joins its neighbour (the next, or the one before for the last)
-    const upOf = (k: number) => (k + 1 < cards.length ? sungAt[cards[k + 1].a] : line.end) - sungAt[cards[k].a];
+    // a line is cut only where each piece gets its reading time whole (from its first word, past its pass in, to the
+    // next piece's first word or the line's end); a piece that does not joins its neighbour (the next, or the one before
+    // for the last)
+    const short = (k: number) => {
+      const gap = (k + 1 < cards.length ? sungAt[cards[k + 1].a] : line.end) - sungAt[cards[k].a];
+      return gap < readOf(cards[k].b - cards[k].a) + passFor(o, gap, fps);
+    };
     for (let guard = 0; guard < 200 && cards.length > 1; guard++) {
-      const k = cards.findIndex((_, i) => upOf(i) < MIN_UP);
+      const k = cards.findIndex((_, i) => short(i));
       if (k < 0) break;
       const j = k + 1 < cards.length ? k + 1 : k - 1;
       const [p, q] = [cards[Math.min(k, j)], cards[Math.max(k, j)]];
@@ -350,31 +365,60 @@ export const plan = (input: HeroInput): StylePlan => {
       const h = c.hero >= c.a && c.hero < c.b ? c.hero - c.a : -1;
       const laid = fit(h >= 0 ? words.slice(0, h) : words, h >= 0 ? words[h] : null, h >= 0 ? words.slice(h + 1) : [], o, inner, floor, measure, measureHero);
       const end = k + 1 < cards.length ? sungAt[cards[k + 1].a] : line.end;
-      drafts.push({ id: `${line.id}:${c.a}`, lineId: line.id, laid, at: Math.max(0, sungAt[c.a]), end, read: 0.3 + 0.12 * (c.b - c.a), seed: hash(`${line.id}|${c.a}|${line.text}`) });
+      drafts.push({ id: `${line.id}:${c.a}`, lineId: line.id, laid, sung: Math.max(0, sungAt[c.a]), end, read: readOf(c.b - c.a), seed: hash(`${line.id}|${c.a}|${line.text}`) });
     });
   }
-  drafts.sort((a, b) => a.at - b.at);
-  // two lockups arriving together (overlapping lines): the later one in the list stands for both
-  const kept = drafts.filter((d, i) => !(drafts[i + 1] && drafts[i + 1].at - d.at < 1 / fps));
+  drafts.sort((a, b) => a.sung - b.sung);
+  // two lockups sung together (overlapping lines): the later one in the list stands for both
+  const kept = drafts.filter((d, i) => !(drafts[i + 1] && drafts[i + 1].sung - d.sung < 1 / fps));
+
+  // when each arrives (its pass in starts) and how long that pass takes. Each starts at its first word; where one would
+  // not be whole for its reading time before the next arrives, it arrives earlier and the next later, half each, each
+  // at most LATITUDE from its own first word and never before 0 s. Run over the whole song a few times, so a shortfall
+  // is shared with the lockups round it that have time to spare and is never pushed on beyond them.
+  const cut = o.handover === 'cut';
+  const lens = kept.map((d, i) => (cut ? 0 : passFor(o, (kept[i + 1]?.sung ?? Infinity) - d.sung, fps)));
+  const at = kept.map(d => d.sung);
+  const lo = kept.map(d => Math.max(0, d.sung - LATITUDE));
+  const hi = kept.map(d => Math.max(0, d.sung + LATITUDE));
+  for (let round = 0; round < 60; round++) {
+    let moved = false;
+    for (let i = 0; i + 1 < kept.length; i++) {
+      const short = lens[i] + kept[i].read - (at[i + 1] - at[i]);
+      if (short <= 1e-6) continue;
+      const back = Math.min(short / 2, at[i] - lo[i]);
+      const on = Math.min(short - back, hi[i + 1] - at[i + 1]);
+      const back2 = Math.min(short - back - on, at[i] - back - lo[i]);
+      if (back + on + back2 < 1e-6) continue;
+      at[i] -= back + back2;
+      at[i + 1] += on;
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  // never out of order: each arrives after the one before (by a frame at least)
+  for (let i = 1; i < at.length; i++) at[i] = Math.max(at[i], at[i - 1] + 1 / fps);
+  // where the song's pace is faster than reading, every lockup is still whole MIN_UP: its pass in gets shorter
+  kept.forEach((_, i) => {
+    if (i + 1 < kept.length && lens[i] > 0) lens[i] = Math.max(1 / fps, Math.min(lens[i], at[i + 1] - at[i] - MIN_UP));
+  });
 
   const lockups: Lockup[] = [];
   const passes: Pass[] = [];
-  const cut = o.handover === 'cut';
   const passOf = (from: number, len: number, seed: number): Pass => ({ from, to: from + len, dir: seed % 2 === 0 ? 1 : -1 });
   let handIn: Pass | null = null;
   kept.forEach((d, i) => {
-    const next = kept[i + 1];
-    // a pass never takes more than half of a lockup's time on screen
-    const lenFor = (life: number) => Math.max(1 / fps, Math.min(o.pass, life / 2));
-    const lifeNext = next ? (kept[i + 2]?.at ?? next.end + 1) - next.at : Infinity;
-    const ideal = Math.min(Math.max(d.end, d.at + Math.max(1, d.read)) + o.hold, d.end + 1.5 + o.hold);
-    let inPass: Pass | null = handIn ?? (cut ? null : passOf(d.at, lenFor((next?.at ?? ideal) - d.at), d.seed));
+    const a = at[i];
+    const whole = a + lens[i];
+    const nextAt = i + 1 < kept.length ? at[i + 1] : Infinity;
+    const ideal = Math.min(Math.max(d.end, whole + Math.max(1, d.read)) + o.hold, Math.max(d.end, whole + d.read) + 1.5 + o.hold);
+    let inPass: Pass | null = handIn ?? (cut ? null : passOf(a, lens[i], d.seed));
     if (inPass && inPass.from < 0) inPass = null;
     let exitFrom: number;
     let outPass: Pass | null;
-    if (next && next.at < ideal + o.pass) {
-      exitFrom = Math.max(d.at + 1 / fps, next.at);
-      outPass = cut ? null : passOf(exitFrom, lenFor(Math.min(lifeNext, exitFrom - d.at + o.pass)), next.seed);
+    if (nextAt < ideal + o.pass) {
+      exitFrom = Math.max(a + 1 / fps, nextAt);
+      outPass = cut ? null : passOf(exitFrom, lens[i + 1], kept[i + 1].seed);
       handIn = outPass;
     } else {
       exitFrom = ideal;
@@ -384,7 +428,10 @@ export const plan = (input: HeroInput): StylePlan => {
     let to = outPass ? outPass.to : exitFrom;
     to = Math.min(to, songEnd);
     exitFrom = Math.min(exitFrom, to);
-    if (to - d.at < 1 / fps) return;
+    if (to - a < 1 / fps) {
+      handIn = null;
+      return;
+    }
     if (inPass && !passes.includes(inPass)) passes.push(inPass);
     if (outPass) passes.push(outPass);
     const bx = box.x + (box.width - d.laid.w) / 2;
@@ -395,7 +442,8 @@ export const plan = (input: HeroInput): StylePlan => {
       pieces: d.laid.pieces.map(p => ({ ...p, x: bx + p.x, y: by + p.y })),
       cx: bx + d.laid.w / 2,
       cy: by + d.laid.h / 2,
-      at: d.at,
+      at: a,
+      sung: d.sung,
       inPass,
       exitFrom,
       outPass,

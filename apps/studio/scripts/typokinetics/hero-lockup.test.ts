@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/hero-lockup/options.ts';
-import { boxesAt, heroColourOf, heroIn, liveAt, marksOf, MIN_UP, phrasesOf, plan, resolve, shapesAt, DEFAULT_HERO, type StylePlan } from '../../src/typokinetics/hero-lockup/plan.ts';
+import { boxesAt, heroColourOf, heroIn, LATITUDE, liveAt, marksOf, MIN_UP, phrasesOf, plan, readOf, resolve, shapesAt, DEFAULT_HERO, type Lockup, type StylePlan } from '../../src/typokinetics/hero-lockup/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // Each member clip's setting that is not the default look (25f8a6f4033e is the default): one a row of the member →
@@ -195,7 +195,7 @@ test('hero-lockup: each variant plans differently from the default', () => {
   }
   // word: one card a word; apart: the hero alone
   assert.equal(planOf([line('a', 1, 3, 'I get overwhelmed')], { split: 'word' }).lockups.length, 3);
-  const apart = planOf([line('a', 1, 3, 'I get overwhelmed tonight')], { split: 'apart' });
+  const apart = planOf([line('a', 1, 5, 'I get overwhelmed tonight')], { split: 'apart' });
   assert.deepEqual(
     apart.lockups.map(k => k.pieces.map(x => x.text).join('|')),
     ['I GET', 'OVERWHELMED', 'TONIGHT'],
@@ -216,5 +216,100 @@ test('hero-lockup: a wrong value falls back to the default look', () => {
   const base = JSON.stringify(planOf(lines).lockups);
   assert.equal(JSON.stringify(planOf(lines, { split: 'nope', place: 7, handover: null, filler: { ratio: 'x' } }).lockups), base);
   // a ratio below the floor is held at it
-  assert.equal(resolve({ filler: { ratio: 0.05 } }).filler.ratio, 0.22);
+  assert.equal(resolve({ filler: { ratio: 0.05 } }).filler.ratio, 0.25);
+});
+
+/**
+ * How long a lockup is whole, read from what is drawn: its pose at rest (no move, no wipe cut, fully shown, no arrival
+ * scale) and every one of its pieces among the boxes, sampled every 1/240 s.
+ */
+const wholeFor = (p: StylePlan, k: Lockup): number => {
+  const dt = 1 / 240;
+  let n = 0;
+  for (let t = k.at; t < k.to; t += dt) {
+    const live = liveAt(p, t).find(x => x.lockup === k);
+    if (!live) continue;
+    const { pose } = live;
+    // a cut's quick settle counts as whole; a whip's arrival scale does not
+    if (pose.dx !== 0 || pose.opacity !== 1 || pose.keep || (p.o.handover !== 'cut' && pose.scale > 1 + p.o.push + 1e-9)) continue;
+    const texts = boxesAt(p, t).map(b => b.text);
+    if (k.pieces.every(x => texts.includes(x.text))) n++;
+  }
+  return n * dt;
+};
+/** Lines one after another, each evenly timed over its own `dur(i, words)`, the next 0.03 s after the last word ends. */
+const backToBack = (texts: string[], dur: (i: number, words: number) => number, from = 1) => {
+  const out: LyricLine[] = [];
+  let t = from;
+  texts.forEach((text, i) => {
+    const l = line(`v${i}`, t, t + dur(i, text.split(' ').length), text);
+    out.push(l);
+    t = l.words.at(-1)!.end + 0.03;
+  });
+  return out;
+};
+const VERSE = [
+  'the victor decides',
+  'glasses on',
+  'cape on',
+  'cross on a chain',
+  'quincy in white',
+  'in the middle of the rain',
+  'first day I met him',
+  'I threw down the bait',
+  'a lure for the hollows',
+  'a hundred of them coming and a menace in the sky',
+];
+/** Even: every line 0.9 s. Mixed: lines by turns a little short of their reading time and with room to spare. */
+const EVEN = (_: number) => 0.9;
+const MIXED = (i: number, words: number) => readOf(words) + DEFAULTS.pass + (i % 2 ? 0.3 : -0.12);
+
+for (const [pace, dur] of [['even', EVEN], ['mixed', MIXED]] as const)
+  for (const handover of ['whip', 'wipe', 'cut'] as const)
+    test(`hero-lockup (${handover}, ${pace} verse): back to back, each lockup is whole its reading time where the song and the latitude allow, at least ${MIN_UP} s always`, () => {
+      const lines = backToBack(VERSE, dur);
+      const p = planOf(lines, { handover });
+      const pass = handover === 'cut' ? 0 : p.o.pass;
+      const ownOf = (i: number) => {
+        const k = p.lockups[i];
+        const next = p.lockups[i + 1];
+        return (next ? next.sung : lines.find(l => l.id === k.lineId)!.end) - k.sung;
+      };
+      const wordsOf = (i: number) => p.lockups[i].pieces.flatMap(x => x.text.split(' ')).length;
+      // the time a lockup's neighbour can spare it: its own time past its pass and reading time, at most the latitude
+      const spare = (i: number) => (i < 0 || i >= p.lockups.length ? LATITUDE : Math.max(0, Math.min(LATITUDE, ownOf(i) - pass - readOf(wordsOf(i)))));
+      p.lockups.forEach((k, i) => {
+        const whole = wholeFor(p, k);
+        const read = readOf(wordsOf(i));
+        assert.ok(whole >= MIN_UP - 1 / 120, `${k.id} whole ${whole.toFixed(3)} s`);
+        if (ownOf(i) - pass + spare(i - 1) + spare(i + 1) >= read)
+          assert.ok(whole >= read - 1 / 60, `${k.id} whole ${whole.toFixed(3)} s, reads in ${read.toFixed(2)} s (its own time ${ownOf(i).toFixed(2)} s)`);
+      });
+      if (pace === 'mixed') assert.ok(p.lockups.every((k, i) => wholeFor(p, k) >= readOf(wordsOf(i)) - 1 / 60), 'on the mixed verse every lockup gets its reading time');
+    });
+
+test('hero-lockup: no lockup starts more than 0.2 s before its first word or stays more than 0.2 s into the next one\'s time', () => {
+  for (const options of [{}, ...VARIANTS]) {
+    const p = planOf(backToBack(VERSE, EVEN), options);
+    p.lockups.forEach((k, i) => {
+      assert.ok(k.at >= k.sung - LATITUDE - 1e-9, `${k.id} arrives ${(k.sung - k.at).toFixed(3)} s early`);
+      const next = p.lockups[i + 1];
+      if (next) assert.ok(k.exitFrom <= next.sung + LATITUDE + 1e-9, `${k.id} stays ${(k.exitFrom - next.sung).toFixed(3)} s into the next`);
+    });
+  }
+});
+
+test('hero-lockup: a long line whose phrases would each be under their reading time stays one lockup', () => {
+  const p = planOf([line('a', 1, 2, 'in the middle of the rain tonight')]);
+  assert.equal(p.lockups.length, 1);
+  // with room, the same line is cut
+  assert.ok(planOf([line('a', 1, 5, 'in the middle of the rain tonight')]).lockups.length > 1);
+});
+
+test('hero-lockup: a chant of two-word lines 0.5 s apart: every lockup whole at least 0.3 s', () => {
+  const lines = Array.from({ length: 10 }, (_, i) => line(`c${i}`, 1 + 0.5 * i, 1.4 + 0.5 * i, i % 2 ? 'hold it!' : 'draw it!'));
+  for (const options of [{}, ...VARIANTS]) {
+    const p = planOf(lines, options);
+    for (const k of p.lockups) assert.ok(wholeFor(p, k) >= 0.3 - 1 / 120, `${JSON.stringify(options)}: ${k.id} whole ${wholeFor(p, k).toFixed(3)} s`);
+  }
 });
