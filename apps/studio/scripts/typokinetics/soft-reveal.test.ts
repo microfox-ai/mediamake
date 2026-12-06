@@ -107,24 +107,6 @@ test('soft-reveal: back to back, the next line starts 0.03 s after the last word
   });
 });
 
-test('soft-reveal: a handover is one pass: the old line goes out ahead of the front as the new one comes in behind it', () => {
-  const p = planOf([timed('a', 4, 'the first line of the verse', 0.3), timed('b', 6.0, 'the second one follows on', 0.3)]);
-  assert.equal(p.screens[0].exit, p.screens[1].enter, 'the same front');
-  for (const t of grid(5.6, 6.9)) {
-    const live = piecesAt(p, t);
-    const old = live.filter(x => x.screen.id === 'a');
-    const next = live.filter(x => x.screen.id === 'b');
-    // old letters are on the right of every new letter that is stronger than they are
-    for (const n of next) for (const o of old) if (n.alpha > 0.5 && o.alpha > 0.5) assert.ok(n.piece.u <= o.piece.u + 1e-6 || n.alpha < 0.99 || o.alpha < 0.99, 'new behind, old ahead');
-  }
-  // never both whole at full strength over the same place
-  for (const t of grid(5.6, 6.9)) {
-    const live = piecesAt(p, t);
-    const strong = (id: string) => live.filter(x => x.screen.id === id && x.alpha > 0.99);
-    for (const a of strong('a')) for (const b of strong('b')) assert.ok(Math.abs(a.piece.x - b.piece.x) > 1 || a.piece.row !== b.piece.row, 'both at full strength in one place');
-  }
-});
-
 test('soft-reveal: a line that is not followed soon leaves by its own front, and the region is empty until the next', () => {
   const p = planOf([timed('a', 2, 'just this one', 0.3), timed('b', 12, 'much later', 0.3)]);
   assert.notEqual(p.screens[0].exit, p.screens[1].enter);
@@ -149,12 +131,74 @@ test('soft-reveal: follow ties the front to the word times and finishes at most 
   const p = planOf([line], { follow: true });
   const s = p.screens[0];
   assert.ok(s.enter.t.at(-1)! <= line.words.at(-1)!.start + 0.2 + 1e-6, `${s.enter.t.at(-1)} against ${line.words.at(-1)!.start}`);
-  // at the time word 3 begins, the front has not passed the last word
-  const at = line.words[2].start;
-  assert.ok(piecesAt(p, at).length < s.pieces.length);
-  const free = planOf([line]);
-  assert.notDeepEqual(s.enter.t, free.screens[0].enter.t);
+  // it is capped to the same time as the default's front: it never pushes the line late
+  assert.ok(s.enter.t.at(-1)! - s.enter.t[0] <= 0.45 + 1e-6);
+  assert.notDeepEqual(s.enter.t, planOf([line]).screens[0].enter.t);
 });
+
+// the fast cases: every line whole, no line early or late, no old letter near a new one at a handover
+const CASES: Record<string, () => LyricLine[]> = {
+  'a fast verse, 0.2 s a word, back to back': () => backToBack(6, 'we run before the thunder calls', 0.2),
+  '0.12 s a word, back to back': () => backToBack(6, 'we run before the thunder calls', 0.12),
+  'a chant of two-word lines 0.5 s apart': () => Array.from({ length: 10 }, (_, i) => timed(`c${i}`, 5 + i * 0.5, 'hey now', 0.2)),
+  'an ordinary verse': () => [timed('a', 14, 'lanterns climb the harbour', 0.25), timed('b', 15.2, 'every window holds a spark', 0.25), timed('c', 15.9, 'we run before the thunder', 0.2), timed('d', 17, 'light it up', 0.3)],
+};
+const backToBack = (n: number, text: string, per: number): LyricLine[] => {
+  const out: LyricLine[] = [];
+  let at = 4;
+  for (let i = 0; i < n; i++) {
+    const l = timed(`l${i}`, at, text, per);
+    out.push(l);
+    at = l.words.at(-1)!.end + 0.03;
+  }
+  return out;
+};
+const LOOKS: [string, Record<string, unknown>][] = [['default', {}], ...VARIANTS.map((v, i): [string, Record<string, unknown>] => [`variant ${i + 1}`, v])];
+
+for (const [caseName, make] of Object.entries(CASES))
+  for (const [look, given] of LOOKS)
+    test(`soft-reveal (${look}): ${caseName}: whole at least 0.25 s, starts within 0.2 s early and 0.3 s late and never later and later, old and new letters never together`, () => {
+      const lines = make();
+      const p = planOf(lines, given);
+      const frame = 1 / 60;
+      let lastLate = -1;
+      lines.forEach((l, i) => {
+        const id = l.id;
+        const s = p.screens[i];
+        // whole: every piece at 0.9 and sharp, in a run of at least 0.25 s
+        let run = 0;
+        let best = 0;
+        let first: number | null = null;
+        for (let t = l.start - 0.5; t < l.end + 4; t += frame) {
+          const live = piecesAt(p, t).filter(x => x.screen.id === id);
+          const whole = live.length === s.pieces.length && live.every(x => x.alpha >= 0.9 && x.blur < 0.02);
+          if (live.length && first === null) first = t;
+          run = whole ? run + frame : 0;
+          best = Math.max(best, run);
+        }
+        assert.ok(best >= 0.25 - 2 * frame, `${id} is whole for ${best.toFixed(2)} s`);
+        assert.ok(first! >= l.start - 0.2 - 2 * frame, `${id} shows ${(l.start - first!).toFixed(2)} s early`);
+        const late = s.enter.t[0] - l.start;
+        assert.ok(late <= 0.3, `${id} starts ${late.toFixed(2)} s late`);
+        assert.ok(late <= Math.max(lastLate, 0.2) + 0.05, `the lateness grows: ${late.toFixed(2)} after ${lastLate.toFixed(2)}`);
+        lastLate = late;
+      });
+      // at a handover, no old letter at strength over 0.1 within one front width of a new letter at over 0.1
+      for (let i = 0; i + 1 < lines.length; i++) {
+        const old = p.screens[i];
+        const nw = p.screens[i + 1];
+        for (let t = nw.enter.t[0] - 0.1; t < nw.enter.t.at(-1)! + 0.2; t += frame) {
+          const live = piecesAt(p, t);
+          const olds = live.filter(x => x.screen === old && x.alpha > 0.1);
+          const news = live.filter(x => x.screen === nw && x.alpha > 0.1);
+          for (const a of olds)
+            for (const b of news) {
+              assert.ok(Math.abs(a.piece.u - b.piece.u) >= nw.enter.width - 1e-6, `at ${t.toFixed(3)} s "${a.piece.text}" (old) is ${Math.abs(a.piece.u - b.piece.u).toFixed(0)} px from "${b.piece.text}" (new), the front is ${nw.enter.width.toFixed(0)}`);
+              assert.ok(!(a.piece.row === b.piece.row && Math.abs(a.piece.x - b.piece.x) < 1), 'the same place');
+            }
+        }
+      }
+    });
 
 test('soft-reveal: the mask front is a feathered edge over the row, in px from its left', () => {
   const p = planOf([timed('a', 2, 'one line here', 0.3)], { front: 'mask' });

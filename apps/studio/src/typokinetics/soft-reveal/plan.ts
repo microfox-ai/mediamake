@@ -112,6 +112,8 @@ const prepare = (line: LyricLine, region: Region, o: Options, measure: Measure, 
   const text = o.caps ? line.text.toUpperCase() : line.text;
   const words = text.split(/\s+/).filter(Boolean);
   const heroes = heroWords(line);
+  // no lyric word is drawn under about 0.045 of the region's shorter side
+  const floor = Math.min(o.size, 0.045 * Math.min(region.width, region.height));
   // widths at any size are the width at the wanted size, scaled: one measure of each text while the size is searched
   const wide = (s: string, size: number) => (measure(s, o.size) * size) / o.size;
   const greedy = (width: number, size: number): string[] => {
@@ -142,9 +144,9 @@ const prepare = (line: LyricLine, region: Region, o: Options, measure: Measure, 
     return Math.max(...rows.map(r => wide(r, size))) <= box.width ? rows : null;
   };
   const sizeFor = (n: number): { size: number; rows: string[] } | null => {
-    if (!rowsIn(n, 4)) return null;
+    if (!rowsIn(n, floor)) return null;
     if (rowsIn(n, o.size)) return { size: o.size, rows: rowsIn(n, o.size)! };
-    let lo = 4;
+    let lo = floor;
     let hi = o.size;
     for (let i = 0; i < 14; i++) {
       const mid = (lo + hi) / 2;
@@ -159,7 +161,8 @@ const prepare = (line: LyricLine, region: Region, o: Options, measure: Measure, 
     const c = sizeFor(n);
     if (c && (c.size >= o.size * READABLE || n === 3)) chosen = c;
   }
-  if (!chosen) chosen = { size: 4, rows: greedy(box.width, 4).slice(0, 3) };
+  // nothing fits above the floor: the words at the floor, in as many rows as they need
+  if (!chosen) chosen = { size: floor, rows: greedy(box.width, floor) };
   const size = chosen.size;
   const rowText = chosen.rows;
   const top = box.y + (box.height - rowText.length * size * PITCH) / 2 + (size * (PITCH - 1)) / 2;
@@ -229,40 +232,82 @@ const sweepOf = (t0: number, d: number, p0: number, p1: number, width: number): 
  */
 const widthOf = (o: Options, ...ps: Prep[]): number => Math.max(1.2 * Math.max(...ps.map(p => p.size)), o.sweep.width * Math.max(...ps.map(p => p.width)));
 
+/** The old line's front runs ahead of the entering front by this many edge widths, so no old letter is near a new one. */
+const LEAD = 2;
+/** Two frames at 30 fps: the least a sweep takes. */
+const LEAST = 0.067;
+
+/** Where a front starts and ends along the line (u) for the pieces of these lines. */
+const rangeOf = (width: number, ...ps: Prep[]): [number, number] => [Math.min(...ps.map(p => p.uMin)) - width / 2, Math.max(...ps.map(p => p.uMax)) + width / 2];
+
 /**
- * The front that brings `next` in from `t0`, taking `old` out ahead of it when there is one (they share the front
- * and its line of travel). With `follow` it keeps to the next line's word times: it arrives at each word as it is
- * sung (a word already sung when it starts arrives with it), and is through the line shortly after the last begins.
+ * The front that brings `next` in from t0 over `d` seconds. With `follow` it keeps to the line's word times, scaled
+ * to fit: it is through the line at most 0.2 s after the last word begins and by t0 + d at the latest, so a line is
+ * never pushed late by it.
  */
-const enterSweep = (next: Prep, old: Prep | null, t0: number, o: Options, d: number): Sweep => {
-  const width = widthOf(o, next, ...(old ? [old] : []));
-  const p0 = Math.min(next.uMin, old ? old.uMin : Infinity) - width / 2;
-  const p1 = Math.max(next.uMax, old ? old.uMax : -Infinity) + width / 2;
+const entrySweep = (next: Prep, old: Prep | null, t0: number, d: number, o: Options, width: number): Sweep => {
+  const [p0, p1] = rangeOf(width, next, ...(old ? [old] : []));
   if (!o.follow) return sweepOf(t0, d, p0, p1, width);
-  // the line's own words, as sung (the first arrives at t0, a word already sung arrives with it)
-  const shift = t0 - (next.wordT[0] - o.lead);
-  const at: number[] = [];
-  next.wordT.forEach((w, k) => at.push(Math.max(w - o.lead + Math.max(0, shift), k ? at[k - 1] + 0.03 : t0)));
-  const t: number[] = [];
-  const u: number[] = [];
-  const push = (tt: number, uu: number) => {
-    if (t.length && tt <= t[t.length - 1]) tt = t[t.length - 1] + 0.005;
+  const first = next.wordT[0];
+  const lastStart = next.wordT[next.wordT.length - 1];
+  const lastDur = next.line.words?.length === next.wordT.length ? next.line.words[next.wordT.length - 1].end - lastStart : 0.2;
+  const natural = Math.max(0.01, lastStart - first + clamp(lastDur, 0.08, 0.2));
+  const dur = Math.max(LEAST, Math.min(Math.max(natural, Math.min(d, natural * 2)), lastStart + 0.2 - t0, d));
+  const k = dur / natural;
+  const t: number[] = [t0];
+  const u: number[] = [Math.min(p0, next.wordU[0] - width / 2)];
+  next.wordT.forEach((w, i) => {
+    const tt = Math.max(t[t.length - 1] + 0.004, t0 + (w - first) * k);
     t.push(tt);
-    u.push(Math.max(uu, u.length ? u[u.length - 1] : -Infinity));
-  };
-  push(Math.max(0, at[0] - 0.05), Math.min(p0, next.wordU[0] - width / 2));
-  next.wordU.forEach((wu, k) => push(at[k], Math.min(wu, p1)));
-  const lastDur = next.line.words?.length === next.wordT.length ? next.line.words[next.wordT.length - 1].end - next.wordT[next.wordT.length - 1] : 0.2;
-  push(at[at.length - 1] + clamp(lastDur, 0.08, 0.2), p1);
+    u.push(Math.max(u[u.length - 1], Math.min(next.wordU[i], p1)));
+  });
+  t.push(Math.max(t[t.length - 1] + 0.004, t0 + dur));
+  u.push(p1);
   return { t, u, width };
 };
 
 /**
- * A screen a line. Each line enters on a front; the front that leaves it is the next line's entrance when the next
- * line comes before it would have left alone, else its own sweep after its reading time. A line is whole for its
- * reading time (0.3 s and 0.12 s a word, about a second for a short line when nothing follows), at the least 0.25 s;
- * the next line's front starts up to 0.2 s before it is sung, or up to 0.2 s after (the next line then starts late).
- * A line with no text is left out; word times are not needed.
+ * The pass at a handover. The old line leaves by its own front, which runs ahead of the entering front and faster:
+ * at every moment it is `LEAD` edge widths ahead of it (so an old letter is gone before a new one is anywhere near),
+ * and it has cleared the line when the entering front is about a third of the way along. `enterAt` is when the
+ * entering front starts, `x0` when the exit starts (a little before it).
+ */
+const passOf = (next: Prep, old: Prep, enterAt: number, d: number, o: Options, width: number, tau: number): { enter: Sweep; exit: Sweep } => {
+  const enter = entrySweep(next, old, enterAt, d, o, width);
+  const [p0, p1] = rangeOf(width, next, old);
+  const base = exitBase(p0, p1, width, d);
+  const x0 = enterAt - tau;
+  const end = Math.max(enter.t[enter.t.length - 1], x0 + base.d);
+  const t: number[] = [];
+  const u: number[] = [];
+  for (let at = x0; at < end + 1e-9; at += 1 / 120) {
+    t.push(at);
+    u.push(at < enterAt ? frontAt(base.sweep, at - x0) : Math.max(frontAt(base.sweep, at - x0), frontAt(enter, at) + LEAD * width));
+  }
+  for (let i = 1; i < u.length; i++) u[i] = Math.max(u[i], u[i - 1]);
+  return { enter, exit: { t, u, width } };
+};
+
+/** The exit front before it is held ahead of the entering one: from the line's start to past its end, in 0.5 of the entrance's time. */
+const exitBase = (p0: number, p1: number, width: number, d: number) => {
+  const dur = Math.max(LEAST, d * 0.5);
+  return { sweep: sweepOf(0, dur, p0, p1 + LEAD * width, width), d: dur };
+};
+/** How long before the entering front starts the exit starts: the time the exit takes to get LEAD edge widths ahead. */
+const headStart = (next: Prep, old: Prep, d: number, o: Options, width: number): number => {
+  const [p0, p1] = rangeOf(width, next, old);
+  const base = exitBase(p0, p1, width, d);
+  for (let at = 0; at <= base.d; at += 1 / 240) if (frontAt(base.sweep, at) >= p0 + LEAD * width) return at;
+  return base.d;
+};
+
+/**
+ * A screen a line. Each line enters on a front. When the next line comes before the line would have left alone, the
+ * line leaves by its own front, ahead of the next line's entering front (`passOf`); else it leaves by a sweep after
+ * its reading time. A line is whole for its reading time (0.3 s and 0.12 s a word, about a second for a short line
+ * when nothing follows), at the least 0.25 s; the next line's front starts up to 0.2 s before it is sung, or up to
+ * 0.2 s after (the next line then starts late), and one line's lateness never carries into the next: when time is
+ * short the sweeps get shorter, to two frames, before a line starts later. A line with no text is left out.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
   const o = trusted(options);
@@ -273,27 +318,43 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const preps = shown.map(l => prepare(l, region, o, measure, edge));
   const screens: Screen[] = [];
-  let enter = preps.length ? enterSweep(preps[0], null, Math.max(0, preps[0].line.start - o.lead), o, preps[0].din) : null;
+  /** The latest a line's entrance may end, so the next pass can still start within 0.2 s of its line and leave 0.25 s whole. */
+  const endBy = (i: number) => (preps[i + 2] ? preps[i + 2].line.start + 0.2 - 0.25 - 0.1 : Infinity);
+  const alone = (i: number, at: number): Sweep => {
+    const p = preps[i];
+    const w = widthOf(o, p);
+    return entrySweep(p, null, at, Math.max(LEAST, Math.min(p.din, endBy(i - 1) - at)), o, w);
+  };
+  let enter = preps.length ? alone(0, Math.max(0, preps[0].line.start - o.lead)) : null;
   preps.forEach((cur, i) => {
     const next = preps[i + 1];
     const whole = enter!.t[enter!.t.length - 1];
     const own = (x: number, d: number): Sweep => sweepOf(x, d, cur.uMin - widthOf(o, cur) / 2, cur.uMax + widthOf(o, cur) / 2, widthOf(o, cur));
     // when it leaves by itself: after its reading time (a second when nothing follows) and its sung time
-    const alone = Math.max(cur.line.end, whole + Math.max(cur.read, 1)) + o.hold;
+    const leaves = Math.max(cur.line.end, whole + Math.max(cur.read, 1)) + o.hold;
     let exit: Sweep;
     let nextEnter: Sweep | null = null;
-    if (next && alone + cur.dout <= next.line.start - o.lead) {
-      exit = own(alone, cur.dout);
-      nextEnter = enterSweep(next, null, Math.max(0, next.line.start - o.lead), o, next.din);
+    if (next && leaves + cur.dout <= next.line.start - o.lead) {
+      exit = own(leaves, cur.dout);
+      nextEnter = alone(i + 1, Math.max(0, next.line.start - o.lead));
     } else if (next) {
-      const ideal = next.line.start - o.lead;
-      const reading = whole + cur.read + o.hold;
-      const h = Math.max(next.line.start - 0.2, whole + 0.25, Math.min(Math.max(ideal, reading), next.line.start + 0.2));
-      nextEnter = enterSweep(next, cur, Math.max(0, h), o, next.din);
-      exit = nextEnter;
+      const width = widthOf(o, cur, next);
+      const hi = next.line.start + 0.2;
+      let pass: { enter: Sweep; exit: Sweep } | null = null;
+      // the sweeps shorten (down to two frames) before the next line starts later than 0.2 s
+      for (const k of [1, 0.75, 0.5, 0.35, 0.2, 0]) {
+        const d = Math.max(LEAST, next.din * k);
+        const tau = headStart(next, cur, d, o, width);
+        const h = Math.max(next.line.start - 0.2, whole + 0.25 + tau, Math.min(Math.max(next.line.start - o.lead, whole + cur.read + o.hold + tau), hi));
+        const dd = Math.max(LEAST, Math.min(d, endBy(i) - h));
+        pass = passOf(next, cur, Math.max(0, h), dd, o, width, tau);
+        if (h <= hi + 1e-9 && h + dd <= endBy(i) + 1e-9) break;
+      }
+      nextEnter = pass!.enter;
+      exit = pass!.exit;
     } else {
       let d = cur.dout;
-      let x = Math.min(alone, limit - d);
+      let x = Math.min(leaves, limit - d);
       if (x < whole + 0.25) {
         x = whole + 0.25;
         d = Math.max(0.05, limit - x);
