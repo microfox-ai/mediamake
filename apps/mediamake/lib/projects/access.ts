@@ -9,13 +9,14 @@ import type { ProjectRole } from '@/lib/editor/project-access';
  */
 
 export type MemberRole = Exclude<ProjectRole, 'owner'>;
-export const MEMBER_ROLES: MemberRole[] = ['editor', 'viewer'];
+export const MEMBER_ROLES: MemberRole[] = ['admin', 'editor', 'viewer'];
 
 export const isMemberRole = (value: unknown): value is MemberRole => MEMBER_ROLES.includes(value as MemberRole);
 
 /** What each role may do, in the words the page shows (the rule itself: canWrite, canDelete). */
 export const ROLE_INFO: Record<ProjectRole, { label: string; can: string }> = {
   owner: { label: 'Owner', can: 'Everything: add, change and delete, and decide who has access' },
+  admin: { label: 'Admin', can: 'What an editor does, and also the space-wide settings: a Library collection’s config' },
   editor: { label: 'Editor', can: 'Open everything, and add or change productions, releases, media and the brand kit' },
   viewer: { label: 'Viewer', can: 'Open and download everything, change nothing' },
 };
@@ -104,8 +105,8 @@ export type ShareTarget = { projectId: string; role?: MemberRole } & ({ email: s
 export function parseShare(body: unknown, { needsRole = true } = {}): ShareTarget | { error: string } {
   const { projectId, clientId, email, role } = (body ?? {}) as Record<string, unknown>;
   if (typeof projectId !== 'string' || !projectId) return { error: 'projectId is required' };
-  if (role !== undefined && !isMemberRole(role)) return { error: "role must be 'editor' or 'viewer'" };
-  if (needsRole && role === undefined) return { error: "role is required: 'editor' or 'viewer'" };
+  if (role !== undefined && !isMemberRole(role)) return { error: "role must be 'admin', 'editor' or 'viewer'" };
+  if (needsRole && role === undefined) return { error: "role is required: 'admin', 'editor' or 'viewer'" };
   const as = role as MemberRole | undefined;
   if (typeof email === 'string' && email.trim()) {
     const address = email.trim().toLowerCase();

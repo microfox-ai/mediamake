@@ -1537,7 +1537,7 @@ async function join(args, flags, env) {
   const remote = await remoteSpaces(env);
   if (!remote) throw new Error(`MediaMake (${site(env)}) can't be reached, or doesn't accept this sign-in: mm login status.`);
   const entry = findProject(remote, wanted);
-  console.log(`${entry.name}: you are ${entry.role === 'owner' ? 'its owner' : entry.role === 'editor' ? 'an editor' : 'a viewer'}.`);
+  console.log(`${entry.name}: you are ${entry.role === 'owner' ? 'its owner' : entry.role === 'admin' ? 'an admin' : entry.role === 'editor' ? 'an editor' : 'a viewer'}.`);
   let failed = 0;
   if (!entry.space?.repo) {
     console.log(`○ Nobody has shared a skill, MCP or app into ${entry.name} yet, so there is nothing to clone. Run this line again once someone has (or mm space sync).`);

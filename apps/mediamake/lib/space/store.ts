@@ -71,7 +71,7 @@ interface ProjectDocLite {
   _id: string | { toString(): string };
   clientId?: string;
   displayName?: string;
-  sharedWith?: { clientId: string; role: 'editor' | 'viewer' }[];
+  sharedWith?: { clientId: string; role: 'admin' | 'editor' | 'viewer' }[];
   brandKit?: Pick<BrandKit, 'assets' | 'logo'>;
 }
 

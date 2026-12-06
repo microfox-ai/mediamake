@@ -4,11 +4,12 @@ import type { MediamakeClient } from '../../../mediamake-mcp/src/client.js';
 import { json, safe } from '../../../mediamake-mcp/src/util.js';
 import { READ, WRITE } from './annotations.js';
 
-type Role = 'owner' | 'editor' | 'viewer';
+type Role = 'owner' | 'admin' | 'editor' | 'viewer';
 
 /** What a project role may do: every tool follows it. */
 const CAN: Record<Role, { read: boolean; write: boolean; delete: boolean }> = {
   owner: { read: true, write: true, delete: true },
+  admin: { read: true, write: true, delete: false },
   editor: { read: true, write: true, delete: false },
   viewer: { read: true, write: false, delete: false },
 };

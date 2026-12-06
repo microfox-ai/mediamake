@@ -664,7 +664,7 @@ export interface ProjectSpaceView {
   name: string;
   /** Its logo, favicon and banner, from its brand kit (lib/brand-kit › brandMarks). None until it has a kit. */
   brand?: BrandMarks;
-  role: 'owner' | 'editor' | 'viewer';
+  role: 'owner' | 'admin' | 'editor' | 'viewer';
   /** How many people are on the project, the owner included. */
   people: number;
   /** The owner's name: who to ask when the project's repo hasn't invited you. */

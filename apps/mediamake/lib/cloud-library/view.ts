@@ -57,7 +57,7 @@ export interface SpaceView {
   id: string;
   name: string;
   personal: boolean;
-  role: 'owner' | 'editor' | 'viewer';
+  role: 'owner' | 'admin' | 'editor' | 'viewer';
 }
 export interface SpaceOverview {
   space: SpaceView;
@@ -118,7 +118,9 @@ export interface UsageAll {
   byCollection: UsageRow[];
 }
 
-export const canChange = (space: Pick<SpaceView, 'role'> | null | undefined): boolean => space?.role === 'owner' || space?.role === 'editor';
+export const canChange = (space: Pick<SpaceView, 'role'> | null | undefined): boolean => space?.role === 'owner' || space?.role === 'admin' || space?.role === 'editor';
+/** Whether the space may change a collection's config: its owner and admins, in the space that owns the collection. */
+export const canConfigure = (space: Pick<SpaceView, 'role'> | null | undefined, collection?: { shared?: unknown } | null): boolean => !collection?.shared && (space?.role === 'owner' || space?.role === 'admin');
 
 /**
  * The space as it stands for one collection. In a shared collection nobody here is its owner: an

@@ -13,7 +13,7 @@
  *
  * Everyone on the project reads a run, so its words never hold a key or a password.
  */
-import type { ProjectRole } from '@/lib/editor/project-access';
+import { canWrite, type ProjectRole } from '@/lib/editor/project-access';
 import { needList, waitsWithout } from './places';
 import { accessView, placeHas, type PlaceRecord } from './register';
 import { projectId } from './space';
@@ -212,7 +212,7 @@ const label = (run: Pick<RunRecord, 'steps'>, index: number) => `Step ${index + 
  * refused (`held` says who and where); one that stopped is continued, not started again.
  */
 export function startRun(existing: RunRecord | null, actor: RunActor, ask: Extract<RunAsk, { action: 'start' }>, now = new Date()): RunRecord | { error: string; held?: true } {
-  if (actor.role !== 'owner' && actor.role !== 'editor') return { error: WORKERS };
+  if (!canWrite(actor.role)) return { error: WORKERS };
   const at = now.toISOString();
   if (existing?.state === 'open') {
     const hold = holdNow(existing, now.getTime(), actor.onProject);
@@ -242,7 +242,7 @@ export function startRun(existing: RunRecord | null, actor: RunActor, ask: Extra
  * place that has the run starts and saves its steps; a saved step is never redone.
  */
 export function applyRunAsk(run: RunRecord, actor: RunActor, ask: Exclude<RunAsk, { action: 'start' }>, now = new Date(), todo?: string): RunRecord | { error: string; held?: true } {
-  if (actor.role !== 'owner' && actor.role !== 'editor') return { error: WORKERS };
+  if (!canWrite(actor.role)) return { error: WORKERS };
   const at = now.toISOString();
   const hold = holdNow(run, now.getTime(), actor.onProject);
   const place = 'place' in ask ? ask.place : undefined;
