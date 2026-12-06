@@ -1,13 +1,15 @@
 // text-ring's plan: the phrases are set one after another round a shape (a drum, a ring, a ball, a climbing ring or a
-// square path), and the shape turns in steps tied to the song: each step brings the phrase being sung round to the front
-// by the time it is sung, the shape all but stops there (drifting a few degrees: its turning while the phrase is read),
-// then turns on as the next phrase comes. The front phrase is white; the phrases already sung stay grey beside it as they
-// turn away; what faces away is not drawn, and a phrase never comes round again. Worked out once from the lines; pure,
+// square path), and the shape turns all the time, in steps tied to the song: each step brings the phrase being sung round
+// to the front by the time it is sung, the shape slows there and keeps turning slowly while the phrase is read (level at
+// the middle of its hold), then speeds on into the next step, never stopping between. The front phrase is white and the
+// biggest; the phrases already sung stay grey and smaller beside it as they turn away (round the back of the ring, ball and
+// helix, mirrored, as a real ring of text shows them; over the top of the drum, flatter and dimmer the further round they
+// are); a phrase never comes round again. Worked out once from the lines; pure,
 // with no JSX, so it is tested in node with a stand-in measure. index.tsx draws `viewAt(plan, t)` with CSS 3D transforms.
 import { likeDefaults } from '../options.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
 import { DEFAULTS, DIRECTIONS, PATHS, type Options } from './options.ts';
-import { apply, FACE, type Geometry, type M4, mul, outline, poseOf, project, scaled, STEP, tiltOf, translate, unitGeometry, visOf } from './shape.ts';
+import { apply, FACE, scale, type Geometry, type M4, mul, outline, poseOf, project, scaled, STEP, tiltOf, translate, unitGeometry, visOf } from './shape.ts';
 
 /** How far a phrase may show before its first word is sung, or come whole after it. */
 export const LATITUDE = 0.2;
@@ -25,8 +27,15 @@ const VISIBLE_HALF = 0.12;
 export const EXIT = 0.5;
 /** The next phrase turns to the front only when it comes within this long of the end of the line before; else the shape clears and starts again. */
 export const RUN_GAP = 1.6;
-/** Through a hold the shape drifts at most this many degrees each side of facing. */
-export const DRIFT_MAX = 8;
+/** Through a hold the shape turns at most this many degrees each side of facing (the drum less: DRUM_DRIFT of a step). */
+export const DRIFT_MAX = 24;
+const DRUM_DRIFT = 0.38;
+/** Between two holds the shape still turns at least this share of the way from one phrase to the next. */
+const MIN_ROLL = 0.24;
+/** The phrases already sung are drawn at this share of their size (the drum's rows; the ring's, ball's and helix's phrases). */
+export const GREY_SCALE = { cylinder: 0.75, ring: 0.88, sphere: 0.88, helix: 0.88, square: 1 } as const;
+/** One phrase's size is at most this many times the one before or after it. */
+export const SIZE_STEP = 1.25;
 /** At most this many phrases already sung are drawn behind the front one. */
 export const KEEP = 3;
 /** How far round the shape a phrase starts when it comes from behind (and goes when it leaves), degrees. */
@@ -57,7 +66,7 @@ export const resolve = (given: unknown): Options => {
     size: within(o.size, 0.05, 0.3, DEFAULTS.size),
     path: inList(PATHS, o.path, DEFAULTS.path),
     tilt: within(o.tilt, 0, 40, DEFAULTS.tilt),
-    speed: within(o.speed, 0, 30, DEFAULTS.speed),
+    speed: within(o.speed, 0, 40, DEFAULTS.speed),
     turn: within(o.turn, 0.07, 1, DEFAULTS.turn),
     others: within(o.others, 0, 0.6, DEFAULTS.others),
     direction: inList(DIRECTIONS, o.direction, DEFAULTS.direction),
@@ -104,17 +113,25 @@ const graphemes = (s: string): string[] => {
   const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string }> } }).Segmenter;
   return Seg ? [...new Seg(undefined, { granularity: 'grapheme' }).segment(s)].map(x => x.segment) : [...s];
 };
+/** Marks a piece of a word in a script written without spaces (Chinese, Japanese): it sits on its row with no space before it. */
+const GLUE = '\u0001';
+/** Words as one text: a glued piece follows the word before with no space. */
+const joinWords = (ws: string[]) => ws.join(' ').replace(new RegExp(` ${GLUE}`, 'g'), '').replace(new RegExp(GLUE, 'g'), '');
+/** Han, kana: written without spaces, so a line of them breaks between any two letters. */
+const unspaced = (w: string) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(w);
 /** A word in a script whose letters join (Indic, Arabic, Hebrew, Thai...) is drawn whole, never letter by letter. */
 const joins = (w: string) => /[^\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}\p{Script=Inherited}]/u.test(w);
 
 /** A row's words as letters at a size, centred on the row's middle. */
 const rowOf = (words: string[], size: number, y: number, measure: Measure): Row => {
-  const text = words.join(' ');
+  const text = joinWords(words);
   const width = measure(text, size);
   const letters: Letter[] = [];
   let before = '';
-  words.forEach((w, i) => {
-    if (i) before += ' ';
+  words.forEach((w0, i) => {
+    const glued = w0.startsWith(GLUE);
+    const w = glued ? w0.slice(1) : w0;
+    if (i && !glued) before += ' ';
     const pieces = joins(w) ? [w] : graphemes(w);
     let inWord = '';
     for (const piece of pieces) {
@@ -130,7 +147,7 @@ const rowOf = (words: string[], size: number, y: number, measure: Measure): Row 
 
 /** How a phrase's words sit at the biggest size the shape allows: one row, or on the sphere two when that keeps them big. */
 const layoutOf = (words: string[], g: Geometry, measure: Measure): { lines: string[][]; size: number } => {
-  const at100 = (ws: string[]) => Math.max(1e-6, measure(ws.join(' '), 100));
+  const at100 = (ws: string[]) => Math.max(1e-6, measure(joinWords(ws), 100));
   const one = Math.min(g.S, (g.W * 100) / at100(words));
   if (g.path !== 'sphere' || words.length < 2) return { lines: [words], size: one };
   // two rows on the sphere, each at its own latitude (a little narrower than the equator)
@@ -146,7 +163,7 @@ const layoutOf = (words: string[], g: Geometry, measure: Measure): { lines: stri
 /** Cuts of n words into k pieces, as even as can be by length, a cut moved by one to sit after a comma or a stop. */
 const cutsOf = (words: string[], k: number): [number, number][] => {
   const n = words.length;
-  const lens = words.map(w => [...w].length + 1);
+  const lens = words.map(w => [...w].length + (w.startsWith(GLUE) ? -1 : 1));
   const total = lens.reduce((a, b) => a + b, 0);
   const cuts: number[] = [];
   let acc = 0;
@@ -195,13 +212,13 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   let g = unitGeometry(o.path, o.tilt);
   let k = 1;
   for (let i = 0; i < 6; i++) {
-    const b = outline(g);
+    const b = outline(g, sign);
     k = Math.min(inner.width / (b.x1 - b.x0), inner.height / (b.y1 - b.y0), cap / g.S);
     if (g.path !== 'cylinder') break;
     // the drum's rows as wide as the region allows at that scale
     g = { ...g, W: clamp((g.W * inner.width) / k / (b.x1 - b.x0), 0.3, 5) };
   }
-  const box = outline(g);
+  const box = outline(g, sign);
   k = Math.min(inner.width / (box.x1 - box.x0), inner.height / (box.y1 - box.y0), cap / g.S);
   const cx = region.x + region.width / 2 - (k * (box.x0 + box.x1)) / 2;
   const cy = region.y + region.height / 2 - (k * (box.y0 + box.y1)) / 2;
@@ -215,18 +232,31 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const atoms: Atom[] = [];
   for (const line of shown) {
     const raw = line.text.split(/\s+/).filter(Boolean);
-    const n = raw.length;
-    const disp = raw.map(w => {
-      const clean = w.replace(/["“”]/g, '').replace(/[,;:]+$/, '') || w;
-      return o.caps ? clean.toLocaleUpperCase() : clean;
-    });
-    const timed = line.words?.length === n && line.words.every(w => Number.isFinite(w.start));
+    const nw = raw.length;
+    const timed = line.words?.length === nw && line.words.every(w => Number.isFinite(w.start));
     let last = Math.max(0, line.start);
-    const sungAt = raw.map((_, i) => {
-      const t = timed ? line.words[i].start : line.start + (i * (line.end - line.start)) / n;
+    const wordAt = raw.map((_, i) => {
+      const t = timed ? line.words[i].start : line.start + (i * (line.end - line.start)) / nw;
       last = clamp(Math.max(last, t), Math.max(0, line.start), Math.max(0, line.start, line.end));
       return last;
     });
+    // the words as drawn; a word in a script written without spaces is cut into its letters (glued, punctuation kept
+    // with the letter before), each sung in turn through the word's time, so a long line of it can break
+    const disp: string[] = [];
+    const sungAt: number[] = [];
+    raw.forEach((w, i) => {
+      const clean0 = w.replace(/["“”]/g, '').replace(/[,;:]+$/, '') || w;
+      const clean = o.caps ? clean0.toLocaleUpperCase() : clean0;
+      const until = i + 1 < nw ? wordAt[i + 1] : Math.max(wordAt[i], line.end);
+      const pieces: string[] = [];
+      if (unspaced(clean) && !joins(clean)) for (const gr of graphemes(clean)) pieces.length && /^\p{P}+$/u.test(gr) ? (pieces[pieces.length - 1] += gr) : pieces.push(gr);
+      else pieces.push(clean);
+      pieces.forEach((pc, j) => {
+        disp.push(j ? GLUE + pc : pc);
+        sungAt.push(wordAt[i] + ((until - wordAt[i]) * j) / pieces.length);
+      });
+    });
+    const n = disp.length;
     let pieces: [number, number][] = [[0, n]];
     for (let parts = 1; parts <= n; parts++) {
       pieces = cutsOf(disp, parts);
@@ -287,10 +317,15 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   };
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
 
-  // ---- the units, laid out
+  // ---- the units, laid out: each at the biggest size it fits, then held to SIZE_STEP of the ones either side, so the
+  // front phrase never jumps from small to big (a size only ever shrinks here, so every phrase still fits)
+  const lays = drafts.map(d => layoutOf(d.atoms.flatMap(a => a.words), g, measure));
+  const sizes = lays.map(l => l.size);
+  for (let i = 1; i < sizes.length; i++) sizes[i] = Math.min(sizes[i], SIZE_STEP * sizes[i - 1]);
+  for (let i = sizes.length - 2; i >= 0; i--) sizes[i] = Math.min(sizes[i], SIZE_STEP * sizes[i + 1]);
   const units: Unit[] = drafts.map((d, i) => {
     const words = d.atoms.flatMap(a => a.words);
-    const lay = layoutOf(words, g, measure);
+    const lay = { ...lays[i], size: sizes[i] };
     const rowsY = lay.lines.length === 2 ? [-g.rows / 2, g.rows / 2] : [0];
     const rows = lay.lines.map((ws, r) => rowOf(ws, lay.size, rowsY[r], measure));
     const width = Math.max(...rows.map(r => r.width));
@@ -304,7 +339,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     return {
       id: `u${i}`,
       lineIds: [...new Set(d.atoms.map(a => a.lineId))],
-      text: words.join(' '),
+      text: joinWords(words),
       size: lay.size,
       rows,
       half,
@@ -350,6 +385,13 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       if (units[k].sung - aOf[k] < units[k - 1].sung + bOf[k - 1]) bOf[k - 1] = Math.max(0, units[k].sung - aOf[k] - units[k - 1].sung);
       if (units[k].sung - aOf[k] < units[k - 1].sung + bOf[k - 1]) aOf[k] = Math.max(0, units[k].sung - units[k - 1].sung - bOf[k - 1]);
     }
+  // a run that must be gone by another part's line: its last phrase comes whole sooner, so it is whole MIN_UP and turns
+  // away before that line (counted on the frames drawn)
+  runs.forEach(run => {
+    const k = run.units.at(-1)!;
+    const bound = boundOf(units[k].lineIds.at(-1)!);
+    if (Number.isFinite(bound)) bOf[k] = clamp(bound - cut - MIN_UP - units[k].sung, 1 / fps, bOf[k]);
+  });
   units.forEach((u, i) => {
     u.start = Math.max(0, u.sung - aOf[i]);
     u.ready = Math.max(u.start, u.sung + bOf[i]);
@@ -365,9 +407,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     let len = EXIT;
     if (exitFrom + len > bound) len = Math.max(cut, bound - exitFrom);
     if (exitFrom + len > bound) {
-      // the hold gives way, never below its last word's MIN_UP unless the song itself ends
-      exitFrom = Math.max(bound - cut, Math.min(last.ready + MIN_UP, songEnd - cut));
-      len = Math.max(0, Math.min(bound, songEnd) - exitFrom);
+      // the hold gives way (its last phrase was made whole MIN_UP before this where the song allows); the bound is never
+      // passed: nothing of the run is drawn on a frame at or after it
+      exitFrom = Math.max(0, bound - cut);
+      len = Math.max(0, bound - exitFrom);
     }
     run.exitFrom = exitFrom;
     run.gone = exitFrom + len;
@@ -375,46 +418,105 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 
   // ---- places round the shape and the drift of each hold
   const gap = (a: Unit, b: Unit) => {
-    const space = 1.1 * (a.size + b.size);
-    if (g.path === 'square') return a.half + space + b.half;
-    return a.half + b.half + space / g.R / DEG;
+    if (g.path === 'square') return a.half + 1.1 * (a.size + b.size) + b.half;
+    return a.half + b.half + (0.6 * (a.size + b.size)) / g.R / DEG;
   };
   const enter = g.path === 'cylinder' ? STEP : g.path === 'square' ? 2 * g.R : ENTRY;
   // degrees of drift in the shape's turning measure (the square's is px along its path)
   const perDeg = g.path === 'square' ? (8 * g.R) / 360 : 1;
+  const spacing = (i: number) => (g.path === 'cylinder' ? STEP : gap(units[i - 1], units[i]));
   for (const run of runs) {
     run.units.forEach((i, q) => {
       const u = units[i];
-      u.slot = q === 0 ? 0 : units[i - 1].slot + sign * (g.path === 'cylinder' ? STEP : gap(units[i - 1], u));
+      u.slot = q === 0 ? 0 : units[i - 1].slot + sign * spacing(i);
       u.leave = q + 1 < run.units.length ? units[i + 1].start : run.exitFrom;
       const hold = Math.max(0, u.leave - u.ready);
-      // the square's phrase never drifts round its corners
-      const room = g.path === 'square' ? Math.max(0, 2 * g.R / 2 - u.half - 0.6 * u.size) : Infinity;
-      u.A = Math.min(DRIFT_MAX * perDeg, (o.speed * perDeg * hold) / 2, room);
+      // how far it may turn either side of facing and stay whole: the square's phrase never round its corners, the
+      // drum's row less than half a step, the others' every letter within FACE
+      const room =
+        g.path === 'square'
+          ? Math.max(0, g.R - u.half - 0.6 * u.size)
+          : g.path === 'cylinder'
+            ? DRUM_DRIFT * STEP
+            : Math.max(0, FACE - 2 - (g.path === 'sphere' && u.rows.length > 1 ? 9 : 0) - u.half);
+      // and the turn between two holds is still a step of at least MIN_ROLL
+      const roll = Math.min(q > 0 ? spacing(i) : Infinity, q + 1 < run.units.length ? spacing(i + 1) : Infinity) * (0.5 - MIN_ROLL / 2);
+      u.A = Math.min(DRIFT_MAX * perDeg, (o.speed * perDeg * hold) / 2, room, roll);
       u.rate = hold > 0 ? (2 * u.A) / hold : 0;
     });
   }
   return { units, runs, o, g, cx, cy, sign, enter, fps };
 };
 
-/** Where the shape has turned to at song time t, in its turning measure, for a run. */
-const holdAt = (p: StylePlan, u: Unit, t: number) => u.slot + p.sign * (-u.A + u.rate * clamp(t - u.ready, 0, u.leave - u.ready));
+/** A place the shape's turn passes through: at time t it is at x, turning at v (both in its turning measure). */
+type Key = { t: number; x: number; v: number };
+const keysOf = new WeakMap<Run, Key[]>();
+/**
+ * The turn's keys for a run: it comes in from `enter` before the first phrase's place; through each hold it turns steadily
+ * from A before the phrase's place to A after it (level at the hold's middle), at the hold's rate; it leaves the last
+ * phrase on to `enter` past it. Between two holds it speeds up and slows again, starting at the rate it held at, so it
+ * never stops between phrases.
+ */
+const keys = (p: StylePlan, run: Run): Key[] => {
+  const known = keysOf.get(run);
+  if (known) return known;
+  const { sign } = p;
+  const first = p.units[run.units[0]];
+  const ks: Key[] = [{ t: first.start, x: first.slot - sign * p.enter, v: 0 }];
+  const push = (k: Key) => {
+    const last = ks.at(-1)!;
+    if (k.t > last.t + 1e-9) ks.push(k);
+    else ks[ks.length - 1] = { ...k, t: last.t };
+  };
+  for (const i of run.units) {
+    const u = p.units[i];
+    const leave = Math.min(u.leave, run.gone);
+    if (leave > u.ready + 1e-9) {
+      push({ t: u.ready, x: u.slot - sign * u.A, v: sign * u.rate });
+      push({ t: leave, x: u.slot - sign * u.A + sign * u.rate * (leave - u.ready), v: sign * u.rate });
+    } else push({ t: u.ready, x: u.slot, v: 0 });
+  }
+  const last = p.units[run.units.at(-1)!];
+  if (run.gone > ks.at(-1)!.t + 1e-9) push({ t: run.gone, x: last.slot + sign * p.enter, v: 0 });
+  // a key's speed is never so high that the curve would overshoot the next key (or the one before)
+  for (let i = 0; i + 1 < ks.length; i++) {
+    const d = (ks[i + 1].x - ks[i].x) / (ks[i + 1].t - ks[i].t);
+    const cap = (v: number) => (Math.sign(v) === Math.sign(d) || v === 0 ? Math.sign(d) * Math.min(Math.abs(v), 3 * Math.abs(d)) : 0);
+    ks[i] = { ...ks[i], v: i === 0 ? ks[i].v : Math.abs(cap(ks[i].v)) < Math.abs(ks[i].v) ? cap(ks[i].v) : ks[i].v };
+    ks[i + 1] = { ...ks[i + 1], v: cap(ks[i + 1].v) };
+  }
+  // the exit leaves at the speed it reached, easing on as it fades
+  if (ks.length >= 2 && run.gone > run.exitFrom) {
+    const e = ks.at(-1)!;
+    const b = ks.at(-2)!;
+    e.v = (e.x - b.x) / (e.t - b.t);
+  }
+  keysOf.set(run, ks);
+  return ks;
+};
+/** Where the shape has turned to at song time t, in its turning measure, for a run: a smooth curve through its keys. */
 export const turnAt = (p: StylePlan, run: Run, t: number): number => {
-  const ids = run.units;
-  let c = -1;
-  for (let q = 0; q < ids.length; q++) if (p.units[ids[q]].start <= t) c = q;
-  const first = p.units[ids[0]];
-  if (c < 0) return first.slot - p.sign * p.enter;
-  const u = p.units[ids[c]];
-  if (t < u.ready) {
-    const from = c === 0 ? first.slot - p.sign * p.enter : holdAt(p, p.units[ids[c - 1]], u.start);
-    return lerp(from, holdAt(p, u, u.ready), u.ready > u.start ? smoother((t - u.start) / (u.ready - u.start)) : 1);
-  }
-  if (c === ids.length - 1 && t >= run.exitFrom) {
-    const q = run.gone > run.exitFrom ? (t - run.exitFrom) / (run.gone - run.exitFrom) : 1;
-    return lerp(holdAt(p, u, run.exitFrom), u.slot + p.sign * p.enter, smooth(q));
-  }
-  return holdAt(p, u, t);
+  const ks = keys(p, run);
+  if (t <= ks[0].t) return ks[0].x;
+  if (t >= ks.at(-1)!.t) return ks.at(-1)!.x;
+  let i = 0;
+  while (i + 2 < ks.length && ks[i + 1].t <= t) i++;
+  const [a, b] = [ks[i], ks[i + 1]];
+  const h = b.t - a.t;
+  const s = (t - a.t) / h;
+  const s2 = s * s;
+  const s3 = s2 * s;
+  return (2 * s3 - 3 * s2 + 1) * a.x + (s3 - 2 * s2 + s) * h * a.v + (-2 * s3 + 3 * s2) * b.x + (s3 - s2) * h * b.v;
+};
+
+/** How much a phrase is the front one at t, 0 to 1: rising as it turns in, falling as the next turns in. */
+const frontAt = (p: StylePlan, run: Run, q: number, t: number): number => {
+  const u = p.units[run.units[q]];
+  if (t < u.start) return 0;
+  let f = u.ready > u.start ? smooth((t - u.start) / (u.ready - u.start)) : 1;
+  const next = run.units[q + 1] !== undefined ? p.units[run.units[q + 1]] : undefined;
+  if (next && t >= next.start) f *= 1 - (next.ready > next.start ? smooth((t - next.start) / (next.ready - next.start)) : 1);
+  return f;
 };
 
 /** How strongly a phrase shows at t, before where it sits on the shape: rising as it turns in, white while it is the front one, grey once the next has turned in. */
@@ -450,18 +552,23 @@ export const viewAt = (p: StylePlan, t: number): Drawn[] => {
       const u = p.units[i];
       const s = strengthAt(p, run, q, t);
       if (s <= 0) return;
+      // the front phrase at its size, the ones before it smaller (it grows as it turns in)
+      const k = lerp(GREY_SCALE[g.path], 1, frontAt(p, run, q, t));
       const glyphs: Glyph[] = [];
       for (const row of u.rows) {
         const lat = Math.asin(clamp(row.y / g.R, -0.95, 0.95));
         for (const l of row.letters) {
+          const lu = k * l.u;
           let at = u.slot - at0;
-          if (g.path === 'ring' || g.path === 'helix') at += l.u / g.R / DEG;
-          else if (g.path === 'sphere') at += l.u / (g.R * Math.cos(lat)) / DEG;
-          else if (g.path === 'square') at += l.u;
-          const pose = poseOf(g, at, g.path === 'cylinder' ? l.u : 0, row.y);
-          const alpha = s * visOf(g, at, pose.facing, pose.corner, u.size);
-          if (alpha <= 0.003) continue;
-          glyphs.push({ text: l.text, m: mul(mul(tilt, pose.m), translate(-l.w / 2, -u.size / 2, 0)), w: l.w, h: u.size, alpha, facing: pose.facing });
+          if (g.path === 'ring' || g.path === 'helix') at += lu / g.R / DEG;
+          else if (g.path === 'sphere') at += lu / (g.R * Math.cos(lat)) / DEG;
+          else if (g.path === 'square') at += lu;
+          const pose = poseOf(g, at, g.path === 'cylinder' ? lu : 0, row.y);
+          const alpha = s * visOf(g, p.sign * at, pose.facing, pose.corner, u.size);
+          // too faint to see: not drawn
+          if (alpha < 0.04) continue;
+          const m = mul(mul(mul(tilt, pose.m), scale(k)), translate(-l.w / 2, -u.size / 2, 0));
+          glyphs.push({ text: l.text, m, w: l.w, h: u.size, alpha, facing: pose.facing });
         }
       }
       if (glyphs.length) out.push({ unit: u, glyphs });

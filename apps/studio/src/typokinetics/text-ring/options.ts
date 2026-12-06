@@ -27,7 +27,7 @@ export type Options = {
   path: Path;
   /** How far the shape leans toward the viewer, degrees (0 seen square on). */
   tilt: number;
-  /** How fast the shape keeps drifting while a phrase is read, degrees a second (it drifts at most 8° each side of facing). */
+  /** How fast the shape keeps turning while a phrase is read, degrees a second (at most 24° each side of facing, the drum less). */
   speed: number;
   /** The longest a turn to the next phrase takes, seconds (less where the singing is quicker, down to 2 frames). */
   turn: number;
@@ -46,7 +46,7 @@ export const DEFAULTS: Options = {
   size: 0.14,
   path: 'cylinder',
   tilt: 14,
-  speed: 8,
+  speed: 20,
   turn: 0.4,
   others: 0.3,
   direction: 'forward',

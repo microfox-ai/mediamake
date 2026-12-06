@@ -53,14 +53,22 @@ export const project = (p: [number, number, number], F: number): [number, number
  */
 export type Geometry = { path: Path; R: number; F: number; S: number; W: number; pitch: number; rows: number; tilt: number };
 
-/** The drum's turn from one phrase to the next, degrees. */
+/** The drum's turn from one row to the next, degrees: the rows sung sit 26°, 52° and 78° over the top, each flatter. */
 export const STEP = 26;
-/**
- * A letter is drawn while it faces within FADE_TO degrees of the viewer, fading from FACE: within FACE it reads. Toward
- * the shape's outline (seen in perspective) the letters at its side crowd into each other, so they are gone by FADE_TO.
- */
+/** A letter reads (is whole) while it faces within FACE degrees of the viewer. */
 export const FACE = 58;
-export const FADE_TO = 64;
+/** The ring, ball and helix: a letter on the near side fades out from FACE to FADE_TO and is gone round the sides. */
+export const FADE_TO = 74;
+const SPHERE_FADE_TO = 66;
+/** The drum's rows fade out from DRUM_FADE[0] to DRUM_FADE[1] as they wrap over the top (its outline is at 84°). */
+export const DRUM_FADE = [74, 83] as const;
+/**
+ * The ring, ball and helix show their far side, as a real ring of text does: the phrases already sung run on round the
+ * back, mirrored, from BACK[0] to BACK[1] degrees round from the front, and at BACK_STRENGTH of their strength; past
+ * BACK[1] they are gone, so a phrase never comes round to the front again.
+ */
+export const BACK = [120, 250] as const;
+export const BACK_STRENGTH = 0.9;
 /** On the square, how far round the path either side of the top's centre letters show, in sides. */
 const SQUARE_REACH = 1.4;
 
@@ -107,7 +115,20 @@ export const poseOf = (g: Geometry, at: number, u: number, y: number): { m: M4; 
   }
 };
 
-/** How strongly a letter at a pose shows from where it sits on the shape, 0 to 1: its back faces and the square's far side never show. */
+const smoothstep = (a: number, b: number, v: number) => {
+  const p = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return p * p * (3 - 2 * p);
+};
+/** How much of the back the tilt shows: with the ring level its far side would lie behind its front, so none. */
+const backOf = (g: Geometry) => smoothstep(6, 16, g.tilt);
+
+/**
+ * How strongly a letter at a pose shows from where it sits on the shape, 0 to 1. `at` is its place round the shape from
+ * the front, with the phrases already sung on the negative side (the turning direction taken out), never wrapped: the
+ * drum's rows dim as they wrap over the top and are gone before its outline; the ring, ball and helix show the near side
+ * and, dimmer and mirrored, the far side of the phrases already sung, never their edge-on sides; the square cuts its
+ * letters at the corners and shows only its top and the sides next to it.
+ */
 export const visOf = (g: Geometry, at: number, facing: number, corner: number, size: number): number => {
   if (g.path === 'square') {
     const L = 2 * g.R;
@@ -116,17 +137,25 @@ export const visOf = (g: Geometry, at: number, facing: number, corner: number, s
     const far = Math.abs(at) / L;
     return far <= SQUARE_REACH - 0.25 ? 1 : far >= SQUARE_REACH ? 0 : (SQUARE_REACH - far) / 0.25;
   }
-  if (facing <= FACE) return 1;
-  if (facing >= FADE_TO) return 0;
-  const p = (FADE_TO - facing) / (FADE_TO - FACE);
-  return p * p * (3 - 2 * p);
+  if (g.path === 'cylinder') {
+    if (Math.abs(at) >= DRUM_FADE[1]) return 0;
+    // dimmer the further round it faces, and gone over the top
+    const dim = 1 - 0.45 * smoothstep(0, DRUM_FADE[0], facing);
+    return dim * (1 - smoothstep(DRUM_FADE[0], DRUM_FADE[1], Math.abs(at)));
+  }
+  // the ball's rows close in on each other toward its outline sooner than a ring's letters do, so they go sooner
+  if (Math.abs(at) < 90) return facing <= FACE ? 1 : 1 - smoothstep(FACE, g.path === 'sphere' ? SPHERE_FADE_TO : FADE_TO, facing);
+  // the far side: only the phrases already sung, between BACK[0] and BACK[1] round
+  if (at > -BACK[0] || at < -BACK[1]) return 0;
+  return BACK_STRENGTH * backOf(g) * smoothstep(-BACK[1], -BACK[1] + 12, at) * (1 - smoothstep(-BACK[0] - 14, -BACK[0], at));
 };
 
 /**
  * The box every letter of the shape could cover, on the screen, at the shape's own scale: each place round the shape a
- * letter can show at, with the largest letter (and on the cylinder the widest row) there.
+ * letter can show at (`sign` the way the phrases already sung go round), with the largest letter (and on the cylinder the
+ * widest row) there.
  */
-export const outline = (g: Geometry): { x0: number; y0: number; x1: number; y1: number } => {
+export const outline = (g: Geometry, sign: 1 | -1 = 1): { x0: number; y0: number; x1: number; y1: number } => {
   const tilt = tiltOf(g);
   let x0 = Infinity;
   let y0 = Infinity;
@@ -149,13 +178,17 @@ export const outline = (g: Geometry): { x0: number; y0: number; x1: number; y1: 
   // a letter is at most this wide, times its size
   const lw = 0.8 * g.S;
   if (g.path === 'cylinder') {
-    for (let a = -FADE_TO; a <= FADE_TO; a += 2.5) for (const u of [-g.W / 2, g.W / 2]) add(mul(tilt, poseOf(g, a, u, 0).m), lw, g.S);
+    for (let a = -DRUM_FADE[1]; a <= DRUM_FADE[1]; a += 2.5) for (const u of [-g.W / 2, g.W / 2]) add(mul(tilt, poseOf(g, a, u, 0).m), lw, g.S);
   } else if (g.path === 'square') {
     const L = 2 * g.R;
     for (let p = -SQUARE_REACH * L; p <= SQUARE_REACH * L; p += L / 40) add(mul(tilt, poseOf(g, p, 0, 0).m), lw, g.S);
   } else {
     const ys = g.path === 'sphere' ? [-g.rows / 2, g.rows / 2] : [0];
-    for (let a = -FADE_TO; a <= FADE_TO; a += 2.5) for (const y of ys) add(mul(tilt, poseOf(g, a, 0, y).m), lw, g.S);
+    const places: number[] = [];
+    for (let a = -FADE_TO; a <= FADE_TO; a += 2.5) places.push(a);
+    if (backOf(g) > 0) for (let a = -BACK[1]; a <= -BACK[0]; a += 2.5) places.push(a);
+    // `at` here is in the shape's own turning sense: the far side lies on the side the phrases already sung go
+    for (const a of places) for (const y of ys) add(mul(tilt, poseOf(g, sign * a, 0, y).m), lw, g.S);
   }
   return { x0, y0, x1, y1 };
 };
@@ -164,19 +197,23 @@ export const outline = (g: Geometry): { x0: number; y0: number; x1: number; y1: 
 export const unitGeometry = (path: Path, tilt: number, W = 1.5): Geometry => {
   switch (path) {
     case 'cylinder':
-      return { path, R: 1, F: 4.5, S: 0.36, W, pitch: 0, rows: 0, tilt };
+      // a long perspective, so the drum's outline is 84° round and its rows wrap far over the top
+      return { path, R: 1, F: 10, S: 0.36, W, pitch: 0, rows: 0, tilt };
     case 'ring':
-      // a phrase takes at most 75° of the ring, so every letter faces within FACE with its drift (8° at most) and the
-      // phrases either side show at its sides, turning away
-      return { path, R: 1, F: 4.5, S: 0.24, W: 75 * DEG, pitch: 0, rows: 0, tilt };
+      // a phrase takes at most 72° of the ring, so it stays whole while it turns up to 20° either way through its hold,
+      // and the phrases before it run on round the side and the back
+      return { path, R: 1, F: 6, S: 0.22, W: 72 * DEG, pitch: 0, rows: 0, tilt };
     case 'helix':
-      return { path, R: 1, F: 4.5, S: 0.22, W: 75 * DEG, pitch: 1.1, rows: 0, tilt };
+      return { path, R: 1, F: 6, S: 0.2, W: 72 * DEG, pitch: 1.1, rows: 0, tilt };
     case 'sphere':
-      return { path, R: 1, F: 4.5, S: 0.24, W: 80 * DEG, pitch: 0, rows: 0.3, tilt };
+      return { path, R: 1, F: 6, S: 0.22, W: 70 * DEG, pitch: 0, rows: 0.3, tilt };
     case 'square':
-      return { path, R: 1, F: 4.5, S: 0.2, W: 1.84, pitch: 0, rows: 0, tilt };
+      // the phrase leaves part of the top side free, so it can keep turning along it without reaching a corner
+      return { path, R: 1, F: 4.5, S: 0.2, W: 1.6, pitch: 0, rows: 0, tilt };
   }
 };
 
 /** A geometry with every length times k. */
 export const scaled = (g: Geometry, k: number): Geometry => ({ ...g, R: g.R * k, F: g.F * k, S: g.S * k, W: g.W * k, pitch: g.pitch * k, rows: g.rows * k });
+/** A scale by k about the origin. */
+export const scale = (k: number): M4 => [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1];
