@@ -120,6 +120,27 @@ const isBinding = (id: ts.Identifier): boolean => {
   );
 };
 
+const parseTsx = (text: string) => ts.createSourceFile('index.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+/** The first `layers: [...]` list in the file. */
+const layersOf = (file: ts.SourceFile): ts.ArrayLiteralExpression | undefined => {
+  let list: ts.ArrayLiteralExpression | undefined;
+  const find = (n: ts.Node): void => {
+    if (list) return;
+    if (ts.isPropertyAssignment(n) && ts.isIdentifier(n.name) && n.name.text === 'layers' && ts.isArrayLiteralExpression(n.initializer)) list = n.initializer;
+    else n.forEachChild(find);
+  };
+  find(file);
+  return list;
+};
+
+/** A layer object's own property `key` (`key: …`, or a shorthand `{ key }`). */
+const ownProperty = (o: ts.ObjectLiteralExpression, key: string) =>
+  o.properties.find(
+    (p): p is ts.PropertyAssignment | ts.ShorthandPropertyAssignment =>
+      (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === key,
+  );
+
 /** The object literal a `layers` element is: the argument of `layer({ … })`, or the element itself. */
 const layerObject = (e: ts.Expression): ts.ObjectLiteralExpression | undefined => {
   if (ts.isObjectLiteralExpression(e)) return e;
@@ -136,14 +157,8 @@ const layerObject = (e: ts.Expression): ts.ObjectLiteralExpression | undefined =
  * `name` itself (a parameter or a local): what it would mean is left to the base.
  */
 const behindSceneOf = (index: string, name: string): string | undefined => {
-  const file = ts.createSourceFile('index.tsx', index, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let list: ts.ArrayLiteralExpression | undefined;
-  const find = (n: ts.Node): void => {
-    if (list) return;
-    if (ts.isPropertyAssignment(n) && ts.isIdentifier(n.name) && n.name.text === 'layers' && ts.isArrayLiteralExpression(n.initializer)) list = n.initializer;
-    else n.forEachChild(find);
-  };
-  find(file);
+  const file = parseTsx(index);
+  const list = layersOf(file);
   for (const element of list?.elements ?? []) {
     const own = layerObject(element);
     const scene = own?.properties.find(
@@ -178,6 +193,8 @@ const behindSceneOf = (index: string, name: string): string | undefined => {
 export const NO_COVER_NOTE = "this base's cover props are not named COVER: a style that cuts the picture will not cut in this demo";
 export const NO_BEHIND_NOTE =
   "this base's lyrics layer has no scene this command can read: no lyrics layer behind the subject in this demo (a style that asks to be behind draws in front)";
+export const NO_SUBJECT_NOTE =
+  "this base's subject layer has no props this command can read (an object naming its image or stages, or a name): the styles that draw the artwork get the plate only, without the subject";
 /** The note when the behind scene's name is taken in the base. */
 export const behindTakenNote = (name: string) => `this base already has a ${name}Behind: no behind layer was added`;
 
@@ -212,6 +229,58 @@ const withCover = (text: string): { index: string; scored: boolean } => {
         return `${key}: { ...COVER, typeScore: SCORE }`;
       });
   return { index, scored };
+};
+
+const SCENE_LINES = /^const \w+\b[^\n]*score=\{SCORE\}[^\n]*\/>;$/gm;
+
+/**
+ * The subject step: the base's subject layer (the first in `layers` whose name says "subject") hands its props to the
+ * lyrics scene(s) as `subject={…}`, so the styles' artwork has her cut-out over the plate (TypeScore's `subject`). Props
+ * that are a name are given as that name; an object literal naming her `image` or `stages` becomes `const SUBJECT = …;`
+ * directly before the statement that holds `layers`, and the layer takes `props: SUBJECT`, so the layer and the lyrics
+ * share one copy. Unchanged (null) when there is no subject layer or every lyrics scene has its subject; the note when
+ * the props can't be read, the lyrics have no cover (her cut-out lines up with the cover only) or SUBJECT is taken.
+ */
+const withSubject = (index: string): { index: string } | { note: string } | null => {
+  const note = { note: NO_SUBJECT_NOTE };
+  const file = parseTsx(index);
+  const list = layersOf(file);
+  const own = list?.elements.map(layerObject).find(o => {
+    const name = o && ownProperty(o, 'name');
+    return !!name && ts.isPropertyAssignment(name) && ts.isStringLiteralLike(name.initializer) && /\bsubject\b/.test(name.initializer.text);
+  });
+  if (!list || !own) return null;
+  const lines = [...index.matchAll(SCENE_LINES)].map(m => m[0]);
+  if (!lines.length || lines.every(l => /\bsubject=/.test(l))) return null;
+  if (!lines.every(l => /\bcover=/.test(l))) return note;
+  const props = ownProperty(own, 'props');
+  const value = props && ts.isPropertyAssignment(props) ? props.initializer : undefined;
+  let text = index;
+  let name: string;
+  if (value && ts.isIdentifier(value)) name = value.text;
+  else if (value && ts.isObjectLiteralExpression(value) && (ownProperty(value, 'image') || ownProperty(value, 'stages'))) {
+    if (/\b(const|let|var|function|class)\s+SUBJECT\b/.test(index)) return note;
+    name = 'SUBJECT';
+    // the statement that holds `layers`, at the top level
+    let top: ts.Node = list;
+    while (top.parent && !ts.isSourceFile(top.parent)) top = top.parent;
+    const start = value.getStart(file);
+    // her props as written, their indentation taken back by the property's own
+    const lineStart = index.lastIndexOf('\n', props!.getStart(file)) + 1;
+    const indent = props!.getStart(file) - lineStart;
+    const literal = value
+      .getText(file)
+      .split('\n')
+      .map((l, i) => (i === 0 ? l : l.replace(new RegExp(`^ {0,${indent}}`), '')))
+      .join('\n');
+    text = `${index.slice(0, start)}SUBJECT${index.slice(value.getEnd())}`;
+    const at = top.getStart(file);
+    text = `${text.slice(0, at)}const SUBJECT = ${literal};\n${text.slice(at)}`;
+  } else return note;
+  text = text.replace(SCENE_LINES, l =>
+    /\bsubject=/.test(l) ? l : / layer="/.test(l) ? l.replace(' layer="', ` subject={${name}} layer="`) : l.replace(/\s*\/>;$/, ` subject={${name}} />;`),
+  );
+  return { index: text };
 };
 
 /** The behind step: the lyrics scene again, `layer="behind"`, in a layer directly under the subject; or the note saying why not. */
@@ -261,9 +330,13 @@ const withCoverAndBehind = (text: string): { index: string; notes: string[] } =>
     index = cover.index;
     if (!cover.scored) notes.push(NO_COVER_NOTE);
   }
+  const subject = withSubject(index);
+  if (subject && 'note' in subject) notes.push(subject.note);
+  else if (subject && !parsesAsTsx(subject.index)) notes.push(NO_SUBJECT_NOTE);
+  else if (subject) index = subject.index;
   if (/layer="behind"/.test(index)) return { index, notes };
-  const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.test(index.slice(Math.max(0, index.indexOf('layers: ['))));
-  if (!subject || index.indexOf('layers: [') < 0) return { index, notes };
+  const hasSubject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.test(index.slice(Math.max(0, index.indexOf('layers: ['))));
+  if (!hasSubject || index.indexOf('layers: [') < 0) return { index, notes };
   const behind = withBehind(index);
   if ('note' in behind) notes.push(behind.note);
   else if (!parsesAsTsx(behind.index)) notes.push(NO_BEHIND_NOTE);

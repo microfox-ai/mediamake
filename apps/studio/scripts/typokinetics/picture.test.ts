@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
-import { artworkFill } from '../../src/typokinetics/artwork.ts';
+import { artworkFill, artworkImage } from '../../src/typokinetics/artwork.ts';
 import { cutMotion, INVERT, pictureFilter, typeCuts } from '../../src/typokinetics/picture.ts';
 import { isPictureWant, layerParts, pictureState, scorePicture, scoreWantsBehind, type StyleTable } from '../../src/typokinetics/score.ts';
 import { splitByScore } from '../../src/typokinetics/sections.ts';
@@ -18,7 +18,7 @@ import { pictureOf as newLookPicture } from '../../src/typokinetics/new-look-per
 import { DEFAULTS as TEMPLATE_DEFAULTS, optionsOf as templateOptionsOf } from '../../src/typokinetics/_template/options.ts';
 import { boxesAt as templateBoxesAt, plan as templatePlan } from '../../src/typokinetics/_template/plan.ts';
 import { conform, pictureProblems } from './conformance.ts';
-import { NO_BEHIND_NOTE, NO_COVER_NOTE, behindTakenNote, parsesAsTsx, repointDemo } from '../typo-demo.ts';
+import { NO_BEHIND_NOTE, NO_COVER_NOTE, NO_SUBJECT_NOTE, behindTakenNote, parsesAsTsx, repointDemo } from '../typo-demo.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -144,6 +144,23 @@ test('artworkFill: a frame-sized cover of the artwork, placed from the frame ori
   assert.equal(whole.top, 0);
 });
 
+test('artworkImage: the cover still alone, or the cut-out subject over it, as one CSS background-image value', () => {
+  assert.equal(artworkImage({ src: 'http://x/a b.png' }), 'url("http://x/a b.png")');
+  assert.equal(artworkImage({ src: 'http://x/plate.png', over: 'http://x/cut "1".png' }), 'url("http://x/cut \\"1\\".png"), url("http://x/plate.png")');
+});
+
+test('artworkFill: with an `over`, the same layer with both pictures, one size and position for both', () => {
+  const frame = { width: 1920, height: 1080 };
+  const plate = artworkFill({ src: 'p.png' }, frame, { x: 300, y: 120 });
+  const both = artworkFill({ src: 'p.png', over: 's.png' }, frame, { x: 300, y: 120 });
+  assert.deepEqual({ ...both, backgroundImage: plate.backgroundImage }, plate);
+  assert.equal(both.backgroundImage, 'url("s.png"), url("p.png")');
+  // one value for size and position: CSS repeats it for every image
+  assert.equal(both.backgroundSize, 'cover');
+  assert.equal(both.backgroundPosition, 'center');
+  assert.equal(both.backgroundRepeat, 'no-repeat');
+});
+
 test("layerParts: 'behind' keeps the parts whose style asks for it (a flag, or a function of the merged options), 'front' the others, none all", () => {
   const lines = [line('a', 1, 2), line('b', 5, 6), line('c', 9, 9.5)];
   const sections = [...MANIFEST.sections, { label: 'bridge-1', from: 8, to: 10 }];
@@ -207,6 +224,7 @@ test("the shelf: rumble's picture is a tone at every moment (exempt from the cap
 type Built = {
   lookLayers: (look: unknown) => { scene: { name: string }; name?: string; props?: Record<string, unknown> }[];
   coverMotionAt: (cover: unknown, frame: unknown, cutAt?: (t: number) => unknown) => { motion: Record<string, number>; blur: [number, number]; defocus: number };
+  typeArtwork: (cover: unknown, subject: unknown, manifest: Manifest) => { src: string; over?: string } | undefined;
 };
 let built: Promise<Built> | undefined;
 const engine = () =>
@@ -215,7 +233,11 @@ const engine = () =>
     const out = path.join(tmp, 'engine.mjs');
     const at = (f: string) => JSON.stringify(path.join(STUDIO, 'src', 'mediamake', f));
     await build({
-      stdin: { contents: `export { lookLayers } from ${at('lookVideo.tsx')};\nexport { coverMotionAt } from ${at('CoverBackdrop.tsx')};\n`, resolveDir: STUDIO, loader: 'ts' },
+      stdin: {
+        contents: `export { lookLayers } from ${at('lookVideo.tsx')};\nexport { coverMotionAt } from ${at('CoverBackdrop.tsx')};\nexport { typeArtwork } from ${JSON.stringify(path.join(STUDIO, 'src', 'typokinetics', 'TypeScore.tsx'))};\n`,
+        resolveDir: STUDIO,
+        loader: 'ts',
+      },
       bundle: true,
       platform: 'node',
       format: 'esm',
@@ -293,7 +315,7 @@ export default defineProject({
       scene: withCamera(ShakeSubject, CAMERA),
       at: 'all',
       name: 'subject (shakes in the chants)',
-      props: { cover: COVER },
+      props: { image: 'cutout/subject.png', cover: COVER },
     }),
     layer({
       scene: withCameraType(TypeScoreFor, CAMERA),
@@ -306,8 +328,8 @@ export default defineProject({
 
 test('repointDemo: the lyrics get the base COVER, and a base with a subject layer gets a lyrics layer behind it', () => {
   const out = repointDemo({ index: DEMO, manifest: '{}' }, { base: 'typo-base', slug: 'typo-x', id: 'x', picture: 'dark' });
-  assert.match(out.index, /const TypeScoreFor: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="front" \/>;/);
-  assert.match(out.index, /const TypeScoreForBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="behind" \/>;/);
+  assert.match(out.index, /const TypeScoreFor: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} subject=\{SUBJECT\} layer="front" \/>;/);
+  assert.match(out.index, /const TypeScoreForBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} subject=\{SUBJECT\} layer="behind" \/>;/);
   const behind = out.index.indexOf('scene: withCameraType(TypeScoreForBehind');
   const subject = out.index.indexOf('scene: withCamera(ShakeSubject');
   assert.ok(behind > out.index.indexOf('scene: Cover') && behind < subject, 'the behind layer sits directly under the subject');
@@ -316,12 +338,19 @@ test('repointDemo: the lyrics get the base COVER, and a base with a subject laye
   assert.match(out.index, /layer\(\{ scene: withCameraType\(TypeScoreForBehind, CAMERA\), at: 'all'/);
   // every layer that takes COVER gets it with the score, so a cut moves the picture
   assert.match(out.index, /layer\(\{ scene: Cover, at: 'all', props: \{ \.\.\.COVER, typeScore: SCORE \} \}\)/);
-  assert.match(out.index, /props: \{ cover: \{ \.\.\.COVER, typeScore: SCORE \} \}/);
+  // the subject's props, the score in its cover, become a const the subject layer and the lyrics share
+  assert.match(out.index, /^const SUBJECT = \{ image: 'cutout\/subject.png', cover: \{ \.\.\.COVER, typeScore: SCORE \} \};\nexport default defineProject/m);
+  assert.match(out.index, /name: 'subject \(shakes in the chants\)',\n      props: SUBJECT,\n/);
+  assert.ok(parsesAsTsx(out.index));
+  assert.equal(out.notes, undefined);
   assert.match(out.index, /^const COVER: CoverBackdropProps = \{ image: 'cutout\/plate.png' \};$/m);
   // a demo made this way is a base too: nothing is added twice
   const again = repointDemo({ index: out.index, manifest: '{}' }, { base: 'typo-x', slug: 'typo-y', id: 'y', picture: 'dark' });
   assert.equal(again.index.match(/scene: withCameraType\(TypeScoreForBehind/g)?.length, 1);
   assert.equal(again.index.match(/cover=\{COVER\}/g)?.length, 2);
+  assert.equal(again.index.match(/subject=\{SUBJECT\}/g)?.length, 2);
+  assert.equal(again.index.match(/const SUBJECT\b/g)?.length, 1);
+  assert.equal(again.notes, undefined);
   assert.equal(again.index.match(/const TypeScoreForBehind/g)?.length, 1);
   assert.equal(again.index.match(/typeScore: SCORE/g)?.length, 2);
   // no COVER and no subject: the lyrics are left as they were
@@ -361,6 +390,88 @@ test('lookLayers: a look with no type gives exactly the layers it gave before', 
     { scene: 'CoverBackdrop', name: 'cover', props: {} },
     { scene: 'WaveformLayer', name: 'wave', props: { ...halo, cover: undefined } },
   ]);
+});
+
+// the artwork a style gets: the cover's still, and the cut-out subject's when it lies frame-aligned over it
+const ART = {
+  ...MANIFEST,
+  assets: {
+    'cutout/plate.png': 'https://h/plate.png',
+    'cutout/subject.png': 'https://h/subject.png',
+    'stage-1.png': 'https://h/stage-1.png',
+    'stage-2.png': 'https://h/stage-2.png',
+    'cut-1.png': 'https://h/cut-1.png',
+    'cut-2.png': 'https://h/cut-2.png',
+    'poster.mp4': 'https://h/poster.mp4',
+  },
+} as unknown as Manifest;
+
+test('typeArtwork: no subject is { src } as before; a subject adds `over`; a subject that cannot lie frame-aligned gives none', async () => {
+  const { typeArtwork } = await engine();
+  const plate = { image: 'cutout/plate.png' };
+  const subject = { image: 'cutout/subject.png' };
+  // no subject: exactly what TypeScore gave before
+  assert.deepEqual(typeArtwork(plate, undefined, ART), { src: 'https://h/plate.png' });
+  assert.deepEqual(typeArtwork(undefined, undefined, ART), { src: 'https://h/plate.png' });
+  assert.equal(typeArtwork({ image: 'poster.mp4' }, undefined, ART), undefined);
+  // a subject: its cut-out over the cover's still (a URL kept as it is, an asset name resolved as the Subject does)
+  assert.deepEqual(typeArtwork(plate, subject, ART), { src: 'https://h/plate.png', over: 'https://h/subject.png' });
+  assert.deepEqual(typeArtwork(plate, { image: 'https://elsewhere/cut.png', depth: 0.3, tremor: { keys: [[0, 4]] } }, ART), {
+    src: 'https://h/plate.png',
+    over: 'https://elsewhere/cut.png',
+  });
+  // stages: the cover's first stage and the subject's first cut-out; a subject without stages keeps its one image
+  const staged = { stages: { images: ['stage-1.png', 'stage-2.png'] } };
+  assert.deepEqual(typeArtwork(staged, { image: 'cutout/subject.png', stages: ['cut-1.png', 'cut-2.png'] }, ART), {
+    src: 'https://h/stage-1.png',
+    over: 'https://h/cut-1.png',
+  });
+  assert.deepEqual(typeArtwork(staged, subject, ART), { src: 'https://h/stage-1.png', over: 'https://h/subject.png' });
+  // a subject with stages over a cover without: the Subject draws its image, so the still is its image
+  assert.deepEqual(typeArtwork(plate, { image: 'cutout/subject.png', stages: ['cut-1.png'] }, ART), {
+    src: 'https://h/plate.png',
+    over: 'https://h/subject.png',
+  });
+  // cannot be frame-aligned: a cover drawn 'contain' (letterboxed, while the cut-out fills the frame), a cut-out that
+  // is a clip, no cut-out at all; and no cover still means no artwork at all
+  assert.deepEqual(typeArtwork({ ...plate, fit: 'contain' }, subject, ART), { src: 'https://h/plate.png' });
+  assert.deepEqual(typeArtwork(plate, { image: 'poster.mp4' }, ART), { src: 'https://h/plate.png' });
+  assert.deepEqual(typeArtwork(plate, { image: '' }, ART), { src: 'https://h/plate.png' });
+  assert.equal(typeArtwork({ image: 'poster.mp4' }, subject, ART), undefined);
+});
+
+test('lookLayers: the subject goes to the front and the behind lyrics layers, and nothing else changes', async () => {
+  const lookLayers = await lookLayersOf();
+  const fonts = { highlight: { font: 'A' }, sub: { font: 'B' } };
+  const type = { default: 'kinetic' };
+  const cover = { image: 'art.png', motion: 'still' };
+  const subject = { image: 'cut.png', depth: 0.2 };
+  const look = { fonts, cover, wave: { kind: 'bars' }, type, subject };
+  const layers = plainLayers(lookLayers(look));
+  const lyrics = layers.filter(l => l.scene === 'TypeScore');
+  assert.equal(lyrics.length, 2);
+  for (const l of lyrics) assert.equal(l.props?.subject, subject);
+  // the rest of each lyrics layer's props, and every other layer, as before (written out)
+  const rest = { score: type, region: undefined, fonts, colours: undefined, cover };
+  assert.deepEqual(lyrics.map(({ props }) => ({ ...props, subject: undefined })), [
+    { ...rest, layer: 'behind', subject: undefined },
+    { ...rest, layer: 'front', subject: undefined },
+  ]);
+  assert.deepEqual(
+    layers.filter(l => l.scene !== 'TypeScore'),
+    [
+      { scene: 'CoverBackdrop', name: 'cover', props: { ...cover, typeScore: type } },
+      { scene: 'Subject', name: 'subject', props: { ...subject, cover: { ...cover, typeScore: type } } },
+      { scene: 'WaveformLayer', name: 'wave', props: { kind: 'bars' } },
+      { scene: 'TypePicture', name: 'picture turns with the lyrics', props: { score: type, picture: undefined } },
+    ],
+  );
+  // with a type and no subject: one lyrics layer, with no `subject` key at all
+  const one = plainLayers(lookLayers({ fonts, cover, type })).filter(l => l.scene === 'TypeScore');
+  assert.equal(one.length, 1);
+  assert.equal(Object.hasOwn(one[0].props!, 'subject'), false);
+  // with a subject and no type: no lyrics layers
+  assert.equal(plainLayers(lookLayers({ fonts, cover, subject })).filter(l => l.scene === 'TypeScore').length, 0);
 });
 
 test('coverMotionAt (what useCoverMotion runs each frame): no score is the camera as it is; a score with no cut changes nothing; a cut is taken in', async () => {
@@ -403,7 +514,7 @@ export default defineProject({
   id: SLUG,
   layers: [
     layer({ scene: Cover, at: 'all', props: COVER }),
-    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { cover: COVER } }),
+    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { image: 'cut.png', cover: COVER } }),
     ${lyricsLayer}
   ],
 });
@@ -428,7 +539,7 @@ test('repointDemo: the behind layer takes the lyrics scene whole, on one line or
     assert.ok(out.index.includes(BEHIND(scene)), `${layer}\n---\n${out.index}`);
     assert.equal(out.index.match(/lyrics: the styles behind the cut-out/g)?.length, 1);
     assert.ok(parsesAsTsx(out.index), out.index);
-    assert.match(out.index, /const TSBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="behind" \/>;/);
+    assert.match(out.index, /const TSBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} subject=\{SUBJECT\} layer="behind" \/>;/);
     assert.equal(out.notes, undefined);
   }
 });
@@ -442,7 +553,9 @@ test('repointDemo: a lyrics layer whose scene does not name the lyrics scene is 
   assert.doesNotMatch(unread.index, /layer="front"/);
   assert.deepEqual(unread.notes, [NO_BEHIND_NOTE]);
   const noCover = demoOf(baseWith("layer({ scene: TS, at: 'all', props: {} }),").replace(/COVER/g, 'PLATE'));
-  assert.deepEqual(noCover.notes, [NO_COVER_NOTE]);
+  // no cover for the lyrics: no subject either (the cut-out lines up with the cover only)
+  assert.deepEqual(noCover.notes, [NO_COVER_NOTE, NO_SUBJECT_NOTE]);
+  assert.doesNotMatch(noCover.index, /subject=/);
   assert.doesNotMatch(noCover.index, /typeScore/);
   assert.ok(noCover.index.includes(BEHIND('TSBehind')));
   assert.ok(parsesAsTsx(noCover.index));
@@ -522,4 +635,105 @@ test('repointDemo: a scene that declares its own binding named like the lyrics s
     assert.deepEqual(out.notes, [NO_BEHIND_NOTE]);
     assert.ok(out.index.includes(layer), layer);
   }
+});
+
+// the base's subject handed to the lyrics, so the styles' artwork has the cut-out over the plate
+const withSubjectLayer = (subjectLayer: string) =>
+  baseWith("layer({ scene: TS, at: 'all', props: {} }),").replace(
+    "    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { image: 'cut.png', cover: COVER } }),",
+    subjectLayer,
+  );
+const SCENE = (attrs: string, behind = false) =>
+  `const TS${behind ? 'Behind' : ''}: SceneComponent = props => <TypeScore {...props} score={SCORE} region={REGION} ${attrs} layer="${behind ? 'behind' : 'front'}" />;`;
+
+test('repointDemo: a subject layer with its cut-out in its props: the props become SUBJECT, shared by the layer and both lyrics scenes', () => {
+  const layer = `    layer({
+      scene: ShakeSubject,
+      at: 'all',
+      name: 'subject',
+      props: {
+        image: 'cut.png',
+        cover: COVER,
+        shake: { amplitude: 12 },
+      },
+    }),`;
+  const out = demoOf(withSubjectLayer(layer));
+  assert.ok(parsesAsTsx(out.index), out.index);
+  assert.equal(out.notes, undefined);
+  // hoisted as written (its indentation taken back to the top level), the score in its cover, before the project
+  assert.ok(
+    out.index.includes(`const SUBJECT = {
+  image: 'cut.png',
+  cover: { ...COVER, typeScore: SCORE },
+  shake: { amplitude: 12 },
+};
+export default defineProject({`),
+    out.index,
+  );
+  assert.ok(out.index.includes("      name: 'subject',\n      props: SUBJECT,\n    }),"), out.index);
+  assert.ok(out.index.includes(SCENE('cover={COVER} subject={SUBJECT}')), out.index);
+  assert.ok(out.index.includes(SCENE('cover={COVER} subject={SUBJECT}', true)), out.index);
+  // a demo of a demo: nothing added twice
+  const again = repointDemo({ index: out.index, manifest: '{}' }, { base: 'typo-x', slug: 'typo-y', id: 'y', picture: 'dark' });
+  assert.equal(again.index.match(/const SUBJECT\b/g)?.length, 1);
+  assert.equal(again.index.match(/subject=\{SUBJECT\}/g)?.length, 2);
+  assert.equal(again.notes, undefined);
+});
+
+test('repointDemo: a subject layer whose props are a name gives that name; stages count as a cut-out', () => {
+  const named = demoOf(
+    withSubjectLayer("    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: CUT }),").replace('export default', "const CUT = { image: 'cut.png', cover: COVER };\nexport default"),
+  );
+  assert.ok(parsesAsTsx(named.index));
+  assert.equal(named.notes, undefined);
+  assert.doesNotMatch(named.index, /SUBJECT/);
+  assert.ok(named.index.includes(SCENE('cover={COVER} subject={CUT}')), named.index);
+  assert.ok(named.index.includes(SCENE('cover={COVER} subject={CUT}', true)), named.index);
+  const staged = demoOf(withSubjectLayer("    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { stages: ['a.png', 'b.png'], cover: COVER } }),"));
+  assert.ok(parsesAsTsx(staged.index));
+  assert.equal(staged.notes, undefined);
+  assert.match(staged.index, /^const SUBJECT = \{ stages: \['a.png', 'b.png'\], cover: \{ \.\.\.COVER, typeScore: SCORE \} \};$/m);
+});
+
+test('repointDemo: no subject layer, no subject and no note; one it cannot read, the note that the styles get the plate only', () => {
+  const none = demoOf(withSubjectLayer("    layer({ scene: Glow, at: 'all', name: 'glow', props: { cover: COVER } }),"));
+  assert.ok(parsesAsTsx(none.index));
+  assert.equal(none.notes, undefined);
+  assert.doesNotMatch(none.index, /subject=|SUBJECT|Behind/);
+  assert.match(NO_SUBJECT_NOTE, /plate only/);
+  for (const layer of [
+    // props that do not name the cut-out
+    "    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { cover: COVER } }),",
+    // props built by a call
+    "    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: make(COVER) }),",
+    // no props at all
+    "    layer({ scene: ShakeSubject, at: 'all', name: 'subject' }),",
+  ]) {
+    const out = demoOf(withSubjectLayer(layer));
+    assert.ok(parsesAsTsx(out.index), out.index);
+    assert.deepEqual(out.notes, [NO_SUBJECT_NOTE], layer);
+    assert.doesNotMatch(out.index, /subject=|SUBJECT/, layer);
+    // the behind layer is still made
+    assert.ok(out.index.includes(SCENE('cover={COVER}', true)), out.index);
+  }
+  // SUBJECT already taken by something else: left alone, with the note
+  const taken = demoOf(withSubjectLayer(`    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { image: 'cut.png' } }),`).replace('export default', 'const SUBJECT = 1;\nexport default'));
+  assert.ok(parsesAsTsx(taken.index));
+  assert.deepEqual(taken.notes, [NO_SUBJECT_NOTE]);
+  assert.doesNotMatch(taken.index, /subject=/);
+});
+
+test('repointDemo: a demo made before the subject step (front and behind lyrics already there) gets the subject on both', () => {
+  const old = withSubjectLayer(
+    "    layer({ scene: TSBehind, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n    layer({ scene: ShakeSubject, at: 'all', name: 'subject', props: { image: 'cut.png', cover: { ...COVER, typeScore: SCORE } } }),",
+  )
+    .replace('region={REGION} />;', 'region={REGION} cover={COVER} layer="front" />;\n' + SCENE('cover={COVER}', true))
+    .replace("props: COVER })", 'props: { ...COVER, typeScore: SCORE } })');
+  assert.ok(parsesAsTsx(old), old);
+  const out = demoOf(old);
+  assert.ok(parsesAsTsx(out.index), out.index);
+  assert.equal(out.notes, undefined);
+  assert.ok(out.index.includes(SCENE('cover={COVER} subject={SUBJECT}')), out.index);
+  assert.ok(out.index.includes(SCENE('cover={COVER} subject={SUBJECT}', true)), out.index);
+  assert.equal(out.index.match(/typeScore: SCORE/g)?.length, 2);
 });
