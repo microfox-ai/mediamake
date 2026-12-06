@@ -1,0 +1,200 @@
+{
+  "id": "decode",
+  "name": "Decode",
+  "about": "A line at a time. Each letter flips through random glyphs (or rolls like a slot reel, or spins like a reel) and lands as itself, a front crossing the line from the left, the right, the middle or in a scattered order. The line reads normally while it stands. When the next line comes, it decodes over the old one in the same pass; otherwise the line scrambles away. Changing letters take the accent colour.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "replace",
+    "lead": "enter",
+    "layout": [
+      "centred",
+      "stacked rows"
+    ],
+    "enter": [
+      "glitch",
+      "flicker"
+    ],
+    "sustain": [
+      "hold",
+      "static"
+    ],
+    "exit": [
+      "glitch out",
+      "replaced by the next"
+    ],
+    "handover": [
+      "swap"
+    ],
+    "letterforms": [
+      "monospace"
+    ],
+    "material": [
+      "glitch"
+    ],
+    "emphasis": [
+      "colour"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "decode",
+    "scramble",
+    "matrix",
+    "slot machine",
+    "random characters",
+    "glitch letters",
+    "text effect"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook"
+  ],
+  "needs": [
+    "line times only: word times are used only by follow = words"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 96,
+      "min": 16,
+      "max": 400,
+      "about": "Size of the letters, px; a long line or a small region makes them smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "JetBrains Mono",
+      "about": "A Google font, by its family name; a monospaced one keeps the line steady"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 700,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "tracking",
+      "type": "number",
+      "default": 0,
+      "min": -0.1,
+      "max": 1,
+      "about": "Space between letters, in ems"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": false,
+      "about": "Capital letters"
+    },
+    {
+      "name": "align",
+      "type": "choice",
+      "default": "center",
+      "choices": [
+        "left",
+        "center"
+      ],
+      "about": "Each row centred, or rows stacked on the left edge"
+    },
+    {
+      "name": "scramble",
+      "type": "choice",
+      "default": "glyphs",
+      "choices": [
+        "glyphs",
+        "roll",
+        "reels"
+      ],
+      "about": "How a letter changes: other glyphs on a step, a slot machine's roll, or a reel that spins and stops"
+    },
+    {
+      "name": "glyphs",
+      "type": "choice",
+      "default": "match",
+      "choices": [
+        "match",
+        "symbols",
+        "blocks"
+      ],
+      "about": "Which glyphs it shows on the way: ones like the letter, neutral symbols, or blocks"
+    },
+    {
+      "name": "wave",
+      "type": "choice",
+      "default": "left",
+      "choices": [
+        "left",
+        "right",
+        "centre",
+        "random"
+      ],
+      "about": "Where the front that lands the letters starts"
+    },
+    {
+      "name": "speed",
+      "type": "number",
+      "default": 1,
+      "min": 0.3,
+      "max": 4,
+      "about": "Speed of the decode: 2 is twice as quick, 0.5 half as quick"
+    },
+    {
+      "name": "follow",
+      "type": "choice",
+      "default": "line",
+      "choices": [
+        "line",
+        "words"
+      ],
+      "about": "The front crosses the line as it starts, or each word decodes as it is sung (needs word times)"
+    },
+    {
+      "name": "exit",
+      "type": "choice",
+      "default": "scramble",
+      "choices": [
+        "scramble",
+        "cut"
+      ],
+      "about": "What a line does before it leaves when no next line decodes over it"
+    },
+    {
+      "name": "scrambleColour",
+      "type": "colour",
+      "default": "",
+      "about": "Colour of the changing letters; empty takes the video's accent, else a violet of the style's own"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "about": "Seconds added to the least time a line stands whole before it leaves"
+    },
+    {
+      "name": "lead",
+      "type": "number",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "about": "Seconds the decode starts before the line is sung"
+    }
+  ],
+  "references": {
+    "pins": [
+      "3933134f303b",
+      "73dab06d6d5b",
+      "3ba763c3245d",
+      "b71ada7c2e57",
+      "efe0602d8d8b",
+      "a8f085570d4f",
+      "3730bed7a9b2"
+    ]
+  }
+}

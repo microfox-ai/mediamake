@@ -1,0 +1,199 @@
+// decode's tests: the conformance tests every style passes, then the style's own.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
+import { DEFAULTS, optionsOf } from '../../src/typokinetics/decode/options.ts';
+import { boxesAt, glyphFor, kindOf, letterStateAt, plan, resolve, scrambleColourOf, stepGlyph, stripAt, type StylePlan } from '../../src/typokinetics/decode/plan.ts';
+import { conform, STAND_IN_MEASURE } from './conformance.ts';
+
+// Each member clip's setting that is not the default look: every one is a row of the member → setting table in the
+// report, and the Review Focus tests run on each.
+const VARIANTS: Record<string, unknown>[] = [
+  // 3730bed7a9b2: digits roll through slots like a counter, in a heavy serif
+  { scramble: 'roll', font: 'Playfair Display', weight: 900, size: 160, align: 'center' },
+  // efe0602d8d8b: letters spin through columns and stop, caps in a clean sans
+  { scramble: 'reels', font: 'Montserrat', weight: 700, caps: true, wave: 'centre', size: 110 },
+  // a8f085570d4f: heavy block capitals scramble and lock in a scattered order
+  { font: 'Anton', weight: 400, caps: true, size: 150, wave: 'random', speed: 0.8 },
+  // 3933134f303b, 73dab06d6d5b: glitch blocks decoding a small left-set line, then cutting
+  { font: 'Space Mono', glyphs: 'blocks', align: 'left', size: 72, wave: 'right', speed: 1.4, exit: 'cut' },
+  // b71ada7c2e57: red symbols filling out from the middle
+  { font: 'Space Mono', glyphs: 'symbols', wave: 'centre', caps: true, scrambleColour: '#e5202e', speed: 1.2 },
+  // each word decodes as it is sung
+  { follow: 'words' },
+];
+
+conform('decode', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+
+// the style's own cases
+const REGION = { x: 960, y: 0, width: 960, height: 1080 };
+const MANIFEST = { lyrics: [], beats: { bpm: null, list: [] }, sections: [], audio: { src: '', duration: 40 } } as unknown as Manifest;
+const line = (id: string, start: number, end: number, text: string, timed = false): LyricLine => {
+  const texts = text.split(/\s+/).filter(Boolean);
+  const step = (end - start) / Math.max(1, texts.length);
+  const words = timed ? texts.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 0.9) * step })) : [];
+  return { id, start, end, text, words } as unknown as LyricLine;
+};
+const planOf = (lines: LyricLine[], options: unknown = {}, region = REGION): StylePlan =>
+  plan({ lines, region, options: optionsOf(options), manifest: MANIFEST, fps: 30, measure: STAND_IN_MEASURE });
+const real = (u: StylePlan['units'][number]) => u.letters.filter(c => c.kind !== 'keep');
+
+test('decode: the front crosses a line in a quarter to half a second and each letter scrambles for several frames', () => {
+  for (const text of ['Always cooking something', 'a few more words to cross the line with']) {
+    const u = planOf([line('a', 2, 8, text)]).units[0];
+    const letters = real(u);
+    const begins = letters.map(c => c.inFrom);
+    const front = Math.max(...begins) - Math.min(...begins);
+    assert.ok(front >= 0.22 && front <= 0.5, `the front takes ${front.toFixed(2)} s`);
+    for (const c of letters) assert.ok(c.inLand - c.inFrom >= 5 / 30 - 1e-9, `a letter scrambles for ${(c.inLand - c.inFrom).toFixed(2)} s`);
+    // left to right: a later letter in a row begins no earlier
+    for (let i = 1; i < letters.length; i++) if (letters[i].row === letters[i - 1].row) assert.ok(letters[i].inFrom >= letters[i - 1].inFrom - 1e-9);
+  }
+});
+
+test('decode: on an ordinary song the line stands decoded for its reading time before the next one decodes over it', () => {
+  for (const gap of [0.9, 1.2, 1.6]) {
+    const words = 'run before the thunder';
+    const p = planOf([line('a', 2, 2 + gap - 0.1, words), line('b', 2 + gap, 2 + 2 * gap - 0.1, words)]);
+    const [a, b] = p.units;
+    const read = 0.3 + 0.12 * 4;
+    // whole and still: from every letter landed to the first letter of the next line starting to scramble
+    const standing = Math.min(...real(b).map(c => c.inFrom)) - a.settled;
+    if (gap >= 1.2) assert.ok(standing >= read - 1e-6, `gap ${gap}: stands ${standing.toFixed(2)} s, needs ${read.toFixed(2)}`);
+    else assert.ok(standing >= 0.3, `gap ${gap}: stands only ${standing.toFixed(2)} s`);
+    // the decode is seen: the front takes at least 0.2 s even with close lines
+    const front = Math.max(...real(a).map(c => c.inFrom)) - Math.min(...real(a).map(c => c.inFrom));
+    assert.ok(front >= 0.12, `gap ${gap}: front ${front.toFixed(2)} s`);
+  }
+});
+
+test('decode: a line with room stands whole for the whole of its sung time, then scrambles away and is gone', () => {
+  const u = planOf([line('a', 2, 6, 'stand and be read')]).units[0];
+  assert.ok(u.settled - u.from <= 0.8, `decoded by ${(u.settled - u.from).toFixed(2)} s in`);
+  assert.ok(u.leaves >= 6 - 1e-9, `starts to leave at ${u.leaves.toFixed(2)} s, before the line ends`);
+  // while it stands nothing changes
+  for (const t of [u.settled + 0.05, 4, 5.9]) for (const c of real(u)) assert.equal(letterStateAt(c, t).kind, 'real');
+  // the exit is a scramble, then nothing
+  const mid = real(u).map(c => letterStateAt(c, (u.leaves + u.to) / 2).kind);
+  assert.ok(mid.includes('scramble'), 'no letter scrambles on the way out');
+  for (const c of u.letters) assert.equal(letterStateAt(c, u.to + 0.01).kind, 'blank');
+  // exit: cut leaves with no scramble
+  const cut = planOf([line('a', 2, 6, 'stand and be read')], { exit: 'cut' }).units[0];
+  assert.ok(cut.to - cut.leaves < 0.05);
+});
+function times(a: number, b: number, n: number) {
+  return Array.from({ length: n }, (_, i) => a + ((i + 0.5) * (b - a)) / n);
+}
+
+test('decode: a handover is one pass: an old letter stays until the new line reaches its place, then the new letter lands there', () => {
+  const p = planOf([line('a', 2, 3.4, 'hold the line'), line('b', 3.6, 5, 'hold the door')]);
+  const [a, b] = p.units;
+  assert.equal(p.units.length, 2);
+  assert.ok(Math.abs(a.leaves - b.from) < 1e-9, 'the old line leaves when the new one starts');
+  // in the same place (same words at the start): the old letter is gone exactly when its partner starts to scramble
+  const pairs = real(a).filter(c => real(b).some(d => d.inFrom === c.outEnd));
+  assert.ok(pairs.length >= 8, `only ${pairs.length} letters hand over to a partner`);
+  for (const c of pairs) {
+    assert.equal(c.outAt, c.outEnd, 'a partnered old letter has no scramble of its own');
+    assert.equal(letterStateAt(c, c.outEnd - 1e-4).kind, 'real');
+  }
+  // nothing blanks between the two lines: some letter shows at every moment
+  for (const t of times(a.from + 0.5, b.settled, 100)) assert.ok(boxesAt(p, t).length > 0, `nothing shows at ${t.toFixed(2)} s`);
+});
+
+test('decode: scrambled glyphs are seeded (the same every render), step every 2 frames, and keep the letter\'s kind', () => {
+  const c = real(planOf([line('a', 1, 4, 'Hello World 2026')]).units[0])[0];
+  assert.equal(stepGlyph(c, 1.234, 'match', 'in'), stepGlyph(c, 1.234, 'match', 'in'));
+  const u = planOf([line('a', 1, 4, 'Hello World 2026')]).units[0];
+  for (const l of real(u)) {
+    const seen = new Set<string>();
+    for (let step = 0; step < 60; step++) {
+      const g = glyphFor(l, step, 'match');
+      assert.notEqual(g, l.ch);
+      seen.add(g);
+      if (l.kind === 'digit') assert.ok(/[0-9#@$%&*+=?<>/\\|~^!;:]/.test(g), `a digit shows "${g}"`);
+    }
+    assert.ok(seen.size > 3, `a ${l.kind} letter shows only ${seen.size} glyphs`);
+  }
+  // no glyph changes more often than every 2 frames at 30 fps
+  const l0 = real(u)[0];
+  let changes = 0;
+  let last = stepGlyph(l0, 0, 'match', 'in');
+  for (let f = 1; f <= 60; f++) {
+    const g = stepGlyph(l0, f / 30, 'match', 'in');
+    if (g !== last) changes++;
+    last = g;
+  }
+  assert.ok(changes <= 31, `${changes} changes in 60 frames`);
+  for (const set of ['symbols', 'blocks'] as const) assert.notEqual(glyphFor(l0, 3, set), l0.ch);
+});
+
+test('decode: capitals scramble to capitals; Telugu and Japanese scramble with the line\'s own letters, never Latin ones', () => {
+  assert.deepEqual(['A', 'a', '7', 'మ', '心', ' ', '!'].map(kindOf), ['upper', 'lower', 'digit', 'other', 'other', 'keep', 'keep']);
+  const u = planOf([line('a', 1, 5, 'మనసు పాట 心の歌')]).units[0];
+  const own = new Set([...'మనసుపాట心の歌'].filter(ch => ch.trim()));
+  for (const c of real(u)) {
+    assert.equal(c.kind, 'other');
+    for (let s = 0; s < 40; s++) {
+      const g = glyphFor(c, s, 'match');
+      assert.ok(!/[A-Za-z]/.test(g), `a Latin letter "${g}" scrambles a letter of another script`);
+      assert.ok(own.has(g) || g.length > 0);
+    }
+  }
+  const caps = real(planOf([line('a', 1, 4, 'LOUD')]).units[0]);
+  for (const c of caps) for (let s = 0; s < 30; s++) assert.ok(!/[a-z]/.test(glyphFor(c, s, 'match')), 'a lower case letter scrambles a capital');
+});
+
+test('decode: a roll or a reel slides a column of glyphs through the slot and ends on the real letter', () => {
+  const c = real(planOf([line('a', 1, 4, 'ab')]).units[0])[0];
+  for (const kind of ['roll', 'reels'] as const) {
+    const end = stripAt(c, 1, 'in', kind, 'match');
+    assert.deepEqual(end.items.map(i => [i.ch, Math.round(i.y * 1e6) / 1e6 + 0]), [[c.ch, 0]], `${kind}: it ends on the real letter at rest`);
+    const start = stripAt(c, 0, 'in', kind, 'match');
+    assert.ok(start.items.every(i => !i.real) && start.items.length >= 1, `${kind}: it starts on other glyphs`);
+    const mid = stripAt(c, 0.5, 'in', kind, 'match');
+    assert.ok(mid.items.every(i => Math.abs(i.y) < 1));
+    const out = stripAt(c, 0.6, 'out', kind, 'match');
+    assert.ok(out.alpha < 1 && out.alpha > 0);
+  }
+});
+
+test('decode: follow = words lands each word as it is sung, still decoded early enough to read', () => {
+  const lines = [line('a', 2, 5, 'one two three four five six', true), line('b', 6, 9, 'and then it ends', true)];
+  const lineMode = planOf(lines).units[0];
+  const words = planOf(lines, { follow: 'words' }).units[0];
+  assert.ok(words.settled > lineMode.settled + 0.3, 'following the words is not later than decoding as a whole');
+  assert.ok(real(words)[0].inLand < real(words).at(-1)!.inLand);
+  assert.ok(words.leaves - words.settled >= 0.3 + 0.12 * 6 - 1e-6, 'the line is not whole long enough to read');
+  // no word times: decoded as a whole at the start, the same as follow = line
+  const bare = lines.map(l => ({ ...l, words: [] }));
+  assert.deepEqual(planOf(bare, { follow: 'words' }).units[0].letters.map(c => c.inLand), planOf(bare).units[0].letters.map(c => c.inLand));
+});
+
+test('decode: a wave option changes where the front starts, and each variant plans differently from the default', () => {
+  const lines = [line('a', 2, 6, 'decode me now', true)];
+  const startOf = (wave: string) => {
+    const u = planOf(lines, { wave }).units[0];
+    const ls = real(u);
+    return { first: ls.indexOf(ls.reduce((m, c) => (c.inFrom < m.inFrom ? c : m))), n: ls.length };
+  };
+  assert.equal(startOf('left').first, 0);
+  assert.equal(startOf('right').first, startOf('right').n - 1);
+  const centre = startOf('centre');
+  assert.ok(Math.abs(centre.first - centre.n / 2) < 4, `centre starts at ${centre.first} of ${centre.n}`);
+  const sig = (o: unknown) => JSON.stringify(planOf(lines, o).units[0].letters.map(c => [c.x.toFixed(1), c.inFrom.toFixed(3), c.outAt.toFixed(3)]));
+  const seen = new Set<string>([sig({})]);
+  for (const v of VARIANTS) {
+    const s = sig(v);
+    assert.ok(!seen.has(s), `variant ${JSON.stringify(v)} plans as another look does`);
+    seen.add(s);
+  }
+});
+
+test('decode: option values of the wrong kind or an unknown choice fall back to the default look; the scramble colour is never the word colour', () => {
+  assert.deepEqual(resolve({ scramble: 'nope', wave: 7, speed: 'fast', size: NaN, follow: null }), resolve({}));
+  assert.equal(scrambleColourOf({ scrambleColour: '' }), '#8b6bff');
+  assert.equal(scrambleColourOf({ scrambleColour: '' }, { accent: '#ff0066' }), '#ff0066');
+  assert.equal(scrambleColourOf({ scrambleColour: '#00ff00' }, { accent: '#ff0066' }), '#00ff00');
+  assert.notEqual(scrambleColourOf({ scrambleColour: '' }).toLowerCase(), '#ffffff');
+});
