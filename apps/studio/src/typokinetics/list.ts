@@ -7,6 +7,7 @@ export const TYPOKINETIC_IDS = [
   'kinetic',
   'new-look-per-line',
   'rumble',
+  'static-hold',
   'still-poster',
   'subtitle-line',
   'write-on',
