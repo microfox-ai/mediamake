@@ -11,6 +11,11 @@ export type TypokineticProps<O = Record<string, unknown>> = SceneProps<{
   fonts?: FontSet;
   colours?: TypeColours;
   options: O;
+  /**
+   * The picture as the video draws it, ready for an <Img> or a CSS background-image (artworkFill in artwork.ts lays
+   * it over the frame). Missing when the video has no still picture: the style then draws its type alone.
+   */
+  artwork?: { src: string };
 }>;
 /** A moment the type can react to: t in song seconds, strength 0..1. */
 export type Hit = { t: number; strength: number; lineId: string };
@@ -39,7 +44,20 @@ export type PlacedUnit = {
 };
 export type LayoutPart = (lines: LyricLine[], region: Region, measure: (text: string, size: number) => number) => PlacedUnit[];
 /** The picture a style wants under its words at a moment: light, dark, or null for the picture as it is. */
-export type PictureWant = 'light' | 'dark' | null;
+export type PictureTone = 'light' | 'dark' | null;
+export type PictureGrade = { brightness?: number; contrast?: number; saturate?: number; hue?: number; blur?: number };
+/** What a style asks of the picture at a moment, beyond light or dark (README, "What a style may ask of the picture"). */
+export type PictureState = {
+  tone?: PictureTone;
+  /** A grade over the picture under the words. brightness, contrast, saturate: 1 = as it is; hue in degrees; blur in px. */
+  grade?: PictureGrade;
+  /** A flash of light over the picture, 0 (none) to 1 (white). */
+  flash?: number;
+  /** A re-crop of the whole picture: scale >= 1 about a focus point, x and y from 0 to 1 of the frame. */
+  cut?: { scale: number; x: number; y: number };
+};
+/** A tone alone, or a whole state. */
+export type PictureWant = PictureTone | PictureState;
 export type Typokinetic<O = Record<string, unknown>> = {
   Scene: React.ComponentType<TypokineticProps<O>>;
   defaults: O;
@@ -47,6 +65,11 @@ export type Typokinetic<O = Record<string, unknown>> = {
   /** What picture the style wants under its words at song time t; the video lightens or darkens its picture to match. */
   picture?: (lines: LyricLine[], options: Partial<O>, manifest: Manifest) => (t: number) => PictureWant;
   parts?: { heroEffect?: React.ComponentType<HeroEffectProps>; layout?: LayoutPart };
+  /**
+   * The style asks to be drawn behind the picture's cut-out subject (a video with a subject draws it under her; with
+   * none, it draws in front as every style does). A function decides from the merged options.
+   */
+  behind?: boolean | ((options: O) => boolean);
 };
 /** A style's id, or its id with options that override its defaults. */
 export type StyleRef = string | [id: string, options: Record<string, unknown>];
