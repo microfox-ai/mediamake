@@ -18,7 +18,7 @@ import { pictureOf as newLookPicture } from '../../src/typokinetics/new-look-per
 import { DEFAULTS as TEMPLATE_DEFAULTS, optionsOf as templateOptionsOf } from '../../src/typokinetics/_template/options.ts';
 import { boxesAt as templateBoxesAt, plan as templatePlan } from '../../src/typokinetics/_template/plan.ts';
 import { conform, pictureProblems } from './conformance.ts';
-import { NO_BEHIND_NOTE, NO_COVER_NOTE, repointDemo } from '../typo-demo.ts';
+import { NO_BEHIND_NOTE, NO_COVER_NOTE, parsesAsTsx, repointDemo } from '../typo-demo.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -392,18 +392,8 @@ test('coverMotionAt (what useCoverMotion runs each frame): no score is the camer
   }
 });
 
-// the lyrics layer's scene, read to the first comma at bracket depth 0, whatever shape the layer has
-const balanced = (text: string) => {
-  let depth = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "'" || c === '"' || c === '`') {
-      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
-    } else if ('{[('.includes(c)) depth++;
-    else if ('}])'.includes(c) && --depth < 0) return false;
-  }
-  return depth === 0;
-};
+// the lyrics layer's scene, read to the first comma at bracket depth 0, whatever shape the layer has; every result is
+// checked by parsing it as TSX (esbuild), the same check repointDemo makes
 const baseWith = (lyricsLayer: string) => `import { TypeScore } from '@mediamake/engine/typokinetics';
 const SLUG = 'typo-base';
 const COVER: CoverBackdropProps = { image: 'cutout/plate.png' };
@@ -433,25 +423,60 @@ test('repointDemo: the behind layer takes the lyrics scene whole, on one line or
   ];
   for (const [layer, scene] of shapes) {
     const base = baseWith(layer);
-    assert.ok(balanced(base));
+    assert.ok(parsesAsTsx(base));
     const out = demoOf(base);
     assert.ok(out.index.includes(BEHIND(scene)), `${layer}\n---\n${out.index}`);
     assert.equal(out.index.match(/lyrics: the styles behind the cut-out/g)?.length, 1);
-    assert.ok(balanced(out.index), out.index);
+    assert.ok(parsesAsTsx(out.index), out.index);
     assert.match(out.index, /const TSBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="behind" \/>;/);
     assert.equal(out.notes, undefined);
   }
 });
 
-test('repointDemo: a lyrics layer it cannot read is left alone, with a note; a base with no COVER gets a note on cuts', () => {
-  // unbalanced: the wrapper's parenthesis never closes
-  const base = baseWith("layer({ scene: withCameraType(TS, CAMERA, at: 'all', props: {} }),");
-  const out = demoOf(base);
-  assert.doesNotMatch(out.index, /Behind/);
-  assert.doesNotMatch(out.index, /layer="front"/);
-  assert.deepEqual(out.notes, [NO_BEHIND_NOTE]);
+test('repointDemo: a lyrics layer whose scene does not name the lyrics scene is left alone, with a note; no COVER, a note on cuts', () => {
+  // the lyrics scene reaches its layer through the props, not the scene: nothing to copy behind
+  const base = baseWith("layer({ scene: Wrapper, at: 'all', props: { inner: TS } }),");
+  const unread = demoOf(base);
+  assert.ok(parsesAsTsx(unread.index));
+  assert.doesNotMatch(unread.index, /Behind/);
+  assert.doesNotMatch(unread.index, /layer="front"/);
+  assert.deepEqual(unread.notes, [NO_BEHIND_NOTE]);
   const noCover = demoOf(baseWith("layer({ scene: TS, at: 'all', props: {} }),").replace(/COVER/g, 'PLATE'));
   assert.deepEqual(noCover.notes, [NO_COVER_NOTE]);
   assert.doesNotMatch(noCover.index, /typeScore/);
   assert.ok(noCover.index.includes(BEHIND('TSBehind')));
+  assert.ok(parsesAsTsx(noCover.index));
+});
+
+test('repointDemo: the scene read whole through comments, JSX text, generics and regular expressions; a name already taken is left out', () => {
+  const shapes: [string, string][] = [
+    ["layer({ scene: TS // a, b\n      , at: 'all', props: {} }),", 'TSBehind'],
+    ["layer({ scene: p => <div><TS {...p} />a, b</div>, at: 'all', props: {} }),", 'p => <div><TSBehind {...p} />a, b</div>'],
+    ["layer({ scene: wrap<TS, X>(TS), at: 'all', props: {} }),", 'wrap<TSBehind, X>(TSBehind)'],
+    ["layer({ scene: pick(/\\)/, TS), at: 'all', props: {} }),", 'pick(/\\)/, TSBehind)'],
+    ["layer({ scene: TS, // don't\n      at: 'all', props: {} }),", 'TSBehind'],
+  ];
+  for (const [layer, scene] of shapes) {
+    const base = baseWith(layer);
+    assert.ok(parsesAsTsx(base), layer);
+    const out = demoOf(base);
+    assert.ok(parsesAsTsx(out.index), out.index);
+    assert.ok(out.index.includes(BEHIND(scene)), `${layer}\n---\n${out.index}`);
+    assert.equal(out.notes, undefined);
+    // the lyrics layer itself is as it was
+    assert.ok(out.index.includes(layer), layer);
+  }
+  // a const of the behind scene's name already there: no behind layer, a note, the cover step still done
+  const taken = demoOf(baseWith("layer({ scene: TS, at: 'all', props: {} }),").replace('export default', 'const TSBehind = 1;\nexport default'));
+  assert.ok(parsesAsTsx(taken.index));
+  assert.doesNotMatch(taken.index, /layer\(\{ scene: TSBehind/);
+  assert.doesNotMatch(taken.index, /layer="front"/);
+  assert.deepEqual(taken.notes, [NO_BEHIND_NOTE]);
+  assert.match(taken.index, /props: \{ \.\.\.COVER, typeScore: SCORE \}/);
+  // a base that does not parse as it comes: left as the command left it before, with no note
+  const broken = baseWith("layer({ scene: withCameraType(TS, CAMERA, at: 'all', props: {} }),");
+  assert.equal(parsesAsTsx(broken), false);
+  const out = demoOf(broken);
+  assert.doesNotMatch(out.index, /Behind|typeScore|layer="front"|cover=\{COVER\}/);
+  assert.equal(out.notes, undefined);
 });

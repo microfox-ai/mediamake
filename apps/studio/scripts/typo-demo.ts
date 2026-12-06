@@ -8,6 +8,8 @@
 //   import { …TypeScore… } from '@mediamake/engine/typokinetics';
 // typo-comet-streak is one, and so is every demo made from one.
 import { spawnSync } from 'node:child_process';
+import { transformSync } from 'esbuild';
+import ts from 'typescript';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -85,26 +87,101 @@ export const repointDemo = (files: DemoFiles, o: DemoTarget): DemoResult => {
 };
 
 /**
- * Where the expression that starts at `from` ends: the first comma at bracket depth 0 (parentheses, brackets and braces
- * counted, strings skipped). -1 when a bracket closes that it did not open, or the text ends first.
+ * The lyrics layer's scene expression, as written, read with TypeScript's parser: the value of the first `scene:` of
+ * an object in the `layers: [...]` list that names the lyrics scene `name`, with every `name` in it turned into
+ * `${name}Behind`. Undefined when there is none.
  */
-const expressionEnd = (text: string, from: number): number => {
-  let depth = 0;
-  for (let i = from; i < text.length; i++) {
-    const c = text[i];
-    if (c === "'" || c === '"' || c === '`') {
-      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
-    } else if ('{[('.includes(c)) depth++;
-    else if ('}])'.includes(c)) {
-      if (--depth < 0) return -1;
-    } else if (c === ',' && depth === 0) return i;
-  }
-  return -1;
+const behindSceneOf = (index: string, name: string): string | undefined => {
+  const file = ts.createSourceFile('index.tsx', index, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let found: string | undefined;
+  const named = (n: ts.Node, key: string) =>
+    ts.isPropertyAssignment(n) && (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name)) && n.name.text === key;
+  const visit = (n: ts.Node, inLayers: boolean): void => {
+    if (found !== undefined) return;
+    if (inLayers && named(n, 'scene')) {
+      const value = (n as ts.PropertyAssignment).initializer;
+      const ids: ts.Identifier[] = [];
+      const collect = (m: ts.Node): void => {
+        if (ts.isIdentifier(m) && m.text === name) ids.push(m);
+        m.forEachChild(collect);
+      };
+      collect(value);
+      if (ids.length) {
+        const start = value.getStart(file);
+        let text = value.getText(file);
+        for (const id of ids.reverse()) {
+          const at = id.getStart(file) - start;
+          text = `${text.slice(0, at)}${name}Behind${text.slice(at + name.length)}`;
+        }
+        found = text;
+        return;
+      }
+    }
+    n.forEachChild(child => visit(child, inLayers || named(n, 'layers')));
+  };
+  visit(file, false);
+  return found;
 };
 
 export const NO_COVER_NOTE = "this base's cover props are not named COVER: a style that cuts the picture will not cut in this demo";
 export const NO_BEHIND_NOTE =
   "this base's lyrics layer has no scene this command can read: no lyrics layer behind the subject in this demo (a style that asks to be behind draws in front)";
+
+/**
+ * Whether a file's text parses as TSX: esbuild's parser, a second parser after the TypeScript one that read the scene,
+ * so what is written is checked by other code than the code that wrote it. Names are not looked up.
+ */
+export const parsesAsTsx = (text: string): boolean => {
+  try {
+    transformSync(text, { loader: 'tsx', logLevel: 'silent' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const sceneLineOf = (index: string) => /^const (\w+)\b[^\n]*score=\{SCORE\}[^\n]*\/>;$/m.exec(index);
+
+/** The cover step: `cover={COVER}` on the lyrics scene, `typeScore: SCORE` on every layer that takes COVER. */
+const withCover = (text: string): { index: string; scored: boolean } => {
+  let index = text;
+  const first = sceneLineOf(index);
+  let scored = /typeScore: SCORE\b/.test(index);
+  if (!first || !/^const COVER\b/m.test(index)) return { index, scored };
+  if (!/\bcover=/.test(first[0])) index = index.replace(first[0], () => first[0].replace(/\s*\/>;$/, ' cover={COVER} />;'));
+  const at = index.indexOf('layers: [');
+  if (at >= 0)
+    index =
+      index.slice(0, at) +
+      index.slice(at).replace(/\b(props|cover): COVER\b/g, (_, key) => {
+        scored = true;
+        return `${key}: { ...COVER, typeScore: SCORE }`;
+      });
+  return { index, scored };
+};
+
+/** The behind step: the lyrics scene again, `layer="behind"`, in a layer directly under the subject. Null when it can't. */
+const withBehind = (index: string): string | null => {
+  const first = sceneLineOf(index);
+  if (!first) return null;
+  const name = first[1];
+  // a const of the behind scene's name already there would collide
+  if (new RegExp(`\\b(const|let|var|function|class)\\s+${name}Behind\\b`).test(index)) return null;
+  const from = index.indexOf('layers: [');
+  if (from < 0) return null;
+  const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.exec(index.slice(from));
+  const layerAt = subject ? index.lastIndexOf('layer({', from + subject.index) : -1;
+  if (layerAt < from) return null;
+  // the lyrics layer's scene, as written (a wrapper round it keeps the lyrics in the picture's camera)
+  const behindScene = behindSceneOf(index, name);
+  if (!behindScene) return null;
+  const indent = index.slice(index.lastIndexOf('\n', layerAt) + 1, layerAt);
+  const placed = `${index.slice(0, layerAt)}layer({ scene: ${behindScene}, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n${indent}${index.slice(layerAt)}`;
+  const line = sceneLineOf(placed)!;
+  const front = line[0].replace(/\s*\/>;$/, ' layer="front" />;');
+  const behind = front.replace(`const ${name}`, `const ${name}Behind`).replace('layer="front"', 'layer="behind"');
+  return placed.replace(line[0], () => `${front}\n${behind}`);
+};
 
 /**
  * The base's lyrics scene (the `const X … score={SCORE} … />;` line) gets `cover={COVER}` when the base has a `const
@@ -114,57 +191,28 @@ export const NO_BEHIND_NOTE =
  * in the same wrapper as the lyrics layer (its camera), and the first one gets `layer="front"`, as lookLayers does for a
  * look with a subject. What a base has already is left as it is. What it can't do (no COVER to give the score, no
  * lyrics scene it can read) it leaves alone and says in a note.
+ *
+ * Each step is kept only when the text it gives still parses as TSX, so the result always parses or is the text as it
+ * came; a step left out (or a behind scene name already taken) gets its note. A base that does not parse as it comes
+ * is left as it is, with no note.
  */
 const withCoverAndBehind = (text: string): { index: string; notes: string[] } => {
-  let index = text;
   const notes: string[] = [];
-  const sceneLine = () => /^const (\w+)\b[^\n]*score=\{SCORE\}[^\n]*\/>;$/m.exec(index);
-  const first = sceneLine();
-  if (!first) return { index, notes };
-  const name = first[1];
-  const layers = () => index.indexOf('layers: [');
-  let scored = /typeScore: SCORE\b/.test(index);
-  if (/^const COVER\b/m.test(index)) {
-    if (!/\bcover=/.test(first[0])) index = index.replace(first[0], () => first[0].replace(/\s*\/>;$/, ' cover={COVER} />;'));
-    const at = layers();
-    if (at >= 0)
-      index =
-        index.slice(0, at) +
-        index.slice(at).replace(/\b(props|cover): COVER\b/g, (_, key) => {
-          scored = true;
-          return `${key}: { ...COVER, typeScore: SCORE }`;
-        });
+  if (!sceneLineOf(text) || !parsesAsTsx(text)) return { index: text, notes };
+  let index = text;
+  const cover = withCover(index);
+  if (cover.index !== index && !parsesAsTsx(cover.index)) notes.push(NO_COVER_NOTE);
+  else {
+    index = cover.index;
+    if (!cover.scored) notes.push(NO_COVER_NOTE);
   }
-  if (!scored) notes.push(NO_COVER_NOTE);
   if (/layer="behind"/.test(index)) return { index, notes };
-  const from = layers();
-  if (from < 0) return { index, notes };
-  const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.exec(index.slice(from));
-  const layerAt = subject ? index.lastIndexOf('layer({', from + subject.index) : -1;
-  if (layerAt < from) return { index, notes };
-  // the lyrics layer's scene, as written (a wrapper round it keeps the lyrics in the picture's camera): the first
-  // `scene:` in `layers` whose whole expression names the lyrics scene
-  const own = new RegExp(`\\b${name}\\b`);
-  let scene: string | undefined;
-  for (const m of index.slice(from).matchAll(/\bscene:\s*/g)) {
-    const at = from + m.index + m[0].length;
-    const end = expressionEnd(index, at);
-    const expression = end < 0 ? index.slice(at, index.indexOf('\n', at) < 0 ? undefined : index.indexOf('\n', at)) : index.slice(at, end);
-    if (!own.test(expression)) continue;
-    if (end >= 0) scene = expression.trim();
-    break;
-  }
-  if (!scene) {
-    notes.push(NO_BEHIND_NOTE);
-    return { index, notes };
-  }
-  const behindScene = scene.replace(own, `${name}Behind`);
-  const indent = index.slice(index.lastIndexOf('\n', layerAt) + 1, layerAt);
-  index = `${index.slice(0, layerAt)}layer({ scene: ${behindScene}, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n${indent}${index.slice(layerAt)}`;
-  const line = sceneLine()!;
-  const front = line[0].replace(/\s*\/>;$/, ' layer="front" />;');
-  const behind = front.replace(`const ${name}`, `const ${name}Behind`).replace('layer="front"', 'layer="behind"');
-  return { index: index.replace(line[0], () => `${front}\n${behind}`), notes };
+  const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.test(index.slice(Math.max(0, index.indexOf('layers: ['))));
+  if (!subject || index.indexOf('layers: [') < 0) return { index, notes };
+  const behind = withBehind(index);
+  if (behind === null || !parsesAsTsx(behind)) notes.push(NO_BEHIND_NOTE);
+  else index = behind;
+  return { index, notes };
 };
 
 /** A base is named by a plain project slug: letters, digits, dashes and underscores, never a path. */
