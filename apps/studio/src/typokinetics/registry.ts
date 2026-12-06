@@ -8,6 +8,7 @@ import type { Typokinetic } from './types.ts';
 export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic<any> }>> = {
   'bar-wipe': () => import('./bar-wipe/index.tsx'),
   'beat-flip': () => import('./beat-flip/index.tsx'),
+  'behind-subject': () => import('./behind-subject/index.tsx'),
   'boiling-block': () => import('./boiling-block/index.tsx'),
   'breathing-rows': () => import('./breathing-rows/index.tsx'),
   'camera-fly': () => import('./camera-fly/index.tsx'),
