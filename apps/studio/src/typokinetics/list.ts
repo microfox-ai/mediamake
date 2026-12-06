@@ -12,6 +12,7 @@ export const TYPOKINETIC_IDS = [
   'echo-stack',
   'glitch-cut',
   'glow-on',
+  'hero-lockup',
   'jigsaw-cluster',
   'kinetic',
   'label-strips',
