@@ -20,6 +20,8 @@ import {
   PART_MARGIN,
   plan,
   SIZE_STEP,
+  driftAt,
+  EXIT_TIME,
   signAt,
   sweepAt,
   WHOLE,
@@ -75,6 +77,9 @@ const sung = (id: string, starts: number[], texts: string[], last = 0.25, metada
 const planOf = (lines: LyricLine[], options: unknown = {}, manifest = manifestOf(200), region = REGION) =>
   plan({ lines, region, options: optionsOf(options), manifest, fps: FPS, measure: STAND_IN_MEASURE });
 const frames = (from: number, to: number) => Array.from({ length: Math.max(0, Math.round((to - from) * FPS)) }, (_, i) => from + i / FPS);
+/** The demo's song, when this computer has it (the owner's workspace): its words are never copied here, only read. */
+const DEMO = path.join(os.homedir(), 'MediaMake', 'projects', 'typo-comet-streak', 'manifest.json');
+const demo = fs.existsSync(DEMO) ? (JSON.parse(fs.readFileSync(DEMO, 'utf8')) as Manifest) : null;
 const WORDS = 'fire rain wall night storm light dark run hold fast break stone glass blood cold gold wave burn rise fall'.split(' ');
 
 // the fast cases of the craft notes, each a run of 20 lines
@@ -255,14 +260,32 @@ test('neon-sign: a pulse dims the whole sign to no less than 0.4, at most 3 chan
   }
   assert.ok(changes.length >= 2, 'no pulse');
   assert.ok(perSecond(changes) <= MAX_A_SECOND, `${perSecond(changes)} pulse changes in a second`);
-  assert.ok(s.drift > 0);
+  assert.ok(Math.abs(s.drift) > 0);
+  // it starts from the sign's place and moves at most 0.3 of the size a second on average (the ease peaks at 1.5 times that)
+  assert.equal(driftAt(s, s.from), 0);
+  assert.equal(driftAt(s, s.litBy), 0);
+  assert.ok(Math.abs(s.drift) <= 0.3 * s.size * (s.exitFrom - s.litBy) + 1e-6);
+  for (const look of LOOKS.filter(l => (l as { drift?: boolean }).drift))
+    for (const lines2 of [...Object.values(FAST), ...(demo ? [demo.lyrics] : [])]) {
+      const d = planOf(lines2, look, demo && lines2 === demo.lyrics ? demo : manifestOf(200));
+      for (const x of d.signs)
+        for (const t of frames(x.from, x.to - FRAME)) {
+          const speed = Math.abs(driftAt(x, t + FRAME) - driftAt(x, t)) * FPS;
+          assert.ok(speed <= 0.45 * x.size + 1e-6, `${say(x)} drifts ${speed.toFixed(0)} px/s at size ${x.size.toFixed(0)}`);
+        }
+    }
   const xs = frames(s.litBy, s.exitFrom).map(t => boxesAt(p, t)[0].x);
   assert.ok(Math.max(...xs) - Math.min(...xs) > 0.5 * s.drift, 'the sign does not drift');
   for (const t of frames(s.from, s.to)) for (const b of boxesAt(p, t)) assert.ok(b.x >= REGION.x && b.x + b.w <= REGION.x + REGION.width);
+  // one pass through a hold of 1 s or more, none on a shorter one
   const q = planOf(lines, { sweep: true });
   const sw = q.signs[0];
   const along = frames(sw.litBy, sw.exitFrom).map(t => sweepAt(q, sw, t));
-  assert.ok(along.every(k => k !== null && k >= 0 && k < 1));
+  assert.ok(sw.exitFrom - sw.litBy >= 1);
+  assert.ok(along.every((k, i) => k !== null && k >= 0 && k < 1 && (i === 0 || k >= along[i - 1]!)), 'the sweep runs more than once');
+  const brief = planOf([sung('b', [1], ['flash'], 0.2), sung('c', [1.9], ['next'], 1)], { sweep: true });
+  assert.ok(brief.signs[0].exitFrom - brief.signs[0].litBy < 1);
+  for (const t of frames(brief.signs[0].from, brief.signs[0].to)) assert.equal(sweepAt(brief, brief.signs[0], t), null);
   assert.equal(sweepAt(q, sw, sw.from), null);
   assert.equal(sweepAt(planOf(lines), planOf(lines).signs[0], 2), null);
 });
@@ -369,9 +392,6 @@ test('neon-sign: a very long word shrinks to fit; a region much taller than wide
   assert.ok(tall.signs[0].rows.length > 1, 'a tall narrow region keeps one long row');
 });
 
-/** The demo's song, when this computer has it (the owner's workspace): its words are never copied here, only read. */
-const DEMO = path.join(os.homedir(), 'MediaMake', 'projects', 'typo-comet-streak', 'manifest.json');
-const demo = fs.existsSync(DEMO) ? (JSON.parse(fs.readFileSync(DEMO, 'utf8')) as Manifest) : null;
 
 test('neon-sign: on the demo song every word is lit on time, every sign whole for 0.25 s, no blackouts, the buzz on every sign that holds', { skip: !demo }, () => {
   for (const look of LOOKS) checkRun(planOf(demo!.lyrics, look, demo!), demo!.audio.duration, JSON.stringify(look));
@@ -409,4 +429,56 @@ test('neon-sign: in a score, a part\'s sign is gone before another part\'s next 
       }
     }
   }
+});
+
+/** Each sign's run of frames drawn whole, ending at its exit, read on the frame grid: [first frame, end) in seconds. */
+const wholeRuns = (p: StylePlan) =>
+  new Map(
+    p.signs.map(s => {
+      let end = Math.ceil(s.exitFrom * FPS - 1e-6);
+      while (end > Math.floor(s.from * FPS) && !wholeAt(p, s, (end - 1) / FPS)) end--;
+      let start = end;
+      while (start - 1 >= Math.floor(s.from * FPS) && wholeAt(p, s, (start - 1) / FPS)) start--;
+      return [s.id, { start: start / FPS, end: end / FPS }];
+    }),
+  );
+const SONGS = (): [string, LyricLine[], Manifest][] => [
+  ...Object.entries(FAST).map(([name, lines]): [string, LyricLine[], Manifest] => [name, lines, manifestOf(200)]),
+  ...(demo ? [['the demo song', demo.lyrics, demo] as [string, LyricLine[], Manifest]] : []),
+];
+
+test('neon-sign: every sign drawn whole for 0.5 s or more dips (a letter or a word) inside its whole run, never in its first 0.25 s', () => {
+  for (const look of LOOKS.filter(l => !(l as { pulse?: boolean }).pulse))
+    for (const [name, lines, manifest] of SONGS()) {
+      // the run read with the buzz off (the timing is the same), the dips read with it on
+      const calm = planOf(lines, { ...look, flicker: 0 }, manifest);
+      const p = planOf(lines, look, manifest);
+      const runs = wholeRuns(calm);
+      let holding = 0;
+      for (const s of p.signs) {
+        const run = runs.get(s.id)!;
+        const dips = frames(run.start, run.end).filter(t => s.letters.some((_, i) => levelAt(p, s, i, t) < 0.9));
+        assert.ok(dips.every(t => t >= run.start + WHOLE - 1e-6), `${name} ${JSON.stringify(look)}: ${say(s)} dips at ${dips[0]?.toFixed(3)} s in its first 0.25 s whole (from ${run.start.toFixed(3)} s)`);
+        if (Math.round((run.end - run.start) * FPS) < Math.round(BUZZ_FROM * FPS)) continue;
+        holding++;
+        assert.ok(dips.length, `${name} ${JSON.stringify(look)}: ${say(s)} is drawn whole ${run.start.toFixed(3)}-${run.end.toFixed(3)} s and never dips`);
+      }
+      if (name === 'the demo song') assert.ok(holding >= 24, `${holding} signs whole for 0.5 s`);
+    }
+});
+
+test('neon-sign: a sign is whole for its reading time (0.3 s and 0.12 s a word) wherever the song leaves the room', () => {
+  for (const look of LOOKS.filter(l => !(l as { pulse?: boolean }).pulse))
+    for (const [name, lines, manifest] of SONGS()) {
+      const p = planOf(lines, { ...look, flicker: 0 }, manifest);
+      const runs = wholeRuns(p);
+      p.signs.forEach((s, k) => {
+        const run = runs.get(s.id)!;
+        const reading = 0.3 + 0.12 * s.words.length;
+        const next = p.signs[k + 1]?.from ?? manifest.audio.duration;
+        const room = Math.min(next, Math.max(...s.words.map(w => w.lineEnd)) + 1.8) - run.start;
+        if (room < reading + EXIT_TIME + 2 * FRAME) return;
+        assert.ok(run.end - run.start >= reading - FRAME - 1e-6, `${name} ${JSON.stringify(look)}: ${say(s)} whole ${(run.end - run.start).toFixed(3)} s, reading time ${reading.toFixed(2)} s, room ${room.toFixed(2)} s`);
+      });
+    }
 });

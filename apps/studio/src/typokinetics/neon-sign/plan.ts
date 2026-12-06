@@ -60,7 +60,9 @@ const REFLECT_H = 0.75;
 export const SIZE_STEP = 1.25;
 /** A word this short, alone on its line, may be bigger than its neighbours. */
 const SHORT_WORD = 6;
-/** How far a drifting sign travels through its hold, in sizes. */
+/** How fast a drifting sign moves at most, in sizes a second. */
+const DRIFT_SPEED = 0.3;
+/** How far a drifting sign travels through its hold at most, in sizes. */
 const DRIFT = 0.35;
 
 const FACES: Face[] = ['tube', 'outline'];
@@ -188,7 +190,7 @@ export type Sign = {
   accented: boolean;
   /** The reflection's top, in frame pixels. */
   mirror: number;
-  /** How far the sign may drift either way, px. */
+  /** How far the sign drifts from its place through the hold, px (negative to the left). */
   drift: number;
 };
 export type StylePlan = { signs: Sign[]; o: Options; fps: number; edge: number };
@@ -343,7 +345,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     // another part's next line: its first sign may start up to the lateness latitude before its first word, so this one
     // ends that much (and a frame) before it, but never before its own last word has been whole for WHOLE
     const bound = Math.max(next - PART_MARGIN - frame, lit + WHOLE + frame);
-    return Math.min(Math.max(last.end + o.hold, lit + 0.3 + 0.12 * ws.length), Math.max(...ws.map(w => w.lineEnd)) + AFTER_LINE, songEnd, bound);
+    return Math.min(Math.max(last.end + o.hold, lit + 0.3 + 0.12 * ws.length) + EXIT_TIME, Math.max(...ws.map(w => w.lineEnd)) + AFTER_LINE, songEnd, bound);
   };
 
   // the timing, sign by sign: merge a unit with the next while it cannot be whole for WHOLE
@@ -436,18 +438,16 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     // each word's entrance: its letters light in a seeded order over its frames; some drop out once, but never the
     // sign's very first letter (so the sign is never all dark once it has begun)
     const lighting = s.words.map(w => lightOf(w, s.from));
-    let firstLetter = -1;
     s.words.forEach((_, w) => {
       const own = letters.map((l, i) => (l.word === w ? i : -1)).filter(i => i >= 0);
       const n = lighting[w].frames;
       shuffled(own.length, r).forEach((rank, idx) => {
         const L = letters[own[idx]];
         L.on = own.length > 1 ? Math.floor((rank * Math.max(0, n - 1)) / own.length) : 0;
-        if (w === 0 && rank === 0) firstLetter = own[idx];
-        else if (L.on + 1 < n - 1 && r() < 0.45) L.blink = L.on + 1 + Math.floor(r() * (n - 2 - L.on));
+        // some letters drop out once, never the sign's very first (so the sign is never all dark once it has begun)
+        if (!(w === 0 && rank === 0) && L.on + 1 < n - 1 && r() < 0.45) L.blink = L.on + 1 + Math.floor(r() * (n - 2 - L.on));
       });
     });
-    void firstLetter;
     const litBy = Math.max(...lighting.map(l => l.from + l.frames * frame));
     // the exit: as long as it can be without cutting the sign's WHOLE; it ends dark only within the dark cap
     const room = s.to - litBy - WHOLE;
@@ -472,26 +472,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const allOff = Math.max(0, ...letters.map(L => L.off));
     for (const L of letters) if (nX >= 3 && L.off + 1 < allOff && r() < 0.35) L.relight = L.off + 1;
     if (dark) darkTimes.push(darkFrom(nX));
-    // the buzz while it holds: a letter (or a word) dips for a frame or two, after the sign's first BUZZ_CALM whole,
-    // at most 3 a second; a sign whole for BUZZ_FROM or more buzzes at least once
-    const calmFrom = litBy + BUZZ_CALM;
-    const holdTo = exitFrom - BUZZ_FRAMES * frame;
     const buzzes: Buzz[] = [];
-    if (o.flicker > 0 && letters.length && holdTo > calmFrom) {
-      const span = holdTo - calmFrom;
-      const want = Math.max(exitFrom - litBy >= BUZZ_FROM - 1e-6 ? 1 : 0, Math.round(span * 2.2 * o.flicker));
-      // each buzz near the middle of its own slot of BUZZ_SLOT or more: never more than MAX_A_SECOND in any second
-      const count = Math.min(want, Math.max(1, Math.floor(span / BUZZ_SLOT)));
-      const gap = span / Math.max(1, count);
-      for (let b = 0; b < count; b++) {
-        const t = calmFrom + gap * (b + 0.4 + 0.2 * r());
-        const letter = Math.floor(r() * letters.length);
-        const wordWide = r() < 0.3;
-        // a faulty sign drops a letter out altogether, but never the only letter of a sign (never the whole sign dark)
-        const out = o.flicker >= 0.7 && !wordWide && letters.length > 1;
-        buzzes.push({ letter, word: wordWide ? letters[letter].word : -1, t, frames: r() < 0.5 ? 1 : BUZZ_FRAMES, level: out ? 0 : BUZZ_LEVEL });
-      }
-    }
     // sparks while it holds, along the words' baselines
     const sparks: Spark[] = [];
     if (o.crackle && placed.length) {
@@ -512,10 +493,51 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const mirror = rows[rows.length - 1].y + size + REFLECT_GAP * size;
     const x0 = Math.min(...rows.map(row => row.x));
     const x1 = Math.max(...rows.map(row => row.x + row.w));
-    const drift = o.drift ? Math.max(0, Math.min(DRIFT * size, x0 - inner.x - GLOW_PAD * size, inner.x + inner.w - x1 - GLOW_PAD * size)) : 0;
+    // the drift: from the sign's place one way through the hold, at most DRIFT_SPEED of its size a second
+    const way = r() < 0.5 ? -1 : 1;
+    const side = way < 0 ? x0 - inner.x - GLOW_PAD * size : inner.x + inner.w - x1 - GLOW_PAD * size;
+    const drift = o.drift ? way * Math.max(0, Math.min(DRIFT * size, side, DRIFT_SPEED * size * Math.max(0, exitFrom - litBy))) : 0;
     return { id: `${s.words[0].lineId}-${k}`, words: s.words, from: s.from, to: s.to, litBy, exitFrom, dark, lighting, rows, size, placed, letters, buzzes, sparks, hue, accented, mirror, drift };
   });
-  return { signs, o, fps, edge };
+  const p: StylePlan = { signs, o, fps, edge };
+  // the buzz, keyed to what is drawn: a sign drawn whole (every letter lit, from the frame its last letter is lit and
+  // stays lit to its exit's first frame) for BUZZ_FROM or more buzzes at least once, never in its first BUZZ_CALM
+  // whole; a letter (or a word) dips for a frame or two, at most 3 a second
+  const steady: StylePlan = { ...p, o: { ...o, pulse: false } };
+  signs.forEach((s, k) => {
+    const wholeFrom = wholeFromOf(steady, s);
+    const calmFrom = wholeFrom + BUZZ_CALM;
+    const holdTo = s.exitFrom - BUZZ_FRAMES * frame;
+    if (!(o.flicker > 0 && s.letters.length && holdTo > calmFrom + 1e-9)) return;
+    const r = rng(hash(`${o.seed}|buzz|${s.words.map(w => w.text).join(' ')}|${k}`));
+    const span = holdTo - calmFrom;
+    const want = Math.max(s.exitFrom - wholeFrom >= BUZZ_FROM - 1e-6 ? 1 : 0, Math.round(span * 2.2 * o.flicker));
+    // each buzz near the middle of its own slot of BUZZ_SLOT or more: never more than MAX_A_SECOND in any second
+    const count = Math.min(want, Math.max(1, Math.floor(span / BUZZ_SLOT)));
+    const gap = span / Math.max(1, count);
+    for (let b = 0; b < count; b++) {
+      // half a frame before a frame of the grid, so a buzz of n frames dims exactly n frames
+      const t = (Math.ceil((calmFrom + gap * (b + 0.4 + 0.2 * r())) * fps - 1e-6) + 0.5) / fps;
+      if (t + BUZZ_FRAMES * frame > s.exitFrom + 1e-9) continue;
+      const letter = Math.floor(r() * s.letters.length);
+      const wordWide = r() < 0.3;
+      // a faulty sign drops a letter out altogether, but never the only letter of a sign (never the whole sign dark)
+      const out = o.flicker >= 0.7 && !wordWide && s.letters.length > 1;
+      s.buzzes.push({ letter, word: wordWide ? s.letters[letter].word : -1, t, frames: r() < 0.5 ? 1 : BUZZ_FRAMES, level: out ? 0 : BUZZ_LEVEL });
+    }
+  });
+  return p;
+};
+
+/** The first frame of the song's grid from which a sign stays whole (every letter at 0.9 or more) up to its exit. */
+const wholeFromOf = (p: StylePlan, s: Sign): number => {
+  const end = Math.ceil(s.exitFrom * p.fps - 1e-6);
+  let first = end;
+  for (let f = end - 1; f >= Math.floor(s.from * p.fps); f--) {
+    if (!wholeAt(p, s, f / p.fps)) break;
+    first = f;
+  }
+  return first / p.fps;
 };
 
 /** The words of a sign grouped by line (each line is a row, or two). */
@@ -557,7 +579,7 @@ export const pulseAt = (p: StylePlan, s: Sign, t: number): number => {
 };
 
 /** The sideways drift of a sign at t, px. */
-export const driftAt = (s: Sign, t: number): number => (s.drift ? s.drift * (2 * smooth(holdAt(s, t)) - 1) : 0);
+export const driftAt = (s: Sign, t: number): number => (s.drift ? s.drift * smooth(holdAt(s, t)) : 0);
 
 /**
  * How lit a letter of a sign is at song time t: 1 lit, 0 dark (only its unlit tube shows), between while it dims or
@@ -602,11 +624,12 @@ export const darkAt = (p: StylePlan, t: number): boolean => {
 export const sparksAt = (p: StylePlan, s: Sign, t: number): { spark: Spark; k: number }[] =>
   s.sparks.filter(sp => t >= sp.t && t < sp.t + sp.frames / p.fps).map(spark => ({ spark, k: (t - spark.t) / (spark.frames / p.fps) }));
 
-/** Where the sweep's hot spot is along the sign's rows at t, 0 to 1 (two passes through the hold); null when none. */
+/** The shortest hold a sweep runs in, s (on a shorter one it would be a flash). */
+export const SWEEP_FROM = 1;
+/** Where the sweep's hot spot is along the sign's rows at t, 0 to 1 (one pass through the hold); null when none. */
 export const sweepAt = (p: StylePlan, s: Sign, t: number): number | null => {
-  if (!p.o.sweep || t < s.litBy || t >= s.exitFrom) return null;
-  const k = holdAt(s, t) * 2;
-  return k - Math.floor(k);
+  if (!p.o.sweep || s.exitFrom - s.litBy < SWEEP_FROM || t < s.litBy || t >= s.exitFrom) return null;
+  return holdAt(s, t);
 };
 
 /**
