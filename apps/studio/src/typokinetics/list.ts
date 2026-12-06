@@ -20,6 +20,7 @@ export const TYPOKINETIC_IDS = [
   'line-build',
   'new-look-per-line',
   'rumble',
+  'smear-in',
   'spotlight-stack',
   'static-hold',
   'still-poster',
