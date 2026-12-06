@@ -10,18 +10,26 @@ import type { PictureState } from '../../src/typokinetics/types.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/picture-cuts/options.ts';
 import {
   boxesAt,
+  cutsOf,
+  entranceOf,
   FLASH_TIME,
   FLOOR,
+  framingAt,
+  framingMove,
   liveAt,
   MAX_EARLY,
   MAX_GAP,
+  MAX_SCALE,
   MIN_CUT_GAP,
+  MIN_MOVE,
+  MIN_SCALE_STEP,
   pictureOf,
   plan,
   resolve,
-  SCALES,
   shotsOf,
+  STAY,
   timeline,
+  ZOOM_RATE,
   type StylePlan,
 } from '../../src/typokinetics/picture-cuts/plan.ts';
 import { conform, pictureProblems, STAND_IN_MEASURE } from './conformance.ts';
@@ -172,7 +180,10 @@ for (const [caseName, make] of Object.entries(CASES))
         assert.ok(u.enter <= (u.to - u.from) / 3 + 1e-9, `the entrance of "${u.words[0].text}" is ${u.enter.toFixed(3)} s of ${(u.to - u.from).toFixed(3)} s`);
       }
       assert.deepEqual(short, [], 'units whole under 0.25 s');
-      if (lateness.length >= 3) assert.ok(lateness.at(-1)! <= lateness[2] + 1 / 240, 'the last unit is later than the third');
+      // lateness never builds: a unit drawn late (by the stay of the line before) follows one drawn on time, so the last
+      // unit is no later than the third, or late only by its own stay's 0.2 s at most
+      for (let k = 1; k < lateness.length; k++) if (lateness[k] > 1 / 240) assert.ok(lateness[k - 1] <= 1 / 240, `lateness builds at "${p.units[k].words[0].text}" (${p.units[k].from.toFixed(2)} s)`);
+      if (lateness.length >= 3) assert.ok(lateness.at(-1)! <= lateness[2] + 1 / 240 || lateness.at(-2)! <= 1 / 240, 'the last unit is later than the third');
       const drawnWords = p.units.reduce((a, u) => a + u.words.length, 0);
       const sungWords = lines.reduce((a, l) => a + l.text.split(/\s+/).filter(Boolean).length, 0);
       assert.equal(drawnWords, sungWords, 'every sung word is drawn');
@@ -215,24 +226,162 @@ test('picture-cuts: on an ordinary verse every unit cuts the picture, and the wo
   }
 });
 
-test('picture-cuts: neighbouring shots differ clearly (another focus, a scale step of 0.1 or more, another look), every cut is modest (1.0 to 1.4)', () => {
-  for (const side of ['right', 'left', 'centre'])
-    for (const looks of ['mixed', 'mono', 'warm']) {
-      const o = resolve(optionsOf({ shot: { side, looks } }));
-      const shots = shotsOf(timeline(ordinaryVerse(), o, 200), o, MANIFEST);
-      assert.ok(shots.length > 30);
-      for (let i = 1; i < shots.length; i++) {
-        const [a, b] = [shots[i - 1], shots[i]];
-        assert.ok(Math.abs(a.scale - b.scale) >= 0.1 - 1e-9, `scales ${a.scale} and ${b.scale}`);
-        assert.ok(a.x !== b.x || a.y !== b.y, `the same focus at ${b.from}`);
-        assert.notEqual(a.look, b.look, `the same look at ${b.from}`);
+/** Where a frame point lands under a cut (a point p goes to c + (p − c)·s). */
+const through = (cut: { scale: number; x: number; y: number }, x: number, y: number) => [cut.x + (x - cut.x) * cut.scale, cut.y + (y - cut.y) * cut.scale];
+/** The kept boxes the framing tests run on: the default, and a small one near the left edge (a subject's head). */
+const KEEPS: [string, Record<string, number> | undefined][] = [
+  ['the default kept box', undefined],
+  ['a small kept box near the left edge', { x0: 0.04, y0: 0.1, x1: 0.3, y1: 0.5 }],
+];
+const PUSHES: [string, Record<string, unknown>][] = [
+  ['', {}],
+  [', pushing in', { zoom: true }],
+  [', pushing in, no crop', { zoom: true, crop: false }],
+];
+
+for (const [keepName, keep] of KEEPS)
+  for (const [pushName, push] of PUSHES)
+    test(`picture-cuts: ${keepName}${pushName}: every frame of every shot keeps the whole box in frame (its corners through the cut), for the default and every variant, on every case`, () => {
+      for (const [look, given] of LOOKS) {
+        const shot = { ...((given as { shot?: object }).shot ?? {}), ...push, ...(keep && { keep }) };
+        const options = { ...given, shot };
+        const box = resolve(optionsOf(options)).shot.keep;
+        for (const [caseName, make] of Object.entries(CASES)) {
+          const { lines, manifest } = make();
+          const want = pictureOf(lines, options, manifest);
+          const end = Math.max(...lines.map(l => l.end)) + 3;
+          let lost = 0;
+          let first = '';
+          for (let t = 0; t < end; t += 1 / FPS) {
+            const cut = pictureState(want(t)).cut;
+            if (!cut) continue;
+            assert.ok(cut.scale >= 1 - 1e-9 && cut.scale <= MAX_SCALE + 1e-9, `scale ${cut.scale}`);
+            const corners = [through(cut, box.x0, box.y0), through(cut, box.x1, box.y1)];
+            if (corners.some(([x, y]) => x < -1e-9 || y < -1e-9 || x > 1 + 1e-9 || y > 1 + 1e-9)) {
+              lost++;
+              first ||= `${t.toFixed(2)} s ${JSON.stringify(cut)}`;
+            }
+          }
+          assert.equal(lost, 0, `${look}, ${caseName}: ${lost} frames lose part of the kept box, first at ${first}`);
+        }
       }
-      for (const s of shots) assert.ok(s.scale >= 1 && s.scale <= 1.4);
-      // pinned on the words' side: the focus is on that side of the frame (or near the middle for centre)
-      for (const s of shots) assert.ok(side === 'right' ? s.x > 0.6 : side === 'left' ? s.x < 0.4 : Math.abs(s.x - 0.5) <= 0.15, `focus x ${s.x} for ${side}`);
-    }
-  assert.ok(SCALES.every((s, i) => i === 0 || s - SCALES[i - 1] >= 0.1 - 1e-9));
+    });
+
+test(`picture-cuts: no two shots in a row share a framing (a scale step of ${MIN_SCALE_STEP} or more and a move of ${MIN_MOVE} of the frame or more, from the framing as it ended), and over a long song the focus points spread over the frame`, () => {
+  for (const [keepName, keep] of KEEPS)
+    for (const [pushName, push] of PUSHES.filter(([, p]) => p.crop !== false))
+      for (const looks of ['mixed', 'mono', 'warm']) {
+        const o = resolve(optionsOf({ shot: { looks, ...push, ...(keep && { keep }) } }));
+        for (const make of [() => ({ lines: ordinaryVerse(), manifest: MANIFEST }), demoSong]) {
+          const { lines, manifest } = make();
+          const { shots } = cutsOf(lines, o, manifest);
+          assert.ok(shots.length > 30);
+          for (let i = 1; i < shots.length; i++) {
+            const was = framingAt(shots[i - 1], shots[i - 1].to, o);
+            const now = framingAt(shots[i], shots[i].from, o);
+            const where = `${keepName}${pushName}, ${looks}, the cut at ${shots[i].from.toFixed(2)} s`;
+            assert.ok(Math.abs(now.scale - was.scale) >= MIN_SCALE_STEP - 1e-9, `${where}: scales ${was.scale.toFixed(3)} and ${now.scale.toFixed(3)}`);
+            assert.ok(framingMove(now, was) >= MIN_MOVE - 1e-9, `${where}: the picture moves ${framingMove(now, was).toFixed(3)}`);
+            assert.notEqual(shots[i - 1].look, shots[i].look, `${where}: the same look`);
+          }
+          if (keep) continue;
+          // the default box: focus points left and right, high and low, not all on one side
+          const cropped = shots.filter(s => s.scale > 1);
+          const share = (f: (s: (typeof shots)[number]) => boolean) => cropped.filter(f).length / cropped.length;
+          for (const [side, f] of [['left', (s: { x: number }) => s.x < 0.45], ['right', (s: { x: number }) => s.x > 0.55], ['high', (s: { y: number }) => s.y < 0.45], ['low', (s: { y: number }) => s.y > 0.55]] as const)
+            assert.ok(share(f) >= 0.12, `${looks}${pushName}: ${(share(f) * 100).toFixed(0)}% of the framings focus ${side}`);
+        }
+      }
 });
+
+test('picture-cuts: with a small kept box, the tightest framings close in on it (focus inside it), and none leaves it', () => {
+  const keep = { x0: 0.04, y0: 0.1, x1: 0.3, y1: 0.5 };
+  const o = resolve(optionsOf({ shot: { keep } }));
+  const { shots } = cutsOf(demoSong().lines, o, demoSong().manifest);
+  const tight = shots.filter(s => s.scale >= 1.3);
+  assert.ok(tight.length > 5, `${tight.length} tight framings`);
+  for (const s of tight) assert.ok(s.x >= keep.x0 && s.x <= keep.x1 && s.y >= keep.y0 && s.y <= keep.y1, `a tight framing focused at ${s.x}, ${s.y}`);
+});
+
+for (const [caseName, make] of Object.entries(CASES))
+  test(`picture-cuts: ${caseName}: a unit crosses a line break only where neither in-line choice is whole 0.25 s (stopping at the break, or staying up to 0.2 s into the next line when that line can still be whole after it), measured from what is drawn, for the default and every variant`, () => {
+    for (const [look, given] of LOOKS) {
+      const { lines, manifest } = make();
+      const p = planOf(lines, given, REGION, manifest);
+      const o = p.options;
+      const life = drawnLives(p, 0, Math.max(...lines.map(l => l.end)) + 3);
+      const words = p.units.flatMap(u => u.words);
+      const wholeOf = (from: number, to: number) => to - from - entranceOf(to - from, o);
+      /** The words from index m on can make a whole unit of their own line, drawn from `from`. */
+      const standsAlone = (m: number, from: number) => {
+        for (let j = m; j < words.length && words[j].lineId === words[m].lineId && words[j].start - from <= MAX_EARLY; j++) {
+          const after = words[j + 1];
+          if (!after || after.start - from >= 0.43 || wholeOf(from, after.start) >= FLOOR) return true;
+        }
+        return false;
+      };
+      for (const u of p.units) {
+        const m = u.words.findIndex((w, k) => k > 0 && w.lineId !== u.words[k - 1].lineId);
+        if (m < 0) continue;
+        const first = life.get(u.id)!.first;
+        const next = u.words[m];
+        const what = `${look}: "${u.words.map(w => w.text).join(' ')}" at ${u.from.toFixed(2)} s`;
+        assert.ok(wholeOf(first, next.start) < FLOOR + 2 / 240, `${what} crosses, but stopping at the break is whole ${wholeOf(first, next.start).toFixed(3)} s`);
+        if (first - u.words[0].start > 1 / 240 + 1e-9) continue; // a late unit never stays: lateness never grows
+        let stay = 0;
+        while (stay < STAY - 1e-9 && wholeOf(first, next.start + stay) < FLOOR - 1e-9) stay += 1 / 240;
+        if (wholeOf(first, next.start + stay) < FLOOR - 1e-9) continue;
+        const at = words.indexOf(next);
+        assert.ok(!standsAlone(at, next.start + stay), `${what} crosses, but staying ${stay.toFixed(3)} s keeps it whole and the next line can stand after it`);
+      }
+    }
+  });
+
+for (const [look, given] of [['flash on', { shot: { flash: true } }] as [string, unknown], ...LOOKS.filter(([, g]) => (g as { shot?: { flash?: boolean } }).shot?.flash)])
+  test(`picture-cuts (${look}): under a flash the cut is the entrance: a word that opens a shot is drawn at full strength and at rest on its first frame`, () => {
+    for (const [caseName, make] of Object.entries(CASES)) {
+      const { lines, manifest } = make();
+      const p = planOf(lines, given, REGION, manifest);
+      const o = resolve(optionsOf(given));
+      const { shots } = cutsOf(lines, o, manifest);
+      const cuts = new Set(shots.map(s => s.from));
+      const life = drawnLives(p, 0, Math.max(...lines.map(l => l.end)) + 3);
+      let checked = 0;
+      for (const u of p.units.filter(x => cuts.has(x.from))) {
+        const l = life.get(u.id)!;
+        assert.equal(l.whole, l.first, `${caseName}: "${u.words[0].text}" at ${u.from.toFixed(2)} s comes in under the flash`);
+        checked++;
+      }
+      assert.ok(checked > 0);
+    }
+  });
+
+for (const [pushName, push] of PUSHES.slice(1).concat([[', pushing in, with a flash', { zoom: true, flash: true }]]))
+  test(`picture-cuts${pushName}: the picture's jumps (cuts, returns, look changes, flash starts) come at most 3 times a second; the push itself is a drift of ${ZOOM_RATE} a second, and it shows`, () => {
+    for (const [caseName, make] of Object.entries(CASES)) {
+      const { lines, manifest } = make();
+      const want = pictureOf(lines, { shot: push }, manifest);
+      const end = Math.max(...lines.map(l => l.end)) + 4;
+      const jumps: number[] = [];
+      let prev: PictureState | null = null;
+      let pushed = 0;
+      for (let t = 0; t < end; t += 1 / FPS) {
+        const now = want(t) === null ? null : pictureState(want(t));
+        const [a, b] = [prev?.cut ?? null, now?.cut ?? null];
+        const jump =
+          (prev === null) !== (now === null) ||
+          (a === null) !== (b === null) ||
+          (a && b && (a.x !== b.x || a.y !== b.y || Math.abs(a.scale - b.scale) > ZOOM_RATE / FPS + 1e-6)) ||
+          JSON.stringify(prev?.grade ?? null) !== JSON.stringify(now?.grade ?? null) ||
+          ((now?.flash ?? 0) > 0 && (prev?.flash ?? 0) === 0);
+        if (jump) jumps.push(t);
+        else if (a && b && b.scale > a.scale) pushed++;
+        prev = now;
+      }
+      for (let a = 0; a < jumps.length; a++) assert.ok(jumps.filter(j => j >= jumps[a] && j < jumps[a] + 1 - 1e-9).length <= 3, `${caseName}: jumps in the second from ${jumps[a].toFixed(2)}`);
+      assert.ok(pushed > 0, `${caseName}: the picture never pushes in`);
+    }
+  });
 
 test('picture-cuts: the picture is as it is before the first word, after the last, and across a gap of 2 s or more; it cuts back to it as the last word is cut', () => {
   const lines = [timed('a', 3, 'one two three', 0.5), timed('b', 20, 'four five six', 0.5)];
@@ -292,7 +441,7 @@ test('picture-cuts: with the push on, the picture still jumps (cuts, flashes, re
     let prev: PictureState['cut'] | null = null;
     for (let t = 0; t < end; t += 1 / FPS) {
       const cut = pictureState(want(t)).cut ?? null;
-      const drift = 0.03 / FPS + 1e-6;
+      const drift = ZOOM_RATE / FPS + 1e-6;
       if ((cut === null) !== (prev === null) || (cut && prev && (cut.x !== prev.x || cut.y !== prev.y || Math.abs(cut.scale - prev.scale) > drift))) jumps.push(t);
       prev = cut;
     }
@@ -330,10 +479,16 @@ test("picture-cuts: an ordinary verse keeps its lines' own words together: no un
   assert.ok(slowUnits.filter(u => u.words.length === 1).length > slowUnits.length / 2, 'a word a cut where words come 0.4 s apart');
 });
 
-test("picture-cuts: a line's short last word joins the next line's first when that one comes under 0.5 s later", () => {
-  const p = planOf([timed('a', 1, 'run run now', 0.4), timed('b', 2.05, 'go home', 0.4)]);
-  const crossing = p.units.find(u => new Set(u.words.map(w => w.lineId)).size > 1);
-  assert.ok(crossing, JSON.stringify(p.units.map(u => u.words.map(w => w.text))));
+test("picture-cuts: a line's short last word stays into the next line when that keeps both whole, and joins the next line's first word only when it cannot", () => {
+  // "life?" alone is whole under 0.25 s; staying a little into "who are you" (which still makes a whole unit after it) is enough
+  const stays = planOf([timed('a', 1, 'life?', 0.25), timed('b', 1.25, 'who are you', 0.3)]);
+  assert.ok(stays.units.every(u => new Set(u.words.map(w => w.lineId)).size === 1), JSON.stringify(stays.units.map(u => u.words.map(w => w.text))));
+  const life = stays.units.find(u => u.words.at(-1)!.text === 'life?')!;
+  const who = stays.units.find(u => u.words[0].text === 'who')!;
+  assert.ok(life.to > 1.25 && life.to - 1.25 <= STAY + 1e-9 && who.from === life.to, `life? cut at ${life.to}, who from ${who.from}`);
+  // one-word lines 0.2 s apart: no stay can keep the next word whole, so a word joins the next line's
+  const p = planOf(chant(6, 'go', 0.2, 0.1, 1));
+  assert.ok(p.units.some(u => new Set(u.words.map(w => w.lineId)).size > 1), JSON.stringify(p.units.map(u => u.words.map(w => w.text))));
 });
 
 test('picture-cuts: a hero word is bigger and in the accent colour, the colour at most 3 times in any second', () => {

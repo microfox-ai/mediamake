@@ -6,7 +6,7 @@ import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import type { Measure, PictureGrade, PictureState, PictureWant, PlanInput, Region, TextBox } from '../types.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
-import { CASES, DEFAULTS, ENTERS, LOOKS, PLACES, SIDES, optionsOf, type Options } from './options.ts';
+import { CASES, DEFAULTS, ENTERS, LOOKS, PLACES, optionsOf, type Options } from './options.ts';
 
 /** A unit is whole (in, sharp, at rest) at least this long, and the stop rule's small target adds PER_WORD a word. */
 export const FLOOR = 0.25;
@@ -24,9 +24,13 @@ export const MIN_CUT_GAP = 0.36;
 export const RUN_GAP = 2;
 /** A flash is gone this long after its cut. */
 export const FLASH_TIME = 0.1;
-/** The slow push of `shot.zoom`: scale added a second, and at most. */
-export const ZOOM_RATE = 0.03;
-export const ZOOM_MAX = 0.08;
+/** A line's last unit may stay this long into the next line (which then comes this much late) to be whole. */
+export const STAY = 0.2;
+/** The push of `shot.zoom`: scale added a second, and at most in one shot (never past what keeps `shot.keep` in frame). */
+export const ZOOM_RATE = 0.12;
+export const ZOOM_MAX = 0.2;
+/** With the push on, a shot starts at least this far under its largest scale, so the push has room to show. */
+export const ZOOM_ROOM = 0.06;
 /** On a run too fast for a cut a unit, a cut prefers a unit this close to a beat, when one is due within BEAT_LOOK seconds. */
 export const BEAT_NEAR = 0.06;
 export const BEAT_LOOK = 0.35;
@@ -36,6 +40,18 @@ const PITCH = 1.12;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const within = (v: number, a: number, b: number, fallback: number) => (Number.isFinite(v) ? clamp(v, a, b) : fallback);
 const inList = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => ((list as readonly string[]).includes(v as string) ? (v as T) : fallback);
+
+/**
+ * A kept box as the plan trusts it: a side left out or not a number is the default's, each held to 0..1; a box under
+ * 0.05 wide or high is the default box.
+ */
+const keepOf = (given: unknown): Options['shot']['keep'] => {
+  const d = DEFAULTS.shot.keep;
+  const g = (given && typeof given === 'object' ? given : {}) as Record<string, unknown>;
+  const side = (k: keyof typeof d) => (typeof g[k] === 'number' && Number.isFinite(g[k]) ? clamp(g[k] as number) : d[k]);
+  const box = { x0: side('x0'), y0: side('y0'), x1: side('x1'), y1: side('y1') };
+  return box.x1 - box.x0 >= 0.05 && box.y1 - box.y0 >= 0.05 ? box : { ...d };
+};
 
 /** The options as the plan trusts them: wrong kinds give the defaults, unknown choices too, numbers held to a sane range. */
 export const resolve = (given: unknown): Options => {
@@ -56,7 +72,7 @@ export const resolve = (given: unknown): Options => {
       ...o.shot,
       strength: within(o.shot.strength, 0, 1, d.shot.strength),
       looks: inList(LOOKS, o.shot.looks, d.shot.looks),
-      side: inList(SIDES, o.shot.side, d.shot.side),
+      keep: keepOf(o.shot.keep),
     },
   };
 };
@@ -96,9 +112,7 @@ const timedWords = (line: LyricLine, tokens: string[]): { start: number; end: nu
 
 /** How long a unit's entrance takes, given the time it is on screen: one function for the entrance and the whole time. */
 export const entranceOf = (span: number, o: Options): number => {
-  let base = clamp(o.enter.time, ENTER_MIN, ENTER_MAX);
-  // a flash at the cut is over by the time the word is whole
-  if (o.shot.flash) base = Math.max(base, FLASH_TIME);
+  const base = clamp(o.enter.time, ENTER_MIN, ENTER_MAX);
   return Math.max(Math.min(base, span / 3), Math.min(ENTER_MIN, span / 2));
 };
 
@@ -137,17 +151,23 @@ const wordsOf = (lines: LyricLine[]): Word[] => {
  * The units and their times, worked out from the lines alone (no measure, no region), so the words and the picture come
  * from the same timeline. Words are joined into units by a stop rule over the whole song: each unit is whole for 0.25 s
  * or more where it can be, near a small target (0.25 s + 0.1 s a word); a unit never takes a word sung 0.5 s or more after
- * the one before, nor one that would be drawn more than 0.4 s early; crossing a line break costs more than any gain in
- * reaching the target, so it happens only to keep a unit from falling under 0.25 s. A unit comes in when its first word
- * is sung and is cut when the next comes, or after its hold (a line's last word stays about a second, or its line's end
- * plus `hold`); a gap under 0.6 s after that is bridged. Nothing shows on the song's last frame.
+ * the one before, nor one that would be drawn more than 0.4 s early. A unit comes in when its first word is sung and is
+ * cut when the next comes, or after its hold (a line's last word stays about a second, or its line's end plus `hold`); a
+ * gap under 0.6 s after that is bridged. Nothing shows on the song's last frame.
+ *
+ * A line break is the preferred boundary. A line's last unit that would be whole under 0.25 s first stays into the next
+ * line, up to 0.2 s (the next line's first unit then comes that much late, and the stay never follows a late start, so
+ * lateness never grows), when the next line can still make a whole unit of its own words after it. A unit crosses a
+ * line break only when neither of those is whole: the hard part of the stop rule. The best plan of the whole song is
+ * found at once (it looks ahead, so a unit never stops inside a line where the rest of the line cannot stand alone).
  */
 export const timeline = (lines: LyricLine[], o: Options, duration: number): Timed[] => {
   const w = wordsOf(lines);
   const n = w.length;
   const songEnd = Number.isFinite(duration) ? duration - 1 / 30 : Infinity;
-  const endOf = (i: number, j: number) => {
-    const from = w[i].start;
+  const sameLine = (a: number, b: number) => w[a].lineIx === w[b].lineIx;
+  /** Where a unit of words i to j drawn from `from` is cut, with no stay. */
+  const endOf = (i: number, j: number, from: number) => {
     const last = w[j];
     const k = j - i + 1;
     const read = last.lastOfLine ? 1 : 0.3 + 0.12 * k;
@@ -156,49 +176,93 @@ export const timeline = (lines: LyricLine[], o: Options, duration: number): Time
     const to = next && next.start <= natural + 0.6 ? next.start : natural;
     return Math.min(to, songEnd);
   };
-  const costOf = (i: number, j: number) => {
-    const from = w[i].start;
-    const span = endOf(i, j) - from;
-    const whole = span - entranceOf(span, o);
-    const k = j - i + 1;
+  const wholeOf = (from: number, to: number) => to - from - entranceOf(to - from, o);
+  /** Word j may join a unit that starts with word i, drawn from `from`. */
+  const joins = (i: number, j: number, from: number) => j === i || (w[j].start - w[j - 1].start < MAX_GAP && w[j].start - from <= MAX_EARLY + 1e-9);
+  /** The next line can make a whole unit of its own words from word m, drawn `late` after it is sung. */
+  const standsAlone = (m: number, late: number) => {
+    const from = w[m].start + late;
+    for (let j = m; j < Math.min(n, m + 5) && sameLine(j, m) && joins(m, j, from); j++) if (wholeOf(from, endOf(m, j, from)) >= FLOOR - 1e-9) return true;
+    return false;
+  };
+  /** How long a line's last unit (words i to j, drawn from `from`) stays into the next line to be whole, or null. */
+  const stayOf = (i: number, j: number, from: number): number | null => {
+    const next = w[j + 1];
+    if (from > w[i].start + 1e-9 || !next || sameLine(j, j + 1) || endOf(i, j, from) !== next.start) return null;
+    if (wholeOf(from, next.start) >= FLOOR - 1e-9) return null;
+    for (let k = 1; k <= Math.round(STAY * 240); k++) {
+      const stay = k / 240;
+      if (next.start + stay > songEnd) return null;
+      if (wholeOf(from, next.start + stay) >= FLOOR - 1e-9) return standsAlone(j + 1, stay) ? stay : null;
+    }
+    return null;
+  };
+  /** Words i to j may cross their line breaks: at each break, the unit stopped there is not whole, even with a stay. */
+  const mayCross = (i: number, j: number, from: number) => {
+    for (let m = i + 1; m <= j; m++) if (!sameLine(m - 1, m) && (wholeOf(from, endOf(i, m - 1, from)) >= FLOOR - 1e-9 || stayOf(i, m - 1, from) !== null)) return false;
+    return true;
+  };
+  const costOf = (from: number, to: number, k: number, crossings: number, late: number) => {
+    const whole = wholeOf(from, to);
     const target = FLOOR + PER_WORD * k;
-    let crossings = 0;
-    for (let m = i + 1; m <= j; m++) if (w[m].lineIx !== w[m - 1].lineIx) crossings++;
     return (
       (whole < FLOOR - 1e-9 ? 5 + 20 * (FLOOR - whole) : 0) +
       Math.max(0, target - whole) +
       0.4 * Math.max(0, Math.min(whole, target + 0.6) - target) +
       0.8 * crossings +
-      (k > 3 ? 3 * (k - 3) : 0)
+      (k > 3 ? 3 * (k - 3) : 0) +
+      // a tie goes to the shorter unit (a word a cut where it can be)
+      0.02 * (k - 1) +
+      0.5 * late
     );
   };
-  const best = new Array<number>(n + 1).fill(Infinity);
-  const pick = new Array<number>(n).fill(0);
-  best[n] = 0;
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = i; j < Math.min(n, i + 5); j++) {
-      if (j > i && (w[j].start - w[j - 1].start >= MAX_GAP || w[j].start - w[i].start > MAX_EARLY)) break;
-      const c = costOf(i, j) + best[j + 1];
-      if (c < best[i]) {
-        best[i] = c;
-        pick[i] = j;
+  type Step = { cost: number; j: number; to: number; late: number };
+  const memo = new Map<number, Step>();
+  /** The best plan of the words from i on, its first unit drawn `late` after word i is sung. */
+  const best = (i: number, late: number): Step => {
+    if (i >= n) return { cost: 0, j: n, to: 0, late: 0 };
+    const key = i * 512 + Math.round(late * 240);
+    const known = memo.get(key);
+    if (known) return known;
+    const from = w[i].start + late;
+    let out: Step = { cost: Infinity, j: i, to: endOf(i, i, from), late: 0 };
+    for (const strict of [true, false]) {
+      for (let j = i; j < Math.min(n, i + 5) && joins(i, j, from); j++) {
+        let crossings = 0;
+        for (let m = i + 1; m <= j; m++) if (!sameLine(m - 1, m)) crossings++;
+        if (strict && crossings && !mayCross(i, j, from)) continue;
+        const stay = stayOf(i, j, from);
+        const ends: [number, number][] = [[endOf(i, j, from), 0]];
+        if (stay !== null) ends.push([w[j + 1].start + stay, stay]);
+        for (const [to, nextLate] of ends) {
+          if (to - from < 1 / 60) continue;
+          const c = costOf(from, to, j - i + 1, crossings, late) + best(j + 1, nextLate).cost;
+          if (c < out.cost) out = { cost: c, j, to, late: nextLate };
+        }
       }
+      if (Number.isFinite(out.cost)) break;
     }
+    memo.set(key, out);
+    return out;
+  };
+  // fill the table from the end, so the recursion stays shallow
+  for (let i = n - 1; i >= 0; i--) best(i, 0);
   const units: Timed[] = [];
   const coloured: number[] = [];
-  for (let i = 0; i < n; i = pick[i] + 1) {
-    const j = pick[i];
-    const from = w[i].start;
-    const to = endOf(i, j);
-    if (to - from < 1 / 60) continue;
-    const words = w.slice(i, j + 1);
+  for (let i = 0, late = 0; i < n; ) {
+    const step = best(i, late);
+    const from = w[i].start + late;
+    const words = w.slice(i, step.j + 1);
+    i = step.j + 1;
+    late = step.late;
+    if (!Number.isFinite(step.cost)) continue;
     // a hero's colour at most 3 times in any second: past that, a hero is only bigger
     let heroColour = false;
     if (words.some(x => x.hero) && coloured.filter(c => c > from - 1).length < 3) {
       heroColour = true;
       coloured.push(from);
     }
-    units.push({ id: `${w[i].lineId}:${i}`, lineId: w[i].lineId, words, from, to, enter: entranceOf(to - from, o), heroColour });
+    units.push({ id: `${words[0].lineId}:${i - words.length}`, lineId: words[0].lineId, words, from, to: step.to, enter: entranceOf(step.to - from, o), heroColour });
   }
   return units;
 };
@@ -258,7 +322,7 @@ export const plan = ({ lines, region, options, manifest, measure }: PlanInput<Op
   const edge = edgeOf(region, o);
   const box = { x: region.x + edge, y: region.y + edge, width: Math.max(1, region.width - 2 * edge), height: Math.max(1, region.height - 2 * edge) };
   const base = Math.max(o.size * short, 0.045 * short);
-  const units = timeline(lines, o, manifest.audio?.duration ?? Infinity).map((u): Unit => {
+  const units = cutsOf(lines, o, manifest).units.map((u): Unit => {
     const l = layout(
       u.words.map(x => ({ text: cased(x.text, o, x.hero), hero: x.hero })),
       box,
@@ -311,16 +375,44 @@ export const boxesAt = (p: StylePlan, t: number): TextBox[] =>
   });
 
 /**
- * The re-crops a shot can take: scales a step of 0.11 apart, and focus points on the words' side of the frame. A re-crop
- * is a scale about its focus point, so what is under the words is that side's own picture, nearer, and the rest of the
- * picture (a subject on the other side) moves away from the words instead of into them.
+ * The framings a shot can take. A framing is a scale about a focus point (frame fractions): a point p of the picture
+ * lands at f + (p − f)·s. Its scale is never more than keeps the whole `shot.keep` box in frame (so the subject never
+ * leaves it), nor more than MAX_SCALE. Focus points spread over the frame (left, right, high, low, centre), with more
+ * inside the kept box, so the tightest framings close in on it.
  */
-export const SCALES = [1.06, 1.17, 1.28, 1.39];
-const FOCUS: Record<Options['shot']['side'], [number, number][]> = {
-  right: [[0.64, 0.32], [0.76, 0.5], [0.64, 0.68], [0.78, 0.3], [0.78, 0.7], [0.7, 0.5]],
-  left: [[0.36, 0.32], [0.24, 0.5], [0.36, 0.68], [0.22, 0.3], [0.22, 0.7], [0.3, 0.5]],
-  centre: [[0.5, 0.36], [0.5, 0.64], [0.36, 0.5], [0.64, 0.5], [0.42, 0.42], [0.58, 0.58]],
+export const MAX_SCALE = 1.4;
+export const SCALE_STEPS = [1, 1.04, 1.08, 1.12, 1.16, 1.2, 1.24, 1.28, 1.32, 1.36, 1.4];
+const FOCUS_X = [0.2, 0.35, 0.5, 0.65, 0.8];
+const FOCUS_Y = [0.25, 0.5, 0.75];
+/** Two shots in a row differ by at least this scale step and move the picture by at least this share of the frame. */
+export const MIN_SCALE_STEP = 0.05;
+export const MIN_MOVE = 0.05;
+export type Framing = { scale: number; x: number; y: number };
+type Keep = Options['shot']['keep'];
+
+/** The largest scale about f (one axis) that keeps a..b inside 0..1. */
+const axisBound = (f: number, a: number, b: number) => Math.min(f > a ? f / (f - a) : Infinity, b > f ? (1 - f) / (b - f) : Infinity);
+/** The largest scale about (x, y) that keeps the whole kept box in frame (at most MAX_SCALE, at least 1). */
+export const scaleBound = (x: number, y: number, keep: Keep) => Math.max(1, Math.min(MAX_SCALE, axisBound(x, keep.x0, keep.x1), axisBound(y, keep.y0, keep.y1)));
+/** How far a cut from framing a to framing b moves the picture: the largest move of a frame corner's picture point, in frame fractions. */
+export const framingMove = (a: Framing, b: Framing) =>
+  Math.max(...[0, 1].flatMap(p => [p * (a.scale - b.scale) + a.x * (1 - a.scale) - b.x * (1 - b.scale), p * (a.scale - b.scale) + a.y * (1 - a.scale) - b.y * (1 - b.scale)]).map(Math.abs));
+/** Every framing for a kept box: each focus point with each scale step it allows and its largest (the uncropped picture once). */
+export const framingsOf = (keep: Keep): (Framing & { top: number })[] => {
+  const cx = (keep.x0 + keep.x1) / 2;
+  const cy = (keep.y0 + keep.y1) / 2;
+  const qx = (keep.x1 - keep.x0) / 4;
+  const qy = (keep.y1 - keep.y0) / 4;
+  const points: [number, number][] = [...FOCUS_X.flatMap(x => FOCUS_Y.map((y): [number, number] => [x, y])), [cx, cy], [cx - qx, cy], [cx + qx, cy], [cx, cy - qy], [cx, cy + qy]];
+  const out: (Framing & { top: number })[] = [{ scale: 1, x: cx, y: cy, top: scaleBound(cx, cy, keep) }];
+  for (const [x, y] of points) {
+    const top = scaleBound(x, y, keep);
+    for (const scale of SCALE_STEPS) if (scale > 1 && scale < top - 0.02) out.push({ scale, x, y, top });
+    if (top > 1.02) out.push({ scale: top, x, y, top });
+  }
+  return out;
 };
+
 /** The colour looks a shot can take, mild enough that the picture still reads as itself; most darken it a little. */
 export const GRADES: Record<Options['shot']['looks'], PictureGrade[]> = {
   mixed: [
@@ -344,34 +436,59 @@ export const GRADES: Record<Options['shot']['looks'], PictureGrade[]> = {
   ],
 };
 
-/** A shot of the picture: from its cut to the next (or to its return to the picture as it is), its framing and look. */
-export type Shot = { from: number; to: number; scale: number; x: number; y: number; look: number };
+/** A shot of the picture: from its cut to the next (or to its return to the picture as it is), its framing, how far its push may go (`top`) and its look. */
+export type Shot = Framing & { from: number; to: number; top: number; look: number };
+
+/** A shot's framing at song time t: its own, pushed in with `shot.zoom` (never past `top`, which keeps the kept box in frame). */
+export const framingAt = (s: Shot, t: number, o: Options): Framing => ({
+  scale: o.shot.zoom ? s.scale + Math.min(ZOOM_RATE * Math.max(0, t - s.from), ZOOM_MAX, Math.max(0, s.top - s.scale)) : s.scale,
+  x: s.x,
+  y: s.y,
+});
 
 /**
  * The picture's shots over the units. A run of units with no gap of 2 s or more between them cuts on its first unit
  * and then on every unit whose cut keeps 0.36 s from the last change (so at most 3 changes in any second); a unit too
  * soon holds the shot (its words still change). With beats, a cut due off the beat waits for a unit on the beat within
  * 0.35 s. After a run the picture goes back to as it is, as the last word is cut (or once 0.36 s have passed since the
- * last cut). Each shot differs from the one before in framing (another focus, a scale step of 0.11 or more) and look.
+ * last cut). Every cut changes the framing and the look together: a framing that keeps `shot.keep` in frame, picked
+ * from the text, 0.05 or more of scale away from the one before (as it ended, pushed or not) and moving the picture by
+ * 0.05 of the frame or more (about 100 px across a 1080p frame); another look.
  */
 export const shotsOf = (units: Timed[], o: Options, manifest: Manifest): Shot[] => {
   const beats = (manifest.beats?.list ?? []).map(b => (typeof b === 'number' ? b : b?.t)).filter((b): b is number => Number.isFinite(b));
   const onBeat = (t: number) => beats.some(b => Math.abs(b - t) <= BEAT_NEAR);
   const shots: Shot[] = [];
-  const focus = FOCUS[o.shot.side];
+  const keep = o.shot.keep;
+  const cx = (keep.x0 + keep.x1) / 2;
+  const cy = (keep.y0 + keep.y1) / 2;
+  const framings = framingsOf(keep);
   const grades = GRADES[o.shot.looks];
   let lastChange = -Infinity;
   let prev: Shot | undefined;
   const open = (u: Timed) => {
     const r = rng(hash(`${u.id}|${u.words.map(w => w.text).join(' ')}|${shots.length}`));
-    const other = (count: number, not: number | undefined) => {
-      const k = Math.floor(r() * (not === undefined ? count : count - 1));
-      return not !== undefined && k >= not ? k + 1 : k;
-    };
-    const si = other(SCALES.length, prev ? SCALES.indexOf(prev.scale) : undefined);
-    const fi = other(focus.length, prev ? focus.findIndex(([x, y]) => x === prev!.x && y === prev!.y) : undefined);
-    const shot: Shot = { from: u.from, to: Infinity, scale: SCALES[si], x: focus[fi][0], y: focus[fi][1], look: other(grades.length, prev?.look) };
     if (prev && prev.to === Infinity) prev.to = u.from;
+    let framing: Framing & { top: number };
+    if (!o.shot.crop) framing = { scale: 1, x: cx, y: cy, top: scaleBound(cx, cy, keep) };
+    else {
+      let was = prev ? framingAt(prev, prev.to, o) : undefined;
+      const apart = (f: Framing) => (was ? Math.min(Math.abs(f.scale - was.scale) / MIN_SCALE_STEP, framingMove(f, was) / MIN_MOVE) : 1);
+      let fine = framings.filter(f => apart(f) >= 1 - 1e-9);
+      // a push that ended where no framing is far enough from it stops earlier (the shot holds there instead)
+      for (let cap = (was?.scale ?? 0) - 0.01; !fine.length && prev && was && cap >= prev.scale - 1e-9; cap -= 0.01) {
+        was = { ...was, scale: Math.max(prev.scale, cap) };
+        fine = framings.filter(f => apart(f) >= 1 - 1e-9);
+        if (fine.length) prev.top = was.scale;
+      }
+      // with the push on, a framing with room to push in comes first, so the push shows
+      const roomy = o.shot.zoom ? fine.filter(f => f.top - f.scale >= ZOOM_ROOM - 1e-9) : fine;
+      const pool = roomy.length ? roomy : fine;
+      framing = pool.length ? pool[Math.floor(r() * pool.length)] : framings.reduce((a, b) => (apart(b) > apart(a) ? b : a));
+    }
+    const k = Math.floor(r() * (prev ? grades.length - 1 : grades.length));
+    const look = prev && k >= prev.look ? k + 1 : k;
+    const shot: Shot = { from: u.from, to: Infinity, scale: framing.scale, x: framing.x, y: framing.y, top: framing.top, look };
     shots.push(shot);
     prev = shot;
     lastChange = u.from;
@@ -396,15 +513,25 @@ export const shotsOf = (units: Timed[], o: Options, manifest: Manifest): Shot[] 
 /** The picture state of a shot at song time t (t inside it), or null when no part of `shot` is on. */
 export const shotState = (s: Shot, t: number, o: Options): PictureState | null => {
   const state: PictureState = {};
-  if (o.shot.crop || o.shot.zoom) {
-    const anchor = FOCUS[o.shot.side][5];
-    const scale = (o.shot.crop ? s.scale : 1.02) + (o.shot.zoom ? Math.min(ZOOM_MAX, ZOOM_RATE * Math.max(0, t - s.from)) : 0);
-    state.cut = { scale, x: o.shot.crop ? s.x : anchor[0], y: o.shot.crop ? s.y : anchor[1] };
-  }
+  if (o.shot.crop || o.shot.zoom) state.cut = framingAt(s, t, o);
   if (o.shot.grade) state.grade = GRADES[o.shot.looks][s.look];
   const k = t - s.from;
   if (o.shot.flash && o.shot.strength > 0 && k < FLASH_TIME) state.flash = o.shot.strength * (1 - k / FLASH_TIME);
   return Object.keys(state).length ? state : null;
+};
+
+/**
+ * The units and the shots, from one timeline. Under a flash the cut is the word's entrance: a unit that opens a flashed
+ * shot comes in at full strength on the cut's frame (lateness 0); the others come in as `enter` says.
+ */
+export const cutsOf = (lines: LyricLine[], o: Options, manifest: Manifest): { units: Timed[]; shots: Shot[] } => {
+  const units = timeline(lines, o, manifest.audio?.duration ?? Infinity);
+  const shots = shotsOf(units, o, manifest);
+  if (o.shot.flash && o.shot.strength > 0) {
+    const cuts = new Set(shots.map(s => s.from));
+    for (const u of units) if (cuts.has(u.from)) u.enter = 0;
+  }
+  return { units, shots };
 };
 
 /**
@@ -414,7 +541,7 @@ export const shotState = (s: Shot, t: number, o: Options): PictureState | null =
  */
 export const pictureOf = (lines: LyricLine[], options: unknown, manifest: Manifest) => {
   const o = resolve(optionsOf(options));
-  const shots = shotsOf(timeline(lines, o, manifest.audio?.duration ?? Infinity), o, manifest);
+  const { shots } = cutsOf(lines, o, manifest);
   return (t: number): PictureWant => {
     let lo = 0;
     let hi = shots.length - 1;
