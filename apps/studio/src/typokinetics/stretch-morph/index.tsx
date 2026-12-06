@@ -106,14 +106,12 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
     <RegionClip region={region} edge={edgeOf(region)}>
       {live.map(({ unit, pose }) => {
         const colour = unit.ink === 1 ? second : first;
-        // the copies take the ink and the shade in turn, so their rims stack into bands (a dark ink's shade is the first ink)
-        const shade = o.swap === 'picture' && unit.ink === 1 ? first : o.shade;
         const trail = echoesAt(unit, o, t);
         return (
           <React.Fragment key={unit.id}>
             {trail
               .map((e, k) => (
-                <Block key={`e${k}`} unit={unit} pose={e} family={font.family} o={o} colour={k % 2 === 0 ? shade : colour} opacity={pose.alpha * (0.95 - (0.5 * (k + 1)) / (trail.length + 1))} />
+                <Block key={`e${k}`} unit={unit} pose={e} family={font.family} o={o} colour={colour} opacity={pose.alpha * 0.45 * (1 - (k + 1) / (trail.length + 1))} />
               ))
               .reverse()}
             <Block unit={unit} pose={pose} family={font.family} o={o} colour={colour} opacity={pose.alpha} />

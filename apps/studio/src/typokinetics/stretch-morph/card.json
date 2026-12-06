@@ -1,7 +1,7 @@
 {
   "id": "stretch-morph",
   "name": "Stretch Morph",
-  "about": "One word at a time fills the region, tall and condensed. Between words the letters stretch: the word flattens into a thin band, and the next one arrives blown up so far along one axis that its letters are bands and ovals across the region, trailing copies of itself (a slit-scan smear), and unstretches into the word within a few frames. It then holds still and sharp until the next handover. The inks take turns word by word (white and acid green unless the video gives colours), never changing more than 3 times a second. Words too fast to read join into short units of two or three, stacked to fill the region. One setting breaks the word into thin upright slices that smear sideways and snap back sharp; another flips the picture light and dark word by word, with dark ink on the light one.",
+  "about": "One word at a time fills the region, tall and condensed. At a handover the letters stretch: the word flattens into a thin band, and the next one arrives blown up along one axis so its letters are bands and ovals across the region, trailing copies of itself (a slit-scan smear), and shrinks onto the word over a few frames. At most two of these full morphs start in any second (line starts first, then spread evenly); the handovers between them are a short squash inside the word's own box. The word then holds still and sharp. The inks take turns word by word (white and acid green unless the video gives colours), never changing more than 3 times a second. Words too fast to read join into short units of two or three, stacked to fill the region. One setting breaks the word into thin upright slices that smear sideways and snap back sharp; another flips the picture light and dark word by word, with dark ink on the light one.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
@@ -40,7 +40,6 @@
     { "name": "inkA", "type": "colour", "default": "", "about": "The first ink; empty for the video's word colour (white with none)" },
     { "name": "inkB", "type": "colour", "default": "#d4ff3a", "about": "The second ink, on every other word (the video's accent colour when it gives one and this is not set)" },
     { "name": "darkInk", "type": "colour", "default": "#101010", "about": "The ink on the light picture, with the picture swap" },
-    { "name": "shade", "type": "colour", "default": "#000000", "about": "The colour every other trailing copy takes under a light ink, so the copies' rims stack into bands (under the dark ink they take the first ink)" },
     { "name": "hold", "type": "number", "default": 0.9, "min": 0, "max": 5, "about": "Seconds a word stays when no next word comes to replace it" },
     { "name": "join", "type": "number", "default": 0.25, "min": 0, "max": 1, "about": "The shortest time a word stays whole, seconds; faster words join into short units of two or three (0 never joins)" },
     { "name": "beats", "type": "boolean", "default": true, "about": "A word arrives on a beat that is within 0.08 s of its time" }

@@ -42,8 +42,6 @@ export type Options = {
   inkB: string;
   /** The ink on the light picture when `swap` is `picture`. */
   darkInk: string;
-  /** The colour every other trailing copy takes under a light ink, so their rims stack into bands (under a dark ink they take the first ink). */
-  shade: string;
   /** Seconds a word stays whole when no next word comes to replace it. */
   hold: number;
   /** The shortest time a word stays whole, seconds: faster words join with their neighbours until they can be read. */
@@ -66,7 +64,6 @@ export const DEFAULTS: Options = {
   inkA: '',
   inkB: '#d4ff3a',
   darkInk: '#101010',
-  shade: '#000000',
   hold: 0.9,
   join: 0.25,
   beats: true,

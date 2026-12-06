@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import type { Region } from '../../src/typokinetics/types.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/stretch-morph/options.ts';
-import { boxesAt, echoesAt, liveAt, pictureOf, plan, poseAt, resolve, type StylePlan, type Unit } from '../../src/typokinetics/stretch-morph/plan.ts';
+import { boxesAt, echoesAt, liveAt, pictureOf, plan, poseAt, resolve, SMALL, timingOf, type StylePlan, type Unit } from '../../src/typokinetics/stretch-morph/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // The looks besides the default (the default is a5b7b648bdad): every one is a row of the member → setting table in
@@ -142,16 +142,31 @@ test('stretch-morph: a slow word keeps its reading time whole, and a longer morp
   assert.ok(slow.units[1].enter > p.units[1].enter && slow.units[0].to - slow.units[0].exitFrom > p.units[0].to - p.units[0].exitFrom);
 });
 
-test('stretch-morph: on a fast line the exit gives way first, then the entrance', () => {
-  // words 0.45 s apart: room for the entrance and the reading time, little for the exit
-  const p = planOf([line('a', 1, 1 + 6 * 0.45, 'a b c d e f'), line('z', 4.5, 6, 'later')], { join: 0 });
-  const u = p.units[1];
-  assert.ok(u.enter >= 0.14, `the entrance gave way first (${u.enter})`);
-  assert.ok(u.to - u.exitFrom < DEFAULTS.morph.out, 'the exit kept its full length');
-  // 0.15 s apart, no joining: no exit at all, the entrance a third
-  const q = planOf([line('a', 1, 1 + 6 * 0.15, 'a b c d e f'), line('z', 4, 6, 'later')], { join: 0 }).units[1];
-  assert.equal(q.to, q.exitFrom);
-  assert.ok(q.enter <= 0.15 / 3 + 1e-9);
+test('stretch-morph: on a fast line the exit gives way first, then the entrance; a full leaving keeps 2 frames when it can', () => {
+  const o = resolve({});
+  const full = { in: true, out: true };
+  // room for the entrance and the floor, little for the exit
+  const a = timingOf(0.5, 1, full, o, FPS, 0.25);
+  assert.ok(a.enter >= 0.14 && a.exit >= 2 / FPS - 1e-9 && a.whole >= 0.25 - 1e-9, JSON.stringify(a));
+  // tighter: the exit shrinks before the entrance does
+  const b = timingOf(0.44, 1, full, o, FPS, 0.25);
+  assert.ok(b.exit < 2 / FPS && b.enter >= 0.13 && b.whole >= 0.25 - 1e-9, JSON.stringify(b));
+  // tighter still: no exit, the entrance down to the floor's leftover, never under 2 frames
+  const c = timingOf(0.3, 1, full, o, FPS, 0.25);
+  assert.equal(c.exit, 0);
+  assert.ok(c.enter <= 0.1 + 1e-9 && c.enter >= 2 / FPS - 1e-9 && c.whole >= 0.2, JSON.stringify(c));
+  // a short handover has no exit and a short squash in
+  const d = timingOf(1, 1, { in: false, out: false }, o, FPS, 0.25);
+  assert.equal(d.exit, 0);
+  assert.ok(d.enter <= o.morph.in * 0.4 + 1e-9);
+});
+
+test('stretch-morph: a line with no usable end or start does not break the plan', () => {
+  const bad = { id: 'n', start: 2, end: Number.NaN, text: 'no end here', words: [] } as unknown as LyricLine;
+  const worse = { id: 'm', start: Number.NaN, end: 3, text: 'no start', words: [] } as unknown as LyricLine;
+  const p = planOf([bad, worse, line('z', 6, 7, 'fine')]);
+  for (const u of p.units) for (const k of ['from', 'enter', 'exitFrom', 'to'] as const) assert.ok(Number.isFinite(u[k]), `${u.id} ${k} is ${u[k]}`);
+  assert.ok(p.units.some(u => textOf(u).includes('END')) && p.units.some(u => textOf(u) === 'FINE'));
 });
 
 test('stretch-morph: a unit with no next one soon holds for its reading time, then stretches away; a 20 s gap is empty', () => {
@@ -323,4 +338,85 @@ test('stretch-morph: a value of the wrong kind or an unknown choice plans the de
   assert.equal(o.inkB, DEFAULTS.inkB);
   assert.equal(o.tall, 1);
   assert.doesNotThrow(() => planOf([line('a', 1, 2, 'fine')], given));
+});
+
+/** The stretch drawn at every 1/60 s from 0 to `end`: the most stretched unit's m (0 when nothing moves). */
+const stretchTrack = (p: StylePlan, end: number) =>
+  Array.from({ length: Math.ceil(end * 60) }, (_, i) => {
+    const t = i / 60;
+    return { t, m: Math.max(0, ...liveAt(p, t).map(x => x.pose.m)) };
+  });
+
+const demoLike = () =>
+  [
+    ['cross on a chain first', 16.1, 17.0],
+    ['in the middle of rain', 17.4, 18.3],
+    ['first day I met him', 19.4, 20.3],
+    ['I threw down the bait', 20.8, 21.7],
+    ['a lure for the hollows', 22.0, 22.85],
+    ['I said lets compete', 23.4, 24.2],
+    ['a hundred of them', 25.0, 25.9],
+    ['and the night is ours', 26.5, 27.6],
+  ].map(([text, a, b], i) => line(`d${i}`, a as number, b as number, text as string));
+
+for (const [label, options] of LOOKS) {
+  for (const [name, lines] of [['a fast verse', fastVerse()], ['a line at 0.12 s a word', backToBack()], ['a chant', chant()], ['a demo-like verse', demoLike()]] as const) {
+    test(`stretch-morph (${label}): on ${name} at most 2 passes start in any second, and they cover at most 40 % of any 2 seconds`, () => {
+      const p = planOf(lines as LyricLine[], options);
+      const end = Math.max(...p.units.map(u => u.to)) + 1;
+      const track = stretchTrack(p, end);
+      const starts = track.filter((s, i) => s.m > 0.3 && (i === 0 || track[i - 1].m <= 0.3)).map(s => s.t);
+      for (let t = 0; t < end; t += 1 / 60) assert.ok(starts.filter(x => x >= t && x < t + 1).length <= 2, `more than 2 passes start from ${t.toFixed(2)} s: ${starts.filter(x => x >= t && x < t + 1).map(x => x.toFixed(2))}`);
+      for (let i = 0; i + 120 <= track.length; i++) {
+        const covered = track.slice(i, i + 120).filter(s => s.m > 0.05).length / 120;
+        assert.ok(covered <= 0.4, `${(covered * 100).toFixed(0)} % of the 2 s from ${track[i].t.toFixed(2)} s is stretched`);
+      }
+      // an ink change lands with a full morph at most twice a second
+      const both = p.units.filter((u, k) => k > 0 && u.reachIn === 1 && u.ink !== p.units[k - 1].ink).map(u => u.from);
+      for (const t of both) assert.ok(both.filter(x => x >= t && x < t + 1).length <= 2);
+    });
+  }
+
+  test(`stretch-morph (${label}): on a demo-like verse a handover in every 2 lines is a full morph, shown on 5 frames or more, 2 of them mid-morph`, () => {
+    const p = planOf(demoLike(), options);
+    const fullAt = (id: string) => p.units.some(u => u.lineId === id && u.reachIn === 1);
+    for (let i = 0; i + 1 < 8; i += 2) assert.ok(fullAt(`d${i}`) || fullAt(`d${i + 1}`), `no full morph in lines ${i} and ${i + 1}`);
+    let checked = 0;
+    let bothHalves = 0;
+    p.units.forEach((u, k) => {
+      const prev = p.units[k - 1];
+      if (u.reachIn !== 1 || !prev || prev.to !== u.from) return;
+      // the frames of the handover at 30 fps: the old unit's stretch-away and the new one's unstretch
+      const frames: number[] = [];
+      for (let f = Math.ceil(prev.exitFrom * FPS - 1e-6); f / FPS < u.from + u.enter; f++) {
+        const t = f / FPS;
+        const live = liveAt(p, t);
+        if (live.length) frames.push(live[0].pose.m);
+      }
+      const shown = frames.filter(m => m >= 0.05 && m <= 1).length;
+      const mid = frames.filter(m => m >= 0.15 && m <= 0.6).length;
+      assert.ok(shown >= 5, `the full morph at ${u.from.toFixed(2)} s shows on ${shown} frames (${frames.map(m => m.toFixed(2))})`);
+      assert.ok(mid >= 2, `the full morph at ${u.from.toFixed(2)} s has ${mid} frames mid-morph`);
+      // both halves: the old unit stretches away over 2 frames, unless it is too short to and the unstretch takes 6
+      assert.ok(prev.to - prev.exitFrom >= 2 / FPS - 1e-6 || u.enter >= 6 / FPS - 1e-6, `the old unit stretches away over ${((prev.to - prev.exitFrom) * FPS).toFixed(1)} frames`);
+      if (prev.to - prev.exitFrom >= 2 / FPS - 1e-6) bothHalves++;
+      checked++;
+    });
+    assert.ok(checked >= 2, `only ${checked} full handovers`);
+    assert.ok(bothHalves >= 1, 'no full handover has both halves');
+  });
+}
+
+test('stretch-morph: a short handover squashes inside the word\'s own box, with no copies', () => {
+  const p = planOf(demoLike());
+  const small = p.units.filter(u => u.reachIn === SMALL);
+  assert.ok(small.length > 0, 'every handover is full on a demo-like verse');
+  for (const u of small) {
+    for (let t = u.from; t < u.from + u.enter; t += 1 / 120) {
+      const pose = poseAt(u, p.options, t)!;
+      assert.ok(pose.sx <= 1 + 1e-9 && pose.sy <= 1 + 1e-9 && pose.m <= SMALL + 1e-9);
+      assert.deepEqual(echoesAt(u, p.options, t), []);
+      for (const b of boxesAt(p, t)) assert.ok(b.y >= u.block.y - 0.5 && b.y + b.h <= u.block.y + u.block.h + 0.5);
+    }
+  }
 });
