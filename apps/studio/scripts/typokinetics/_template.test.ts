@@ -8,6 +8,7 @@ import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // variants: the score options that reach each look other than the default, one entry a row of your member → setting
 // table (e.g. { variant: 'stack' }). The Review Focus tests run again on each. The template has none.
+// A style with a `picture` gives it here too (`picture: pictureOf`): its answers are then checked against the cap.
 conform('_template', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: [] });
 
 // the style's own cases

@@ -70,8 +70,36 @@ export const repointDemo = (files: DemoFiles, o: DemoTarget): DemoFiles => {
     if (!/\bTypePicture\b/.test(imports[1])) index = index.replace(imports[0], () => imports[0].replace(/\{\s*/, '{ TypePicture, '));
   }
 
+  index = withCoverAndBehind(index);
+
   const slugInJson = (text: string) => text.replace(new RegExp(`"${esc(o.base)}(?=["/])`, 'g'), () => `"${o.slug}`);
   return { index, manifest: slugInJson(files.manifest), ...(files.mediamake !== undefined && { mediamake: slugInJson(files.mediamake) }) };
+};
+
+/**
+ * The base's lyrics scene (the `const X … score={SCORE} … />;` line) gets `cover={COVER}` when the base has a `const
+ * COVER`, so its styles get the artwork. When `layers` has a layer named after the subject (its name says "subject"),
+ * a copy of that scene with `layer="behind"` goes in a new layer directly under it and the first one gets
+ * `layer="front"`, as lookLayers does for a look with a subject. A base that has them already is left as it is.
+ */
+const withCoverAndBehind = (text: string): string => {
+  let index = text;
+  const sceneLine = () => /^const (\w+)\b[^\n]*score=\{SCORE\}[^\n]*\/>;$/m.exec(index);
+  const first = sceneLine();
+  if (!first) return index;
+  const name = first[1];
+  if (/^const COVER\b/m.test(index) && !/\bcover=/.test(first[0])) index = index.replace(first[0], () => first[0].replace(/\s*\/>;$/, ' cover={COVER} />;'));
+  if (/layer="behind"/.test(index)) return index;
+  const layers = index.indexOf('layers: [');
+  const subject = /name: '[^'\n]*\bsubject\b[^'\n]*'/.exec(index.slice(Math.max(0, layers)));
+  const layerAt = layers >= 0 && subject ? index.lastIndexOf('layer({', layers + subject.index) : -1;
+  if (layerAt < layers || layerAt < 0) return index;
+  const indent = index.slice(index.lastIndexOf('\n', layerAt) + 1, layerAt);
+  index = `${index.slice(0, layerAt)}layer({ scene: ${name}Behind, at: 'all', name: 'lyrics: the styles behind the cut-out (mm typo demo)', props: {} }),\n${indent}${index.slice(layerAt)}`;
+  const line = sceneLine()!;
+  const front = line[0].replace(/\s*\/>;$/, ' layer="front" />;');
+  const behind = front.replace(`const ${name}`, `const ${name}Behind`).replace('layer="front"', 'layer="behind"');
+  return index.replace(line[0], () => `${front}\n${behind}`);
 };
 
 /** A base is named by a plain project slug: letters, digits, dashes and underscores, never a path. */

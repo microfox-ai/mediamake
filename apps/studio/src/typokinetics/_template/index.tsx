@@ -57,4 +57,12 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   );
 };
 
+// What a style may ask of the video besides its words (README, "What a style may ask of the picture"); add only what
+// the look needs, and give the same `picture` to conform in the style's test:
+// - picture: (lines, options, manifest) => t => a tone ('light' | 'dark' | null) or a state, e.g.
+//     { tone: 'dark', grade: { saturate: 0 }, flash: 0.5, cut: { scale: 1.3, x: 0.5, y: 0.4 } }
+//   at most 3 changes a second, a flash gone within 0.2 s.
+// - the Scene gets `artwork` ({ src }) when the picture is a still: artworkFill (../artwork.ts) lays a piece of it in
+//   a shape exactly over the picture behind. Without it, draw the type alone.
+// - behind: true (or options => boolean) to be drawn behind the picture's cut-out subject, when the video has one.
 export default { Scene, defaults: DEFAULTS } satisfies Typokinetic<Options>;

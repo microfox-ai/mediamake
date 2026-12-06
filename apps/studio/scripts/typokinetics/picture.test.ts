@@ -16,6 +16,7 @@ import type { PictureState, PictureWant } from '../../src/typokinetics/types.ts'
 import { RUMBLE_DEFAULTS, rumblePicture } from '../../src/typokinetics/rumble/build.ts';
 import { pictureOf as newLookPicture } from '../../src/typokinetics/new-look-per-line/plan.ts';
 import { pictureProblems } from './conformance.ts';
+import { repointDemo } from '../typo-demo.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -260,4 +261,51 @@ test('lookLayers: one type layer without a subject, two with one (behind directl
   assert.deepEqual(withSubject[3].props, { ...subject, cover: { ...cover, typeScore: type } });
   // without a type, a subject gets no type layers
   assert.deepEqual(plainLayers(lookLayers({ ...bare, subject })).map(l => l.scene), ['CoverBackdrop', 'OverlayVideo', 'Subject', 'WaveformLayer']);
+});
+
+// mm typo demo: a demo of an artwork style or a behind style works without hand edits
+const DEMO = `import { TypeScore } from '@mediamake/engine/typokinetics';
+const SLUG = 'typo-base';
+const COVER: CoverBackdropProps = { image: 'cutout/plate.png' };
+const SCORE: TypeScore = { default: 'comet-streak' };
+const TypeScoreFor: SceneComponent = props => <TypeScore {...props} score={SCORE} region={REGION} />;
+export default defineProject({
+  id: SLUG,
+  layers: [
+    layer({ scene: Cover, at: 'all', props: COVER }),
+    layer({
+      scene: withCamera(ShakeSubject, CAMERA),
+      at: 'all',
+      name: 'subject (shakes in the chants)',
+      props: { cover: COVER },
+    }),
+    layer({
+      scene: withCameraType(TypeScoreFor, CAMERA),
+      at: 'all',
+      props: {},
+    }),
+  ],
+});
+`;
+
+test('repointDemo: the lyrics get the base COVER, and a base with a subject layer gets a lyrics layer behind it', () => {
+  const out = repointDemo({ index: DEMO, manifest: '{}' }, { base: 'typo-base', slug: 'typo-x', id: 'x', picture: 'dark' });
+  assert.match(out.index, /const TypeScoreFor: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="front" \/>;/);
+  assert.match(out.index, /const TypeScoreForBehind: SceneComponent = props => <TypeScore \{\.\.\.props\} score=\{SCORE\} region=\{REGION\} cover=\{COVER\} layer="behind" \/>;/);
+  const behind = out.index.indexOf('scene: TypeScoreForBehind');
+  const subject = out.index.indexOf('scene: withCamera(ShakeSubject');
+  assert.ok(behind > out.index.indexOf('scene: Cover') && behind < subject, 'the behind layer sits directly under the subject');
+  assert.equal(out.index.slice(behind, subject).match(/layer\(\{/g)?.length ?? 0, 1);
+  // a demo made this way is a base too: nothing is added twice
+  const again = repointDemo({ index: out.index, manifest: '{}' }, { base: 'typo-x', slug: 'typo-y', id: 'y', picture: 'dark' });
+  assert.equal(again.index.match(/scene: TypeScoreForBehind/g)?.length, 1);
+  assert.equal(again.index.match(/cover=\{COVER\}/g)?.length, 2);
+  assert.equal(again.index.match(/const TypeScoreForBehind/g)?.length, 1);
+  // no COVER and no subject: the lyrics are left as they were
+  const plain = repointDemo(
+    { index: DEMO.replace(/const COVER[^\n]*\n/, '').replace(/props: COVER/, 'props: {}').replace(/name: 'subject[^']*'/, "name: 'cutout'"), manifest: '{}' },
+    { base: 'typo-base', slug: 'typo-x', id: 'x', picture: 'dark' },
+  );
+  assert.match(plain.index, /score=\{SCORE\} region=\{REGION\} \/>;/);
+  assert.doesNotMatch(plain.index, /Behind/);
 });

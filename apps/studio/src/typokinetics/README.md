@@ -82,11 +82,13 @@ export type Typokinetic<O = Record<string, unknown>> = {
   hits?: (lines: LyricLine[], options: O, manifest: Manifest) => Hit[];
   picture?: (lines: LyricLine[], options: Partial<O>, manifest: Manifest) => (t: number) => PictureWant;
   parts?: { heroEffect?: React.ComponentType<HeroEffectProps>; layout?: LayoutPart };
+  behind?: boolean | ((options: O) => boolean);
 };
-export type PictureWant = 'light' | 'dark' | null;
+export type PictureWant = PictureTone | PictureState;   // PictureTone is 'light' | 'dark' | null
 ```
 
-`hits` and `picture` are explained under "Hits and states", `parts` under "Parts".
+`hits` and `picture` are explained under "Hits and states", `picture` and `behind` again under "What a style may ask of
+the picture", `parts` under "Parts".
 
 ## What a scene gets
 
@@ -97,6 +99,7 @@ export type TypokineticProps<O = Record<string, unknown>> = SceneProps<{
   fonts?: FontSet;
   colours?: TypeColours;
   options: O;
+  artwork?: { src: string };
 }>;
 ```
 
@@ -105,6 +108,8 @@ export type TypokineticProps<O = Record<string, unknown>> = SceneProps<{
 - `fonts` is the video's font set. A style with its own lettering can ignore it.
 - `colours` is `{ word, hero, accent? }`, taken from the artwork. A style may ignore it.
 - `options` are the style's defaults with the score's options on top.
+- `artwork` is the picture as the video draws it (`{ src }`, for an `<Img>` or a CSS background), when there is a still
+  one. A style must still draw without it. See "What a style may ask of the picture".
 - `manifest` and `section` come with every scene, as in the kit. Time comes from `useSongTime()`.
 
 A hero word is a `<b>` mark in a line's `metadata.htmlText`.
@@ -173,7 +178,14 @@ comet-streak's `comet.speed` is `options.comet.speed`.
 `TypeScore.tsx` is the scene a video draws. Its props:
 
 ```ts
-export type TypeScoreProps = { score: Score; region?: Region; fonts?: FontSet; colours?: TypeColours };
+export type TypeScoreProps = {
+  score: Score;
+  region?: Region;
+  fonts?: FontSet;
+  colours?: TypeColours;
+  cover?: CoverBackdropProps;   // the video's cover settings: the styles get its picture as `artwork`
+  layer?: 'front' | 'behind';   // only the parts behind the subject, or only the others; default every part
+};
 ```
 
 A score names a style for each section label, with a default:
@@ -276,6 +288,58 @@ the camera, flips the picture. The style tells the video when, and the video doe
   already dark, the video inverts it in the paper state. Rumble's `ink`, `paper`, `invertedInk` and `invertedPaper`
   colours follow the state. Its `picture` is this state: paper (0) wants a light picture, ink (1 and 2) a dark one.
 
+## What a style may ask of the picture
+
+A style draws only its type. What happens to the picture, the video does, from what the style says. A style can say
+three things.
+
+**A picture state.** `picture` may answer, at each moment, a tone (`'light'`, `'dark'`, null) or a whole state:
+
+```ts
+export type PictureState = {
+  tone?: 'light' | 'dark' | null;   // as a tone alone
+  grade?: { brightness?: number; contrast?: number; saturate?: number; hue?: number; blur?: number };  // 1 = as it is; hue in degrees, blur in px
+  flash?: number;                   // light over the picture, 0 (none) to 1 (white)
+  cut?: { scale: number; x: number; y: number };  // a re-crop: scale >= 1 about the frame point (x, y), each 0 to 1
+};
+
+// a cut on every word, as if the picture were a new shot: a small flash and a new framing
+picture: (lines, options) => t => (onWord(lines, t) ? { flash: 0.4, cut: { scale: 1.3, x: 0.6, y: 0.4 } } : null)
+```
+
+The video's one picture layer (`TypePicture`) turns the tone as before, joins the grade into the same filter
+(`pictureFilter`: the tone, then hue, brightness, contrast, saturate, blur) and lays the flash over it as white. The cut
+goes into the cover's motion, so the cover, the subject, the overlays and the visualizers that follow it re-crop
+together (in a video made from a look; a hand-built video gives its cover props `typeScore`). `pictureState(want)`
+turns a tone into a state; `isPictureWant(x)` says whether an answer is one the video can apply.
+
+**The cap.** A style changes the picture's tone, starts a flash or cuts **at most 3 times a second**, and a flash is gone
+**within 0.2 s**. The conformance tests check it when a style gives its `picture` to `conform`.
+
+**The artwork.** A style that draws pieces of the picture itself (inside its letters, in panels) gets `artwork`. To lay a
+piece exactly over the same piece of the picture behind, use `artworkFill` (`artwork.ts`): a frame-sized layer of the
+picture, positioned from the frame's origin, for a shape whose top-left corner is at `at`:
+
+```tsx
+<div style={{ position: 'absolute', left: x, top: y, width: w, height: h, overflow: 'hidden' }}>
+  {artwork && <div style={artworkFill(artwork, { width, height }, { x, y })} />}
+</div>
+```
+
+It is a still copy: it does not follow the cover's motion. With no artwork the style draws its type alone.
+
+**Behind the subject.** `behind: true` (or a function of the options) asks for the style to be drawn behind the
+picture's cut-out subject:
+
+```ts
+export default { Scene, defaults: DEFAULTS, behind: o => o.depth === 'behind' } satisfies Typokinetic<Options>;
+```
+
+A video made from a look with both a type step and a `subject` draws a second `TypeScore` (`layer: 'behind'`) directly
+under the subject, and the top one with `layer: 'front'`. With no subject there is one lyrics layer, and a behind style
+draws in front, as every style does; its card says so. `scoreWantsBehind(score, lines, styles)` says whether any style
+the score reaches asks.
+
 ## Direction
 
 Direction is hand-written notes for one song. It is optional: with none, a style still works on any song. It is
@@ -368,7 +432,9 @@ Every step is a command. `mm` is `node apps/studio/bin/mm.mjs`, run from the che
 
    It makes `projects/typo-<id>` in your workspace (`mm workspace` says where) as a clone of the base demo project (an
    APFS clone: it takes no room until a file changes), its lyrics layer playing `{ default: '<id>' }`. Only the
-   project's folder is cloned, never its renders. It adds a `TypePicture` layer under the lyrics: `--picture` says what
+   project's folder is cloned, never its renders. It hands the base's `COVER` to the lyrics (the styles' `artwork`) and,
+   when the base has a subject layer, adds a lyrics layer behind the subject. It adds a `TypePicture` layer under the
+   lyrics: `--picture` says what
    the base's artwork is as it comes (default `dark`), and the layer inverts it when the style's `picture` wants the
    other kind. A demo already there is left alone, and it says so. A base is a hand-built project with `const SLUG`,
    `const SCORE: TypeScore` and a layer drawing that score (typo-comet-streak is one, and so is every demo).
