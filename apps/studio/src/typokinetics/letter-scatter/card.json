@@ -1,0 +1,42 @@
+{
+  "id": "letter-scatter",
+  "name": "Letter Scatter",
+  "about": "The line breaks into single letters. They wait scattered on a loose grid, fly into tidy stacked rows as the line starts (on the beat when the song has beats), sit still there to be read, then fly apart again as the next line's letters fly in. Thin lines join the scattered letters. The scatter can also be a slow ring the letters turn on, or letters close by that spin half a turn as they land; a hero word stays in place while the others scatter.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "replace",
+    "lead": "handover",
+    "layout": ["stacked rows", "scattered", "grid", "diagonal"],
+    "enter": ["letters fly in", "rotate", "slide"],
+    "sustain": ["hold", "drift", "tilt"],
+    "exit": ["replaced by the next", "dissolve", "fade"],
+    "handover": ["next word forms", "cut on the beat"],
+    "letterforms": ["condensed", "uppercase", "bold sans"],
+    "material": ["flat"],
+    "graphics": ["rule"],
+    "emphasis": ["hero word", "colour", "motion"],
+    "drivenBy": "beats"
+  },
+  "tags": ["letters", "scatter", "reassemble", "grid", "orbit", "constellation", "spin", "poster"],
+  "suits": ["verse", "chorus", "hook", "intro"],
+  "needs": [
+    "nothing: beats only to land each line on the beat (without them it lands on the line's start); hero marks (<b>) stay in place in the hero colour when there are some"
+  ],
+  "options": [
+    { "name": "size", "type": "number", "default": 220, "min": 20, "max": 600, "about": "The biggest the letters get in a region 960 px wide, px; a long line gets smaller" },
+    { "name": "font", "type": "font", "default": "Oswald", "choices": ["Oswald", "Anton", "DM Serif Display", "Inter"], "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 500, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "scatter", "type": "choice", "default": "grid", "choices": ["grid", "orbit", "spin-flip"], "about": "Where the letters go when the line breaks up: grid, a loose grid over the region, a few turned sideways; orbit, a ring that turns slowly round the middle, the letters small and tilted; spin-flip, close by, each spun about half a turn so they tumble round as they land" },
+    { "name": "spread", "type": "number", "default": 1, "min": 0, "max": 1, "about": "How far the letters go from their rows: 1 the whole region, 0.1 just slipping out of line" },
+    { "name": "rows", "type": "choice", "default": "left", "choices": ["left", "centre", "stair"], "about": "How the rows sit: flush left, centred, or each row stepped right of the one above (a diagonal)" },
+    { "name": "flight", "type": "number", "default": 0.4, "min": 0.1, "max": 2, "about": "Seconds the letters take to fly from the scatter into their rows (and out again at a handover)" },
+    { "name": "beatLock", "type": "boolean", "default": true, "about": "Land each line on the beat nearest its start, when the song has beats" },
+    { "name": "hairlines", "type": "boolean", "default": true, "about": "Thin lines joining each scattered letter to the next, in the accent colour; gone once the letters are in their rows" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to the time a line stays whole after it is sung" }
+  ],
+  "references": {
+    "pins": ["5a4c4b6c133e", "6cf0461473a0", "9d1135d421f2", "88125c458785", "3fc12d7c768d", "d545fc04b0bc"]
+  }
+}
