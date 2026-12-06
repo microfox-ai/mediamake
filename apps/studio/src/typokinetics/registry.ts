@@ -21,6 +21,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'spotlight-stack': () => import('./spotlight-stack/index.tsx'),
   'static-hold': () => import('./static-hold/index.tsx'),
   'still-poster': () => import('./still-poster/index.tsx'),
+  'stretch-skew': () => import('./stretch-skew/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
   'weight-wave': () => import('./weight-wave/index.tsx'),
   'word-wall': () => import('./word-wall/index.tsx'),

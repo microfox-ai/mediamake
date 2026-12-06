@@ -17,6 +17,7 @@ export const TYPOKINETIC_IDS = [
   'spotlight-stack',
   'static-hold',
   'still-poster',
+  'stretch-skew',
   'subtitle-line',
   'weight-wave',
   'word-wall',
