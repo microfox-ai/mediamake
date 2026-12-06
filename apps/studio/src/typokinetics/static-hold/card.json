@@ -1,0 +1,47 @@
+{
+  "id": "static-hold",
+  "name": "Static Hold",
+  "about": "The line sits still, the same through its screen, and arrives and leaves on a hard cut. A constant glitch lives on its letters: tape tear streaks, a ghost copy jumping sideways, colour fringing, or the ends of each row eaten into crawling fragments. A burst of heavier glitch can land on the beat.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["cut"],
+    "sustain": ["static", "flicker", "grain"],
+    "exit": ["cut", "replaced by the next"],
+    "handover": ["hard cut"],
+    "letterforms": ["pixel", "serif", "uppercase"],
+    "material": ["glitch"],
+    "graphics": ["none"],
+    "emphasis": ["none"],
+    "drivenBy": "words"
+  },
+  "tags": ["glitch", "vhs", "tape tear", "ghost", "rgb fringe", "eaten edges", "retro game", "pixel font", "title card"],
+  "suits": ["verse", "chorus", "hook", "intro", "outro"],
+  "needs": ["beats (optional, for the burst; with none it bursts on a steady rhythm)"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "size", "type": "number", "default": 150, "min": 24, "max": 400, "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller or larger region scales it, a long line makes it smaller" },
+    { "name": "font", "type": "font", "default": "Pixelify Sans", "about": "A Google font, by its family name (a pixel face or a high-contrast serif suit it)" },
+    { "name": "weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "italic", "type": "boolean", "default": false, "about": "Italic letters (the font needs an italic)" },
+    { "name": "tracking", "type": "number", "default": 0.02, "min": -0.1, "max": 1, "about": "Space between letters, in ems" },
+    { "name": "case", "type": "choice", "default": "upper", "choices": ["upper", "as written"], "about": "Capitals, or the lyric as it is written" },
+    { "name": "rows", "type": "number", "default": 0, "min": 0, "max": 8, "about": "Cut the line into this many rows, about as wide as each other (a stack); 0 wraps it only where the region is full" },
+    { "name": "glitch", "type": "choice", "default": "vhs", "choices": ["vhs", "ghost", "fringe", "eaten"], "about": "Which glitch lives on the letters: tape tears, a ghost copy jumping sideways, colour fringing, or the row ends eaten into fragments" },
+    { "name": "intensity", "type": "number", "default": 1, "min": 0, "max": 3, "about": "How strong the glitch is; 1 is the reference, 0 is none. The words stay readable up to about 2" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The letters' colour; empty takes the video's word colour, or white" },
+    { "name": "ends", "type": "choice", "default": "right", "choices": ["right", "both"], "about": "For eaten edges: which ends of each row are eaten" },
+    { "name": "burst.on", "type": "boolean", "default": false, "about": "A burst of heavier glitch now and then: the colours pull apart, the line pulses and noise blocks flash across its letters" },
+    { "name": "burst.every", "type": "number", "default": 4, "min": 1, "max": 16, "about": "One burst every this many beats (with no beats in the song, one every this many half-seconds)" },
+    { "name": "burst.length", "type": "number", "default": 0.22, "min": 0.05, "max": 1, "about": "Seconds a burst lasts" },
+    { "name": "burst.strength", "type": "number", "default": 1, "min": 0, "max": 3, "about": "How hard a burst hits" },
+    { "name": "hold", "type": "number", "default": 0.4, "min": 0, "max": 2, "about": "Seconds a line stays after it is sung, unless the next one comes first" },
+    { "name": "seed", "type": "text", "default": "", "about": "Any text; it changes every pattern of noise without changing the look" }
+  ],
+  "references": {
+    "pins": ["4da49c86befd", "59a922fcaa11", "82e67d08bd7d", "915d3b694f67", "9c94c871a2c2", "bc8289e3d23e", "c32fd10dd69a", "d4c28aa062bd", "dce2bc83d103", "6d2a8f7ece31"]
+  }
+}
