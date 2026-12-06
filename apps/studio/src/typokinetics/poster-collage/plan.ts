@@ -49,6 +49,10 @@ const ZOOM_TIME = 0.24;
 const PIECE_IN = 5 / TIMING_FPS;
 /** At most this many changes of the accent colour in any second. */
 const MAX_A_SECOND = 3;
+/** At most this many passes (a push or a zoom) start in any second: a third becomes a cut. */
+export const MAX_PASSES = 2;
+/** The timing aims a frame past WHOLE, so a layout is whole for WHOLE as drawn at any frame rate. */
+const WHOLE_AIM = WHOLE + 1 / 60;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sizes and faces
@@ -64,6 +68,16 @@ export const FLOOR = 0.045;
 export const RATIO = 4;
 /** Blocks and pieces together cover at most this share of the region. */
 export const AREA_CAP = 0.4;
+/** No piece of the picture covers more than this share of the region. */
+export const PIECE_MOST = 0.22;
+/** A block no word ever sits on is a small accent swatch: at most this share of the region. */
+export const SWATCH_MOST = 0.06;
+/** The key word is at least this many times the size of the next-biggest word of its layout. */
+export const HERO_OVER = 1.6;
+/** A lone word is set at least this share of the region's shorter side, or as wide as the region's inner box when it is too long for that. */
+export const ONE_WORD = 0.3;
+/** The crops are zoomed this much at least and at most: a piece still reads as a print of the picture. */
+export const PIECE_ZOOM: [number, number] = [1, 1.4];
 
 // ---------------------------------------------------------------------------------------------------------------
 // Palettes
@@ -109,6 +123,14 @@ const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const easeOut = (k: number) => 1 - (1 - k) * (1 - k);
 const easeInOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k));
 
+/** A box in fractions of the frame, `x0, y0, x1, y1`, each 0 to 1 with x0 < x1 and y0 < y1; null when it is not one. */
+export const boxOf = (text: string): { x0: number; y0: number; x1: number; y1: number } | null => {
+  const v = text.split(/[,\s]+/).filter(Boolean).map(Number);
+  if (v.length !== 4 || v.some(x => !Number.isFinite(x) || x < 0 || x > 1)) return null;
+  const [x0, y0, x1, y1] = v;
+  return x1 - x0 >= 0.02 && y1 - y0 >= 0.02 ? { x0, y0, x1, y1 } : null;
+};
+
 /** A value of the wrong kind, an unknown choice or one out of range gives the default. */
 export const trusted = (options: unknown): Options => {
   const o = likeDefaults(DEFAULTS, options);
@@ -121,6 +143,7 @@ export const trusted = (options: unknown): Options => {
     handover: (HANDOVERS as readonly string[]).includes(o.handover) ? o.handover : d.handover,
     size: inRange(o.size, 0.5, 1.5) ? o.size : d.size,
     hold: inRange(o.hold, 0, AFTER_LINE) ? o.hold : d.hold,
+    pieces: { show: o.pieces.show, from: boxOf(o.pieces.from) ? o.pieces.from : d.pieces.from },
     fonts: {
       display: o.fonts.display.trim() ? o.fonts.display : d.fonts.display,
       serif: o.fonts.serif.trim() ? o.fonts.serif : d.fonts.serif,
@@ -214,11 +237,16 @@ export const timeUnits = (words: Word[], groups: [number, number][], hold: numbe
       if (own <= natural) return own;
       return Math.min(Math.max(natural, Math.min(own, want)), cap);
     };
-    let to = settle(wholeAt + WHOLE);
-    // a push or zoom brings the unit in: it is whole only once that pass is over
-    const pass = clamp(Math.min(ZOOM_TIME, (to - from) / 3), MIN_IN, ZOOM_TIME);
-    wholeAt = Math.max(wholeAt, from + pass);
-    to = Math.max(to, settle(wholeAt + WHOLE));
+    let to = settle(wholeAt + WHOLE_AIM);
+    // a push or zoom brings the unit in (its pass a third of the unit's time, up to ZOOM_TIME): it is whole only once
+    // that pass is over, and a longer stay makes a longer pass, so it is worked out until it settles
+    const landed = wholeAt;
+    for (let n = 0; n < 4; n++) {
+      const pass = clamp(Math.min(ZOOM_TIME, (to - from) / 3), MIN_IN, ZOOM_TIME);
+      wholeAt = Math.max(landed, from + pass);
+      to = Math.max(to, settle(wholeAt + WHOLE_AIM));
+    }
+    wholeAt = Math.max(landed, from + clamp(Math.min(ZOOM_TIME, (to - from) / 3), MIN_IN, ZOOM_TIME));
     prevTo = to;
     const chains = arrive > last.start - LEAD + 1e-6 && !!nextWord && to > nextWord.start - LEAD + 1e-6;
     return { i, j, from, to, wholeAt, chains };
@@ -265,15 +293,21 @@ export const unitsOf = (words: Word[], hold: number, songEnd: number): Timed[] =
   const stuck = new Set<number>();
   for (let guard = 0; guard < 4 * n + 8; guard++) {
     const timed = timeUnits(words, groups, hold, songEnd);
-    const bad = timed.findIndex((t, k) => !stuck.has(groups[k][0]) && (t.to - t.wholeAt < WHOLE - 1e-6 || t.to - t.from < MIN_LAYOUT - 1e-6 || t.chains));
+    // the hard condition: too short to be whole, or too soon after the one before
+    const hard = (t: Timed) => t.to - t.wholeAt < WHOLE - 1e-6 || t.to - t.from < MIN_LAYOUT - 1e-6;
+    const bad = timed.findIndex((t, k) => !stuck.has(groups[k][0]) && (hard(t) || t.chains));
     if (bad < 0) return timed;
     const g = groups[bad];
     const prev = groups[bad - 1];
     const next = groups[bad + 1];
     const sameLine = (x: [number, number], y: [number, number]) => words[x[1] - 1].line === words[y[0]].line && !words[y[0]].first;
+    // a unit only held late (not too short) crosses a line break only when, one step ahead, the unit after it would be
+    // held late too: then the lateness would carry on down the run; otherwise it is taken up there
+    const crossOk = hard(timed[bad]) || !!timed[bad + 1]?.chains;
     const order: ('prev' | 'next')[] = prev && sameLine(prev, g) ? ['prev', 'next'] : ['next', 'prev'];
     let joined = false;
     for (const side of order) {
+      if (!crossOk && (side === 'next' ? next && !sameLine(g, next) : prev && !sameLine(prev, g))) continue;
       if (side === 'next' && next && mayJoin(g, next)) {
         groups.splice(bad, 2, [g[0], next[1]]);
         joined = true;
@@ -301,7 +335,7 @@ type Slot = { r: [number, number, number, number]; shape: Shape };
 /**
  * An arrangement. `col` is the text column across the region's inner box (0 to 1); `anchor` puts the text block from
  * the top (0) to the bottom (1), or `spread`s it (the words before the key word at the top, the ones after at the
- * bottom). `merge` sets every word as one wrapped group, the key word in `heroFace`. `block`: the groups set on paper.
+ * bottom). `block`: the groups set on paper.
  */
 type Template = {
   name: string;
@@ -311,7 +345,6 @@ type Template = {
   H: GroupSpec;
   B: GroupSpec;
   share: [number, number, number];
-  merge?: { face: Face; heroFace: Face; cap: number; align: Align };
   block: ('A' | 'H' | 'B')[];
   /** One block under every group together, instead of one a group. */
   blockAll?: boolean;
@@ -388,17 +421,17 @@ const TEMPLATES: Record<string, Template> = {
     pieces: 1,
     echo: 'serif',
   },
-  // the whole phrase on a band of paper across the region, the key word in serif italic
+  // the whole phrase on one band of paper across the region, the key word big in serif italic between its capitals
   band: {
     name: 'band',
     col: [0.03, 0.97],
     anchor: 0.58,
-    A: g('display', 'wrap', 0.14, 'centre'),
-    H: g('display', 'wrap', 0.14, 'centre'),
-    B: g('display', 'wrap', 0.14, 'centre'),
-    share: [0.33, 0.34, 0.33],
-    merge: { face: 'display', heroFace: 'serif', cap: 0.14, align: 'centre' },
+    A: g('display', 'wrap', 0.09, 'centre'),
+    H: g('serif', 'wrap', 0.2, 'centre'),
+    B: g('display', 'wrap', 0.09, 'centre'),
+    share: [0.28, 0.44, 0.28],
     block: ['A', 'H', 'B'],
+    blockAll: true,
     slots: [
       { r: [0.46, -0.02, 1.03, 0.34], shape: 'rect' },
       { r: [-0.03, 0.0, 0.4, 0.24], shape: 'slant' },
@@ -430,12 +463,12 @@ const TEMPLATES: Record<string, Template> = {
     name: 'card',
     col: [0.1, 0.9],
     anchor: 0.72,
-    A: g('serif', 'wrap', 0.13, 'centre'),
-    H: g('serif', 'wrap', 0.13, 'centre'),
-    B: g('serif', 'wrap', 0.13, 'centre'),
-    share: [0.33, 0.34, 0.33],
-    merge: { face: 'serif', heroFace: 'display', cap: 0.13, align: 'centre' },
+    A: g('serif', 'wrap', 0.08, 'centre'),
+    H: g('display', 'wrap', 0.2, 'centre'),
+    B: g('serif', 'wrap', 0.08, 'centre'),
+    share: [0.28, 0.44, 0.28],
     block: ['A', 'H', 'B'],
+    blockAll: true,
     slots: [
       { r: [0.27, 0.0, 0.73, 0.44], shape: 'circle' },
       { r: [0.0, 0.04, 0.24, 0.3], shape: 'rect' },
@@ -449,11 +482,10 @@ const WRAP: Template = {
   name: 'wrap',
   col: [0, 1],
   anchor: 0.5,
-  A: g('display', 'wrap', 0.22, 'start'),
-  H: g('display', 'wrap', 0.22, 'start'),
-  B: g('display', 'wrap', 0.22, 'start'),
-  share: [0.33, 0.34, 0.33],
-  merge: { face: 'display', heroFace: 'display', cap: 0.22, align: 'start' },
+  A: g('display', 'wrap', 0.14, 'start'),
+  H: g('display', 'wrap', 0.3, 'start'),
+  B: g('display', 'wrap', 0.14, 'start'),
+  share: [0.3, 0.4, 0.3],
   block: [],
   slots: [{ r: [0.6, -0.02, 1.02, 0.24], shape: 'rect' }],
   pieces: 1,
@@ -472,9 +504,10 @@ export const SETS: Record<LayoutSet, string[]> = {
 const styled = (t: Template, set: LayoutSet): Template => {
   if (set === 'giant') {
     const big = (s: GroupSpec): GroupSpec => ({ ...s, face: 'display', cap: s.cap * 1.15 });
-    return { ...t, A: big(t.A), H: big(t.H), B: big(t.B), merge: t.merge && { ...t.merge, face: 'display', heroFace: 'display', cap: t.merge.cap * 1.15 }, echo: t.echo && 'display' };
+    // every group on paper (dark paper: the giant key word behind is drawn in the light one), one piece at most, no echo
+    return { ...t, A: big(t.A), H: big(t.H), B: big(t.B), block: ['A', 'H', 'B'], blockAll: false, pieces: Math.min(1, t.pieces), echo: null };
   }
-  if (set === 'editorial') return { ...t, H: { ...t.H, face: 'serif' }, merge: t.merge && { ...t.merge, heroFace: 'serif' } };
+  if (set === 'editorial') return { ...t, H: { ...t.H, face: 'serif' } };
   return t;
 };
 
@@ -494,9 +527,16 @@ export type Placed = {
   arrive: number;
   slide: number;
 };
-export type Block = { x: number; y: number; w: number; h: number; depth: number; from: -1 | 1 };
-/** A piece of the picture: its shape, a small turn, how far its crop is zoomed and where (fx 0 to 1 across the side of the picture away from the type, fy 0 to 1 down). */
-export type Piece = { x: number; y: number; w: number; h: number; shape: Shape; turn: number; zoom: number; fx: number; fy: number; depth: number; from: -1 | 1; seed: number };
+/** A block of paper: it comes in (`at`) with the first word that sits on it, never before. */
+export type Block = { x: number; y: number; w: number; h: number; depth: number; from: -1 | 1; at: number };
+/**
+ * A piece of the picture, printed in its own colours: its shape, a small turn, how far its crop is zoomed (PIECE_ZOOM)
+ * and the point of the frame it is centred on (cx, cy, fractions of the frame, inside `pieces.from`); `tint` prints it
+ * in the swatch's colour instead (one piece a layout at most).
+ */
+export type Piece = { x: number; y: number; w: number; h: number; shape: Shape; turn: number; zoom: number; cx: number; cy: number; tint: boolean; depth: number; from: -1 | 1; seed: number };
+/** The giant set's key word, wall to wall behind the words and cropped by the region's edges; it lands as the key word arrives. */
+export type Giant = { text: string; x: number; y: number; size: number; w: number; at: number };
 export type Echo = { text: string; x: number; y: number; size: number; face: Face };
 export type Column = { x: number; w: number; size: number; words: string[]; period: number; speed: number };
 
@@ -511,6 +551,7 @@ export type Layout = Timed & {
   blocks: Block[];
   pieces: Piece[];
   echo: Echo | null;
+  giant: Giant | null;
   columns: Column[];
   swatch: Swatch;
   accent: boolean;
@@ -604,18 +645,14 @@ const arrange = (t: Template, mirror: boolean, texts: string[], hero: number, in
   const [c0, c1] = short ? [0, 1] : mirror ? [1 - t.col[1], 1 - t.col[0]] : t.col;
   const colX = inner.x + c0 * inner.w;
   const colW = (c1 - c0) * inner.w;
-  const boost = short ? 1.6 : 1;
   const groups: { name: 'A' | 'H' | 'B'; ws: GroupWord[]; spec: GroupSpec }[] = [];
-  if (t.merge) {
-    const m = t.merge;
-    groups.push({ name: 'H', ws: texts.map((text, k) => ({ k, text, face: k === hero ? m.heroFace : m.face, hero: k === hero })), spec: g(m.face, 'wrap', m.cap * boost, m.align) });
-  } else {
-    const before = texts.slice(0, hero).map((text, k) => ({ k, text, face: t.A.face, hero: false }));
-    const after = texts.slice(hero + 1).map((text, m) => ({ k: hero + 1 + m, text, face: t.B.face, hero: false }));
-    if (before.length) groups.push({ name: 'A', ws: before, spec: t.A });
-    groups.push({ name: 'H', ws: [{ k: hero, text: texts[hero], face: t.H.face, hero: true }], spec: { ...t.H, cap: Math.max(t.H.cap, short ? 0.42 : 0) } });
-    if (after.length) groups.push({ name: 'B', ws: after, spec: t.B });
-  }
+  const before = texts.slice(0, hero).map((text, k) => ({ k, text, face: t.A.face, hero: false }));
+  const after = texts.slice(hero + 1).map((text, m) => ({ k: hero + 1 + m, text, face: t.B.face, hero: false }));
+  if (before.length) groups.push({ name: 'A', ws: before, spec: t.A });
+  // a lone word fills its room; one of two words is big
+  const heroCap = Math.max(t.H.cap, texts.length === 1 ? 0.5 : short ? 0.42 : 0);
+  groups.push({ name: 'H', ws: [{ k: hero, text: texts[hero], face: t.H.face, hero: true }], spec: { ...t.H, cap: heroCap } });
+  if (after.length) groups.push({ name: 'B', ws: after, spec: t.B });
   const shareOf = (name: 'A' | 'H' | 'B') => t.share[name === 'A' ? 0 : name === 'H' ? 1 : 2];
   const shares = groups.reduce((s, x) => s + shareOf(x.name), 0);
   const gapMost = 0.04 * inner.h;
@@ -624,15 +661,18 @@ const arrange = (t: Template, mirror: boolean, texts: string[], hero: number, in
   const heroGroup = groups.find(x => x.name === 'H')!;
   const fits = new Map<string, Fitted['rows']>();
   const fitOne = (x: (typeof groups)[number], heroCap?: number) =>
-    fitGroup(x.ws, x.spec, colW, (room * shareOf(x.name)) / shares, x.spec.cap * S * size, mf, heroCap);
+    fitGroup(x.ws, x.spec, colW, (room * shareOf(x.name)) / shares, Math.min(x.spec.cap * S * size, heroCap ?? Infinity), mf, heroCap);
   fits.set('H', fitOne(heroGroup));
-  const heroSize = Math.max(...fits.get('H')!.map(r => r.size));
-  for (const x of groups) if (x.name !== 'H') fits.set(x.name, fitOne(x, x.spec.fit === 'rows' ? 0.85 * heroSize : undefined));
-  // the size floor and the contrast rule: the biggest give way first
+  const heroRow = fits.get('H')![0];
+  // the others stay well under the key word (HERO_OVER), in rows or wrapped
+  for (const x of groups) if (x.name !== 'H') fits.set(x.name, fitOne(x, heroRow.size / HERO_OVER));
+  // the size floor and the contrast rule: the biggest give way first, the others again kept under the key word
   const all = groups.flatMap(x => fits.get(x.name)!);
   const least = Math.min(...all.map(r => r.size));
   if (strict && least < FLOOR * S - 1e-6) return null;
   for (const r of all) r.size = Math.min(r.size, RATIO * least);
+  for (const r of all) if (r !== heroRow) r.size = Math.min(r.size, heroRow.size / HERO_OVER);
+  if (strict && Math.min(...all.map(r => r.size)) < FLOOR * S - 1e-6) return null;
   // stack the groups top to bottom
   const pitchOf = (row: GroupWord[]) => Math.max(...row.map(w => PITCH[w.face]));
   const heights = groups.map(x => fits.get(x.name)!.reduce((s, r, i, rows) => s + r.size * (i === rows.length - 1 ? 1 : pitchOf(r.words)), 0));
@@ -699,15 +739,45 @@ const heroOf = (ws: Word[], seed: number): number => {
   return ties[Math.floor(rng(seed)() * ties.length)];
 };
 
+/** The paper under a layout's groups (with `blockAll` all of one width), padded round the words it carries. */
+const blocksOf = (t: Template, words: Placed[], boxes: Built['boxes']): Omit<Block, 'from'>[] => {
+  const under = boxes.filter(b => t.block.includes(b.group));
+  // with blockAll the groups' blocks share one width, a column of paper that grows as its groups come in
+  const x0 = Math.min(...under.map(b => b.x));
+  const x1 = Math.max(...under.map(b => b.x + b.w));
+  const joined = t.blockAll ? under.map(b => ({ ...b, x: x0, w: x1 - x0 })) : under;
+  return joined.map(b => {
+    const on = words.filter(w => w.x >= b.x - 1 && w.x <= b.x + b.w && w.y >= b.y - 1 && w.y <= b.y + b.h);
+    const z = Math.max(...on.map(w => w.size));
+    const p = { x: 0.2 * z, y: 0.1 * z };
+    return { x: b.x - p.x, y: b.y - p.y, w: b.w + 2 * p.x, h: b.h + 2 * p.y, depth: 0.3, at: Math.min(...on.map(w => w.arrive)) };
+  });
+};
+
 /** The plan's input: a measure for each face is optional (the tests give one measure for all). */
-export type CollageInput = PlanInput<Options> & { measureFace?: MeasureFace };
+export type CollageInput = PlanInput<Options> & { measureFace?: MeasureFace; frame?: { width: number; height: number } };
+
+/**
+ * The box the crops come from, in fractions of the frame: `pieces.from`; when that is the whole frame and the frame's
+ * size is known, the side of the frame beside the region (the wider one, if it is at least a quarter of the frame):
+ * the type's region is the picture's free space, so a cover's subject is usually beside it. No pixel is read.
+ */
+export const cropBox = (from: string, region: Region, frame?: { width: number; height: number }) => {
+  const box = boxOf(from) ?? boxOf(DEFAULTS.pieces.from)!;
+  const whole = box.x0 === 0 && box.y0 === 0 && box.x1 === 1 && box.y1 === 1;
+  if (!whole || !frame) return box;
+  const r0 = clamp(region.x / frame.width);
+  const r1 = clamp((region.x + region.width) / frame.width);
+  const [a, b] = r0 >= 1 - r1 ? [0, r0] : [r1, 1];
+  return b - a >= 0.25 ? { x0: a, y0: 0, x1: b, y1: 1 } : box;
+};
 
 /**
  * The plan: units timed (unitsOf), each laid out in an arrangement of the layout set that is not the one before it
  * (the first, by a seeded order, that keeps every word at a size that reads), with its swatch, blocks, pieces, echo and
  * columns, and the handover that brings it in. An option of the wrong kind falls back to its default.
  */
-export const plan = ({ lines, region, options, manifest, measure, measureFace }: CollageInput): StylePlan => {
+export const plan = ({ lines, region, options, manifest, measure, measureFace, frame }: CollageInput): StylePlan => {
   const o = trusted(options);
   const mf: MeasureFace = measureFace ?? ((_face, text, size) => (measure as Measure)(text, size));
   const S = Math.min(region.width, region.height);
@@ -725,7 +795,14 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
   let prevTemplate = '';
   let prevKey = '';
   const accentTimes: number[] = [];
+  const passStarts: number[] = [];
   const layouts: Layout[] = [];
+  const regionArea = region.width * region.height;
+  const areaIn = (b: { x: number; y: number; w: number; h: number }) => overlapArea(b, { x: region.x, y: region.y, w: region.width, h: region.height });
+  const cropFrom = cropBox(o.pieces.from, region, frame);
+  const cropSeed = rng(hash(words.map(w => w.text).join(' ')));
+  const cropA = cropSeed();
+  const cropB = cropSeed();
   units.forEach((u, k) => {
     const ws = words.slice(u.i, u.j);
     const texts = ws.map(w => w.text);
@@ -739,11 +816,18 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
     let built: Built | null = null;
     let template = WRAP;
     let mirror = r() < 0.5;
+    const giantSet = o.layouts === 'giant';
+    // the giant set puts every group on paper: the words are made smaller until that paper keeps under the cap
+    const fitsPaper = (t: Template, b: Built) => !giantSet || blocksOf(t, b.words, b.boxes).reduce((s, x) => s + areaIn(x), 0) <= AREA_CAP * regionArea;
     for (const name of tries) {
       const t = styled(TEMPLATES[name], o.layouts);
       for (const m of [mirror, !mirror]) {
         if (`${name}-${m}` === prevKey) continue;
-        built = arrange(t, m, texts, hero, inner, S, o.size, mf, true);
+        for (let z = o.size, n = 0; n < 10 && !built; z *= 0.92, n++) {
+          const b = arrange(t, m, texts, hero, inner, S, z, mf, true);
+          if (!b) break;
+          if (fitsPaper(t, b)) built = b;
+        }
         if (built) {
           template = t;
           mirror = m;
@@ -754,16 +838,23 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
     }
     if (!built) {
       mirror = prevKey === `wrap-${mirror}` ? !mirror : mirror;
-      built = arrange(WRAP, mirror, texts, hero, inner, S, o.size, mf, false)!;
-      template = WRAP;
+      template = giantSet ? styled(WRAP, 'giant') : WRAP;
+      for (let z = o.size, n = 0; n < 10; z *= 0.92, n++) {
+        built = arrange(template, mirror, texts, hero, inner, S, z, mf, false)!;
+        if (fitsPaper(template, built)) break;
+      }
     }
+    const laid = built!;
     prevTemplate = template.name;
     prevKey = `${template.name}-${mirror}`;
 
     // the handover: only between layouts that meet; otherwise it comes in by a cut
     const meets = !!prev && prev.to >= u.from - 1e-6;
     const pick = o.handover === 'mixed' ? (r() < 0.45 ? 'cut' : r() < 0.64 ? 'push' : 'zoom') : o.handover;
-    const handover = meets ? pick : 'cut';
+    // the passing-graphic cap: a pass that would be the third to start within a second is a cut instead
+    const crowded = passStarts.filter(x => x > u.from - 1 + 1e-9).length >= MAX_PASSES;
+    const handover = meets && !crowded ? pick : 'cut';
+    if (handover !== 'cut') passStarts.push(u.from);
     const most = handover === 'push' ? PUSH_TIME : handover === 'zoom' ? ZOOM_TIME : 0;
     const enter = most ? clamp(Math.min(most, (u.to - u.from) / 3), MIN_IN, most) : 0;
     const pushes = [
@@ -774,35 +865,14 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
     const push = pushes[Math.floor(r() * pushes.length)];
 
     // the words arrive as they are sung (never before the layout itself), rising a little into place
-    const placed = built.words.map(w => {
+    const placed = laid.words.map(w => {
       const sung = ws[w.k];
       const roomBelow = region.y + region.height - (w.y + w.size);
       return { ...w, arrive: Math.max(u.from, sung.start - LEAD), slide: Math.max(0, Math.min(0.18 * w.size, roomBelow)) };
     });
 
     // paper under the groups the template sets on it; pieces of the picture in the slots the words leave free
-    const pad = (z: number) => ({ x: 0.2 * z, y: 0.1 * z });
-    const under = built.boxes.filter(b => template.block.includes(b.group));
-    const joined =
-      template.blockAll && under.length
-        ? [
-            {
-              x: Math.min(...under.map(b => b.x)),
-              y: Math.min(...under.map(b => b.y)),
-              w: Math.max(...under.map(b => b.x + b.w)) - Math.min(...under.map(b => b.x)),
-              h: Math.max(...under.map(b => b.y + b.h)) - Math.min(...under.map(b => b.y)),
-              group: 'H' as const,
-            },
-          ]
-        : under;
-    const blocks: Block[] = joined
-      .map(b => {
-        const z = Math.max(...placed.filter(w => w.x >= b.x - 1 && w.x <= b.x + b.w && w.y >= b.y - 1 && w.y <= b.y + b.h).map(w => w.size));
-        const p = pad(z);
-        return { x: b.x - p.x, y: b.y - p.y, w: b.w + 2 * p.x, h: b.h + 2 * p.y, depth: 0.3, from: r() < 0.5 ? -1 : 1 } as Block;
-      });
-    const regionArea = region.width * region.height;
-    const areaIn = (b: { x: number; y: number; w: number; h: number }) => overlapArea(b, { x: region.x, y: region.y, w: region.width, h: region.height });
+    const blocks: Block[] = blocksOf(template, placed, laid.boxes).map(b => ({ ...b, from: r() < 0.5 ? -1 : 1 }));
     // a block too big for the cap is left out (its words then sit on the picture)
     while (blocks.length && blocks.reduce((s, b) => s + areaIn(b), 0) > AREA_CAP * regionArea) {
       blocks.sort((a, b) => areaIn(a) - areaIn(b));
@@ -812,7 +882,8 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
     const words2 = placed.map(w => ({ ...w, onBlock: onPaper(w) }));
     const textBoxes = words2.map(w => ({ x: w.x, y: w.y, w: w.w, h: w.size }));
     const pieces: Piece[] = [];
-    if (o.pieces) {
+    if (o.pieces.show) {
+      const tintAt = r() < 0.4 ? Math.floor(r() * template.pieces) : -1;
       for (const slot of template.slots) {
         if (pieces.length >= template.pieces) break;
         const [u0, v0, u1, v1] = slot.r;
@@ -822,17 +893,26 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
           const d = Math.min(box.w, box.h);
           box = { x: box.x + (box.w - d) / 2, y: box.y + (box.h - d) / 2, w: d, h: d };
         }
+        // no piece over PIECE_MOST of the region: a bigger slot is shrunk round its centre
+        if (box.w * box.h > PIECE_MOST * regionArea) {
+          const f = Math.sqrt((PIECE_MOST * regionArea) / (box.w * box.h)) - 1e-6;
+          box = { x: box.x + (box.w * (1 - f)) / 2, y: box.y + (box.h * (1 - f)) / 2, w: box.w * f, h: box.h * f };
+        }
         const covered = textBoxes.reduce((s, b) => s + overlapArea(b, box), 0);
         if (covered > 0.15 * box.w * box.h) continue;
         const used = blocks.reduce((s, b) => s + areaIn(b), 0) + pieces.reduce((s, b) => s + areaIn(b), 0);
         if (used + areaIn(box) > AREA_CAP * regionArea) continue;
+        // the crops walk over `pieces.from` by a low-discrepancy sequence: no two layouts in a row show the same part
+        const n = 3 * k + pieces.length;
+        const frac = (v: number) => v - Math.floor(v);
         pieces.push({
           ...box,
           shape: slot.shape,
           turn: (r() - 0.5) * 6,
-          zoom: 1.3 + r() * 0.9,
-          fx: r(),
-          fy: 0.25 + r() * 0.5,
+          zoom: lerp(PIECE_ZOOM[0], PIECE_ZOOM[1], r()),
+          cx: lerp(cropFrom.x0, cropFrom.x1, frac(cropA + n * 0.7548776662)),
+          cy: lerp(cropFrom.y0, cropFrom.y1, frac(cropB + n * 0.5698402910)),
+          tint: pieces.length === tintAt,
           depth: 0.7 + r() * 0.5,
           from: r() < 0.5 ? -1 : 1,
           seed: Math.floor(r() * 1e6),
@@ -856,6 +936,17 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
       const text = shownIn(face, texts[hero]);
       const w = mf(face, text, size);
       echo = { text, face, size, x: strip.side > 0 ? strip.a : strip.b - w, y: region.y + region.height * 0.62 - size * 0.5 };
+    }
+    // the giant set: the key word wall to wall at full strength, cropped by the region's edges, behind the words
+    let giant: Giant | null = null;
+    if (giantSet) {
+      const text = shownIn('display', texts[hero]);
+      const unit = mf('display', text, 100) / 100;
+      const size = Math.min((1.15 * region.width) / Math.max(1e-6, unit), 1.2 * region.height);
+      const w = unit * size;
+      const x = w > region.width ? region.x - (w - region.width) * (0.2 + 0.6 * r()) : region.x + (region.width - w) / 2;
+      const y = size >= region.height ? region.y + (region.height - size) / 2 : region.y + region.height * (0.25 + 0.5 * r()) - size / 2;
+      giant = { text, x, y, size, w, at: placed.find(w => w.hero)!.arrive };
     }
     const columns: Column[] = [];
     const colW = Math.min(0.16 * S, stripW);
@@ -903,6 +994,7 @@ export const plan = ({ lines, region, options, manifest, measure, measureFace }:
       blocks,
       pieces,
       echo,
+      giant,
       columns,
       swatch: SWATCHES[swatchName],
       accent,
@@ -964,6 +1056,21 @@ export const wordPose = (l: Layout, w: Placed, t: number): { dy: number; scale: 
   const k = clamp((t - w.arrive) / time);
   const e = easeOut(k);
   return { dy: w.hero ? 0 : w.slide * (1 - e), scale: w.hero ? lerp(0.86, 1, e) : 1, alpha: Math.min(1, 0.3 + k) };
+};
+
+/** The giant key word at t: how big it shows round its centre and how strongly; null before the key word arrives. It lands hard, at full strength. */
+export const giantPose = (l: Layout, t: number): { scale: number; alpha: number } | null => {
+  if (!l.giant || t < l.giant.at) return null;
+  const k = clamp((t - l.giant.at) / WORD_IN);
+  return { scale: lerp(1.06, 1, easeOut(k)), alpha: Math.min(1, 0.5 + k) };
+};
+/** The giant word drifts at this depth (a little, so it stays wall to wall). */
+export const GIANT_DEPTH = 0.4;
+
+/** How far a block has slid in at t (0 to 1): it comes with its first word; one that is there as its layout comes in by a pass is in already. */
+export const blockIn = (l: Layout, b: Block, t: number): number => {
+  if (t < b.at) return 0;
+  return l.handover !== 'cut' && b.at <= l.from + 1e-6 ? 1 : easeOut(clamp((t - b.at) / PIECE_IN));
 };
 
 /** When a block or piece of a layout that came in by a cut has slid in: 0 to 1. */

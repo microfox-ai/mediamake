@@ -6,7 +6,21 @@ import { DEFAULTS, optionsOf } from '../../src/typokinetics/poster-collage/optio
 import {
   AREA_CAP,
   boxesAt,
+  cropBox,
+  driftAt,
+  edgeOf,
   FLOOR,
+  GIANT_DEPTH,
+  giantPose,
+  HERO_OVER,
+  MAX_PASSES,
+  ONE_WORD,
+  PIECE_MOST,
+  PIECE_ZOOM,
+  SWATCH_MOST,
+  timeUnits,
+  WHOLE,
+  wordsOf,
   LATE,
   MIN_LAYOUT,
   NEVER_JOIN,
@@ -28,7 +42,7 @@ const VARIANTS: Record<string, unknown>[] = [
   // 23bc5cf5f87f: a serif italic key word over condensed capitals, narrow columns, white, black and pink
   { layouts: 'editorial', palette: 'editorial' },
   // 07170a769197: one colour on dark, giant capitals only, no pictures
-  { layouts: 'giant', palette: 'mono', pieces: false },
+  { layouts: 'giant', palette: 'mono', pieces: { show: false } },
   // 29f4fa87c2ce: huge stacked capitals in black and white, small photo tiles
   { layouts: 'giant', palette: 'swiss' },
   // 6d102ca1ef8b: every handover a zoom through the key word
@@ -95,11 +109,37 @@ const run = (gap: number, words: number) =>
     const pool = ['go', 'now', 'run', 'up', 'fly', 'high', 'hit', 'it'];
     return line(`r${i}`, t, t + gap * words - 0.02, Array.from({ length: words }, (_, w) => pool[(i + w) % pool.length]).join(' '));
   });
+/** A stretch shaped like the demo song's bridge (its word times less 100 s, other words): short lines back to back, some of two words. */
+const DEMO_SHAPED: [number, number, [string, number][]][] = [
+  [107.78, 108.838, [['so', 107.78], ['the', 107.92], ['note', 108.02], ['that', 108.28], ['settled', 108.42]]],
+  [108.838, 109.84, [['was', 108.84], ['ours', 109.04], ['from', 109.32], ['dawn,', 109.44]]],
+  [109.84, 110.803, [['and', 109.84], ['the', 109.9], ['drummer', 110.07], ['the', 110.44], ['spark', 110.57]]],
+  [110.803, 111.28, [['who', 110.8], ['answers', 110.9]]],
+  [111.28, 111.84, [['who', 111.28], ['is', 111.38], ['loud.', 111.48]]],
+  [111.84, 112.82, [['Who', 111.84], ['carries', 112.0], ['fire?', 112.34]]],
+  [112.82, 113.82, [['Who', 112.82], ['carries', 113.0], ['rain?', 113.34]]],
+  [113.82, 114.8, [["Who's", 113.82], ['holding', 114.0], ['on', 114.45]]],
+  [114.8, 115.917, [['with', 114.8], ['the', 114.94], ['open', 115.04], ['hand?', 115.57]]],
+  [116.071, 116.82, [['Who', 116.07], ['bends', 116.17], ['the', 116.44], ['light', 116.54]]],
+  [116.82, 117.92, [['when', 116.82], ['the', 116.94], ['night', 117.04], ['is', 117.34], ['through?', 117.56]]],
+  [117.92, 118.86, [['The', 117.92], ['singer', 118.08], ['answers,', 118.44]]],
+  [118.86, 119.78, [['and', 118.86], ['the', 118.96], ["singer's", 119.06], ['the', 119.44], ['one.', 119.64]]],
+  [119.78, 120.84, [['Who', 119.78], ['carries', 120.0], ['fire?', 120.52]]],
+  [120.84, 121.82, [['Who', 120.84], ['carries', 121.0], ['rain?', 121.54]]],
+  [121.82, 122.8, [["Who's", 121.82], ['holding', 122.0], ['on', 122.44]]],
+  [122.8, 123.918, [['with', 122.8], ['the', 122.94], ['open', 123.04], ['hand?', 123.52]]],
+];
+const demoShaped = () =>
+  DEMO_SHAPED.map(([start, end, ws], i) => {
+    const words = ws.map(([text, t], k) => ({ text, start: t - 100, end: (k + 1 < ws.length ? ws[k + 1][1] : end) - 100.02 }));
+    return { id: `d${i}`, start: start - 100, end: end - 100, text: ws.map(w => w[0]).join(' '), words } as unknown as LyricLine;
+  });
 const CASES: [string, () => LyricLine[]][] = [
   ['the verse', verse],
   ['a fast verse', fast],
   ['back to back at 0.12 s a word', backToBack],
   ['a chant of two-word lines 0.5 s apart', chant],
+  ['a demo-shaped bridge', demoShaped],
 ];
 
 /** Whether a layout is drawn whole at t: on its own (not passing), every word in, at full strength, still. */
@@ -110,7 +150,7 @@ const wholeAt = (p: StylePlan, l: Layout, t: number): boolean => {
   return l.words.every(w => {
     const pose = wordPose(l, w, t);
     return !!pose && pose.alpha >= 0.9 && Math.abs(pose.dy) < 0.5 && Math.abs(pose.scale - 1) < 0.01;
-  });
+  }) && giantLanded(l, t);
 };
 /** The longest stretch a layout is drawn whole, in seconds. */
 const wholeFor = (p: StylePlan, l: Layout): number => {
@@ -122,6 +162,8 @@ const wholeFor = (p: StylePlan, l: Layout): number => {
   }
   return best;
 };
+/** Whether the giant word (if any) has landed at t. */
+const giantLanded = (l: Layout, t: number) => !l.giant || giantPose(l, t)?.scale === 1;
 /** The first moment a layout's words are drawn. */
 const firstDrawn = (p: StylePlan, l: Layout): number => {
   for (const t of steps(l.from - 0.5, l.to, 120)) if (stagesAt(p, t).some(s => s.layout === l) && boxesAt(p, t).length && l.words.some(w => !!wordPose(l, w, t))) return t;
@@ -149,7 +191,7 @@ for (const [look, options] of LOOKS) {
       const p = planOf(lines(), options);
       assert.ok(p.layouts.length, `${name}: no layouts`);
       p.layouts.forEach((l, k) => {
-        assert.ok(wholeFor(p, l) >= 0.25 - 1 / 60, `${name}: layout ${k} ("${l.words.map(w => w.text).join(' ')}") is whole for ${wholeFor(p, l).toFixed(3)} s`);
+        assert.ok(wholeFor(p, l) >= WHOLE - 1 / 120, `${name}: layout ${k} ("${l.words.map(w => w.text).join(' ')}") is whole for ${wholeFor(p, l).toFixed(3)} s`);
         if (k) assert.ok(l.from - p.layouts[k - 1].from >= MIN_LAYOUT - 1e-6, `${name}: layout ${k} comes ${(l.from - p.layouts[k - 1].from).toFixed(2)} s after the one before`);
         const late = firstDrawn(p, l) - l.sung;
         assert.ok(late <= LATE + 1 / 60 && late >= -LATE - 1 / 60, `${name}: layout ${k} is drawn ${late.toFixed(3)} s from its first word`);
@@ -194,7 +236,131 @@ for (const [look, options] of LOOKS) {
       }
     }
   });
+
+  test(`poster-collage ${look}: at most ${MAX_PASSES} passes (a push or a zoom) start in any second`, () => {
+    for (const [name, lines] of [...CASES, ['one-word lines 0.3 s apart', () => run(0.3, 1)], ['a chant at 0.3 s', () => run(0.3, 2)], ['lines at 0.12 s a word', () => run(0.12, 4)]] as const) {
+      const starts = planOf(lines(), options).layouts.filter(l => l.handover !== 'cut').map(l => l.from);
+      for (const t of starts) assert.ok(starts.filter(x => x >= t && x < t + 1 - 1e-9).length <= MAX_PASSES, `${name}: ${starts.filter(x => x >= t && x < t + 1).length} passes start in the second from ${t.toFixed(2)} s`);
+    }
+  });
+
+  test(`poster-collage ${look}: no piece over ${PIECE_MOST} of the region, no block over ${SWATCH_MOST} that no word sits on`, () => {
+    for (const region of [RIGHT, SMALL, TALL])
+      for (const [name, lines] of CASES) {
+        const p = planOf(lines(), options, region);
+        const area = region.width * region.height;
+        for (const l of p.layouts) {
+          for (const piece of l.pieces) assert.ok(piece.w * piece.h <= PIECE_MOST * area + 1, `${name}: a ${l.template} piece covers ${((100 * piece.w * piece.h) / area).toFixed(0)} %`);
+          for (const piece of l.pieces) assert.ok(piece.zoom >= PIECE_ZOOM[0] && piece.zoom <= PIECE_ZOOM[1]);
+          for (const b of l.blocks) {
+            // a block comes with the first word that sits on it, never before
+            const on = l.words.filter(w => w.x >= b.x - 0.5 && w.x + w.w <= b.x + b.w + 0.5 && w.y >= b.y - 0.5 && w.y + w.size <= b.y + b.h + 0.5);
+            assert.ok(on.length && Math.abs(b.at - Math.min(...on.map(w => w.arrive))) < 1e-9, `${name}: a ${l.template} block comes before its words`);
+            if (b.w * b.h <= SWATCH_MOST * area) continue;
+            const carried = l.words.some(w => w.x >= b.x - 0.5 && w.x + w.w <= b.x + b.w + 0.5 && w.y >= b.y - 0.5 && w.y + w.size <= b.y + b.h + 0.5);
+            assert.ok(carried, `${name}: a ${l.template} block of ${((100 * b.w * b.h) / area).toFixed(0)} % carries no word`);
+          }
+        }
+      }
+  });
+
+  test(`poster-collage ${look}: the key word is at least ${HERO_OVER} times the next word; a lone word fills its room`, () => {
+    for (const region of [RIGHT, SMALL, TALL])
+      for (const [name, lines] of [...CASES, ['one-word lines', () => run(0.6, 1)]] as const) {
+        const p = planOf(lines(), options, region);
+        const S = Math.min(region.width, region.height);
+        const edge = edgeOf(region);
+        for (const l of p.layouts) {
+          const hero = l.words.find(w => w.hero)!;
+          const next = Math.max(0, ...l.words.filter(w => !w.hero).map(w => w.size));
+          assert.ok(hero.size >= HERO_OVER * next - 1e-6, `${name}: ${l.template} key word ${hero.size.toFixed(0)} px beside ${next.toFixed(0)} px`);
+          if (l.words.length === 1) {
+            const fits = Math.min(ONE_WORD * S, (region.width - 2 * edge) / (hero.w / hero.size), region.height - 2 * edge);
+            assert.ok(hero.size >= fits - 1e-6, `${name}: lone "${hero.text}" at ${hero.size.toFixed(0)} px, room for ${fits.toFixed(0)}`);
+          }
+        }
+      }
+  });
+
+  test(`poster-collage ${look}: a layout crosses a line break only by the hard condition (with a look one step ahead)`, () => {
+    for (const [name, lines] of [...CASES, ['one-word lines 0.3 s apart', () => run(0.3, 1)], ['a chant at 0.25 s', () => run(0.25, 2)]] as const) {
+      const ls = lines();
+      const p = planOf(ls, options);
+      const words = wordsOf(ls);
+      const groups = p.layouts.map((l): [number, number] => [l.i, l.j]);
+      groups.forEach(([i, j], k) => {
+        const cut = words.findIndex((w, m) => m > i && m < j && w.first);
+        if (cut < 0) return;
+        const split: [number, number][] = [...groups.slice(0, k), [i, cut], [cut, j], ...groups.slice(k + 1)];
+        const t = timeUnits(words, split, p.o.hold, 120 - 1.5 / 30);
+        const hard = (x: (typeof t)[number]) => x.to - x.wholeAt < WHOLE - 1e-6 || x.to - x.from < MIN_LAYOUT - 1e-6;
+        const ok = hard(t[k]) || hard(t[k + 1]) || (t[k].chains && t[k + 1].chains) || (k > 0 && hard(t[k - 1]));
+        assert.ok(ok, `${name}: "${words.slice(i, j).map(w => w.text).join(' ')}" crosses a line break with no need`);
+      });
+    }
+  });
 }
+
+test('poster-collage: the giant set draws the key word wall to wall at full strength, every word also whole inside the region', () => {
+  for (const options of LOOKS.map(([, o]) => o).filter(o => o.layouts === 'giant'))
+    for (const region of [RIGHT, SMALL, TALL])
+      for (const [name, lines] of CASES) {
+        const p = planOf(lines(), options, region);
+        for (const l of p.layouts) {
+          assert.ok(l.giant, `${name}: a giant layout without its giant word`);
+          const t = steps(l.from, l.to + 0.3, 120).find(x => wholeAt(p, l, x));
+          assert.ok(t !== undefined, `${name}: never whole`);
+          const pose = giantPose(l, t)!;
+          const d = driftAt(l, t, GIANT_DEPTH, p.S);
+          const g = { x: l.giant.x + d.x, y: l.giant.y + d.y, w: l.giant.w, h: l.giant.size };
+          const spanX = Math.min(g.x + g.w, region.x + region.width) - Math.max(g.x, region.x);
+          const spanY = Math.min(g.y + g.h, region.y + region.height) - Math.max(g.y, region.y);
+          assert.ok(pose.alpha >= 0.9, `${name}: giant at strength ${pose.alpha}`);
+          assert.ok(spanX >= 0.9 * region.width || spanY >= 0.9 * region.height, `${name}: giant "${l.giant.text}" spans ${(spanX / region.width).toFixed(2)} wide, ${(spanY / region.height).toFixed(2)} high`);
+          const boxes = boxesAt(p, t);
+          for (const w of l.words) {
+            const b = boxes.find(x => x.text === w.text);
+            assert.ok(b && b.x >= region.x - 0.5 && b.y >= region.y - 0.5 && b.x + b.w <= region.x + region.width + 0.5 && b.y + b.h <= region.y + region.height + 0.5, `${name}: "${w.text}" not whole inside`);
+            assert.ok(w.onBlock, `${name}: "${w.text}" is not on its strip of paper`);
+          }
+        }
+      }
+  for (const l of planOf(verse()).layouts) assert.equal(l.giant, null, 'the default set has no giant word');
+});
+
+test('poster-collage: the pieces are crops from pieces.from, and two layouts in a row show different parts', () => {
+  const lines = Array.from({ length: 20 }, (_, i) => line(`l${i}`, 2 + i * 1.6, 3.2 + i * 1.6, ['the city sleeps tonight', 'we burn like paper', 'hold the line'][i % 3]));
+  for (const from of ['0, 0, 1, 1', '0.5, 0.1, 0.9, 0.6']) {
+    const [x0, y0, x1, y1] = from.split(',').map(Number);
+    const p = planOf(lines, { pieces: { from } });
+    const firsts = p.layouts.map(l => l.pieces[0]).filter(Boolean);
+    assert.ok(firsts.length >= 10);
+    for (const l of p.layouts) {
+      for (const piece of l.pieces) assert.ok(piece.cx >= x0 && piece.cx <= x1 && piece.cy >= y0 && piece.cy <= y1, `${from}: a crop at ${piece.cx.toFixed(2)}, ${piece.cy.toFixed(2)}`);
+      assert.ok(l.pieces.filter(x => x.tint).length <= 1, 'more than one tinted piece');
+    }
+    for (let k = 1; k < p.layouts.length; k++) {
+      const [a, b] = [p.layouts[k - 1].pieces[0], p.layouts[k].pieces[0]];
+      if (a && b) assert.ok(Math.hypot((a.cx - b.cx) / (x1 - x0), (a.cy - b.cy) / (y1 - y0)) >= 0.15, `${from}: layouts ${k - 1} and ${k} show the same part`);
+    }
+  }
+  // a box that is not one gives the whole frame
+  assert.ok(planOf(lines, { pieces: { from: 'nonsense' } }).layouts.some(l => l.pieces.length));
+  // with the frame known, the whole frame means the side beside the region (no pixel is read); a box given is kept
+  assert.deepEqual(cropBox('0, 0, 1, 1', RIGHT, { width: 1920, height: 1080 }), { x0: 0, y0: 0, x1: 0.5, y1: 1 });
+  assert.deepEqual(cropBox('0.2, 0.1, 0.4, 0.9', RIGHT, { width: 1920, height: 1080 }), { x0: 0.2, y0: 0.1, x1: 0.4, y1: 0.9 });
+  assert.deepEqual(cropBox('0, 0, 1, 1', { x: 100, y: 0, width: 1720, height: 1080 }, { width: 1920, height: 1080 }), { x0: 0, y0: 0, x1: 1, y1: 1 });
+  const beside = plan({ lines, region: RIGHT, options: optionsOf({}), manifest: manifestOf(), fps: FPS, measure: STAND_IN_MEASURE, frame: { width: 1920, height: 1080 } } as Parameters<typeof plan>[0]);
+  assert.ok(beside.layouts.flatMap(l => l.pieces).every(x => x.cx <= 0.5));
+});
+
+test('poster-collage: in the demo-shaped bridge a two-word line is not joined to the next across its line break', () => {
+  for (const [, options] of LOOKS) {
+    const p = planOf(demoShaped(), options);
+    const l = p.layouts.find(x => x.words.some(w => w.text.toLowerCase() === 'answers'))!;
+    assert.deepEqual(l.words.map(w => w.text.toLowerCase()), ['who', 'answers']);
+  }
+});
 
 test('poster-collage: every line gets a new arrangement, never the one before, from at least 5 of the set', () => {
   const lines = Array.from({ length: 40 }, (_, i) => line(`l${i}`, 2 + i * 1.6, 3.2 + i * 1.6, ['the city sleeps tonight', 'we burn like paper', 'hold the line', 'every window holds a spark', 'run'][i % 5] + ` ${i}`));
@@ -240,7 +406,7 @@ test('poster-collage: pieces of the artwork come and go with the option; the col
   const on = planOf(verse());
   assert.ok(on.layouts.some(l => l.pieces.length), 'no pieces at the default');
   assert.ok(on.layouts.some(l => l.columns.length), 'no columns at the default');
-  assert.ok(planOf(verse(), { pieces: false }).layouts.every(l => !l.pieces.length));
+  assert.ok(planOf(verse(), { pieces: { show: false } }).layouts.every(l => !l.pieces.length));
   assert.ok(planOf(verse(), { columns: false }).layouts.every(l => !l.columns.length));
   for (const l of on.layouts)
     for (const c of l.columns)

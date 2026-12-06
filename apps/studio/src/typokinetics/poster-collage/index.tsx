@@ -10,9 +10,9 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { artworkFill } from '../artwork';
 import { rng } from '../random';
 import { RegionClip } from '../region';
-import type { Region, TypeColours, Typokinetic, TypokineticProps } from '../types';
+import type { TypeColours, Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, optionsOf, type Options } from './options';
-import { driftAt, edgeOf, partIn, plan, stagesAt, trusted, wordPose, type Face, type Layout, type Piece, type Stage, type StylePlan } from './plan';
+import { blockIn, driftAt, edgeOf, GIANT_DEPTH, giantPose, partIn, plan, stagesAt, trusted, wordPose, type Face, type Layout, type Piece, type Stage, type StylePlan } from './plan';
 
 type Families = Record<Face, string>;
 
@@ -33,21 +33,34 @@ const clipOf = (p: Piece): React.CSSProperties =>
         ? { clipPath: tornClip(p.seed) }
         : {};
 
-const PieceView: React.FC<{ p: Piece; l: Layout; t: number; S: number; region: Region; artwork?: { src: string }; frame: { width: number; height: number } }> = ({
-  p,
-  l,
-  t,
-  S,
-  region,
-  artwork,
-  frame,
-}) => {
+/** The pieces' fixed lift: a little brighter and crisper than the picture, so a piece reads as a print of it. No pixel is sampled. */
+export const LIFT = 'brightness(1.25) contrast(1.08) saturate(1.05)';
+/** A tinted piece: the picture in grey, lifted, then printed in the swatch's paper colour (a duotone by multiply). */
+const TINT = 'grayscale(1) brightness(1.4) contrast(1.15)';
+
+/** The contrast ratio of two #rrggbb colours (WCAG's relative luminance). */
+const contrast = (a: string, b: string) => {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+};
+
+const PieceView: React.FC<{ p: Piece; l: Layout; t: number; S: number; artwork?: { src: string }; frame: { width: number; height: number } }> = ({ p, l, t, S, artwork, frame }) => {
   const d = driftAt(l, t, p.depth, S);
   const k = partIn(l, t);
   const slide = p.from * (1 - k) * (p.w + 0.1 * S);
-  const border = Math.max(2, 0.008 * S);
-  // the crop centres on the side of the picture away from the type (where a cover's subject usually is)
-  const focusX = region.x + region.width / 2 > frame.width / 2 ? 0.12 + p.fx * 0.4 : 0.48 + p.fx * 0.4;
+  // a thin paper border round a print of the picture
+  const border = Math.max(2, 0.006 * S);
+  const iw = Math.max(1, p.w - 2 * border);
+  const ih = Math.max(1, p.h - 2 * border);
+  // the picture zoomed, its point (cx, cy) at the piece's centre, kept inside the picture's edges
+  const W = frame.width * p.zoom;
+  const H = frame.height * p.zoom;
+  const ox = Math.max(0, Math.min(W - iw, p.cx * W - iw / 2));
+  const oy = Math.max(0, Math.min(H - ih, p.cy * H - ih / 2));
   const sw = l.swatch;
   return (
     <div
@@ -58,30 +71,21 @@ const PieceView: React.FC<{ p: Piece; l: Layout; t: number; S: number; region: R
         width: p.w,
         height: p.h,
         transform: `translate(${d.x + slide}px, ${d.y}px) rotate(${p.turn}deg)`,
-        background: sw.paper,
+        background: sw.name === 'black' || sw.name === 'graphite' || sw.name === 'rust' ? '#f4f1ea' : sw.paper,
         overflow: 'hidden',
         ...clipOf(p),
       }}
     >
-      <div style={{ position: 'absolute', left: border, top: border, right: border, bottom: border, overflow: 'hidden', ...clipOf(p) }}>
+      <div style={{ position: 'absolute', left: border, top: border, width: iw, height: ih, overflow: 'hidden', ...clipOf(p) }}>
         {artwork ? (
-          // a re-framed crop of the artwork: another part of the picture than the one behind it (a still copy: it does
-          // not follow the cover's motion)
+          // a still copy of another part of the picture than the one behind it, in its own colours (it does not follow
+          // the cover's motion)
           <>
-            <div
-              style={{
-                ...artworkFill(artwork, frame, { x: p.x + border, y: p.y + border }),
-                transform: `scale(${p.zoom})`,
-                transformOrigin: `${focusX * frame.width}px ${p.fy * frame.height}px`,
-                // a round piece keeps the picture's colours, lifted; the others are printed on the paper like a
-                // negative, the picture's light parts as dark ink, so even a dark picture gives a light piece
-                filter: p.shape === 'circle' ? 'brightness(1.8) contrast(1.15) saturate(1.25)' : 'grayscale(1) invert(1) contrast(1.25)',
-              }}
-            />
-            {p.shape !== 'circle' && <div style={{ position: 'absolute', inset: 0, background: sw.paper, mixBlendMode: 'multiply' }} />}
+            <div style={{ ...artworkFill(artwork, { width: W, height: H }, { x: ox, y: oy }), filter: p.tint ? TINT : LIFT }} />
+            {p.tint && <div style={{ position: 'absolute', inset: 0, background: sw.paper, mixBlendMode: 'multiply' }} />}
           </>
         ) : (
-          // no artwork: a piece of halftone paper
+          // no artwork: a piece of halftone paper, the same size and border
           <div
             style={{
               position: 'absolute',
@@ -110,8 +114,16 @@ const StageView: React.FC<{
   const l = s.layout;
   const { S, region, o } = p;
   const sw = l.swatch;
+  // over the picture the words take the video's word colour and the key word the video's hero colour; on paper they keep
+  // the palette's. The giant set's paper is the swatch's ink, under the giant key word in its paper colour.
   const art = o.videoColours && colours?.word ? colours.word : sw.art;
-  const hot = o.videoColours && colours?.accent ? colours.accent : sw.hot;
+  const heroOnArt = o.videoColours && colours?.hero ? colours.hero : null;
+  const hot = sw.hot;
+  const inverse = o.layouts === 'giant';
+  const paper = inverse ? sw.ink : sw.paper;
+  const onPaper = inverse ? sw.paper : sw.ink;
+  // the key word on the giant set's dark paper takes the first of the swatch's hot and mark colours that reads on it
+  const markOnPaper = inverse ? ([sw.hot, sw.mark].find(c => contrast(c, sw.ink) >= 3) ?? sw.paper) : sw.mark;
   const faceStyle = (face: Face): React.CSSProperties => ({
     position: 'absolute',
     // a script the font lacks falls back to the system's font, never to boxes
@@ -123,7 +135,6 @@ const StageView: React.FC<{
   });
   const textDrift = driftAt(l, t, 0.15, S);
   const blockDrift = driftAt(l, t, 0.3, S);
-  const k = partIn(l, t);
   return (
     <div
       style={{
@@ -138,8 +149,30 @@ const StageView: React.FC<{
       }}
     >
       {l.pieces.map((piece, i) => (
-        <PieceView key={`p${i}`} p={piece} l={l} t={t} S={S} region={region} artwork={artwork} frame={frame} />
+        <PieceView key={`p${i}`} p={piece} l={l} t={t} S={S} artwork={artwork} frame={frame} />
       ))}
+      {l.giant &&
+        (() => {
+          const pose = giantPose(l, t);
+          if (!pose) return null;
+          const gd = driftAt(l, t, GIANT_DEPTH, S);
+          return (
+            <div
+              style={{
+                ...faceStyle('display'),
+                left: l.giant.x + gd.x,
+                top: l.giant.y + gd.y,
+                fontSize: l.giant.size,
+                color: sw.paper,
+                opacity: pose.alpha,
+                transformOrigin: 'center center',
+                transform: `scale(${pose.scale})`,
+              }}
+            >
+              {l.giant.text}
+            </div>
+          );
+        })()}
       {l.echo && (
         <div
           style={{
@@ -172,7 +205,10 @@ const StageView: React.FC<{
           </div>
         );
       })}
-      {l.blocks.map((b, i) => (
+      {l.blocks.map((b, i) => {
+        const k = blockIn(l, b, t);
+        if (k <= 0) return null;
+        return (
         <div
           key={`b${i}`}
           style={{
@@ -181,16 +217,17 @@ const StageView: React.FC<{
             top: b.y,
             width: b.w,
             height: b.h,
-            background: sw.paper,
+            background: paper,
             transformOrigin: b.from < 0 ? 'left center' : 'right center',
             transform: `translate(${blockDrift.x}px, ${blockDrift.y}px) scaleX(${k})`,
           }}
         />
-      ))}
+        );
+      })}
       {l.words.map(w => {
         const pose = wordPose(l, w, t);
         if (!pose) return null;
-        const colour = w.onBlock ? (w.hero && l.accent ? sw.mark : sw.ink) : w.hero && l.accent ? hot : art;
+        const colour = w.onBlock ? (w.hero && l.accent ? markOnPaper : onPaper) : w.hero ? (heroOnArt ?? (l.accent ? hot : art)) : art;
         return (
           <div
             key={`w${w.k}`}
@@ -238,12 +275,13 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             options: o,
             manifest,
             fps,
+            frame: { width, height },
             measure: (text, size) => measure(text, display.family, size, 0, false, 400),
             measureFace: (face, text, size) =>
               face === 'serif' ? measure(text, serif.family, size, 0, true, 700) : face === 'caption' ? measure(text, caption.family, size, 0, false, 700) : measure(text, display.family, size, 0, false, 400),
           })
         : null,
-    [ok, lines, region.x, region.y, region.width, region.height, o, manifest, fps, display.family, serif.family, caption.family],
+    [ok, lines, region.x, region.y, region.width, region.height, o, manifest, fps, width, height, display.family, serif.family, caption.family],
   );
   if (!p) return null;
   const stages = stagesAt(p, t);

@@ -1,7 +1,7 @@
 {
   "id": "poster-collage",
   "name": "Poster Collage",
-  "about": "An editorial poster collage that is laid out again for every line. The line's key word is set big (huge condensed capitals or a large serif italic), the words before and after it at other sizes and faces, some of them on blocks of coloured paper, beside up to two cut-out pieces of the artwork (squares, circles, slanted or torn shapes, each showing another part of the picture, zoomed). The pieces are still copies of the picture: they do not follow the cover's slow motion. A huge copy of the key word cropped by the region's edge and faint narrow columns of the neighbouring lines drift beside the words as texture; every sung word is also set whole where it is read. Words arrive in their places as they are sung; the whole layout drifts slowly, its parts at different depths. The next line's layout comes in by a hard cut, a push that shoves the old one off, or a zoom through the old key word. The palette (paper, ink and the key word's colour) swaps at each new section. With no artwork the pieces are halftone paper and the type collage stands alone.",
+  "about": "An editorial poster collage that is laid out again for every line. The line's key word is set big (huge condensed capitals or a large serif italic, at least 1.6 times any other word of its layout; a lone word fills its room), the words before and after it at other sizes and faces, some of them on blocks of coloured paper, beside up to three cut-out pieces of the artwork: prints of other parts of the picture in its own colours (squares, circles, slanted or torn shapes, a thin paper border and a slight turn, zoomed 1 to 1.4 times, with a fixed lift of brightness 1.25, contrast 1.08 and saturation 1.05; one a layout may be printed in the palette's colour). The pieces are still copies of the picture: they do not follow the cover's slow motion. The crops are taken from pieces.from (the whole frame by default): a caller who knows where the subject is narrows it. In the giant set the key word is drawn wall to wall at full strength in the paper colour, cropped by the region's edges, and every word is also set whole on strips of dark paper over it; in the other sets a faint huge copy of the key word and faint narrow columns of the neighbouring lines drift beside the words as texture. Every sung word is set whole where it is read. Words arrive in their places as they are sung; the whole layout drifts slowly, its parts at different depths. The next line's layout comes in by a hard cut, a push that shoves the old one off, or a zoom through the old key word (at most two passes start in any second: a third is a cut). The palette (paper, ink and the key word's colour on paper) swaps at each new section; with videoColours the words over the picture take the video's word colour and the key word its hero colour. With no artwork the pieces are halftone paper of the same sizes and the type collage stands alone.",
   "from": "2026-12",
   "traits": {
     "unit": "mixed",
@@ -103,7 +103,7 @@
         "editorial",
         "cards"
       ],
-      "about": "The layout set: mixed; giant capitals only; a serif italic key word over condensed capitals; or calm phrases on paper cards"
+      "about": "The layout set: mixed; giant (the key word wall to wall in the palette's paper colour, cropped by the region's edges, and every word set whole on strips of dark paper over it); a serif italic key word over condensed capitals; or calm phrases on paper cards"
     },
     {
       "name": "palette",
@@ -140,10 +140,16 @@
       "about": "Faint narrow columns of the neighbouring lines' words drifting beside the main words"
     },
     {
-      "name": "pieces",
+      "name": "pieces.show",
       "type": "boolean",
       "default": true,
-      "about": "Cut-out pieces of the artwork (halftone paper when there is no artwork)"
+      "about": "Cut-out pieces of the artwork, printed in its own colours with a fixed lift (brightness 1.25, contrast 1.08, saturation 1.05; no pixel is sampled), a thin paper border and a slight turn; one a layout may be printed in the palette's colour. Halftone paper when there is no artwork"
+    },
+    {
+      "name": "pieces.from",
+      "type": "text",
+      "default": "0, 0, 1, 1",
+      "about": "The part of the picture the pieces are cropped from, as a box in fractions of the frame, 'x0, y0, x1, y1' (the whole frame by default); a caller who knows where the subject is narrows it to the subject"
     },
     {
       "name": "handover",
@@ -155,7 +161,7 @@
         "push",
         "zoom"
       ],
-      "about": "How the next layout comes in: a mix, a hard cut, a push, or a zoom through the old key word"
+      "about": "How the next layout comes in: a mix, a hard cut, a push, or a zoom through the old key word; push and zoom where the cap allows (at most 2 passes start in any second, a third is a cut)"
     },
     {
       "name": "size",
@@ -177,7 +183,7 @@
       "name": "videoColours",
       "type": "boolean",
       "default": true,
-      "about": "Words over the picture take the video's word colour (and its accent colour for the key word) when it gives them"
+      "about": "Words over the picture take the video's word colour and the key word the video's hero colour; words on paper, the paper, the pieces' frames and the giant key word keep the palette's colours"
     },
     {
       "name": "fonts.display",

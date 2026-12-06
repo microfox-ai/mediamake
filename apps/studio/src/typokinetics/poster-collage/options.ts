@@ -33,8 +33,12 @@ export type Options = {
   swap: Swap;
   /** Narrow columns of the neighbouring lines' words, small and faint, drifting up beside the main words. */
   columns: boolean;
-  /** Cut-out pieces of the artwork (with no artwork, pieces of halftone paper). */
-  pieces: boolean;
+  /**
+   * Cut-out pieces of the artwork. `show`: whether there are any (with no artwork they are pieces of halftone paper).
+   * `from`: the part of the picture the crops are taken from, as a box in fractions of the frame, `x0, y0, x1, y1`
+   * (the whole frame by default); a caller who knows where the subject is narrows it to the subject.
+   */
+  pieces: { show: boolean; from: string };
   /** `mixed`, `cut`, `push` or `zoom`. */
   handover: Handover;
   /** All type sizes, as a share of the style's own (0.5 to 1.5). */
@@ -53,7 +57,7 @@ export const DEFAULTS: Options = {
   sections: '',
   swap: 'section',
   columns: true,
-  pieces: true,
+  pieces: { show: true, from: '0, 0, 1, 1' },
   handover: 'mixed',
   size: 1,
   hold: 0.6,
