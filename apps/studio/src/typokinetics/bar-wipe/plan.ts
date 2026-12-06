@@ -29,7 +29,7 @@ const PITCH = 1.08;
 /** The room around the block that the bars cross, as a share of the size. */
 const PAD = 0.2;
 /** A bar's thickness for each kind, as a share of the size. */
-const BAR = { slats: 0.24, diagonal: 0.3, frame: 0.16, single: 0.07 } as const;
+const BAR = { slats: 0.4, diagonal: 0.5, frame: 0.5, single: 0.08 } as const;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const inList = <T extends string>(list: readonly T[], v: unknown, fallback: T): T => ((list as readonly string[]).includes(v as string) ? (v as T) : fallback);
@@ -82,16 +82,22 @@ const wrap = (words: string[], width: number, size: number, measure: Measure): n
 };
 
 /** The size at which the words fit the box, wrapped to rows, and the rows they make. */
-const fit = (words: string[], box: { width: number; height: number }, o: Options, measure: Measure) => {
-  let size = Math.min(o.size, box.height);
+const fit = (words: string[], full: { width: number; height: number }, o: Options, measure: Measure, edge: number) => {
+  // a frame's slab grows past the text by its thickness: the type is made smaller to leave room for it inside the region
+  const room = (sz: number) => (o.bars === 'frame' ? 2 * Math.max(0, (PAD + 1.75 * BAR.frame * o.barSize) * sz + 2 - edge) : 0);
+  let box = full;
+  let size = Math.min(o.size, full.height);
+  const setBox = () => (box = { width: Math.max(1, full.width - room(size)), height: Math.max(1, full.height - room(size)) });
+  setBox();
   let rows = wrap(words, box.width, size, measure);
   const width = (r: number[], sz: number) => measure(r.map(k => words[k]).join(' '), sz);
   const tooBig = () => Math.max(...rows.map(r => width(r, size))) > box.width || (rows.length - 1) * size * PITCH + size > box.height;
   while (tooBig() && size > 4) {
     size *= 0.92;
+    setBox();
     rows = wrap(words, box.width, size, measure);
   }
-  return { size, rows, width };
+  return { size, rows, width, inset: room(size) / 2 };
 };
 
 /**
@@ -105,8 +111,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const box = { x: region.x + edge, y: region.y + edge, width: Math.max(1, region.width - 2 * edge), height: Math.max(1, region.height - 2 * edge) };
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
-  const enterWanted = clamp(0.3 / o.speed, 3 / fps, 0.45);
-  const exitWanted = clamp(0.26 / o.speed, 3 / fps, 0.4);
+  const enterWanted = clamp(0.5 / o.speed, 3 / fps, 0.95);
+  const exitWanted = clamp(0.4 / o.speed, 3 / fps, 0.75);
   const units: Unit[] = [];
 
   shown.forEach((line, li) => {
@@ -114,11 +120,11 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const words = raw.map(w => (o.caps ? w.toLocaleUpperCase() : w));
     const heroes = heroWords(line);
     const isHero = (i: number) => (o.emphasis === 'hero' ? heroes.has(norm(raw[i])) : o.emphasis === 'last' ? raw.length > 1 && i === raw.length - 1 : false);
-    const { size, rows: idx, width } = fit(words, box, o, measure);
+    const { size, rows: idx, width, inset } = fit(words, box, o, measure, edge);
     const rowW = idx.map(r => width(r, size));
     const bw = Math.max(...rowW);
     const bh = (idx.length - 1) * size * PITCH + size;
-    const bx = o.align === 'left' ? box.x : box.x + (box.width - bw) / 2;
+    const bx = o.align === 'left' ? box.x + inset : box.x + (box.width - bw) / 2;
     const by = box.y + (box.height - bh) / 2;
     const rows: Row[] = idx.map((r, i) => ({
       text: r.map(k => words[k]).join(' '),
@@ -128,9 +134,11 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       w: rowW[i],
     }));
 
-    const from = Math.max(0, line.start - o.lead);
+    // the wipe starts a little before the line is sung, so the words are whole as it begins
+    const early = o.lead + Math.min(0.25, 0.4 * enterWanted);
+    const from = Math.max(0, line.start - early);
     const next = shown[li + 1];
-    const nextFrom = next ? Math.max(0, next.start - o.lead) : Infinity;
+    const nextFrom = next ? Math.max(0, next.start - early) : Infinity;
     // when the next line comes soon (a chant) the wipes are quicker, so there is still time to read
     const room = nextFrom - from;
     const enterT = Math.max(3 / fps, Math.min(enterWanted, 0.2 * room));

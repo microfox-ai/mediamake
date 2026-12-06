@@ -60,7 +60,8 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const live = liveAt(p, t);
   if (!live.length) return null;
   const word = colours?.word ?? '#ffffff';
-  const bar = o.bar || colours?.accent || colours?.hero || '#ffffff';
+  // a bar that shows against white words when the video gives no accent: the look's own gold
+  const bar = o.bar || colours?.accent || (colours?.hero && colours.hero.toLowerCase() !== word.toLowerCase() ? colours.hero : '#ffc400');
   return (
     <RegionClip region={region} edge={edgeOf(region, o)}>
       {live.map(({ unit, wipe }) => (

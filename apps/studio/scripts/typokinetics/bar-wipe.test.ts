@@ -45,8 +45,8 @@ test('bar-wipe: the wipe on and off are quick; the line stands whole and still f
   for (const bars of KINDS) {
     const p = planOf([line('a', 2, 6, 'stand and be read')], { bars });
     const u = p.units[0];
-    assert.ok(u.spec.enterEnd - u.from <= 0.4 && u.spec.enterEnd - u.from >= 0.09, `${bars}: wipe on takes ${(u.spec.enterEnd - u.from).toFixed(2)} s`);
-    assert.ok(u.to - u.spec.exitFrom <= 0.4, `${bars}: wipe off takes ${(u.to - u.spec.exitFrom).toFixed(2)} s`);
+    assert.ok(u.spec.enterEnd - u.from <= 0.6 && u.spec.enterEnd - u.from >= 0.09, `${bars}: wipe on takes ${(u.spec.enterEnd - u.from).toFixed(2)} s`);
+    assert.ok(u.to - u.spec.exitFrom <= 0.5, `${bars}: wipe off takes ${(u.to - u.spec.exitFrom).toFixed(2)} s`);
     assert.ok(u.spec.exitFrom - u.spec.enterEnd >= 0.7 * (u.to - u.from), `${bars}: stands ${(u.spec.exitFrom - u.spec.enterEnd).toFixed(2)} s of ${(u.to - u.from).toFixed(2)}`);
     // whole, still and with no bar while it stands
     const mid = wipeAt(u.spec, (u.spec.enterEnd + u.spec.exitFrom) / 2);
@@ -173,10 +173,27 @@ test('bar-wipe: a value of the wrong kind or an unknown choice plans the default
 
 test('bar-wipe: lead starts the wipe on before the line is sung, never before 0 s', () => {
   assert.equal(planOf([line('a', 0.05, 2, 'early line')], { lead: 0.2 }).units[0].from, 0);
-  assert.ok(Math.abs(planOf([line('a', 5, 7, 'late line')], { lead: 0.2 }).units[0].from - 4.8) < 1e-9);
+  const plain = planOf([line('a', 5, 7, 'late line')]).units[0].from;
+  assert.ok(plain < 5 && plain > 4.7, 'the wipe leads the line a little by itself');
+  assert.ok(Math.abs(plain - 0.2 - planOf([line('a', 5, 7, 'late line')], { lead: 0.2 }).units[0].from) < 1e-9);
 });
 
 test('bar-wipe: two lines at once are wiped, never more than the two in the handover', () => {
   const p = planOf([line('a', 1, 6, 'one'), line('b', 2, 6, 'two'), line('c', 3, 6, 'three')]);
   for (let t = 0; t < 12; t += 0.05) assert.ok(new Set(liveAt(p, t).map(l => l.unit.lineId)).size <= 3);
+});
+
+test('bar-wipe: the frame slab is thick, and stays inside the region even at a large barSize', () => {
+  for (const [region, barSize] of [[REGION, 1], [REGION, 2], [{ x: 810, y: 440, width: 300, height: 200 }, 1]] as const) {
+    const u = planOf([line('a', 1, 4, 'framed words here')], { bars: 'frame', barSize }, region).units[0];
+    assert.ok(u.spec.th >= 0.4 * u.size * Math.min(1, barSize), 'a real slab');
+    for (let t = u.from; t < u.spec.enterEnd; t += 1 / 60) {
+      const d = wipeAt(u.spec, t).bar;
+      for (const m of d.matchAll(/M([-\d.]+) ([-\d.]+)H([-\d.]+)V([-\d.]+)/g)) {
+        const [x0, y0, x1, y1] = [m[1], m[2], m[3], m[4]].map(Number);
+        assert.ok(Math.min(x0, x1) >= region.x - 1 && Math.max(x0, x1) <= region.x + region.width + 1, `slab leaves the region sideways at ${t.toFixed(2)} s`);
+        assert.ok(Math.min(y0, y1) >= region.y - 1 && Math.max(y0, y1) <= region.y + region.height + 1, `slab leaves the region at the top or bottom at ${t.toFixed(2)} s`);
+      }
+    }
+  }
 });
