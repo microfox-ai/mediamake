@@ -18,7 +18,7 @@ export const translate = (x: number, y: number, z: number): M4 => [1, 0, 0, x, 0
 export const rotX = (d: number): M4 => {
   const c = Math.cos(d * DEG);
   const s = Math.sin(d * DEG);
-  return [1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1];
+  return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1];
 };
 /** A turn about the y axis by d degrees: the front (z) goes right (+x). */
 export const rotY = (d: number): M4 => {
@@ -166,12 +166,13 @@ export const unitGeometry = (path: Path, tilt: number, W = 1.5): Geometry => {
     case 'cylinder':
       return { path, R: 1, F: 4.5, S: 0.36, W, pitch: 0, rows: 0, tilt };
     case 'ring':
-      // a phrase takes at most 98° of the ring, so with its drift (8° at most) every letter faces within FACE
-      return { path, R: 1, F: 4.5, S: 0.24, W: 98 * DEG, pitch: 0, rows: 0, tilt };
+      // a phrase takes at most 75° of the ring, so every letter faces within FACE with its drift (8° at most) and the
+      // phrases either side show at its sides, turning away
+      return { path, R: 1, F: 4.5, S: 0.24, W: 75 * DEG, pitch: 0, rows: 0, tilt };
     case 'helix':
-      return { path, R: 1, F: 4.5, S: 0.22, W: 98 * DEG, pitch: 1.1, rows: 0, tilt };
+      return { path, R: 1, F: 4.5, S: 0.22, W: 75 * DEG, pitch: 1.1, rows: 0, tilt };
     case 'sphere':
-      return { path, R: 1, F: 4.5, S: 0.24, W: 90 * DEG, pitch: 0, rows: 0.3, tilt };
+      return { path, R: 1, F: 4.5, S: 0.24, W: 80 * DEG, pitch: 0, rows: 0.3, tilt };
     case 'square':
       return { path, R: 1, F: 4.5, S: 0.2, W: 1.84, pitch: 0, rows: 0, tilt };
   }

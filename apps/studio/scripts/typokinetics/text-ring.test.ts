@@ -17,7 +17,7 @@ const VARIANTS: Record<string, unknown>[] = [
   // e7e773753bda, b9b719d37567: lowercase words bulging round a ball
   { path: 'sphere', caps: false, font: 'Inter', weight: 600 },
   // abcf6255f14c, dff540f020cb, 0da34e153e38: a ring that climbs, each phrase lower round it
-  { path: 'helix', tilt: 20 },
+  { path: 'helix', tilt: 10 },
   // 9197adf9ddcd: a serif line round a flat square path, cut at the corners
   { path: 'square', font: 'Playfair Display', weight: 600, tilt: 0 },
 ];
