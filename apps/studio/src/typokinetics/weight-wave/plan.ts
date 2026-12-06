@@ -14,9 +14,11 @@ import { DEFAULTS, type Options } from './options.ts';
 /** One letter (a grapheme), placed in frame pixels at rest. */
 export type Letter = {
   ch: string;
-  /** Its slot's left edge and width (the letter's width at the bold end). */
+  /** Its slot's left edge and width: the letter's width at the bold end, or a little less (`slotOf`). */
   x: number;
   w: number;
+  /** Its width at the bold end. */
+  bold: number;
   /** Its width at the thin end (the same as `w` when only one weight can be measured). */
   thin: number;
   /** Its place along the wave: letters count 1, a space or a new row 1 more. */
@@ -54,6 +56,8 @@ export type Screen = {
   spans: Span[];
   /** Crests or swells start at these song times. */
   launches: number[];
+  /** Whether they are the song's beats (else a steady period, and a travelling crest runs freely). */
+  beat: boolean;
   /** The middle of the screen, which a swell grows from. */
   cx: number;
   cy: number;
@@ -100,6 +104,8 @@ const LEAST = 0.4;
 const LEAST_WORD = 0.15;
 /** A hero word never thins below this much of the way to bold. */
 const HERO_FLOOR = 0.35;
+/** In a travelling wave, the word being sung never thins below this much of the way to bold. */
+const SUNG_FLOOR = 0.25;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -238,6 +244,19 @@ const layout = (
   const letters = words.map(w => graphemes(text(w)));
   const unit = letters.map(ls => ls.map(ch => measure(ch, U) / U));
   const thinUnit = letters.map(ls => ls.map(ch => measureThin(ch, U) / U));
+  const frac = slotOf(o);
+  const slotUnit = unit.map((ls, i) =>
+    ls.map((u, j) => lerp(Math.min(u, thinUnit[i][j]), u, frac)),
+  );
+  // a bold letter is wider than a slot short of its bold width: room for it at the row's ends
+  const overflow =
+    (1 - frac) *
+    Math.max(
+      0,
+      ...unit.flatMap((ls, i) =>
+        ls.map((u, j) => u - Math.min(u, thinUnit[i][j])),
+      ),
+    );
   // packed: letters sit side by side at their width of the moment, the row centred, so a thin word keeps its tracking;
   // the row is fitted thin with room for a crest. Otherwise every letter has a slot at its bold width.
   const packed = isPacked(o);
@@ -250,11 +269,11 @@ const layout = (
           ls.map((u, j) => u - Math.min(u, thinUnit[i][j])),
         ),
       )
-    : 0;
+    : overflow;
   const widths = (
     packed
       ? thinUnit.map((ls, i) => ls.map((u, j) => Math.min(u, unit[i][j])))
-      : unit
+      : slotUnit
   ).map(ls => ls.reduce((a, b) => a + b, 0));
   const space = measure(' ', U) / U || 0.25;
   const lean = Math.tan((Math.abs(o.wave.slant) * Math.PI) / 180);
@@ -294,7 +313,7 @@ const layout = (
   ends.forEach((end, r) => {
     const rowWords = words.slice(start, end).map((_, k) => start + k);
     const w =
-      unit
+      slotUnit
         .slice(start, end)
         .flat()
         .reduce((a, b) => a + b, 0) *
@@ -312,12 +331,14 @@ const layout = (
       }
       const a = idx;
       letters[wi].forEach((ch, li) => {
-        const lw = unit[wi][li] * size;
+        const lw = slotUnit[wi][li] * size;
+        const bold = unit[wi][li] * size;
         out.push({
           ch,
           x,
           w: lw,
-          thin: Math.min(lw, thinUnit[wi][li] * size),
+          bold,
+          thin: Math.min(bold, thinUnit[wi][li] * size),
           pre: li ? 0 : pre,
           idx,
           col,
@@ -353,9 +374,17 @@ const layout = (
   };
 };
 
+/**
+ * How far from its thin width to its bold width a letter's slot is: a crest running through the weight alone gets
+ * slots a little short of bold (a bold letter spills a hair into the space of its thinner neighbours, and a thin word
+ * is not spaced out); a swell, or the width axis, gets the whole bold width.
+ */
+export const slotOf = (o: Options) =>
+  o.wave.axis === 'weight' && o.wave.mode !== 'swell' ? 0.7 : 1;
+
 /** Whether letters sit side by side at their width of the moment (axis weight, a crest running through): else each has a bold slot. */
 export const isPacked = (o: Options) =>
-  o.wave.axis === 'weight' && o.wave.mode !== 'swell';
+  o.wave.axis === 'weight' && o.wave.mode === 'sung';
 
 /** When the crests or swells start, from `from` to `to`: on every `beats`-th beat when asked and the song has beats, else every `period` seconds. */
 const launchesOf = (
@@ -480,6 +509,7 @@ export const plan = ({
           end: Math.max(words[s.word].start + 0.05, words[s.word].end),
         })),
         launches: launchesOf(from, to, o, manifest),
+        beat: o.wave.onBeat && (manifest.beats?.list ?? []).length > 1,
         cx: laid.cx,
         cy: laid.cy,
       };
@@ -537,8 +567,18 @@ export const waveAt = (s: Screen, t: number, o: Options): number[] => {
             ),
           );
     f = () => v;
+  } else if (o.wave.mode === 'travel' && !s.beat) {
+    // a free wave: the crest runs through its row from before its first letter to past its last and starts again at
+    // once, for as long as the screen shows; each row runs out of step with the one above
+    f = l => {
+      const loop = s.rows[l.row].len + 2 * half;
+      const at =
+        ((((t - s.from) * o.wave.speed + l.row * 0.3 * loop) % loop) + loop) %
+        loop;
+      return bump(l.col - (at - half), half);
+    };
   } else if (o.wave.mode === 'travel') {
-    // each crest runs through its row from before its first letter to past its last; rows follow each other a little late
+    // on the beat: a crest starts on each beat and runs through its row; rows follow each other a little late
     const recent = s.launches.filter(x => x <= t).slice(-4);
     f = l =>
       Math.max(
@@ -551,8 +591,15 @@ export const waveAt = (s: Screen, t: number, o: Options): number[] => {
     const p = sungAt(s, t, o);
     f = l => bump(l.idx - p, half);
   }
+  // in a travelling wave the word being sung sits a little heavier
+  const sung =
+    o.wave.mode === 'travel'
+      ? s.spans.find(sp => t >= sp.start && t < sp.end)
+      : undefined;
   return s.letters.map(l => {
-    const v = clamp(f(l) * relax);
+    let v = clamp(f(l) * relax);
+    if (sung && l.idx >= sung.a && l.idx < sung.b)
+      v = Math.max(v, SUNG_FLOOR * relax);
     return l.hero ? Math.max(v, HERO_FLOOR * relax) : v;
   });
 };
@@ -590,7 +637,7 @@ export const lettersAt = (p: StylePlan, t: number): LetterPose[] => {
     if (isPacked(o))
       for (const row of s.rows) {
         const ls = s.letters.slice(row.first, row.first + row.count);
-        const ws = ls.map((l, j) => lerp(l.thin, l.w, f[row.first + j]));
+        const ws = ls.map((l, j) => lerp(l.thin, l.bold, f[row.first + j]));
         const total = ls.reduce((a, l, j) => a + l.pre + ws[j], 0);
         const k = Math.min(1, row.room / Math.max(1e-6, total));
         let x = row.mid - (total * k) / 2;
@@ -624,11 +671,11 @@ export const lettersAt = (p: StylePlan, t: number): LetterPose[] => {
       const v = f[i];
       const weight =
         o.wave.axis === 'width' ? o.weight.bold : o.weight.thin + span * v;
-      const natural = lerp(l.thin, l.w, o.wave.axis === 'width' ? 1 : v);
+      const natural = lerp(l.thin, l.bold, o.wave.axis === 'width' ? 1 : v);
       const slot = slots[i];
       const scaleX =
         o.wave.axis === 'width'
-          ? slot.w / Math.max(1e-6, l.w)
+          ? slot.w / Math.max(1e-6, l.bold)
           : o.wave.axis === 'both'
             ? Math.min(1.6, slot.w / Math.max(1e-6, natural))
             : squeeze[i];

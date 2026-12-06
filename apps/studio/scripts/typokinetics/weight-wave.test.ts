@@ -17,7 +17,7 @@ import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one a row of the member → setting table in the report
 export const VARIANTS = [
-  { wave: { mode: 'travel' } }, // bf821836052a, a0e07814d823: the crest runs on its own, again and again, row after row
+  { wave: { mode: 'sung' } }, // the catalogue's 'a pulse while it is sung': the crest sits on the sung word (karaoke-like)
   { wave: { mode: 'swell', onBeat: true }, stripes: { on: true } }, // d61e4881fbc6: the whole stack swells on the beat, striped
   { unit: 'word', wave: { slant: 12 } }, // 0d27e0dd0404: a word at a time, leaning as it thickens
   { unit: 'word', wave: { mode: 'swell', axis: 'both', period: 5 } }, // 15e59ede42f9, 2b2849a4fb33, f877d3185bf8: slow thin-wide to heavy glide
@@ -79,7 +79,7 @@ const planOf = (lines: LyricLine[], options: unknown = {}, m = manifest()) =>
 const LINE = timed('a', 2, 5, 'we run before the thunder');
 
 test('weight-wave: a row breathes about its middle as the crest passes, never wider than its room, letters never overlapping', () => {
-  const p = planOf([LINE]);
+  const p = planOf([LINE], { wave: { mode: 'sung' } });
   const row = p.screens[0].rows[0];
   for (const t of [2.1, 2.5, 2.9, 3.6, 4.4, 5.2]) {
     const ls = lettersAt(p, t).filter(l => l.top === row.y);
@@ -112,7 +112,7 @@ test('weight-wave: with a slot for each letter (a swell), every letter keeps its
 });
 
 test('weight-wave: the bold crest is on the word being sung', () => {
-  const p = planOf([LINE]);
+  const p = planOf([LINE], { wave: { mode: 'sung' } });
   const word = LINE.words![3]; // "the"
   const letters = lettersAt(p, (word.start + word.end) / 2);
   const the = letters
@@ -252,7 +252,7 @@ test('weight-wave: a wrong value falls back to the default look', () => {
     size: 'big',
   });
   assert.deepEqual(o.weight, DEFAULTS.weight);
-  assert.equal(o.wave.mode, 'sung');
+  assert.equal(o.wave.mode, DEFAULTS.wave.mode);
   assert.equal(o.wave.width, DEFAULTS.wave.width);
   assert.equal(o.unit, 'line');
   assert.equal(o.size, DEFAULTS.size);
@@ -263,4 +263,61 @@ test('weight-wave: a short line fills the width of the region', () => {
   const bs = boxesAt(p, 1.5);
   const w = bs.at(-1)!.x + bs.at(-1)!.w - bs[0].x;
   assert.ok(w > 0.8 * REGION.width, `the word is ${w.toFixed(0)} px wide`);
+});
+
+test('weight-wave: by default the crest keeps travelling through the letters for as long as the line shows', () => {
+  const p = planOf([LINE]);
+  const s = p.screens[0];
+  // the heaviest letter, every 1/15 s: never stuck, and the crest is heavy on most of the frames
+  let heavy = 0;
+  let last = -1;
+  let moves = 0;
+  let frames = 0;
+  for (let t = s.from + 0.02; t < s.to - 0.6; t += 1 / 15) {
+    const ls = lettersAt(p, t);
+    const top = ls.reduce((a, b, i) => (b.weight > ls[a].weight ? i : a), 0);
+    if (ls[top].weight > 800) heavy++;
+    if (top !== last) moves++;
+    last = top;
+    frames++;
+  }
+  assert.ok(
+    heavy > 0.6 * frames,
+    `the crest is bold on ${heavy} of ${frames} frames`,
+  );
+  assert.ok(
+    moves > 0.5 * frames,
+    `the crest moves on ${moves} of ${frames} frames`,
+  );
+});
+
+test('weight-wave: by default every letter keeps its place while the crest passes', () => {
+  const p = planOf([LINE]);
+  const centres = (t: number) => lettersAt(p, t).map(l => l.left + l.drawn / 2);
+  const at = centres(2.1);
+  for (const t of [2.5, 2.9, 3.6, 4.4, 5.2])
+    centres(t).forEach((c, i) =>
+      assert.ok(Math.abs(c - at[i]) < 1e-6, `letter ${i} moved at ${t} s`),
+    );
+});
+
+test('weight-wave: by default the word being sung sits a little heavier', () => {
+  const p = planOf([LINE]);
+  const word = LINE.words![4]; // "thunder"
+  const ls = lettersAt(p, (word.start + word.end) / 2);
+  const thunder = ls.slice(14, 21);
+  assert.equal(thunder.map(l => l.ch).join(''), 'THUNDER');
+  assert.ok(thunder.every(l => l.weight >= 300 + 0.25 * 600 - 1e-9));
+});
+
+test('weight-wave: on the beat, a travelling crest starts on each beat', () => {
+  const p = planOf(
+    [LINE],
+    { wave: { onBeat: true, beats: 1 } },
+    manifest([2.4, 3.4, 4.4]),
+  );
+  assert.ok(p.screens[0].beat);
+  // just before a beat's crest has entered the row, only the sung word is above thin
+  const ls = lettersAt(p, 2.4 + 0.01);
+  assert.ok(ls[0].weight > 300, 'the crest has started on the beat');
 });

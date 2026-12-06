@@ -18,23 +18,23 @@ export type Options = {
   /** The thin and the bold end of the wave (font weights). */
   weight: { thin: number; bold: number };
   wave: {
-    /** `sung`: the bold crest runs through each word as it is sung. `travel`: it runs through the letters at a steady speed, again and again. `swell`: the whole line swells to bold and back. */
+    /** `travel`: the bold crest runs through the letters at a steady speed for as long as the line shows, the word being sung a little heavier. `sung`: the crest sits on the word being sung (a karaoke-like look). `swell`: the whole line swells to bold and back. */
     mode: WaveMode;
     /** What the wave changes: the letters' `weight`, their `width` (bold wide letters, the row's width kept), or `both` (thin letters stretched wide). */
     axis: WaveAxis;
     /** How many letters the crest spans. */
     width: number;
-    /** Letters a second the crest runs (travel, and after the singing). */
+    /** Letters a second the crest runs (travel, and in sung after the last word). */
     speed: number;
-    /** Seconds between two crests or two swells, when not on the beat. */
+    /** Seconds between two swells, when not on the beat. */
     period: number;
-    /** A crest or a swell on the song's beats, when it has them. */
+    /** A crest (travel) or a swell on the song's beats, when it has them. */
     onBeat: boolean;
     /** Beats between two crests or swells. */
     beats: number;
-    /** Degrees the letters lean at the crest. */
+    /** Degrees the letters lean at the crest (drawn as a skew, not a font's slant axis). */
     slant: number;
-    /** How much wider a letter at the crest gets (width and both). */
+    /** How much wider a letter at the crest gets (axis width; drawn as a horizontal stretch, not a font's width axis). */
     stretch: number;
     /** How big the line is when thin, in swell (1: the same size). */
     shrink: number;
@@ -54,7 +54,7 @@ export const DEFAULTS: Options = {
   unit: 'line',
   weight: { thin: 300, bold: 900 },
   wave: {
-    mode: 'sung',
+    mode: 'travel',
     axis: 'weight',
     width: 3,
     speed: 9,

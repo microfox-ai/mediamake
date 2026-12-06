@@ -95,6 +95,8 @@ const Scene: React.FC<TypokineticProps<Options>> = ({
           const inner = l.drawn / l.scaleX;
           const centre = l.left + l.drawn / 2;
           const band = l.size * share;
+          // a hero word keeps its colour under stripes: its first band is the hero colour
+          const stripeA = l.hero && colours?.hero ? colours.hero : o.stripes.a;
           // the stripes wave from letter to letter and drift with time
           const wobble =
             Math.sin(centre / (l.size * 0.9) + t * 3) * band * 0.6 +
@@ -128,7 +130,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({
                   ...(o.stripes.on
                     ? {
                         color: 'transparent',
-                        backgroundImage: `repeating-linear-gradient(180deg, ${o.stripes.a} 0px, ${o.stripes.a} ${band}px, ${o.stripes.b} ${band}px, ${o.stripes.b} ${2 * band}px)`,
+                        backgroundImage: `repeating-linear-gradient(180deg, ${stripeA} 0px, ${stripeA} ${band}px, ${o.stripes.b} ${band}px, ${o.stripes.b} ${2 * band}px)`,
                         backgroundPosition: `0px ${-l.top + wobble}px`,
                         backgroundSize: `100% ${2 * band}px`,
                         backgroundRepeat: 'repeat',
