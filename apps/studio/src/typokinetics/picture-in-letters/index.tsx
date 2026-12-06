@@ -13,7 +13,7 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, type Options } from './options';
-import { drawAt, edgeOf, plan, REVEAL, STAND_IN_METRICS, type Copy, type Metrics } from './plan';
+import { drawAt, edgeOf, pictureLayers, plan, REVEAL, STAND_IN_METRICS, type Copy, type Metrics } from './plan';
 import { pictureOf, trusted } from './timing';
 
 /** The hero row's colour when neither the option nor the video gives one: a warm red. */
@@ -81,20 +81,17 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
     </text>
   );
   // the content of a window and of the circle: the floor tint, the copy of the picture blended over it
+  const layers = pictureLayers(artwork, { width, height });
   const content = (c: Copy, floor: string) => (
     <g style={{ isolation: 'isolate' }}>
       <rect x={0} y={0} width={width} height={height} fill={floor} />
-      {artwork ? (
-        <image
-          href={artwork.src}
-          x={0}
-          y={0}
-          width={width}
-          height={height}
-          preserveAspectRatio="xMidYMid slice"
-          transform={moveOf(c)}
-          style={{ filter: lift, mixBlendMode: BLEND }}
-        />
+      {layers.length > 0 ? (
+        // the plate and the cut-out subject over it, in the same box, lifted and blended over the floor as one picture
+        <g transform={moveOf(c)} style={{ filter: lift, mixBlendMode: BLEND }}>
+          {layers.map(l => (
+            <image key={l.href} {...l} />
+          ))}
+        </g>
       ) : (
         // no picture to show: a two-colour fill that travels with the same move
         <rect x={-width} y={-height} width={3 * width} height={3 * height} fill={`url(#${id}-fill)`} transform={moveOf(c)} style={{ mixBlendMode: BLEND }} />

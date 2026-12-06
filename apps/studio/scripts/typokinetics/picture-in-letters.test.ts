@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/picture-in-letters/options.ts';
-import { boxesAt, copyAt, copyRect, CYCLE, drawAt, edgeOf, floorOf, goneAt, pieceOf, plan, radiusAt, rowsAt, stepAt, strengthAt, type StylePlan } from '../../src/typokinetics/picture-in-letters/plan.ts';
+import { boxesAt, copyAt, copyRect, CYCLE, drawAt, edgeOf, floorOf, goneAt, pictureLayers, pieceOf, plan, radiusAt, rowsAt, stepAt, strengthAt, type StylePlan } from '../../src/typokinetics/picture-in-letters/plan.ts';
 import { CIRCLE, darkAt, EARLY, NEVER_JOIN, pictureOf, PASS_CAP, timingOf } from '../../src/typokinetics/picture-in-letters/timing.ts';
 import { rng } from '../../src/typokinetics/random.ts';
 import { pictureState } from '../../src/typokinetics/score.ts';
@@ -405,6 +405,23 @@ test('picture-in-letters: the circle carries the windows\' content (the same cop
 test('picture-in-letters: nothing is read from the picture\'s pixels', () => {
   const scene = fs.readFileSync(path.join(import.meta.dirname, '../../src/typokinetics/picture-in-letters/index.tsx'), 'utf8');
   for (const word of ['getImageData', 'delayRender', 'new Image', 'drawImage', 'useEffect']) assert.ok(!scene.includes(word), `index.tsx uses ${word}`);
+});
+
+test('picture-in-letters: the picture inside the letters is the plate and, when there is one, the subject over it, in one box', () => {
+  const frame = { width: 1920, height: 1080 };
+  const box = { x: 0, y: 0, width: 1920, height: 1080, preserveAspectRatio: 'xMidYMid slice' };
+  // with the cut-out subject: two layers, the plate first (bottom), the subject over it, in the same box with the same fit
+  assert.deepEqual(pictureLayers({ src: 'plate.png', over: 'subject.png' }, frame), [
+    { href: 'plate.png', ...box },
+    { href: 'subject.png', ...box },
+  ]);
+  // without one: the picture alone
+  assert.deepEqual(pictureLayers({ src: 'cover.jpg' }, frame), [{ href: 'cover.jpg', ...box }]);
+  assert.deepEqual(pictureLayers(undefined, frame), []);
+  // the scene draws these layers (the windows and the circle share one content), never artwork.src alone
+  const scene = fs.readFileSync(path.join(import.meta.dirname, '../../src/typokinetics/picture-in-letters/index.tsx'), 'utf8');
+  assert.ok(scene.includes('pictureLayers(artwork'), 'index.tsx draws pictureLayers');
+  assert.ok(!scene.includes('artwork.src'), 'index.tsx draws artwork.src alone');
 });
 
 test('picture-in-letters: each look gives a plan of its own', () => {

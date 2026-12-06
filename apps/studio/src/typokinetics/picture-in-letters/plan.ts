@@ -2,6 +2,7 @@
 // windows onto the picture and which are solid, what the picture inside the letters does, and the circle that opens
 // over a set as it leaves. Pure, with no JSX, so it is tested in node with a stand-in measure; index.tsx only draws it
 // for the current frame. When things happen is timing.ts's (the same timing gives the picture state).
+import { artworkLayers, type Artwork } from '../artwork.ts';
 import { hash, rng } from '../random.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
 import type { Options } from './options.ts';
@@ -319,6 +320,17 @@ export const copyAt = (s: Screen, o: Options, frame: { width: number; height: nu
 
 /** The part of the frame the picture's copy lies over at t (the frame-aligned picture moved by `copyAt`). */
 export const copyRect = (c: Copy, frame: { width: number; height: number }): Rect => ({ x: c.tx, y: c.ty, w: c.scale * frame.width, h: c.scale * frame.height });
+
+/** One picture layer of the copy inside the letters, as an SVG `<image>`'s attributes (before the copy's move). */
+export type PictureLayer = { href: string; x: number; y: number; width: number; height: number; preserveAspectRatio: 'xMidYMid slice' };
+
+/**
+ * The picture layers the copy inside the letters (and the circle's) draws, bottom to top: the artwork's plate and, when
+ * it has one, its cut-out subject over it (`artworkLayers`), each in the same frame-sized box with the cover's fit, so
+ * the subject lies on her place in the plate; the copy's move then applies to them together. Empty with no artwork.
+ */
+export const pictureLayers = (artwork: Artwork | undefined, frame: { width: number; height: number }): PictureLayer[] =>
+  artworkLayers(artwork).map(href => ({ href, x: 0, y: 0, width: frame.width, height: frame.height, preserveAspectRatio: 'xMidYMid slice' }));
 
 /** The floor tint's lightness: about a third, lighter than the dimmed picture behind and darker than a solid row. */
 export const FLOOR_LIGHT = 0.3;
