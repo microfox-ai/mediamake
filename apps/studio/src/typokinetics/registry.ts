@@ -46,6 +46,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'still-poster': () => import('./still-poster/index.tsx'),
   'stretch-morph': () => import('./stretch-morph/index.tsx'),
   'stretch-skew': () => import('./stretch-skew/index.tsx'),
+  'strip-slide': () => import('./strip-slide/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
   'text-ring': () => import('./text-ring/index.tsx'),
   'torn-paper': () => import('./torn-paper/index.tsx'),
