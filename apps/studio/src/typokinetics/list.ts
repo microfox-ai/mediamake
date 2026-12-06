@@ -21,6 +21,7 @@ export const TYPOKINETIC_IDS = [
   'letter-scatter',
   'line-build',
   'new-look-per-line',
+  'poster-collage',
   'rumble',
   'shape-wipe',
   'smear-in',
