@@ -7,6 +7,7 @@
 // there to be read has no box: a huge copy of the key word cropped by the region's edge, and narrow columns of the
 // neighbouring lines' words drifting up. Every sung word is also set whole, inside the region, where it is read.
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
+import { artworkFill, type Artwork } from '../artwork.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
 import { sectionOf } from '../sections.ts';
@@ -1129,6 +1130,23 @@ export const GIANT_DEPTH = 0.4;
 export const blockIn = (l: Layout, b: Block, t: number): number => {
   if (t < b.at) return 0;
   return l.handover !== 'cut' && b.at <= l.from + 1e-6 ? 1 : easeOut(clamp((t - b.at) / PIECE_IN));
+};
+
+/**
+ * A piece's print of the picture: the inner box inside its thin paper border (piece pixels), and the frame-sized fill of
+ * the artwork in it (`artworkFill`: the plate and, when there is one, the cut-out subject over it, in the same box with
+ * the cover's fit), the picture zoomed by the piece's zoom with its point (cx, cy) at the box's middle, kept inside the
+ * picture's edges; no fill with no artwork. A still copy of the picture: it does not follow the cover's motion.
+ */
+export const printOf = (p: Piece, artwork: Artwork | undefined, frame: { width: number; height: number }, S: number) => {
+  const border = Math.max(2, 0.006 * S);
+  const iw = Math.max(1, p.w - 2 * border);
+  const ih = Math.max(1, p.h - 2 * border);
+  const W = frame.width * p.zoom;
+  const H = frame.height * p.zoom;
+  const ox = Math.max(0, Math.min(W - iw, p.cx * W - iw / 2));
+  const oy = Math.max(0, Math.min(H - ih, p.cy * H - ih / 2));
+  return { border, iw, ih, fill: artwork ? artworkFill(artwork, { width: W, height: H }, { x: ox, y: oy }) : null };
 };
 
 /** When a block or piece of a layout that came in by a cut has slid in: 0 to 1. */

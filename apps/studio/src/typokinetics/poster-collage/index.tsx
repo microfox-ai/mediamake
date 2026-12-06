@@ -7,12 +7,12 @@ import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
 import { useSongTime } from '../../kit/hooks';
 import { measure, useFontsReady } from '../../kit/measure';
-import { artworkFill } from '../artwork';
+import type { Artwork } from '../artwork';
 import { rng } from '../random';
 import { RegionClip } from '../region';
 import type { TypeColours, Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, optionsOf, type Options } from './options';
-import { blockIn, driftAt, edgeOf, GIANT_DEPTH, giantPose, partIn, plan, stagesAt, trusted, wordPose, type Face, type Layout, type Piece, type Stage, type StylePlan } from './plan';
+import { blockIn, driftAt, edgeOf, GIANT_DEPTH, giantPose, partIn, plan, printOf, stagesAt, trusted, wordPose, type Face, type Layout, type Piece, type Stage, type StylePlan } from './plan';
 
 type Families = Record<Face, string>;
 
@@ -54,19 +54,14 @@ const contrast = (a: string, b: string) => {
   return (x + 0.05) / (y + 0.05);
 };
 
-const PieceView: React.FC<{ p: Piece; l: Layout; t: number; S: number; artwork?: { src: string }; frame: { width: number; height: number } }> = ({ p, l, t, S, artwork, frame }) => {
+const PieceView: React.FC<{ p: Piece; l: Layout; t: number; S: number; artwork?: Artwork; frame: { width: number; height: number } }> = ({ p, l, t, S, artwork, frame }) => {
   const d = driftAt(l, t, p.depth, S);
   const k = partIn(l, t);
   const slide = p.from * (1 - k) * (p.w + 0.1 * S);
-  // a thin paper border round a print of the picture
-  const border = Math.max(2, 0.006 * S);
-  const iw = Math.max(1, p.w - 2 * border);
-  const ih = Math.max(1, p.h - 2 * border);
-  // the picture zoomed, its point (cx, cy) at the piece's centre, kept inside the picture's edges
-  const W = frame.width * p.zoom;
-  const H = frame.height * p.zoom;
-  const ox = Math.max(0, Math.min(W - iw, p.cx * W - iw / 2));
-  const oy = Math.max(0, Math.min(H - ih, p.cy * H - ih / 2));
+  // a thin paper border round a print of the picture: the picture zoomed, its point (cx, cy) at the piece's centre, kept
+  // inside the picture's edges (the plate and the cut-out subject over it, one fill)
+  const print = printOf(p, artwork, frame, S);
+  const { border, iw, ih } = print;
   const sw = l.swatch;
   return (
     <div
@@ -84,11 +79,11 @@ const PieceView: React.FC<{ p: Piece; l: Layout; t: number; S: number; artwork?:
       }}
     >
       <div style={{ position: 'absolute', left: border, top: border, width: iw, height: ih, overflow: 'hidden', isolation: 'isolate', background: p.under, ...clipOf(p) }}>
-        {artwork ? (
+        {print.fill ? (
           // a still copy of another part of the picture than the one behind it, in its own colours (it does not follow
           // the cover's motion)
           <>
-            <div style={{ ...artworkFill(artwork, { width: W, height: H }, { x: ox, y: oy }), filter: p.tint ? TINT : LIFT, mixBlendMode: PRINT_BLEND }} />
+            <div style={{ ...print.fill, filter: p.tint ? TINT : LIFT, mixBlendMode: PRINT_BLEND }} />
           </>
         ) : (
           // no artwork: a piece of halftone paper, the same size and border
@@ -114,7 +109,7 @@ const StageView: React.FC<{
   p: StylePlan;
   fam: Families;
   colours?: TypeColours;
-  artwork?: { src: string };
+  artwork?: Artwork;
   frame: { width: number; height: number };
 }> = ({ s, t, p, fam, colours, artwork, frame }) => {
   const l = s.layout;

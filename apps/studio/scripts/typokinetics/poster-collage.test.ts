@@ -1,5 +1,7 @@
 // poster-collage's tests: the conformance tests every style passes, then the style's own.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/poster-collage/options.ts';
@@ -31,6 +33,7 @@ import {
   NEVER_JOIN,
   pinsOf,
   plan,
+  printOf,
   RATIO,
   SETS,
   stagesAt,
@@ -439,6 +442,36 @@ test('poster-collage: pieces of the artwork come and go with the option; the col
   for (const l of on.layouts)
     for (const c of l.columns)
       for (const w of l.words) assert.ok(c.x >= w.x + w.w - 0.5 || c.x + c.w <= w.x + 0.5, `a column at ${c.x.toFixed(0)} lies over "${w.text}"`);
+});
+
+test('poster-collage: a piece prints the plate and, when there is one, the subject over it, in one box', () => {
+  const frame = { width: 1920, height: 1080 };
+  const pieces = planOf(verse()).layouts.flatMap(l => l.pieces);
+  assert.ok(pieces.length, 'no pieces at the default');
+  const S = 1080;
+  for (const piece of pieces) {
+    const two = printOf(piece, { src: 'plate.png', over: 'subject.png' }, frame, S);
+    const one = printOf(piece, { src: 'cover.jpg' }, frame, S);
+    assert.ok(two.fill && one.fill);
+    // the subject on top (CSS lists the top layer first), both layers with one size and one position: the same box
+    assert.equal(two.fill.backgroundImage, 'url("subject.png"), url("plate.png")');
+    assert.equal(one.fill.backgroundImage, 'url("cover.jpg")');
+    for (const f of [one.fill, two.fill]) {
+      assert.equal(f.backgroundSize, 'cover');
+      assert.equal(f.backgroundPosition, 'center');
+    }
+    // the same crop of the picture with or without the subject, sized as the cover zoomed by the piece's zoom
+    const { backgroundImage: _a, ...boxTwo } = two.fill;
+    const { backgroundImage: _b, ...boxOne } = one.fill;
+    assert.deepEqual(boxTwo, boxOne);
+    assert.equal(two.fill.width, frame.width * piece.zoom);
+    assert.equal(two.fill.height, frame.height * piece.zoom);
+    assert.equal(printOf(piece, undefined, frame, S).fill, null);
+  }
+  // the scene draws this fill and nothing else of the picture
+  const scene = fs.readFileSync(path.join(import.meta.dirname, '../../src/typokinetics/poster-collage/index.tsx'), 'utf8');
+  assert.ok(scene.includes('printOf(p, artwork'), 'index.tsx draws printOf');
+  assert.ok(!scene.includes('artwork.src'), 'index.tsx draws artwork.src alone');
 });
 
 test('poster-collage: the handover option is kept, and a layout after a pause comes in by a cut', () => {
