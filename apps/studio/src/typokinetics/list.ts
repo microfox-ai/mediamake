@@ -29,6 +29,7 @@ export const TYPOKINETIC_IDS = [
   'stretch-skew',
   'subtitle-line',
   'weight-wave',
+  'word-conveyor',
   'word-wall',
   'write-on',
 ] as const;
