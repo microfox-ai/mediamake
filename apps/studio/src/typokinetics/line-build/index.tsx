@@ -20,7 +20,7 @@ const shadeOf = (shade: number): string | undefined =>
   shade > 0 ? `0 0.04em 0.14em rgba(0,0,0,${(0.6 * shade).toFixed(2)}), 0 0 0.4em rgba(0,0,0,${(0.4 * shade).toFixed(2)})` : undefined;
 
 /** The halo of a word: layers of text-shadow in one colour, in em. */
-const haloOf = (colour: string): string => `0 0 0.14em ${colour}, 0 0 0.4em ${colour}, 0 0 0.9em ${colour}`;
+const haloOf = (colour: string): string => `0 0 0.12em ${colour}, 0 0 0.3em ${colour}, 0 0 0.65em ${colour}, 0 0 1.2em ${colour}`;
 
 const Word: React.FC<{ pose: Pose; o: Options; family: string; heroFamily: string; word: string; hero: string }> = ({ pose, o, family, heroFamily, word, hero }) => {
   const { word: w, opacity, scale, blur, dx, bloom } = pose;

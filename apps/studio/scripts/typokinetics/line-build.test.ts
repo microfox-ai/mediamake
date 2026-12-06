@@ -9,7 +9,7 @@ import { conform, STAND_IN_MEASURE } from './conformance.ts';
 // one entry a member clip that differs from the default look (the report has the member → setting table)
 const VARIANTS = [
   // the stack that builds a row at a time, bulging, in a grunge face with a glow
-  { build: 'row', enter: 'fade', enterSeconds: 0.5, exitSeconds: 0.3, font: 'Rubik Dirt', weight: 400, glow: 0.6, bulge: { on: true }, hero: { size: 1, colour: false, glow: 0 } },
+  { build: 'row', rows: 'stack', size: 0.12, enter: 'fade', enterSeconds: 0.5, exitSeconds: 0.3, font: 'Rubik Dirt', weight: 400, glow: 0.6, bulge: { on: true }, hero: { size: 1, colour: false, glow: 0 } },
   // small bold words, one in a thin italic face and a second colour
   { hero: { size: 1, glow: 0, font: 'Raleway', weight: 200, italic: true, tint: '#e8184d' } },
   // plain sentence-case words that blur in
@@ -165,4 +165,27 @@ test('line-build: each variant plans a different look from the default', () => {
   const lines = [line('a', 3, 'we run before the thunder calls', 0.4, 0.3, [2]), line('b', 6, 'light it up', 0.4, 0.3)];
   const base = JSON.stringify(planOf(lines).screens);
   for (const v of VARIANTS) assert.notEqual(JSON.stringify(planOf(lines, v).screens), base, JSON.stringify(v).slice(0, 60));
+});
+
+test('line-build: the stack setting breaks a 6-word line into 2 or 3 rows of about equal width, in order, arriving one after another', () => {
+  const l = line('a', 3, 'first day i met him again', 0.5, 0.4);
+  for (const region of [{ x: 0, y: 0, width: 1920, height: 1080 }, REGION]) {
+    const p = planOf([l], { build: 'row', rows: 'stack', size: 0.12 }, region);
+    const s = p.screens[0];
+    assert.ok(s.rows.length >= 2 && s.rows.length <= 3, `${s.rows.length} rows`);
+    assert.deepEqual(s.rows.flatMap(r => r.words), [0, 1, 2, 3, 4, 5]);
+    assert.ok(s.rows.every(r => r.words.length >= 2), 'a row of one word');
+    const widths = s.rows.map(r => r.words.reduce((n, k) => n + s.words[k].w, 0));
+    assert.ok(Math.max(...widths) / Math.min(...widths) < 1.6, widths.join(' '));
+    for (const w of s.words) assert.ok(w.x >= region.x && w.x + w.w <= region.x + region.width);
+    const arrivals = s.rows.map(r => s.words[r.words[0]].from);
+    assert.ok(arrivals.every((a, i) => i === 0 || a > arrivals[i - 1]));
+  }
+  assert.equal(planOf([line('a', 3, 'alone')], { rows: 'stack' }).screens[0].rows.length, 1);
+});
+
+test('line-build: hero and bulge options merge one level deep', () => {
+  const o = optionsOf({ hero: { glow: 0.2 }, bulge: { on: true } });
+  assert.deepEqual(o.hero, { ...DEFAULTS.hero, glow: 0.2 });
+  assert.deepEqual(o.bulge, { ...DEFAULTS.bulge, on: true });
 });

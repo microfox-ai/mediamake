@@ -7,6 +7,8 @@ export const ENTERS = ['pop', 'fade', 'blur'] as const;
 export const EXITS = ['fade', 'cut'] as const;
 /** What arrives together: one word at a time as sung, or a whole row at a time. */
 export const BUILDS = ['word', 'row'] as const;
+/** How a line is broken into rows: wrapped only where it is too wide, or stacked in 2-3 rows of about equal width. */
+export const ROWS = ['wrap', 'stack'] as const;
 
 export type Options = {
   /** The words' size as a part of the region's shorter side. A long line or a small region makes them smaller. */
@@ -19,6 +21,8 @@ export type Options = {
   upper: boolean;
   /** 'word' (each word comes in as it is sung) or 'row' (a row at a time, when its first word is sung). */
   build: string;
+  /** 'wrap' (one row unless it is too wide) or 'stack' (2 or 3 rows of about equal width, 2 to 3 words a row, in big type). */
+  rows: string;
   /** 'pop', 'fade' or 'blur'. */
   enter: string;
   /** Seconds a word takes to come in. */
@@ -68,13 +72,14 @@ export const DEFAULTS: Options = {
   weight: 700,
   upper: true,
   build: 'word',
+  rows: 'wrap',
   enter: 'pop',
   enterSeconds: 0.3,
   lead: 0.1,
   hold: 0,
   exit: 'fade',
   exitSeconds: 0.1,
-  hero: { size: 1.4, colour: true, tint: '#ff5a36', glow: 0.75, font: '', weight: 300, italic: true },
+  hero: { size: 1.4, colour: true, tint: '#ff5a36', glow: 0.9, font: '', weight: 300, italic: true },
   glow: 0,
   shade: 0.6,
   bulge: { on: false, amount: 0.04, seconds: 2.6 },

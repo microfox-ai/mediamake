@@ -7,7 +7,7 @@
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
-import { BUILDS, DEFAULTS, ENTERS, EXITS, type Options } from './options.ts';
+import { BUILDS, DEFAULTS, ENTERS, EXITS, ROWS, type Options } from './options.ts';
 
 /** A zero-width mark in front of a text asks the measure for the hero face; index.tsx's measure strips it. */
 export const HERO_MARK = '⁠';
@@ -54,6 +54,7 @@ export const checked = (options: unknown): Options => {
     size: num(o.size, 0.05, 0.25),
     weight: num(o.weight, 100, 900),
     build: pick(o.build, BUILDS, DEFAULTS.build),
+    rows: pick(o.rows, ROWS, DEFAULTS.rows),
     enter: pick(o.enter, ENTERS, DEFAULTS.enter),
     enterSeconds: num(o.enterSeconds, 0, 2),
     lead: num(o.lead, 0, 0.2),
@@ -132,6 +133,37 @@ const balanced = (widths: number[], space: number, width: number): number[][] =>
   return greedy(widths, space, hi);
 };
 
+/**
+ * The words (in order) in 2 or 3 rows (3 from 7 words; one row for a single word) whose widest row is as narrow as it
+ * can be, with 2 or more words a row when the line has the words for it.
+ */
+const stacked = (widths: number[], space: number): number[][] => {
+  const n = widths.length;
+  const k = n < 2 ? 1 : Math.min(n < 7 ? 2 : 3, n);
+  const minWords = n >= 2 * k ? 2 : 1;
+  const width = (a: number, b: number) => widths.slice(a, b).reduce((s, w) => s + w, 0) + space * (b - a - 1);
+  // best[r][i]: the narrowest widest-row for the first i words in r rows; cut[r][i]: where the last row starts
+  const best: number[][] = Array.from({ length: k + 1 }, () => new Array(n + 1).fill(Infinity));
+  const cut: number[][] = Array.from({ length: k + 1 }, () => new Array(n + 1).fill(0));
+  best[0][0] = 0;
+  for (let r = 1; r <= k; r++)
+    for (let i = r * minWords; i <= n; i++)
+      for (let j = (r - 1) * minWords; j <= i - minWords; j++) {
+        const v = Math.max(best[r - 1][j], width(j, i));
+        if (v < best[r][i]) {
+          best[r][i] = v;
+          cut[r][i] = j;
+        }
+      }
+  const rows: number[][] = [];
+  for (let r = k, i = n; r >= 1; r--) {
+    const j = cut[r][i];
+    rows.unshift(Array.from({ length: i - j }, (_, x) => j + x));
+    i = j;
+  }
+  return rows;
+};
+
 /** A word's width: in the hero face when it has one, else in the line's. */
 const widthOf = (text: string, size: number, heroFace: boolean, measure: Measure): number =>
   heroFace ? Math.max(0, measure(HERO_MARK + text, size) - measure(HERO_MARK, size)) : measure(text, size);
@@ -176,7 +208,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       const widths = texts.map((t, k) => widthOf(t, sizeOf(size, k), words[k].hero && heroFace, measure));
       // a word gap the pop of a neighbour does not close: a quarter of the size at least, and the font's own space on top
       const space = Math.max(measure(' ', size), 0.26 * size) + 0.1 * size;
-      const rows = balanced(widths, space, room.w);
+      const rows = o.rows === 'stack' ? stacked(widths, space) : balanced(widths, space, room.w);
       const rowW = rows.map(r => r.reduce((s, k) => s + widths[k], 0) + space * (r.length - 1));
       const rowSize = rows.map(r => Math.max(...r.map(k => sizeOf(size, k))));
       const height = rowSize.reduce((s, h) => s + h * PITCH, 0);
@@ -185,7 +217,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     let size = Math.max(o.size * short, floor);
     let l = layoutAt(size);
     // smaller until it fits (never past three rows while the words are above the size floor)
-    while ((Math.max(...l.rowW) > room.w || l.height > room.h || (l.rows.length > MAX_ROWS && size > floor)) && size > 2) {
+    while ((Math.max(...l.rowW) > room.w || l.height > room.h || (o.rows === 'wrap' && l.rows.length > MAX_ROWS && size > floor)) && size > 2) {
       size *= 0.94;
       l = layoutAt(size);
     }
