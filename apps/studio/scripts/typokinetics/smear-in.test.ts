@@ -223,16 +223,36 @@ test('smear-in: on a demo-like verse (5 words in 0.9 s) a line is 2 or 3 units, 
   for (const { u, sharp } of sharpOf(p)) assert.ok(sharp >= 0.25 - 1e-9, `"${u.rows[0].text}" sharp ${sharp.toFixed(2)} s`);
 });
 
-test('smear-in: a line at 0.12 s a word has only as many units as the sharp floor needs; a slow line is a word a unit', () => {
-  const fast = planOf([line('a', 1, 1 + 12 * 0.12, Array.from({ length: 12 }, (_, i) => `w${i}`).join(' ')), line('z', 4, 6, 'later line')]);
+test('smear-in: a line at 0.12 s a word has only as many units as the sharp floor needs (or one more); a slow line is a word a unit', () => {
+  const n = 12;
+  const fast = planOf([line('a', 1, 1 + n * 0.12, Array.from({ length: n }, (_, i) => `w${i}`).join(' ')), line('z', 4, 6, 'later line')]);
   const mine = fast.units.filter(u => u.lineId === 'a');
-  // every unit but one could not have given up a word and still kept 0.25 s sharp: joining two neighbours would leave the floor met too
-  const inLine = sharpOf(fast).filter(x => x.u.lineId === 'a');
-  // all but the last unit (which holds for its reading time) are only as long as the floor needs
-  for (const { u, sharp } of inLine.slice(0, -1)) assert.ok(sharp >= 0.25 - 1e-9 && sharp < 0.25 + 0.12 * 3, `"${u.rows[0].text}" sharp ${sharp.toFixed(2)}`);
-  assert.ok(mine.length >= 3);
+  // the fewest words a unit needs to be sharp 0.25 s at a 2-frame smear-in, and so the fewest units
+  let m = 1;
+  while (m * 0.12 - 2 / 30 < 0.25 - 1e-9) m++;
+  const need = Math.ceil(n / m);
+  assert.ok(mine.length >= need && mine.length <= need + 1, `${mine.length} units, the floor needs ${need}`);
+  for (const { u, sharp } of sharpOf(fast).filter(x => x.u.lineId === 'a').slice(0, -1)) assert.ok(sharp >= 0.25 - 1e-9, `"${u.rows[0].text}" sharp ${sharp.toFixed(2)}`);
   const slow = planOf([line('s', 1, 7, 'one two three four five six')]);
   assert.equal(slow.units.length, 6);
+});
+
+test('smear-in: 5 words over 0.84 s with a line following are 2 units, each sharp 0.25 s as drawn', () => {
+  const p = planOf([line('a', 1, 1.84, 'w0 w1 w2 w3 w4'), line('b', 1.84, 4, 'the next line')]);
+  const mine = sharpOf(p).filter(x => x.u.lineId === 'a');
+  assert.equal(mine.length, 2, mine.map(x => x.u.rows.map(r => r.text).join(' ')).join(' | '));
+  for (const { sharp } of mine) assert.ok(sharp >= 0.25 - 1e-9, `sharp ${sharp.toFixed(3)}`);
+});
+
+test('smear-in: a 5-word line from 0.6 s to 1.2 s long is never one whole unit when a split of 2 or 3 units gives each 0.25 s sharp', () => {
+  for (let len = 0.6; len <= 1.2001; len += 0.04) {
+    const p = planOf([line('a', 1, 1 + len, 'w0 w1 w2 w3 w4'), line('b', 1 + len, 4, 'the next line')]);
+    const units = p.units.filter(u => u.lineId === 'a').length;
+    const step = len / 5;
+    // a split (sizes of the units) in which each unit is up long enough: time - 2 frames >= 0.25
+    const splits = [[2, 3], [3, 2], [1, 4], [4, 1], [1, 2, 2], [2, 1, 2], [2, 2, 1], [1, 1, 3], [1, 3, 1], [3, 1, 1]].filter(sp => sp.every(k => k * step - 2 / 30 >= 0.25 - 1e-9));
+    if (splits.length) assert.ok(units >= 2, `${len.toFixed(2)} s: a whole-line unit though ${JSON.stringify(splits[0])} works`);
+  }
 });
 
 test('smear-in: in a unit of 3 words with one marked, only the marked word takes the hero colour', () => {

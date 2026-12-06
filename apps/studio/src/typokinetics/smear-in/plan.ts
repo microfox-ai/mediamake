@@ -138,7 +138,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const floor = o.join <= 0 ? 0 : Math.min(o.join, 0.25);
   /** The small target a unit is joined toward when it is under it: the sharp floor and 0.1 s a word. */
   const target = (n: number) => (o.join <= 0 ? 0 : o.join + 0.1 * n);
-  const sharpOf = (time: number) => time - enterOf(wantedEnter, time, fps);
+  /** The smear-in of a unit that is up for `time`, and its sharp time: the grouping and the drawing both use this. */
+  const smearIn = (wanted: number, time: number) => {
+    let enter = enterOf(wanted, time, fps);
+    // a unit that would miss its sharp floor smears in over 2 frames at most
+    if (time - enter < floor) enter = Math.min(enter, 2 / fps);
+    return { enter, sharp: time - enter };
+  };
+  const sharpOf = (time: number) => smearIn(wantedEnter, time).sharp;
 
   // 1. what shows at once, and when it arrives
   const drafts: Draft[] = [];
@@ -266,9 +273,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const amp = hero ? o.hero : 1;
     const nextAt = next ? next.at : Infinity;
     const room = Math.min(nextAt, cutoff) - d.at;
-    let enterTime = enterOf((o.smear.frames * amp) / fps, room, fps);
-    // a unit that would miss its sharp time smears in over 2 frames at most
-    if (room - enterTime < floor) enterTime = Math.min(enterTime, 2 / fps);
+    const enterTime = smearIn((o.smear.frames * amp) / fps, room).enter;
     const own = Math.max(d.end, d.at + enterTime + Math.max(0.3 + 0.12 * d.words, o.hold));
     let exitFrom: number;
     let to: number;
