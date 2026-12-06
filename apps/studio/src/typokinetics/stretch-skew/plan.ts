@@ -12,7 +12,7 @@ export type Move = 'stretch' | 'squash' | 'shear' | 'tilt' | 'flip' | 'slice' | 
 /** What a hit does to one row: its move, the way it goes (+1 or -1), and for a swap the row it trades places with. */
 export type Act = { move: Move; sign: 1 | -1; with?: number };
 /** A hit: it starts at `t` (row r a little later), takes `dur`; `enter` is the pop of the stack's arrival. */
-export type Hit = { t: number; dur: number; window: number; enter: boolean; acts: Act[] };
+export type Hit = { t: number; dur: number; window: number; enter: boolean; acts: Act[]; /** Share of a swap spent standing in the traded order. */ hold?: number };
 /** A row at rest: its slot (x, y, w, h; h is the slot's height, a little under the font size) in frame pixels. */
 export type Row = { text: string; x: number; y: number; w: number; h: number; size: number; cx: number; cy: number };
 export type Screen = {
@@ -139,9 +139,10 @@ export const settle = (k: number): number => {
   return x < 0.75 ? 1 - 1.1 * smooth(x / 0.75) : -0.1 * (1 - smooth((x - 0.75) / 0.25));
 };
 /** A swap: out to the other place, there a moment, then back. 0 to 1 and back. */
-export const trade = (k: number): number => {
+export const trade = (k: number, hold = 0.3): number => {
   const x = clamp(k);
-  return x < 0.35 ? smooth(x / 0.35) : x < 0.65 ? 1 : 1 - smooth((x - 0.65) / 0.35);
+  const edge = (1 - hold) / 2;
+  return x < edge ? smooth(x / edge) : x < 1 - edge ? 1 : 1 - smooth((x - (1 - edge)) / edge);
 };
 
 const wordsOf = (line: LyricLine, o: Options): string[] => {
@@ -152,7 +153,7 @@ const wordsOf = (line: LyricLine, o: Options): string[] => {
 const PULLS: Move[] = ['stretch', 'shear', 'squash'];
 
 /** The acts of hit number k of a line with n rows. */
-const actsOf = (k: number, n: number, o: Options, seed: number, enter: boolean): Act[] => {
+const actsOf = (k: number, n: number, o: Options, seed: number, enter: boolean, calm = false): Act[] => {
   const rand = rng(hash(`${seed}|${k}`));
   const flipped = (i: number): 1 | -1 => ((i + k + (seed % 2)) % 2 ? 1 : -1);
   const individual = (): Act[] => {
@@ -185,8 +186,8 @@ const actsOf = (k: number, n: number, o: Options, seed: number, enter: boolean):
     case 'swap':
       return n > 1 ? swapAt() : uniform('stretch');
     default: {
-      // mix: single pulls, now and then a swap of two rows, now and then a flip down the stack
-      const kind = ['pull', 'swap', 'pull', 'flip'][(k - 1 + seed) % 4];
+      // mix: single pulls that keep every row readable; now and then (when there is room) a swap of two rows or a flip
+      const kind = calm ? 'pull' : ['pull', 'pull', 'swap', 'pull', 'pull', 'flip'][(k - 1 + seed) % 6];
       if (kind === 'swap' && n > 1) return swapAt();
       if (kind === 'flip') return uniform('flip');
       return individual();
@@ -196,7 +197,11 @@ const actsOf = (k: number, n: number, o: Options, seed: number, enter: boolean):
 
 /** The seconds a hit takes: a swap and a flip need a little longer to read as a move, and a pop in a little longer to be seen. */
 const durOf = (acts: Act[], o: Options, enter = false) =>
-  enter ? o.hit * 1.6 : acts.some(a => a.move === 'swap') ? o.hit * 1.6 : acts.some(a => a.move === 'flip') ? o.hit * 1.5 : o.hit;
+  enter ? o.hit : acts.some(a => a.move === 'swap') ? o.hit * (o.moves === 'swap' ? 2.2 : 1.6) : acts.some(a => a.move === 'flip') ? o.hit * 1.5 : o.hit;
+
+/** Whether a hit leaves rows out of order, edge-on, cut or pulled past what can still be read (scale 0.7-1.5 and shear 14 deg at strength 1; a stretch or shear asked for harder is the look's own choice). */
+export const unreadable = (acts: Act[], _strength = 1): boolean =>
+  acts.some(a => a.move === 'swap' || a.move === 'flip' || a.move === 'slice' || a.move === 'tilt');
 
 /**
  * Every stack of every line, in time order. A stack arrives at its line's start (rows popping in at different scales,
@@ -214,7 +219,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const maxSize = maxSizeOf(region, o);
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const beats = (manifest.beats?.list ?? []).filter(b => Number.isFinite(b.t)).map(b => b.t);
-  const useBeats = o.on === 'beat' && beats.length > 1;
+  // beats are used when they come no more than about 0.6 s apart (or the video asked for every n-th); else the steady step
+  const gaps = beats.slice(1).map((b, i) => b - beats[i]).sort((a, b) => a - b);
+  const useBeats = o.on === 'beat' && beats.length > 1 && (o.beats > 1 || gaps[Math.floor(gaps.length / 2)] <= 0.65);
   const screens: Screen[] = [];
   shown.forEach((line, li) => {
     const words = wordsOf(line, o);
@@ -272,26 +279,38 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const first = actsOf(0, n, o, seed, true);
     const pop = o.enter === 'pop';
     hits.push({ t: from, dur: durOf(first, o, pop), window: durOf(first, o, pop) + STAGGER * (n - 1), enter: pop, acts: first });
-    const restFirst = clamp(0.3 + 0.12 * words.length, 0.45, 0.8);
-    const latestEnd = (exitKind === 'cut' ? to : exitAt) - FINAL_REST;
+    // a hit may start while the stack still stands: a cut ends it, and the next stack arrives on its last pull
+    const standsTo = exitKind === 'shrink' ? exitAt - FINAL_REST : to - 0.1;
+    // rows out of order, edge-on or cut stay clear of the last reading stretch, so the line ends in order and readable
+    const reading = 0.3 + 0.12 * words.length;
+    const roomy = to - from >= 1.5;
+    const continuous = o.hit >= o.step;
+    const rest = continuous ? 0 : 0.1;
     let lastStart = hits[0].t;
     let lastWindow = hits[0].window;
-    const earliest = from + hits[0].window + restFirst;
+    const earliest = from + hits[0].window + (continuous ? 0 : 0.1);
     const onBeats = useBeats ? beats.filter((_, i) => i % o.beats === 0) : [];
     for (let k = 1; k < 400; k++) {
-      const gap = Math.max(o.step, lastWindow);
+      const gap = Math.max(o.step, lastWindow + rest);
       const need = k === 1 ? Math.max(earliest, lastStart + gap) : lastStart + gap;
       let t = need;
       if (useBeats) {
+        // a beat close after the step; with none near (sparse beats), the steady step for this line
         const pick = onBeats.find(b => b >= need - 1e-9);
-        if (pick === undefined) break;
-        t = pick;
+        const fits = (x: number) => x + (exitKind === 'shrink' ? o.hit + STAGGER * (n - 1) : 0.12) <= (exitKind === 'shrink' ? standsTo : to);
+        if (pick !== undefined && pick - need <= 0.6 && fits(pick)) t = pick;
       }
-      const acts = actsOf(k, n, o, seed, false);
-      const dur = durOf(acts, o);
-      const window = dur + STAGGER * (n - 1);
-      if (t + window > latestEnd) break;
-      hits.push({ t, dur, window, enter: false, acts });
+      let acts = actsOf(k, n, o, seed, false);
+      let dur = durOf(acts, o);
+      let window = dur + STAGGER * (n - 1);
+      if (unreadable(acts, o.strength) && !(roomy && t + window <= standsTo - reading)) {
+        if (o.moves !== 'mix') break;
+        acts = actsOf(k, n, o, seed, false, true);
+        dur = durOf(acts, o);
+        window = dur + STAGGER * (n - 1);
+      }
+      if (t + (exitKind === 'shrink' ? window : 0.12) > (exitKind === 'shrink' ? standsTo : to)) break;
+      hits.push({ t, dur, window, enter: false, acts, hold: o.moves === 'swap' ? 0.7 : undefined });
       lastStart = t;
       lastWindow = window;
     }
@@ -305,19 +324,19 @@ export type Pose = { sx: number; sy: number; skew: number; rot: number; dx: numb
 const REST: Pose = { sx: 1, sy: 1, skew: 0, rot: 0, dx: 0, dy: 0, slice: 0 };
 
 /** The pose a move gives at amount `a` (0 rest, 1 fully pulled) for a row of the stack. */
-const pulled = (act: Act, a: number, s: number, screen: Screen, i: number, k: number, boxW: number): Pose => {
+const pulled = (act: Act, a: number, s: number, screen: Screen, i: number, k: number, boxW: number, hold = 0.3): Pose => {
   const p = { ...REST };
   switch (act.move) {
     case 'stretch':
       p.sx = 1 + 0.5 * s * a;
-      p.sy = 1 - 0.4 * s * a;
+      p.sy = 1 - 0.3 * s * a;
       break;
     case 'squash':
-      p.sx = 1 - 0.35 * s * a;
+      p.sx = 1 - 0.3 * s * a;
       p.sy = 1 + 0.5 * s * a;
       break;
     case 'shear':
-      p.skew = act.sign * 28 * s * a;
+      p.skew = act.sign * 14 * s * a;
       p.sx = 1 - 0.06 * a;
       p.dx = act.sign * 0.05 * boxW * s * a;
       break;
@@ -334,9 +353,9 @@ const pulled = (act: Act, a: number, s: number, screen: Screen, i: number, k: nu
     case 'swap': {
       const j = act.with ?? i;
       // adjacent rows trade their slots: the upper goes down by the lower's slot, the lower up by the upper's
-      p.dy = (j > i ? 1 : -1) * screen.rows[j].h * trade(k);
+      p.dy = (j > i ? 1 : -1) * screen.rows[j].h * trade(k, hold);
       // as the two rows pass through each other they squash to a hairline, so no word lies across another
-      p.sy = smooth((Math.abs(trade(k) - 0.5) - 0.12) / 0.2);
+      p.sy = smooth((Math.abs(trade(k, hold) - 0.5) - 0.12) / 0.2);
       break;
     }
     default:
@@ -347,15 +366,20 @@ const pulled = (act: Act, a: number, s: number, screen: Screen, i: number, k: nu
 
 /** A row's pose at song time t, and whether it shows yet; before fitting. */
 const rawPose = (screen: Screen, i: number, t: number, boxW: number): { pose: Pose; shown: boolean } => {
-  const shown = !screen.pop || t >= screen.from + STAGGER * i - 1e-9;
+  // every row of the stack shows from the first frame; a row waiting its turn in the pop stands in its pulled shape
+  const shown = true;
   let pose = { ...REST };
   for (const h of screen.hits) {
     const act = h.acts[i] ?? { move: 'none' as Move, sign: 1 as const };
     // two rows that trade places move together, or they would cross through each other
     const t0 = h.t + STAGGER * (act.move === 'swap' ? Math.min(i, act.with ?? i) : i);
+    if (h.enter && t >= h.t && t < t0) {
+      pose = pulled(act, 1, screen.strength, screen, i, 0, boxW);
+      break;
+    }
     if (t < t0 || t >= t0 + h.dur) continue;
     const k = (t - t0) / h.dur;
-    pose = pulled(act, h.enter ? settle(k) : bump(k), screen.strength, screen, i, k, boxW);
+    pose = pulled(act, h.enter ? settle(k) : bump(k), screen.strength, screen, i, k, boxW, h.hold);
     break;
   }
   // leaving: shrinks away to its middle, or squashes flat

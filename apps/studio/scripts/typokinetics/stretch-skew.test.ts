@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/stretch-skew/options.ts';
-import { boxesAt, bump, dwellOf, hitsOf, plan, rowsFor, screensAt, settle, splitRows, STAGGER, trade, trusted } from '../../src/typokinetics/stretch-skew/plan.ts';
+import { boxesAt, bump, dwellOf, hitsOf, plan, rowsAt, rowsFor, screensAt, settle, splitRows, STAGGER, trade, trusted, unreadable } from '../../src/typokinetics/stretch-skew/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one variant a member clip that differs from the default (the report's member → setting table)
@@ -12,7 +12,7 @@ const VARIANTS: Record<string, unknown>[] = [
   { moves: 'shear', on: 'loop', step: 0.5, hit: 0.5, enter: 'present', exit: 'cut', rows: 3 }, // ec97dd532e7a: three rows shear in turn, on a loop
   { moves: 'swap', on: 'loop', strength: 1.4, step: 0.5, hit: 0.45, enter: 'present', rows: 3 }, // c54e56a59a55: rows swap places in a loop
   { moves: 'tilt', strength: 1.2, enter: 'present', exit: 'cut', rows: 2 }, // 68049a8aefac: a perspective stretch of one block
-  { moves: 'swap', font: 'Inter', weight: 800, enter: 'present', on: 'loop', step: 0.8, hit: 0.4, handover: 'squash' }, // bf2f4ecbb3af: rows swap order and snap back
+  { moves: 'swap', font: 'Inter', weight: 800, enter: 'present', on: 'loop', step: 0.6, hit: 0.3, handover: 'squash' }, // bf2f4ecbb3af: rows swap order and snap back
   { moves: 'slice', font: 'Inter', weight: 800 }, // bf2f4ecbb3af: rows cut by slices
   { moves: 'flip', font: 'Archivo Black' }, // ccb57b8eeb72: rows flip over
   { handover: 'squash', exit: 'cut', enter: 'present', beats: 2, strength: 2.5 },
@@ -100,7 +100,7 @@ test('stretch-skew: between hits the stack sits neat and still: the same boxes o
     const p = planOf([l], options, withBeats(frames(0, 10, 0.5)));
     const [s] = p.screens;
     const windows = s.hits.map(h => [h.t, h.t + h.window]);
-    const rest = key(p, s.from + 0.9);
+    const rest = key(p, s.hits[0].t + s.hits[0].window + 0.02);
     let neat = 0;
     for (const t of frames(s.from, s.exitAt - 1e-6)) {
       if (windows.some(([a, b]) => t >= a - 1e-6 && t < b)) continue;
@@ -117,15 +117,18 @@ test('stretch-skew: a hit lands on the beat when the song has beats, else on a s
   const onBeat = hitsOf(planOf([l], {}, withBeats(beatTimes)), 'a');
   assert.ok(onBeat.length >= 3, `${onBeat.length} hits`);
   assert.equal(onBeat[0].t, 2, 'the arrival is on the line start');
-  for (const h of onBeat.slice(1)) assert.ok(beatTimes.some(b => Math.abs(b - h.t) < 1e-9), `a hit at ${h.t} is not on a beat`);
-  for (let i = 1; i < onBeat.length; i++) assert.ok(onBeat[i].t - onBeat[i - 1].t >= 0.6 - 1e-9, 'never closer than the step');
+  // every hit but the last is on a beat (the last may fall back to the step when the next beat would not fit before the exit)
+  for (const h of onBeat.slice(1, -1)) assert.ok(beatTimes.some(b => Math.abs(b - h.t) < 1e-9), `a hit at ${h.t} is not on a beat`);
+  assert.ok(onBeat.slice(1).filter(h => beatTimes.some(b => Math.abs(b - h.t) < 1e-9)).length >= 2);
+  for (let i = 1; i < onBeat.length; i++) assert.ok(onBeat[i].t - onBeat[i - 1].t >= 0.4 - 1e-9, 'never closer than the step');
   // every other beat
   const sparse = hitsOf(planOf([l], { beats: 2 }, withBeats(beatTimes)), 'a');
-  for (const h of sparse.slice(1)) assert.ok(beatTimes.some((b, i) => i % 2 === 0 && Math.abs(b - h.t) < 1e-9));
+  for (const h of sparse.slice(1)) assert.ok(!beatTimes.some((b, k) => k % 2 === 1 && Math.abs(b - h.t) < 1e-9), 'never on a beat it skips');
+  assert.ok(sparse.slice(1).some(h => beatTimes.some((b, k) => k % 2 === 0 && Math.abs(b - h.t) < 1e-9)));
   // no beats: a steady step
   const loop = hitsOf(planOf([l]), 'a');
   assert.ok(loop.length >= 3);
-  for (let i = 1; i < loop.length - 1; i++) assert.ok(Math.abs(loop[i + 1].t - loop[i].t - Math.max(0.6, loop[i].window)) < 1e-9, 'a steady step');
+  for (let i = 1; i < loop.length - 1; i++) assert.ok(Math.abs(loop[i + 1].t - loop[i].t - Math.max(0.4, loop[i].window + 0.1)) < 1e-9, 'a steady step');
   // 'loop' ignores the beats
   const steady = hitsOf(planOf([l], { on: 'loop' }, withBeats(beatTimes)), 'a');
   assert.deepEqual(steady.map(h => h.t), loop.map(h => h.t));
@@ -139,9 +142,9 @@ test('stretch-skew: reading comes first: the stack is neat for a while after arr
     const [s] = p.screens;
     const first = s.hits[0];
     const second = s.hits[1];
-    if (second) assert.ok(second.t - (first.t + first.window) >= 0.45 - 1e-9, `${text}: ${(second.t - first.t - first.window).toFixed(2)} s neat after arriving`);
+    if (second) assert.ok(second.t - (first.t + first.window) >= 0.1 - 1e-9, `${text}: ${(second.t - first.t - first.window).toFixed(2)} s neat after arriving`);
     const lastHit = s.hits.at(-1)!;
-    assert.ok(s.exitAt - (lastHit.t + lastHit.window) >= 0.3 - 1e-9, 'neat before it leaves');
+    assert.ok(s.exitAt - (lastHit.t + lastHit.window) >= 0.3 - 1e-9 || s.exitKind === 'cut', 'neat before it leaves');
     assert.ok(s.exitAt >= l.end + Math.min(dwellOf(words, DEFAULTS.hold), 1.9 - 0.2) - 1e-9 || s.to >= l.end + 1.9 - 1e-9, `${text}: it leaves before its dwell is over`);
   }
   // a hold option really lengthens the dwell
@@ -225,4 +228,86 @@ test('stretch-skew: the same lines give the same plan, whatever frame is drawn f
   const a = planOf(lines);
   const b = planOf(lines);
   for (const t of [4.1, 1.2, 3.7, 1.35, 2.2]) assert.deepEqual(boxesAt(a, t), boxesAt(b, t));
+});
+
+// ---- fix round 1: the stack is pulled about on most moments of an ordinary song, and stays readable ----
+
+const DEMO_GAPS = [0.55, 0.9, 1.2];
+/** Lines `gap` seconds apart (each a little shorter than its gap), the demo's pace. */
+const demoLines = (gap: number) => Array.from({ length: 6 }, (_, i) => line(`d${i}`, 10 + i * gap, 10 + i * gap + gap * 0.85, ['the river stole the goods', 'we run before thunder', 'light it up now', 'a lure for the hollows', 'cross on a chain', 'quincy in white'][i]));
+const beatsEvery = (step: number) => withBeats(frames(0, 30, step).map(t => t + 0.03));
+
+test('stretch-skew: on an ordinary song every line gets a pull besides its arrival, and a third of its moments are pulled', () => {
+  for (const gap of DEMO_GAPS)
+    for (const manifest of [MANIFEST, beatsEvery(0.5)]) {
+      const lines = demoLines(gap);
+      const p = planOf(lines, {}, manifest);
+      for (const l of lines) {
+        const [s] = p.screens.filter(x => x.lineId === l.id);
+        const [a, b] = [s.from, s.to];
+        const ts = frames(a, b, 1 / 15);
+        const rest = key({ ...p, screens: [{ ...s, hits: [] }] }, a + 0.9 * (b - a));
+        let moving = 0;
+        for (const t of ts) if (JSON.stringify(boxesAt({ ...p, screens: [s] }, t)) !== JSON.stringify(boxesAt({ ...p, screens: [{ ...s, hits: [] }] }, t))) moving++;
+        void rest;
+        assert.ok(s.hits.length >= (gap >= 0.9 ? 2 : 1), `gap ${gap}: "${l.text}" has ${s.hits.length} hits`);
+        assert.ok(moving / ts.length >= (gap >= 0.9 && s.exitKind === 'cut' ? 0.5 : 1 / 3), `gap ${gap}: "${l.text}" is pulled on ${moving} of ${ts.length} moments`);
+      }
+    }
+});
+
+test('stretch-skew: at the default every pull keeps the rows readable and in order, and no short line is ever flipped or swapped', () => {
+  for (const gap of DEMO_GAPS) {
+    const lines = demoLines(gap);
+    const p = planOf(lines, {}, beatsEvery(0.5));
+    for (const s of p.screens) {
+      for (const h of s.hits) {
+        assert.ok(!unreadable(h.acts), `gap ${gap}: an unreadable hit on a line of ${(s.to - s.from).toFixed(2)} s`);
+        for (const a of h.acts) assert.ok(a.move !== 'swap' && a.move !== 'flip' && a.move !== 'slice');
+      }
+      for (const t of frames(s.from, s.exitAt, 1 / 60)) {
+        for (const r of rowsAt(p, s, t)) {
+          const q = r.placed.pose;
+          assert.ok(q.sx >= 0.69 && q.sx <= 1.51 && q.sy >= 0.69 && q.sy <= 1.51 && Math.abs(q.skew) <= 14.5 && q.rot === 0 && q.slice === 0, `gap ${gap}: a row out of the readable bounds at ${t.toFixed(2)} s`);
+        }
+        // the rows keep their order, top to bottom
+        const ys = rowsAt(p, s, t).map(r => r.placed.box.y + r.placed.box.h / 2);
+        assert.deepEqual([...ys].sort((x, y) => x - y), ys, 'rows in order');
+      }
+    }
+  }
+});
+
+test('stretch-skew: a line with room (1.5 s or more) may swap or flip, but never in its last reading stretch', () => {
+  const l = line('a', 2, 6, 'one two three four five six');
+  const p = planOf([l], {}, beatsEvery(0.5));
+  const [s] = p.screens;
+  const odd = s.hits.filter(h => unreadable(h.acts));
+  assert.ok(odd.length >= 1, 'a swap or a flip on a long line');
+  for (const h of odd) assert.ok(h.t + h.window <= s.exitAt - (0.3 + 0.12 * 6) + 1e-9, 'clear of the last reading stretch');
+  assert.ok(s.hits.length >= 6);
+});
+
+test('stretch-skew: the loop look keeps the rows moving on two thirds of its moments, from just after the arrival', () => {
+  const l = line('a', 2, 6, 'the river stole the goods');
+  const p = planOf([l], { font: 'Archivo Black', moves: 'stretch', strength: 1.5, on: 'loop', step: 0.4, hit: 0.4, enter: 'present' });
+  const [s] = p.screens;
+  const still = { ...p, screens: [{ ...s, hits: [] }] };
+  const ts = frames(s.from, s.exitAt, 1 / 15);
+  const moving = ts.filter(t => JSON.stringify(boxesAt(p, t)) !== JSON.stringify(boxesAt(still, t))).length;
+  assert.ok(moving / ts.length >= 2 / 3, `${moving} of ${ts.length}`);
+  assert.ok(s.hits[1].t - (s.hits[0].t + s.hits[0].window) < 1e-9, 'the next hit starts as the first ends');
+});
+
+test('stretch-skew: sparse beats that miss a line fall back to the steady step, and beats far apart are not used', () => {
+  const l = line('a', 20, 24, 'hold the line steady');
+  const sparse = hitsOf(planOf([l], {}, withBeats([2, 9, 40])), 'a');
+  assert.ok(sparse.length >= 4, `${sparse.length} hits`);
+  const slow = hitsOf(planOf([l], {}, withBeats(frames(0, 40, 2))), 'a');
+  assert.deepEqual(slow.map(h => h.t), sparse.map(h => h.t), 'beats 2 s apart are no beats for the style');
+});
+
+test('stretch-skew: every row shows from the first frame of its line', () => {
+  const p = planOf([line('a', 3, 6, 'the river stole the goods')]);
+  assert.equal(boxesAt(p, 3).length, p.screens[0].rows.length);
 });
