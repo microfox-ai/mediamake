@@ -52,6 +52,8 @@ export const lookLayers = (look: Look, extra: Layer[] = []): Layer[] => {
           hero: look.fonts.colors.accent ?? look.fonts.colors.primary ?? '#ffffff',
         },
         cover: look.cover,
+        // her cut-out goes over the cover's still in the styles' artwork
+        ...(subject && { subject }),
         ...(where && { layer: where }),
       },
       name: where === 'behind' ? 'lyrics behind the subject' : 'lyrics',

@@ -16,7 +16,7 @@ export {
   type StyleTable,
 } from './score';
 export { cutMotion, pictureFilter } from './picture';
-export { artworkFill } from './artwork';
+export { artworkFill, artworkImage, type Artwork } from './artwork';
 export { loadStyles, useStyles } from './useStyles';
-export { TypeScore, type TypeScoreProps } from './TypeScore';
+export { TypeScore, typeArtwork, type TypeScoreProps } from './TypeScore';
 export { TypePicture, type TypePictureProps } from './TypePicture';

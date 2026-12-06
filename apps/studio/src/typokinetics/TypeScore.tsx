@@ -3,8 +3,11 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill, useVideoConfig } from 'remotion';
 import type { SceneComponent } from '../kit/contract';
+import type { Manifest } from '../kit/manifest';
 import { coverStill, type CoverBackdropProps } from '../mediamake/CoverBackdrop';
 import type { FontSet } from '../mediamake/look';
+import { subjectStill, type SubjectProps } from '../mediamake/Subject';
+import type { Artwork } from './artwork';
 import { TYPOKINETIC_IDS } from './list';
 import { layerParts, styleIds } from './score';
 import { splitByScore, withHeroEffect } from './sections';
@@ -20,16 +23,33 @@ export type TypeScoreProps = {
   /** The video's cover settings: the styles get its picture as `artwork` (with none, the project's first image). */
   cover?: CoverBackdropProps;
   /**
+   * The video's cut-out subject, as its Subject layer gets it (lookLayers passes the look's): its still goes over the
+   * cover's in `artwork` (`over`), so a style drawing the artwork shows the subject, not the empty plate.
+   */
+  subject?: SubjectProps;
+  /**
    * Which parts this layer draws: 'behind' only those whose style asks to be behind the picture's subject (the layer
    * goes under the subject), 'front' only the others. Default: every part.
    */
   layer?: 'front' | 'behind';
 };
 
+/**
+ * The artwork the styles get: the cover's still as `src` (`coverStill`: its first stage, else its image, else the first
+ * picture in input/), and with a subject, her cut-out's still as `over` when it lies frame-aligned over it
+ * (`subjectStill`). Undefined when the cover is a clip or there is no picture. With no subject, `{ src }` as before.
+ */
+export const typeArtwork = (cover: CoverBackdropProps | undefined, subject: SubjectProps | undefined, manifest: Manifest): Artwork | undefined => {
+  const src = coverStill(cover ?? {}, manifest);
+  if (!src) return undefined;
+  const over = subject && subjectStill(subject, cover ?? {}, manifest);
+  return over ? { src, over } : { src };
+};
+
 /** Share of the frame left empty on every side when no region is given. */
 const INSET = 0.08;
 
-export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts, colours, cover, layer, manifest, section }) => {
+export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts, colours, cover, subject, layer, manifest, section }) => {
   const { width, height } = useVideoConfig();
   const area = region ?? { x: width * INSET, y: height * INSET, width: width * (1 - 2 * INSET), height: height * (1 - 2 * INSET) };
   const parts = useMemo(
@@ -38,10 +58,7 @@ export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts
   );
   const ids = useMemo(() => styleIds(score, manifest.lyrics), [score, manifest.lyrics]);
   const styles = useStyles(ids);
-  const artwork = useMemo(() => {
-    const src = coverStill(cover ?? {}, manifest);
-    return src ? { src } : undefined;
-  }, [cover, manifest]);
+  const artwork = useMemo(() => typeArtwork(cover, subject, manifest), [cover, subject, manifest]);
   return (
     <AbsoluteFill style={{ pointerEvents: 'none' }}>
       {styles &&

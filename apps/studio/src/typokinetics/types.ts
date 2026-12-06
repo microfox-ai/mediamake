@@ -12,10 +12,12 @@ export type TypokineticProps<O = Record<string, unknown>> = SceneProps<{
   colours?: TypeColours;
   options: O;
   /**
-   * The picture as the video draws it, ready for an <Img> or a CSS background-image (artworkFill in artwork.ts lays
-   * it over the frame). Missing when the video has no still picture: the style then draws its type alone.
+   * The picture as the video draws it: `src` the cover's still, `over` the cut-out subject's when the video has one
+   * lying frame-aligned over the cover (then `src` is the clean plate, without the subject). Draw it with artworkFill or
+   * artworkImage (artwork.ts), which lay both over the frame, never with `src` alone. Missing when the video has no still
+   * picture: the style then draws its type alone.
    */
-  artwork?: { src: string };
+  artwork?: { src: string; over?: string };
 }>;
 /** A moment the type can react to: t in song seconds, strength 0..1. */
 export type Hit = { t: number; strength: number; lineId: string };
