@@ -1,0 +1,215 @@
+{
+  "id": "poster-collage",
+  "name": "Poster Collage",
+  "about": "An editorial poster collage that is laid out again for every line. The line's key word is set big (huge condensed capitals or a large serif italic), the words before and after it at other sizes and faces, some of them on blocks of coloured paper, beside up to two cut-out pieces of the artwork (squares, circles, slanted or torn shapes, each showing another part of the picture, zoomed). The pieces are still copies of the picture: they do not follow the cover's slow motion. A huge copy of the key word cropped by the region's edge and faint narrow columns of the neighbouring lines drift beside the words as texture; every sung word is also set whole where it is read. Words arrive in their places as they are sung; the whole layout drifts slowly, its parts at different depths. The next line's layout comes in by a hard cut, a push that shoves the old one off, or a zoom through the old key word. The palette (paper, ink and the key word's colour) swaps at each new section. With no artwork the pieces are halftone paper and the type collage stands alone.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "mixed",
+    "build": "replace",
+    "lead": "layout",
+    "layout": [
+      "changes per line",
+      "stacked rows",
+      "vertical words",
+      "scattered"
+    ],
+    "enter": [
+      "cut",
+      "slide",
+      "scale pop"
+    ],
+    "sustain": [
+      "drift",
+      "scroll"
+    ],
+    "exit": [
+      "cut",
+      "zoom past",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "push",
+      "camera moves"
+    ],
+    "letterforms": [
+      "condensed",
+      "display",
+      "serif",
+      "italic",
+      "monospace",
+      "uppercase",
+      "mixed faces"
+    ],
+    "material": [
+      "flat",
+      "paper",
+      "cutout",
+      "halftone"
+    ],
+    "graphics": [
+      "box",
+      "shape",
+      "circle"
+    ],
+    "frame": [
+      "collage"
+    ],
+    "emphasis": [
+      "size",
+      "colour",
+      "hero word",
+      "case"
+    ],
+    "picture": [
+      "collage"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "collage",
+    "poster",
+    "editorial",
+    "giant type",
+    "cropped type",
+    "paper blocks",
+    "photo pieces",
+    "palette swap",
+    "push",
+    "zoom through",
+    "music promo"
+  ],
+  "suits": [
+    "verse",
+    "pre-chorus",
+    "chorus",
+    "hook",
+    "bridge"
+  ],
+  "needs": [
+    "line times; word times make each word arrive as it is sung (without them a line's words are spread evenly)",
+    "the artwork as a still picture for the cut-out pieces (without it they are halftone paper)",
+    "sections, for the palette to swap by section (without them it swaps after each pause)",
+    "hero marks pick the key word (else the longest word)"
+  ],
+  "options": [
+    {
+      "name": "layouts",
+      "type": "choice",
+      "default": "mixed",
+      "choices": [
+        "mixed",
+        "giant",
+        "editorial",
+        "cards"
+      ],
+      "about": "The layout set: mixed; giant capitals only; a serif italic key word over condensed capitals; or calm phrases on paper cards"
+    },
+    {
+      "name": "palette",
+      "type": "choice",
+      "default": "poster",
+      "choices": [
+        "poster",
+        "editorial",
+        "mono",
+        "swiss"
+      ],
+      "about": "The palette family: yellow, red and cream; white, black and pink; red on dark; or black and white"
+    },
+    {
+      "name": "sections",
+      "type": "text",
+      "default": "",
+      "about": "Swatches for named sections, e.g. 'chorus: pink, verse: cream' (yellow, red, cream, white, black, pink, ember, rust, chalk, graphite); other sections take the family's in turn"
+    },
+    {
+      "name": "swap",
+      "type": "choice",
+      "default": "section",
+      "choices": [
+        "section",
+        "line"
+      ],
+      "about": "When the palette swaps: at each new section (or after a pause), or with every new layout"
+    },
+    {
+      "name": "columns",
+      "type": "boolean",
+      "default": true,
+      "about": "Faint narrow columns of the neighbouring lines' words drifting beside the main words"
+    },
+    {
+      "name": "pieces",
+      "type": "boolean",
+      "default": true,
+      "about": "Cut-out pieces of the artwork (halftone paper when there is no artwork)"
+    },
+    {
+      "name": "handover",
+      "type": "choice",
+      "default": "mixed",
+      "choices": [
+        "mixed",
+        "cut",
+        "push",
+        "zoom"
+      ],
+      "about": "How the next layout comes in: a mix, a hard cut, a push, or a zoom through the old key word"
+    },
+    {
+      "name": "size",
+      "type": "number",
+      "default": 1,
+      "min": 0.5,
+      "max": 1.5,
+      "about": "All type sizes, as a share of the style's own; a long line or a small region makes them smaller"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 1.6,
+      "about": "Seconds a layout stays after its last word is sung, unless the next comes first"
+    },
+    {
+      "name": "videoColours",
+      "type": "boolean",
+      "default": true,
+      "about": "Words over the picture take the video's word colour (and its accent colour for the key word) when it gives them"
+    },
+    {
+      "name": "fonts.display",
+      "type": "font",
+      "default": "Anton",
+      "about": "The heavy condensed face, a Google font by its family name"
+    },
+    {
+      "name": "fonts.serif",
+      "type": "font",
+      "default": "Playfair Display",
+      "about": "The serif face, drawn in its bold italic"
+    },
+    {
+      "name": "fonts.caption",
+      "type": "font",
+      "default": "Space Mono",
+      "about": "The small monospaced face for captions and the columns"
+    }
+  ],
+  "references": {
+    "pins": [
+      "1912000daa1b",
+      "23bc5cf5f87f",
+      "29f4fa87c2ce",
+      "ab165e510871",
+      "07170a769197",
+      "6d102ca1ef8b",
+      "fac5bdd45d7d",
+      "b59a8388ac97",
+      "bcd08f35014d",
+      "f5e7b0c1e9ab"
+    ]
+  }
+}
