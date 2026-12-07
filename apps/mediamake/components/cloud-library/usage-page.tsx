@@ -21,8 +21,8 @@ const PRICE_LABELS: Record<keyof Prices, string> = {
   storagePerGbMonth: 'Storage, per GB a month',
   downloadPerGb: 'Downloads, per GB',
   searchPer1000: 'Searches, per 1,000',
-  fillPerMillionTokensIn: 'AI fill, per million tokens in',
-  fillPerMillionTokensOut: 'AI fill, per million tokens out',
+  fillPerMillionTokensIn: 'AI fill and link sync, per million tokens in',
+  fillPerMillionTokensOut: 'AI fill and link sync, per million tokens out',
 };
 
 function UsageTable({ rows, first, nameOf }: { rows: UsageRow[]; first: string; nameOf?: (name: string) => string }) {
@@ -38,6 +38,7 @@ function UsageTable({ rows, first, nameOf }: { rows: UsageRow[]; first: string; 
             <TableHead className="text-right">Searches</TableHead>
             <TableHead className="text-right">Saves</TableHead>
             <TableHead className="text-right">AI fills</TableHead>
+            <TableHead className="text-right">Link syncs</TableHead>
             <TableHead className="text-right">Estimated cost</TableHead>
           </TableRow>
         </TableHeader>
@@ -50,6 +51,7 @@ function UsageTable({ rows, first, nameOf }: { rows: UsageRow[]; first: string; 
               <TableCell className="text-right tabular-nums">{row.searches}</TableCell>
               <TableCell className="text-right tabular-nums">{row.saves}</TableCell>
               <TableCell className="text-right tabular-nums">{row.fills}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.syncs ?? 0}</TableCell>
               <TableCell className="text-right tabular-nums">{dollars(row.cost)}</TableCell>
             </TableRow>
           ))}

@@ -129,6 +129,70 @@ field: one home for one fact.
   The save also needs the song's space to be the caller's own or one they edit (a collection shared to
   them, only as an editor); a project's viewer can find a song but not change it.
 
+## Syncing store links
+
+A songs collection brings in its songs' store links by itself: **Sync links** on its Config tab (or
+`mm library sync-links <collection>`) reads every platform the config lists under Artist store links
+for the artist's songs. A song that is here gets the links it lacks, and a song that is not here
+becomes a new record. Nothing a record holds is changed: a link it has stays, whatever a platform says.
+
+**The platforms** are DistroKid's stores (`lib/cloud-library/platforms.ts`: the name a link is saved
+under, how its links are told, where the artist's id sits in an artist page's address). Each is read
+one of three ways:
+
+| How | Platforms | |
+| --- | --- | --- |
+| By code, with no key | Spotify, Apple Music, iTunes, YouTube Music, Deezer, iHeartRadio, JioSaavn, NetEase Cloud Music, FLO | A public catalogue API or a page that carries its own data (`link-readers.ts`). Deezer also gives each song's ISRC |
+| By Claude, with web search | Amazon Music, Tidal, Pandora, Napster, Audiomack, Boomplay, Anghami, KKBOX, QQ Music, Qobuz, JOOX, Claro Música, TikTok, Beatport, and a listed site that is none of DistroKid's stores | Their pages need a browser or turn a server away (`link-claude.ts`) |
+| Not at all | Instagram and Facebook, Snapchat, Roblox, MediaNet, Kuack Media, Adaptr, Triller, TouchTunes | A sound library inside an app, a jukebox or a catalogue for other services: no public page for a song |
+
+- **Spotify** shows only an artist's newest and most played releases on its public page. The rest
+  comes from **DistroKid's HyperFollow pages**, the public page DistroKid makes for every release
+  (`distrokid.com/hyperfollow/<artist>/<release>`), found by the config's DistroKid artist name (else
+  the artist name) and taken only when the page says it is that release by that artist. It fills the
+  gaps of the stores it shows (Spotify, Apple Music, iTunes, Deezer, iHeartRadio); a release of
+  several songs gets each song's own Spotify page from the release's Spotify page. DistroKid answers
+  50 pages in a row and then asks to slow down, so a sync reads 45 and the next sync goes on: a first
+  sync of a large catalogue says how many releases are left.
+- **YouTube Music** gives a signed-out visitor an artist's videos, not its songs: a video links the
+  song its title starts with and never starts a record.
+- **Claude** is asked only for the songs that have no link on that platform yet (none: no call),
+  kept to the platform's own site (`allowed_domains`), and reports each song's page. A link is kept
+  only when it is a song's or a release's page on that platform **and** stands in a search result or
+  a fetched page of that very call: Claude never gets to write a link of its own. What it finds links
+  a song that is known (a record, or a new song another platform listed) and never starts a record.
+  A platform read by code that fails falls back to Claude the same way.
+- Every reader says who it is (`MediaMake/1.0`, never a browser's name) and uses no key, cookie or
+  token of a platform.
+
+**Matching** (`link-sync.ts`): a platform's song finds its record by ISRC, else by a link the record
+already holds (the song's page, or its single's), else by title (a guest credit and "- Single" are
+ignored; a version such as "Phonk Version" is another song). A title a record has under another ISRC
+is another recording: left alone and said. When a platform spells a title another way than its record
+and one of the two has no ISRC, Claude compares the titles so the song does not become a second
+record. A new song takes its title, artist, ISRC, release date and links as the platforms give them,
+`use: Released`, and nothing else (its length is measured from a master).
+
+**The steps** (`link-run.ts`, `POST /api/library/sync`): `read` one platform, `plan` everything read
+(with the sentence to ask: "Add 12 store links to 9 songs and 3 new songs to the Songs collection of
+the … space (cloud)?"), `apply`. The dialog shows a card a platform while it reads, then New links,
+New songs (with a switch to leave them out), Platforms and Notes, and saves on the person's word.
+`mm library sync-links` prints the same and saves only with `--yes` (`--no-new`: links only,
+`--only=<platform>`: some platforms). Saving lays each change over the record as it stands at that
+moment. Whoever may change the collection's songs may sync it. The collection keeps when it was last
+synced and what each platform gave (names and counts).
+
+`{ step: "all" }` does every step in one call, for a script or a scheduled call (`yes: true` saves):
+it stops reading after four minutes and says what it did not reach. Nothing calls it on a schedule.
+
+| Variable | For |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Claude's reads and title comparison. Without it those platforms are skipped and said; the others still sync |
+| `LIBRARY_SYNC_MODEL` | The model. Default `claude-opus-5-5` |
+| `LIBRARY_SYNC_MONTHLY_USD` | One person's ceiling a month for the sync's Claude calls, in US dollars. Default 10, counted apart from the fill's |
+
+One usage line is kept per Claude call (`sync`: its tokens and web searches, never a title or a link).
+
 ## Read first, fetch last
 
 | Step | Command | What comes back |
@@ -197,6 +261,8 @@ key works the same.
 | `GET /api/library?space=&config=<collection>` | One collection's config (a shared one's too): its fields, values, last changes and whether the caller may change it |
 | `POST /api/library` | `new-collection` from a template, the owner's `prefs`, `headshot` (a stored picture's `sha256`, an https `url`, neither to remove it), `config` (`fields`, `rev`, `dry`; the space's owner and admins), `columns` (the grid's, for everyone in the space), and for the space's owner only `rename` (`name`; the id stays) and `delete-collection` (`confirm`: its name, typed) |
 | `POST /api/library/fill` | Claude's suggestion for an entry's fields from the files dropped on its form. Saves nothing |
+| `GET /api/library/sync?space=&collection=` | What a sync of a songs collection's store links would read: the platforms its config lists and how each is read, whether Claude is set up, and the last sync |
+| `POST /api/library/sync` | `step`: `read` (one `platform`'s songs), `plan` (`tracks` → what would be saved and the sentence), `apply` (`plan` → saved), `all` (every step; saves only with `yes: true`). Owners and editors |
 | `GET /api/library/entries?space=&ref=` | One entry in full |
 | `GET /api/library/entries?q=…` | A search, with a space or over every space the account can open. Each hit carries its card, its short fields (`facts`) and its filled slots (`has`). `limit` (10, at most 200) and `offset` page it. `where=` takes a field, a group's key (`distrokid.link=`) or an extra value |
 | `GET /api/library/entries?q=…&meaning=1` | The same search by what an entry is about, best first. Each hit also carries `score` and `found` (the piece that fits, with its seconds in a transcript). 503 when the index is not set up |
@@ -295,7 +361,7 @@ Stored, and Prices, where the prices behind the estimate are set.
 
 ## Usage: who used what, and what it costs
 
-One line is kept per upload, download, read, search, save and AI fill: who, from which place (the
+One line is kept per upload, download, read, search, save, AI fill and Claude call of a link sync: who, from which place (the
 computer's random label or the cloud environment's name), which space and collection, and how many
 bytes. Never a file's content and never a search's words.
 
@@ -483,12 +549,12 @@ downloaded twice (`mm library fetch` clones it from the computer's cache).
 `mm analyze` and `media cache get` asking the Library, a skill naming the slots it reads
 (`mm library use --for=<skill>`), a device library's own collections, "Fetch to this device" from the page, the older Library page
 (`/library`, the Mac's media library) folded into Computers, for shared collections a monthly limit per project
-or person, a mail when one is shared, asked for or answered, workers that bring in a song's statistics and store
-links from the platforms (`POST /api/library/stats` takes them, nothing calls it on a schedule), the Spaces Media
+or person, a mail when one is shared, asked for or answered, workers that bring in a song's statistics from the
+platforms (`POST /api/library/stats` takes them, nothing calls it on a schedule), a schedule for the store link sync (`POST /api/library/sync` with `step: "all"` is ready for one), the Spaces Media
 tab's shared assets moved into the Library, billing,
 and keeping a removed file's bytes for 30 days (nothing deletes stored bytes yet), previews, and uploads that resume
 part by part (a file goes up in one request today, 5 GB at most).
 
 Tests: `npx tsx --test lib/cloud-library/*.test.ts` (in `apps/mediamake`) and
 `node --test tools/library.test.mjs`. Neither needs MongoDB or storage: the store and the routes
-have not been run against the live database yet (sharing too: no collection has been shared for real; nor has a DistroKid pack been copied into a stored song, or Sync links saved to one), the page has only been opened with sample data, filling with Claude has never called the API, and no real computer has reported its cards yet. Search by meaning has never run against a real Upstash Vector index, the MCPs' Library tools only against a stand-in server, and listing and requests only with sample data.
+have not been run against the live database yet (sharing too: no collection has been shared for real; nor has a DistroKid pack been copied into a stored song, or Sync links saved to one), the page has only been opened with sample data, filling with Claude has never called the API, and no real computer has reported its cards yet. Search by meaning has never run against a real Upstash Vector index, the MCPs' Library tools only against a stand-in server, and listing and requests only with sample data. Sync links: the nine readers by code were run against the real platforms (eight on one artist's pages, JioSaavn on another's) and a dry run on a real songs collection's records made the plan, saving nothing; Claude's reads and its title matching have only had stand-in answers, and the route has never saved to a stored song.

@@ -1,17 +1,18 @@
 'use client';
 
 import * as React from 'react';
-import { ImageUpIcon, Loader2Icon, PencilIcon, PlusIcon, XIcon } from 'lucide-react';
+import { ImageUpIcon, Loader2Icon, PencilIcon, PlusIcon, RefreshCwIcon, XIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { FieldValue, MediaValue } from '@/lib/cloud-library';
-import { canConfigure, changedFields, dayText, type CollectionView, type FieldView, type SpaceView } from '@/lib/cloud-library/view';
+import { canChange, canConfigure, changedFields, dayText, spaceFor, type CollectionView, type FieldView, type SpaceView } from '@/lib/cloud-library/view';
 import { libraryApi, uploadFiles } from './api';
 import { FieldInput } from './field-input';
 import { MediaValueView, Value } from './entry-view';
+import { LinkSyncDialog } from './link-sync-dialog';
 
 /**
  * The Config tab of a collection: what belongs to the whole collection rather than one entry (a
@@ -31,10 +32,13 @@ function groupsOf(fields: FieldView[]): [string, FieldView[]][] {
 
 export function CollectionConfig({ space, collection, onSaved }: { space: SpaceView; collection: CollectionView; onSaved: () => void }) {
   const [editing, setEditing] = React.useState(false);
+  const [syncing, setSyncing] = React.useState(false);
   const fields = collection.configFields ?? [];
   const config = collection.config ?? { fields: {}, extra: {}, rev: 0 };
   const extra = Object.entries(config.extra ?? {});
   const may = canConfigure(space, collection);
+  // a collection that keeps each song's store links and the artist's page on each store can sync them: whoever may change its songs
+  const maySync = canChange(spaceFor(space, collection)) && fields.some(field => field.key === 'artistLinks') && collection.fields.some(field => field.key === 'storeLinks');
   const set = fields.filter(field => config.fields[field.key] !== undefined).length + extra.length;
 
   return (
@@ -50,11 +54,18 @@ export function CollectionConfig({ space, collection, onSaved }: { space: SpaceV
             {!may && (collection.shared ? ` · ${collection.shared.by} keeps it` : ' · the owner and admins of this space change it')}
           </p>
         </div>
-        {may && (
-          <Button size="sm" onClick={() => setEditing(true)}>
-            <PencilIcon /> Edit config
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {maySync && (
+            <Button size="sm" variant="outline" onClick={() => setSyncing(true)}>
+              <RefreshCwIcon /> Sync links
+            </Button>
+          )}
+          {may && (
+            <Button size="sm" onClick={() => setEditing(true)}>
+              <PencilIcon /> Edit config
+            </Button>
+          )}
+        </div>
       </div>
 
       {groupsOf(fields).map(([group, list]) => (
@@ -88,6 +99,7 @@ export function CollectionConfig({ space, collection, onSaved }: { space: SpaceV
       )}
 
       {may && <ConfigDialog open={editing} onClose={() => setEditing(false)} space={space} collection={collection} onSaved={onSaved} />}
+      {maySync && <LinkSyncDialog open={syncing} onClose={() => setSyncing(false)} space={space} collection={collection} onSaved={onSaved} onEditConfig={may ? () => (setSyncing(false), setEditing(true)) : undefined} />}
     </div>
   );
 }

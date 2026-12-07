@@ -35,7 +35,8 @@ One question covers one song. For a change to a song that is there, list each fi
 | Record label | The DistroKid pack, else the collection's config (its release defaults), else what the collection's earlier songs use | |
 | DistroKid details | Browse Hack's \`distrokid_song_details\` (one JSON a song, the release as DistroKid shows it), then the pack, key by key (genres, language, explicit, songwriters, credits, AI disclosure), and the release's own keys below. Where the song details and the pack's info.json both have a value, the song details win | Fill a credit you were not given |
 | DistroKid link, album UUID, UPC, upload and release dates on DistroKid | The \`distrokid\` block of the pack's info.json (Browse Hack's \`distrokid_record_packs\` writes it once the release is submitted), or DistroKid's release page | Build a link or a UPC, or copy one from another song |
-| Store links, playlists | The person, a page you opened and saw, or DistroKid's release page (Browse Hack's Sync links) | Build a link from a title |
+| Store links | The collection's Sync links (its Config tab, or \`mm library sync-links <collection>\`: it reads the platforms the config lists), DistroKid's release page (Browse Hack's Sync links), the person, or a page you opened and saw | Build a link from a title |
+| Playlists | The person, or a page you opened and saw | Build a link from a title |
 | Lyrics | DistroKid's published text first (the song details' \`plainLyrics\`), else the lyrics file or the person's text, whole | Rewrite or correct the wording |
 | Transcript | \`mm transcribe\` on this master, saved with what it was made from. Check its words came back in the lyrics' script: Scribe can answer in another one even with the language set | A transcript of another version, or one in the wrong script (keep it out of the slot) |
 | Part by part | Time each stanza by matching its letters to the transcript (Indic scripts share one letter layout, so this works across scripts), then describe the music only from measurements of the master: loud or quiet for this song, rising or falling, busier or sparser. Say it is a draft | Name instruments, or claim a sound no tool measured |
@@ -57,7 +58,7 @@ What is true of every song (the artist, the artist's description, photo and stor
 
 - Beside it in the same group: \`albumUuid\` (the UUID in the link), \`upc\`, \`uploadDate\`, \`releaseDate\` and \`recordLabel\`, as DistroKid shows them.
 - Putting a DistroKid pack (its info.json) in the song copies these from the pack's \`distrokid\` block, with the ISRC of a single and the release date when the song has none. Nothing else is changed.
-- Store links arrive days later, when the stores go live. Browse Hack's Sync links button on the release page (or its \`distrokid_sync_links\` tool) saves them to every song linked to the release.
+- Store links arrive days later, when the stores go live. Browse Hack's Sync links button on the release page (or its \`distrokid_sync_links\` tool) saves them to every song linked to the release, and the collection's own Sync links (\`mm library sync-links <collection>\`) reads them from the platforms its config lists, adds the ones a song lacks and never changes one it has.
 - To find the song of a release: \`where=distrokid=<album UUID>\` (or \`distrokid.link=<link>\`).
 
 ## One of each
@@ -78,7 +79,7 @@ A song has one master, one lyrics and one transcript. Putting a new one in repla
 
 export const SONGS: Template = {
   id: 'songs',
-  version: 5,
+  version: 6,
   name: 'Songs',
   noun: 'song',
   about: 'A channel’s songs: the master, the words, the release details, the links and the numbers, kept once and reused.',
@@ -94,7 +95,7 @@ export const SONGS: Template = {
     { key: 'releaseDate', label: 'Release date', kind: 'date', group: 'Release', neverGuess: true },
     { key: 'genres', label: 'Genres', kind: 'tags', group: 'Release', learns: 'genre' },
     { key: 'distrokid', label: 'DistroKid details', kind: 'group', group: 'Release', neverGuess: true, keys: [...DISTROKID_KEYS, ...DISTROKID_DETAIL_KEYS], hint: 'The release on DistroKid (its link, album UUID, UPC, dates) and everything the pack holds, key by key: language, explicit, songwriters, credits, AI disclosure' },
-    { key: 'storeLinks', label: 'Store links', kind: 'links', group: 'Release', learns: 'platform', neverGuess: true, hint: 'One link a platform. DistroKid’s Sync links fills them once the stores are live' },
+    { key: 'storeLinks', label: 'Store links', kind: 'links', group: 'Release', learns: 'platform', neverGuess: true, hint: 'One link a platform. Sync links on the Config tab fills them from the platforms the config lists' },
     { key: 'playlists', label: 'Playlists', kind: 'playlists', group: 'Release', learns: 'platform', neverGuess: true, hint: 'The playlists the song is on, by platform' },
     { key: 'lyrics', label: 'Lyrics', kind: 'longtext', group: 'Words', hint: 'As written. Exactly one: the owner corrects it in place' },
     { key: 'description', label: 'Description', kind: 'longtext', group: 'Words', hint: 'Public: what the song is, from its YouTube description or DistroKid details, else written from the lyrics. Never a fact the words don’t support' },
@@ -113,13 +114,14 @@ export const SONGS: Template = {
     { key: 'artistDescription', label: 'Artist description', kind: 'longtext', group: 'Artist', hint: 'Who the artist is, as their store and channel pages introduce them' },
     { key: 'artistPhoto', label: 'Artist photo', kind: 'media', group: 'Artist', hint: 'The picture the stores show for the artist' },
     { key: 'distrokidArtist', label: 'DistroKid artist name', kind: 'text', group: 'Artist', neverGuess: true, hint: 'As it is written on DistroKid, when it differs' },
-    { key: 'artistLinks', label: 'Artist store links', kind: 'links', group: 'Links', learns: 'platform', neverGuess: true, hint: 'The artist’s page on each store (Spotify, Apple Music, YouTube Music, Amazon Music, Deezer, Tidal…): one a platform' },
+    { key: 'artistLinks', label: 'Artist store links', kind: 'links', group: 'Links', learns: 'platform', neverGuess: true, hint: 'The artist’s page on each store (Spotify, Apple Music, YouTube Music, Amazon Music, Deezer, Tidal…): one a platform. Sync links reads each one for the songs’ links' },
     { key: 'socialLinks', label: 'Social links', kind: 'links', group: 'Links', learns: 'social', neverGuess: true, hint: 'The YouTube channel, Instagram, TikTok, X…' },
     { key: 'label', label: 'Record label', kind: 'text', group: 'Release defaults', hint: 'Used for a song that names none' },
     { key: 'language', label: 'Language', kind: 'text', group: 'Release defaults', hint: 'The songs’ usual language' },
     { key: 'genres', label: 'Genres', kind: 'tags', group: 'Release defaults', learns: 'genre', hint: 'The usual primary and secondary genre' },
   ],
   guide: SONGS_GUIDE,
+  // version 6: the guide and the store links' hint name the collection's own Sync links (./link-run)
   // version 5: the config (the artist, the artist's links and the release defaults, for the whole collection)
   // version 3: the title in its own script replaced the title in Latin letters (the title itself is the released one)
   // version 4: Description (public, was About the song) and Internal description (private: what the song is based on)

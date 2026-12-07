@@ -183,10 +183,22 @@ export interface CollectionRecord {
   learned: Record<string, Record<string, number>>;
   /** What belongs to the whole collection (Template.config): changed by the space's owner and admins only. */
   config?: CollectionConfig;
+  /** The last sync of its store links (./link-sync): when, and what each platform gave. */
+  linkSync?: LinkSyncRecord;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
   deletedAt?: string;
+}
+
+/** What the last sync of a songs collection's store links did. Names and counts only. */
+export interface LinkSyncRecord {
+  at: string;
+  /** Store links added to songs that were there, and new songs made. */
+  links: number;
+  songs: number;
+  /** By platform id: the songs it listed, how it was read (`code`, `claude`), and why it could not be, when it could not. */
+  platforms: Record<string, { name: string; found: number; by: string; error?: string }>;
 }
 
 /** A collection's config as it is kept: its values, the keys no config field names, and its history. */
@@ -863,7 +875,7 @@ export function readPart(content: string, type: FileType, ask: ReadAsk = {}): { 
 
 /* ---------- usage: who used what, and what it costs ---------- */
 
-export const USAGE_ACTIONS = ['upload', 'fetch', 'read', 'search', 'save', 'fill'] as const;
+export const USAGE_ACTIONS = ['upload', 'fetch', 'read', 'search', 'save', 'fill', 'sync'] as const;
 export type UsageAction = (typeof USAGE_ACTIONS)[number];
 
 /** One line per action, in `library_usage`. Names and sizes only: never a file's content or a search's words. */
@@ -880,9 +892,11 @@ export interface UsageLine {
   via?: string;
   action: UsageAction;
   bytes?: number;
-  /** fill: the model's tokens. */
+  /** fill and sync: the model's tokens. */
   tokensIn?: number;
   tokensOut?: number;
+  /** sync: the web searches Claude ran to find a platform's song pages. */
+  webSearches?: number;
 }
 
 /**
@@ -909,10 +923,18 @@ export interface UsageSum {
   fills: number;
   tokensIn: number;
   tokensOut: number;
+  /** Claude's calls for syncing store links (./link-claude), counted apart from the fills: they have their own monthly ceiling. */
+  syncs: number;
+  syncTokensIn: number;
+  syncTokensOut: number;
+  webSearches: number;
 }
-export const emptySum = (): UsageSum => ({ uploads: 0, uploadedBytes: 0, fetches: 0, fetchedBytes: 0, reads: 0, searches: 0, saves: 0, fills: 0, tokensIn: 0, tokensOut: 0 });
+export const emptySum = (): UsageSum => ({ uploads: 0, uploadedBytes: 0, fetches: 0, fetchedBytes: 0, reads: 0, searches: 0, saves: 0, fills: 0, tokensIn: 0, tokensOut: 0, syncs: 0, syncTokensIn: 0, syncTokensOut: 0, webSearches: 0 });
 
-export function addUsage(sum: UsageSum, line: Pick<UsageLine, 'action' | 'bytes' | 'tokensIn' | 'tokensOut'>): UsageSum {
+/** What Anthropic charges for one web search, in US dollars. */
+export const WEB_SEARCH_USD = 0.01;
+
+export function addUsage(sum: UsageSum, line: Pick<UsageLine, 'action' | 'bytes' | 'tokensIn' | 'tokensOut' | 'webSearches'>): UsageSum {
   const bytes = Number(line.bytes) || 0;
   if (line.action === 'upload') {
     sum.uploads += 1;
@@ -929,6 +951,11 @@ export function addUsage(sum: UsageSum, line: Pick<UsageLine, 'action' | 'bytes'
     sum.fills += 1;
     sum.tokensIn += Number(line.tokensIn) || 0;
     sum.tokensOut += Number(line.tokensOut) || 0;
+  } else if (line.action === 'sync') {
+    sum.syncs += 1;
+    sum.syncTokensIn += Number(line.tokensIn) || 0;
+    sum.syncTokensOut += Number(line.tokensOut) || 0;
+    sum.webSearches += Number(line.webSearches) || 0;
   }
   return sum;
 }
@@ -943,9 +970,13 @@ export function sumBy(lines: UsageLine[], key: 'clientId' | 'device' | 'space' |
   return out;
 }
 
-/** What a sum of usage costs, estimated: downloads, searches and AI fills. Storage is costed apart (it stands, it isn't an action). */
+/** What Claude's part of the link syncs in a sum costs, estimated: its tokens at the fill's prices, and its web searches. */
+export const syncCostOf = (sum: Pick<UsageSum, 'syncTokensIn' | 'syncTokensOut' | 'webSearches'>, prices: Pick<Prices, 'fillPerMillionTokensIn' | 'fillPerMillionTokensOut'> = DEFAULT_PRICES): number =>
+  ((sum.syncTokensIn || 0) / 1e6) * prices.fillPerMillionTokensIn + ((sum.syncTokensOut || 0) / 1e6) * prices.fillPerMillionTokensOut + (sum.webSearches || 0) * WEB_SEARCH_USD;
+
+/** What a sum of usage costs, estimated: downloads, searches, AI fills and link syncs. Storage is costed apart (it stands, it isn't an action). */
 export function costOf(sum: UsageSum, prices: Prices = DEFAULT_PRICES): number {
-  const cost = (sum.fetchedBytes / 1e9) * prices.downloadPerGb + (sum.searches / 1000) * prices.searchPer1000 + (sum.tokensIn / 1e6) * prices.fillPerMillionTokensIn + (sum.tokensOut / 1e6) * prices.fillPerMillionTokensOut;
+  const cost = (sum.fetchedBytes / 1e9) * prices.downloadPerGb + (sum.searches / 1000) * prices.searchPer1000 + (sum.tokensIn / 1e6) * prices.fillPerMillionTokensIn + (sum.tokensOut / 1e6) * prices.fillPerMillionTokensOut + syncCostOf(sum, prices);
   return Math.round(cost * 10_000) / 10_000;
 }
 

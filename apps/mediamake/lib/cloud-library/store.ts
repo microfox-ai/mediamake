@@ -48,6 +48,7 @@ import {
   sumBy,
   type CollectionRecord,
   type EntryRecord,
+  type LinkSyncRecord,
   type Prices,
   type ReadAsk,
   type SaveAsk,
@@ -58,6 +59,8 @@ import {
 } from './index';
 import { MAX_FILE_BYTES, blobKey, createReadUrl, createUploadUrl, readText, storageReady, storedSize } from './storage';
 import { listingDB } from './listing-store';
+import { songLite } from './link-run';
+import type { SongLite } from './link-sync';
 import { NO_INDEX, meaningIndex, meaningReady } from './meaning-store';
 import { madeFrom, type MadeFromAsk } from './reuse';
 import { shareDB, type SharedPlace } from './share-store';
@@ -407,6 +410,21 @@ export const libraryDB = {
 
   async entry(space: string, collection: string, slug: string): Promise<EntryRecord | null> {
     return (await database()).collection<EntryRecord>(ENTRIES).findOne({ space, collection, slug, ...LIVE }, noId);
+  },
+
+  /** Every entry of a collection as the store-link sync reads it (./link-run `songLite`): its id, title, ISRC and links. */
+  async songsLite(space: string, collection: string): Promise<SongLite[]> {
+    const docs = await (await database())
+      .collection<EntryRecord>(ENTRIES)
+      .find({ space, collection, ...LIVE }, { projection: { _id: 0, slug: 1, title: 1, 'fields.titleOriginal': 1, 'fields.isrc': 1, 'fields.storeLinks': 1 } })
+      .limit(10_000)
+      .toArray();
+    return docs.map(songLite);
+  },
+
+  /** Keeps what the last sync of a collection's store links did (names and counts), for its Config tab. */
+  async syncDone(space: string, slug: string, record: LinkSyncRecord): Promise<void> {
+    await (await database()).collection<CollectionRecord>(COLLECTIONS).updateOne({ space, slug, ...LIVE }, { $set: { linkSync: record } });
   },
 
   /** One entry in full, with the latest numbers of each platform. */
