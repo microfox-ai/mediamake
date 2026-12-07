@@ -401,6 +401,17 @@ test('no run starts on a credit that ended or is nearly gone, unless --paid says
 /* ---------- the Sub-agents page: reports, and what the page asks a place to do ---------- */
 
 const reportsOf = id => reports.filter(r => r.run.id === id);
+/**
+ * Waits until a run's own runner has sent its last report. A message the page sends before that
+ * is taken by the runner as the run's next turn, and a watcher never gets it.
+ */
+const lastReport = async (p, id) => {
+  await p.until(() => reportsOf(id).some(r => !['queued', 'running'].includes(r.run.state)));
+  for (let seen = -1; seen !== reportsOf(id).length; ) {
+    seen = reportsOf(id).length;
+    await new Promise(r => setTimeout(r, 250));
+  }
+};
 
 test('the lines the page shows: your message, its words, a tool and the start of its result, how a turn ended', () => {
   assert.deepEqual(displayEvents({ type: 'mm_turn', turn: 2, at: 't', message: 'brighter' }, 1), [{ kind: 'you', turn: 2, at: 't', text: 'brighter' }]);
@@ -489,6 +500,7 @@ test("the page's message is the next turn when the turn ends; the page's stop en
 test('mm agents watch does what the page sent: a new run, an answer to a finished one', async () => {
   const p = place('watch');
   const done = idIn((await p.mm(['start', 'ASK which look', '--yes', '--wait'])).out);
+  await lastReport(p, done);
   const folder = fs.realpathSync(p.root);
   pending.push(
     { id: 'cm-000010', kind: 'start', for: folder, start: { task: 'A run from the page', cwd: folder, model: 'sonnet', effort: 'medium', cap: 3 } },
