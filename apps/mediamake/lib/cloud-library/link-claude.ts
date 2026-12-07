@@ -17,12 +17,29 @@ import { isSongLink, type Platform } from './platforms';
  * - `matchTitles` pairs a song a platform lists with a record that spells its title another way,
  *   so the sync does not make a second record of one song.
  *
- * The model is LIBRARY_SYNC_MODEL (Claude Opus 5.5 unless set). Each person has a monthly ceiling,
- * LIBRARY_SYNC_MONTHLY_USD (10 US dollars unless set), counted from the usage lines.
+ * A read is searching and copying links: Claude Haiku 5.5 found the songs as well as Claude Opus 5.5
+ * on the platforms both were run on (2026-12-07), at about a quarter of the cost, so it reads. Telling two
+ * spellings of one title apart stays with Claude Opus 5.5. LIBRARY_SYNC_MODEL, when set, does both.
+ * Each person has a monthly ceiling, LIBRARY_SYNC_MONTHLY_USD (10 US dollars unless set), counted
+ * from the usage lines.
  */
 
-export const DEFAULT_SYNC_MODEL = 'claude-opus-5-5';
-export const syncModel = () => process.env.LIBRARY_SYNC_MODEL?.trim() || DEFAULT_SYNC_MODEL;
+export const DEFAULT_READ_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_MATCH_MODEL = 'claude-opus-5-5';
+export const syncModel = (job: 'read' | 'match' = 'read') => process.env.LIBRARY_SYNC_MODEL?.trim() || (job === 'match' ? DEFAULT_MATCH_MODEL : DEFAULT_READ_MODEL);
+
+/**
+ * A usage line counts tokens at one price, Claude Opus 5.5's (4 dollars in and 20 out a million)
+ * unless an admin changed it, so a cheaper model's tokens are counted as the share of one that
+ * they cost. Claude Haiku 5.5 is $0.10 and $0.50 while a request's prompt is within 100,000 tokens
+ * (a fortieth) and $0.50 and $2.50 past that (an eighth): a call's tokens are the sum of its
+ * steps, so one over 100,000 is counted at the higher price. A model not listed counts in full.
+ */
+export function tokenWeight(model: string, promptTokens: number): number {
+  if (/^claude-haiku-5-5/.test(model)) return promptTokens <= 100_000 ? 0.025 : 0.125;
+  if (/^claude-sonnet-5/.test(model)) return 0.5;
+  return 1;
+}
 export const claudeConfigured = () => !!process.env.ANTHROPIC_API_KEY?.trim();
 
 export const DEFAULT_SYNC_MONTHLY_USD = 10;
@@ -43,7 +60,8 @@ export const syncCost = (spend: ClaudeSpend, prices: Pick<Prices, 'fillPerMillio
 
 /** The most titles one call asks for: past that, the next sync asks for the rest. */
 export const MAX_FIND_TITLES = 120;
-const MAX_SEARCHES = 10;
+/** What one read may search: a search costs a cent and the tokens of its results, and what the first few do not show the rest rarely do. */
+const MAX_SEARCHES = 6;
 const MAX_FETCHES = 6;
 const MAX_TURNS = 6;
 
@@ -65,8 +83,9 @@ export const FIND_SYSTEM = `You find the pages of one artist's songs on one musi
 Use web fetch and web search, which are limited to the platform's own site, then call report_songs once with what you found.
 
 How to look
-- Fetch the artist's page first: it may list the songs, or link to a page that does (a discography, "all songs", "albums", "singles").
-- Then search the platform for the artist's name, and for the titles that are still missing, a few titles to a search.
+- Fetch the artist's page first: it may list the songs, or link to a page that does (a discography, "all songs", "albums", "singles"). A page that lists many of the songs is worth more than any search.
+- Then search the platform for the artist's name with the titles that are still missing, a few titles to a search. One search often shows several of the artist's songs: take every one it shows.
+- Every search costs the person money, and you have six at most: you will not reach every title, so start with the first ones in the list. When the artist's page gave no song and your first two searches show no page of a song by this artist, the platform's search does not know this artist: stop there and report what you have, with a note.
 - Stop looking for a song after two tries. A short list is a fine answer; so is an empty one.
 
 What to report
@@ -141,8 +160,8 @@ function stands(text: string, needle: string): boolean {
 
 /**
  * Whether a link stands in what the web tools gave: whole, or as its path on a fetched page of
- * that site. A link that names its song in the query (`?i=`, `?id=`, `?v=`) or after a `#/` needs
- * that part too.
+ * that site. A link that names its song in the query (`?i=`, `?id=`, `?v=`, QQ Music's `?songid=`)
+ * or after a `#/` needs that part too.
  */
 export function sawLink(evidence: string, url: string): boolean {
   let at: URL;
@@ -153,7 +172,7 @@ export function sawLink(evidence: string, url: string): boolean {
   }
   const route = at.hash.startsWith('#/') ? at.hash.split('?')[0] : '';
   const query = route ? new URLSearchParams(at.hash.split('?')[1] ?? '') : at.searchParams;
-  const names = ['i', 'id', 'v'].filter(key => query.get(key)).map(key => `${key}=${query.get(key)}`);
+  const names = ['i', 'id', 'v', 'songid', 'songmid'].filter(key => query.get(key)).map(key => `${key}=${query.get(key)}`);
   if (names.some(name => !stands(evidence, name))) return false;
   const path = `${at.pathname}${route}`.replace(/\/+$/, '');
   if (stands(evidence, `${at.hostname}${path}`)) return true;
@@ -188,8 +207,18 @@ export function checkFound(reported: unknown, ask: FindAsk, evidence: string): {
 let client: Anthropic | null = null;
 const anthropic = () => (client ??= new Anthropic());
 
-function spendOf(usage: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; server_tool_use?: { web_search_requests?: number | null } | null }): ClaudeSpend {
-  return { tokensIn: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), tokensOut: usage.output_tokens ?? 0, searches: usage.server_tool_use?.web_search_requests ?? 0 };
+/**
+ * What a response used, with its input counted at the price of plain input tokens: a token written
+ * to the prompt cache costs a quarter more, one read back from it a tenth (a twentieth on Claude
+ * Opus 5.5 and Sonnet 5.5). A call with web search reads its own results again on every step, from
+ * the cache, so counting those in full would say several times what it cost. The tokens of a
+ * cheaper model are then counted as the share they cost (`tokenWeight`).
+ */
+export function spendOf(usage: { input_tokens?: number | null; output_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null; server_tool_use?: { web_search_requests?: number | null } | null }, model = ''): ClaudeSpend {
+  const [plain, written, read] = [usage.input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0];
+  const weight = tokenWeight(model, plain + written + read);
+  const hit = /^claude-(?:opus|sonnet)-5-5/.test(model) ? 0.05 : 0.1;
+  return { tokensIn: Math.round((plain + written * 1.25 + read * hit) * weight), tokensOut: Math.round((usage.output_tokens ?? 0) * weight), searches: usage.server_tool_use?.web_search_requests ?? 0 };
 }
 const plus = (a: ClaudeSpend, b: ClaudeSpend): ClaudeSpend => ({ tokensIn: a.tokensIn + b.tokensIn, tokensOut: a.tokensOut + b.tokensOut, searches: a.searches + b.searches });
 
@@ -208,16 +237,18 @@ export async function findOnPlatform(ask: FindAsk): Promise<Found> {
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: findPrompt(ask) }];
   let spend = noSpend();
   let evidence = '';
-  let model = syncModel();
+  let model = syncModel('read');
   let nudged = false;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const response = await anthropic().beta.messages.create(
       {
-        model: syncModel(),
+        model: syncModel('read'),
         max_tokens: 16000,
         // if the model declines on policy grounds, the API tries the same request on another model
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
+        // what was read so far is cached, so each further step of the search reads it at a tenth of the price
+        cache_control: { type: 'ephemeral' },
         system: [{ type: 'text', text: FIND_SYSTEM, cache_control: { type: 'ephemeral' } }],
         // the basic web tools: their results come back whole, so every reported link can be checked against them
         tools: [
@@ -230,7 +261,7 @@ export async function findOnPlatform(ask: FindAsk): Promise<Found> {
       },
       { timeout: 240_000, maxRetries: 1 },
     );
-    spend = plus(spend, spendOf(response.usage));
+    spend = plus(spend, spendOf(response.usage, response.model));
     model = response.model;
     const content = response.content as unknown as Block[];
     evidence += `\n${evidenceOf(content)}`;
@@ -292,14 +323,14 @@ export function checkPairs(output: { pairs?: { found?: unknown; record?: unknown
 
 /** Which store titles are which records, by Claude: store title → record id. Empty when there is nothing to compare. */
 export async function matchTitles(ask: MatchAsk): Promise<{ pairs: Record<string, string>; model: string; spend: ClaudeSpend }> {
-  if (!ask.found.length || !ask.records.length) return { pairs: {}, model: syncModel(), spend: noSpend() };
+  if (!ask.found.length || !ask.records.length) return { pairs: {}, model: syncModel('match'), spend: noSpend() };
   const prompt = [
     `Store titles with no record (${ask.found.length}):\n${ask.found.map(title => `- ${JSON.stringify(title)}`).join('\n')}`,
     `Records with no link from the store (${ask.records.length}):\n${ask.records.map(record => `- id ${record.id}: ${JSON.stringify(record.title)}${record.titleOriginal ? `, in its own script ${JSON.stringify(record.titleOriginal)}` : ''}`).join('\n')}`,
   ].join('\n\n');
   const response = await anthropic().beta.messages.parse(
     {
-      model: syncModel(),
+      model: syncModel('match'),
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
@@ -309,7 +340,7 @@ export async function matchTitles(ask: MatchAsk): Promise<{ pairs: Record<string
     },
     { timeout: 120_000, maxRetries: 1 },
   );
-  const spend = spendOf(response.usage);
+  const spend = spendOf(response.usage, response.model);
   if (response.stop_reason === 'refusal') throw new ClaudeRefused(spend);
   return { pairs: checkPairs(response.parsed_output as z.infer<typeof pairs> | null, ask), model: response.model, spend };
 }

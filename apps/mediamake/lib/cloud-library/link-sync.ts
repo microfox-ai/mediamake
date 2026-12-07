@@ -99,7 +99,7 @@ export function linkKey(url: unknown): string {
     // NetEase keeps its page in the hash: /#/song?id=1
     const inHash = at.hash.startsWith('#/');
     const query = inHash ? new URLSearchParams(at.hash.split('?')[1] ?? '') : at.searchParams;
-    const song = query.get('i') ?? query.get('id') ?? query.get('v') ?? query.get('albumuuid');
+    const song = query.get('i') ?? query.get('id') ?? query.get('v') ?? query.get('albumuuid') ?? query.get('songmid') ?? query.get('songid');
     const path = `${at.pathname.replace(/^\/intl-[a-z-]+\//, '/').replace(/\/+$/, '')}${inHash ? at.hash.slice(1).split('?')[0] : ''}`;
     return `${at.hostname.toLowerCase().replace(/^(?:www|geo)\./, '')}${path.toLowerCase()}${song ? `?${song}` : ''}`;
   } catch {

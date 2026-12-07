@@ -47,8 +47,15 @@ test('what a collection lists: its config’s artist links, the artist, and the 
 
 test('Claude is asked only for the songs that have no link on the platform', () => {
   const entries = [song('a', 'Hit It', '', [{ platform: 'Tidal', url: 'https://tidal.com/browse/track/1' }]), song('b', 'Maps On Fire'), song('c', 'Nakama!')];
-  assert.deepEqual(titlesLacking('tidal', entries, ['Brand New', 'hit it', 'maps on fire', 'Brand  New']), ['Maps On Fire', 'Nakama!', 'Brand New']);
+  const asIs = <T,>(list: T[]) => list;
+  assert.deepEqual(titlesLacking('tidal', entries, ['Brand New', 'hit it', 'maps on fire', 'Brand  New'], asIs), ['Maps On Fire', 'Nakama!', 'Brand New']);
   assert.deepEqual(titlesLacking('tidal', [entries[0]]), []);
+  // one read reaches only the first titles, so the order changes from sync to sync: the records still come before the new songs
+  const turned = <T,>(list: T[]) => [...list].reverse();
+  assert.deepEqual(titlesLacking('tidal', entries, ['Brand New', 'Do Or Die'], turned), ['Nakama!', 'Maps On Fire', 'Do Or Die', 'Brand New']);
+  const mixed = titlesLacking('tidal', entries, ['Brand New', 'Do Or Die']);
+  assert.deepEqual([...mixed.slice(0, 2)].sort(), ['Maps On Fire', 'Nakama!']);
+  assert.deepEqual([...mixed.slice(2)].sort(), ['Brand New', 'Do Or Die']);
 });
 
 test('a platform with a public door is read by code, and needs no Claude', async () => {
@@ -86,6 +93,27 @@ test('a platform without one is read by Claude, when it is set up and a song lac
   const refused = await readPlatform(tidal, { artist: setup.artist, entries }, { io: noNet, find: async () => Promise.reject(Object.assign(new Error('no'), { spend: { tokensIn: 5, tokensOut: 1, searches: 0 } })) });
   assert.equal(refused.error, 'Claude declined to read it');
   assert.deepEqual(refused.spend, { tokensIn: 5, tokensOut: 1, searches: 0 });
+  // a site closed to Claude's web search is said so, not shown as a broken request
+  const shut = await readPlatform(tidal, { artist: setup.artist, entries }, { io: noNet, find: async () => Promise.reject(Object.assign(new Error('400 The following domains are not accessible to our user agent: [\'tidal.com\']'), { status: 400 })) });
+  assert.equal(shut.error, 'Tidal keeps Claude’s web search out: its links are added by hand');
+  const bad = await readPlatform(tidal, { artist: setup.artist, entries }, { io: noNet, find: async () => Promise.reject(Object.assign(new Error('400 bad'), { status: 400 })) });
+  assert.equal(bad.error, 'Claude could not read it (400)');
+});
+
+test('a platform closed to servers and to web search is not read, and Claude is never asked', async () => {
+  const setup = setupOf(config([
+    { platform: 'Boomplay', url: 'https://www.boomplay.com/artists/123' },
+    { platform: 'TikTok', url: 'https://www.tiktok.com/@getintozone' },
+  ]));
+  for (const listed of setup.listed) {
+    const read = await readPlatform(listed, { artist: setup.artist, entries: [song('hit-it', 'Hit It')] }, { io: noNet, find: async () => assert.fail('asked') });
+    assert.equal(read.by, 'none');
+    assert.match(read.error!, /its links are added by hand/);
+  }
+  // a link someone adds by hand is still known as that platform's song page
+  const allowed = allowedLink(setup);
+  assert.ok(allowed({ platform: 'Boomplay', url: 'https://www.boomplay.com/songs/55' }));
+  assert.ok(allowed({ platform: 'TikTok', url: 'https://www.tiktok.com/music/Hit-It-7300000000000000000' }));
 });
 
 test('a platform that turns the code away falls back to Claude, and one with no song pages is not read', async () => {

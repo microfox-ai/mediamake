@@ -143,7 +143,8 @@ one of three ways:
 | How | Platforms | |
 | --- | --- | --- |
 | By code, with no key | Spotify, Apple Music, iTunes, YouTube Music, Deezer, iHeartRadio, JioSaavn, NetEase Cloud Music, FLO | A public catalogue API or a page that carries its own data (`link-readers.ts`). Deezer also gives each song's ISRC |
-| By Claude, with web search | Amazon Music, Tidal, Pandora, Napster, Audiomack, Boomplay, Anghami, KKBOX, QQ Music, Qobuz, JOOX, Claro Música, TikTok, Beatport, and a listed site that is none of DistroKid's stores | Their pages need a browser or turn a server away (`link-claude.ts`) |
+| By Claude, with web search | Amazon Music, Tidal, Pandora, Napster, Audiomack, Anghami, KKBOX, QQ Music, Qobuz, JOOX, Claro Música, Beatport, and a listed site that is none of DistroKid's stores | Their pages need a browser or turn a server away (`link-claude.ts`) |
+| Not at all | Boomplay, TikTok | Boomplay turns servers away and keeps Claude's web search out; web search shows TikTok's videos, not its sound pages. Their links are added by hand, and a link added that way is still known as that platform's |
 | Not at all | Instagram and Facebook, Snapchat, Roblox, MediaNet, Kuack Media, Adaptr, Triller, TouchTunes | A sound library inside an app, a jukebox or a catalogue for other services: no public page for a song |
 
 - **Spotify** shows only an artist's newest and most played releases on its public page. The rest
@@ -162,6 +163,20 @@ one of three ways:
   a fetched page of that very call: Claude never gets to write a link of its own. What it finds links
   a song that is known (a record, or a new song another platform listed) and never starts a record.
   A platform read by code that fails falls back to Claude the same way.
+- **What a read by Claude reaches.** One read fetches the artist's page and makes six searches at
+  most, so it reaches the first ten to twenty titles it is asked for; the titles come in a new order
+  each sync, so the next sync reaches others. It finds what web search knows of the platform: a
+  well-indexed artist's songs come back in one or two searches (Tidal, Pandora, Audiomack, KKBOX,
+  Qobuz and QQ Music gave every song asked for, 2026-12-07), while a small artist whose song pages
+  no search engine holds gets little or nothing (Amazon Music shows mostly the artist's page; Claro
+  Música shows only artist pages).
+- **What it costs.** A read is done by Claude Haiku 5.5: on the six platforms both models were run
+  on, it found the songs as well as Claude Opus 5.5 did. A search is 1 cent and the tokens of a read a fraction of
+  a cent, so a read is 2 to 7 cents and a sync of all twelve platforms under a dollar (the same
+  reads on Claude Opus 5.5 were 3 to 40 cents each). What a read has seen is cached within the
+  call. A usage line counts tokens at one price (Claude Opus 5.5's), so the smaller model's tokens
+  are counted as the share of one they cost (`tokenWeight` in `link-claude.ts`). Comparing titles
+  stays with Claude Opus 5.5: it is one short call a sync (under a cent).
 - Every reader says who it is (`MediaMake/1.0`, never a browser's name) and uses no key, cookie or
   token of a platform.
 
@@ -188,7 +203,7 @@ it stops reading after four minutes and says what it did not reach. Nothing call
 | Variable | For |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Claude's reads and title comparison. Without it those platforms are skipped and said; the others still sync |
-| `LIBRARY_SYNC_MODEL` | The model. Default `claude-opus-5-5` |
+| `LIBRARY_SYNC_MODEL` | One model for both of the sync's jobs. Unset, a platform is read by `claude-haiku-5-5` and titles are compared by `claude-opus-5-5` |
 | `LIBRARY_SYNC_MONTHLY_USD` | One person's ceiling a month for the sync's Claude calls, in US dollars. Default 10, counted apart from the fill's |
 
 One usage line is kept per Claude call (`sync`: its tokens and web searches, never a title or a link).
@@ -557,4 +572,4 @@ part by part (a file goes up in one request today, 5 GB at most).
 
 Tests: `npx tsx --test lib/cloud-library/*.test.ts` (in `apps/mediamake`) and
 `node --test tools/library.test.mjs`. Neither needs MongoDB or storage: the store and the routes
-have not been run against the live database yet (sharing too: no collection has been shared for real; nor has a DistroKid pack been copied into a stored song, or Sync links saved to one), the page has only been opened with sample data, filling with Claude has never called the API, and no real computer has reported its cards yet. Search by meaning has never run against a real Upstash Vector index, the MCPs' Library tools only against a stand-in server, and listing and requests only with sample data. Sync links: the nine readers by code were run against the real platforms (eight on one artist's pages, JioSaavn on another's) and a dry run on a real songs collection's records made the plan, saving nothing; Claude's reads and its title matching have only had stand-in answers, and the route has never saved to a stored song.
+have not been run against the live database yet (sharing too: no collection has been shared for real; nor has a DistroKid pack been copied into a stored song, or Sync links saved to one), the page has only been opened with sample data, filling with Claude has never called the API, and no real computer has reported its cards yet. Search by meaning has never run against a real Upstash Vector index, the MCPs' Library tools only against a stand-in server, and listing and requests only with sample data. Sync links: the nine readers by code were run against the real platforms (eight on one artist's pages, JioSaavn on another's) and a dry run on a real songs collection's records made the plan, saving nothing; Claude's reads were run against the real API and every platform it reads (2026-12-07: Amazon Music on a small artist's pages, where it found no song page, the others on well-known artists' pages), and its title matching once; the route has never run against the live database or saved to a stored song.

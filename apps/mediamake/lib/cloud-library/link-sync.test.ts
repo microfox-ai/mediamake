@@ -20,6 +20,8 @@ test('titles, ISRCs and links are compared by what they share', () => {
   assert.notEqual(linkKey('https://music.apple.com/us/album/x/1?i=2'), linkKey('https://music.apple.com/us/album/x/1?i=3'));
   assert.equal(linkKey('https://open.spotify.com/intl-de/track/abc/'), 'open.spotify.com/track/abc');
   assert.notEqual(linkKey('https://music.163.com/#/song?id=1'), linkKey('https://music.163.com/#/song?id=2'));
+  assert.notEqual(linkKey('https://c.y.qq.com/v8/playsong.html?songid=1'), linkKey('https://c.y.qq.com/v8/playsong.html?songid=2'));
+  assert.equal(linkKey('https://i.y.qq.com/v8/playsong.html?songmid=0044ilPc4GrtuK&ADTAG=x'), linkKey('https://i.y.qq.com/v8/playsong.html?songmid=0044ilPc4GrtuK'));
 });
 
 test('tracks become songs: one an ISRC, a track without one joins the song of its title', () => {

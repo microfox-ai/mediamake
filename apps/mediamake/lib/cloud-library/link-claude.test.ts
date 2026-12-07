@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkFound, checkPairs, evidenceOf, findPrompt, sawLink, siteOf, syncCost, type FindAsk } from './link-claude';
+import { checkFound, checkPairs, evidenceOf, findPrompt, sawLink, siteOf, spendOf, syncCost, syncModel, tokenWeight, type FindAsk } from './link-claude';
 import { platformById } from './platforms';
 
 const ask: FindAsk = { platform: platformById('tidal')!, url: 'https://tidal.com/browse/artist/12345', artist: 'Get into Zone', titles: ['Hit It', 'Maps On Fire'] };
@@ -46,6 +46,12 @@ test('what Claude read is what a link is checked against: the tools’ results, 
   assert.ok(sawLink(pages, 'https://music.163.com/#/song?id=77'));
   assert.ok(!sawLink(pages, 'https://music.163.com/#/song?id=7'));
   assert.ok(!sawLink(pages, 'https://music.163.com/#/album?id=77'));
+  // QQ Music names its song in ?songid= or ?songmid=
+  const qq = evidenceOf([{ type: 'web_search_tool_result', content: [{ url: 'https://c.y.qq.com/v8/playsong.html?songid=200369396&songtype=0' }, { url: 'https://i.y.qq.com/v8/playsong.html?songmid=0044ilPc4GrtuK&ADTAG=x' }] }]);
+  assert.ok(sawLink(qq, 'https://c.y.qq.com/v8/playsong.html?songid=200369396'));
+  assert.ok(!sawLink(qq, 'https://c.y.qq.com/v8/playsong.html?songid=200369397'));
+  assert.ok(sawLink(qq, 'https://i.y.qq.com/v8/playsong.html?songmid=0044ilPc4GrtuK'));
+  assert.ok(!sawLink(qq, 'https://i.y.qq.com/v8/playsong.html?songmid=0044ilPc4Grtu'));
 });
 
 test('what Claude reports is kept only when it is a song page of the platform that it saw', () => {
@@ -81,4 +87,31 @@ test('Claude’s title pairs: only a title that was asked and a record that was 
 
 test('what a sync’s Claude calls cost: tokens at the fill’s prices, and the web searches', () => {
   assert.equal(syncCost({ tokensIn: 1_000_000, tokensOut: 100_000, searches: 10 }, { fillPerMillionTokensIn: 4, fillPerMillionTokensOut: 20 }), 6.1);
+  // cached input is counted at its price: a quarter more to write, a tenth to read
+  assert.deepEqual(spendOf({ input_tokens: 1000, cache_creation_input_tokens: 8000, cache_read_input_tokens: 50_000, output_tokens: 700, server_tool_use: { web_search_requests: 3 } }), { tokensIn: 16_000, tokensOut: 700, searches: 3 });
+  assert.deepEqual(spendOf({ input_tokens: 12, output_tokens: 5 }), { tokensIn: 12, tokensOut: 5, searches: 0 });
+  // Claude Opus 5.5 reads its cache at a twentieth
+  assert.deepEqual(spendOf({ input_tokens: 1000, cache_read_input_tokens: 50_000, output_tokens: 700 }, 'claude-opus-5-5'), { tokensIn: 3500, tokensOut: 700, searches: 0 });
+  // a cheaper model's tokens count as the share of one they cost: Claude Haiku 5.5's a fortieth, an eighth once a call passes 100,000 tokens
+  assert.equal(tokenWeight('claude-haiku-5-5', 40_000), 0.025);
+  assert.equal(tokenWeight('claude-haiku-5-5-20261015', 100_001), 0.125);
+  assert.equal(tokenWeight('claude-opus-5-5', 40_000), 1);
+  assert.equal(tokenWeight('some-other-model', 40_000), 1);
+  const small = spendOf({ input_tokens: 10, cache_creation_input_tokens: 21_585, cache_read_input_tokens: 25_504, output_tokens: 1167, server_tool_use: { web_search_requests: 2 } }, 'claude-haiku-5-5');
+  assert.deepEqual(small, { tokensIn: 739, tokensOut: 29, searches: 2 });
+  // that read: 2 searches at a cent, and a third of a cent of tokens
+  assert.equal(Math.round(syncCost(small, { fillPerMillionTokensIn: 4, fillPerMillionTokensOut: 20 }) * 1000), 24);
+  assert.deepEqual(spendOf({ input_tokens: 90_000, cache_read_input_tokens: 20_000, output_tokens: 800 }, 'claude-haiku-5-5'), { tokensIn: 11_500, tokensOut: 100, searches: 0 });
+});
+
+test('a read is done by the small model and a title comparison by the large one, unless one is set for both', () => {
+  const set = process.env.LIBRARY_SYNC_MODEL;
+  delete process.env.LIBRARY_SYNC_MODEL;
+  assert.equal(syncModel('read'), 'claude-haiku-5-5');
+  assert.equal(syncModel('match'), 'claude-opus-5-5');
+  process.env.LIBRARY_SYNC_MODEL = ' claude-sonnet-5-5 ';
+  assert.equal(syncModel('read'), 'claude-sonnet-5-5');
+  assert.equal(syncModel('match'), 'claude-sonnet-5-5');
+  if (set === undefined) delete process.env.LIBRARY_SYNC_MODEL;
+  else process.env.LIBRARY_SYNC_MODEL = set;
 });

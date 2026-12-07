@@ -60,9 +60,11 @@ const has = (links: StoreLink[], platform: string) => links.some(link => platfor
 
 /**
  * The titles a platform read by Claude is asked for: the records that have no link there, then
- * the songs other platforms list that no record holds yet (`more`).
+ * the songs other platforms list that no record holds yet (`more`). One read reaches only the
+ * first titles of the list, so each half comes in an order that changes from sync to sync
+ * (`shuffle`): a song the platform does not have never keeps the others waiting.
  */
-export function titlesLacking(platform: string, entries: SongLite[], more: string[] = []): string[] {
+export function titlesLacking(platform: string, entries: SongLite[], more: string[] = [], shuffle: <T>(list: T[]) => T[] = shuffled): string[] {
   const held = new Set(entries.filter(entry => has(entry.links, platform)).flatMap(entry => [titleKey(entry.title), titleKey(entry.titleOriginal)]));
   const known = new Set(entries.flatMap(entry => [titleKey(entry.title), titleKey(entry.titleOriginal)]));
   const seen = new Set<string>();
@@ -73,8 +75,8 @@ export function titlesLacking(platform: string, entries: SongLite[], more: strin
     seen.add(key);
     out.push(title.replace(/\s+/g, ' ').trim());
   };
-  for (const entry of entries) if (!has(entry.links, platform)) add(entry.title);
-  for (const title of more) if (typeof title === 'string' && !known.has(titleKey(title))) add(title);
+  for (const entry of shuffle(entries)) if (!has(entry.links, platform)) add(entry.title);
+  for (const title of shuffle(more)) if (typeof title === 'string' && !known.has(titleKey(title))) add(title);
   return out;
 }
 
@@ -100,6 +102,8 @@ export interface RunDeps {
   find?: (ask: FindAsk) => Promise<Found>;
   match?: (ask: MatchAsk) => Promise<{ pairs: Record<string, string>; model: string; spend: ClaudeSpend }>;
   claudeOff?: string;
+  /** The order Claude is asked for titles in: random unless a test fixes it. */
+  shuffle?: <T>(list: T[]) => T[];
 }
 
 export interface PlatformRead {
@@ -140,7 +144,7 @@ export async function readPlatform(listed: ListedPlatform, ask: { artist: string
     }
   }
   if (!platform.link) return { ...base, by: 'none', error: failed || platform.how };
-  const titles = titlesLacking(platform.id, ask.entries, ask.titles);
+  const titles = titlesLacking(platform.id, ask.entries, ask.titles, deps.shuffle);
   if (!titles.length) return failed ? { ...base, by: 'code', error: failed } : { ...base, by: 'claude', note: 'Every song here already has its link' };
   if (!deps.find) return { ...base, by: reader ? 'code' : 'claude', error: failed ? `${failed}. ${deps.claudeOff ?? CLAUDE_OFF}` : (deps.claudeOff ?? CLAUDE_OFF) };
   try {
@@ -150,7 +154,8 @@ export async function readPlatform(listed: ListedPlatform, ask: { artist: string
   } catch (error) {
     const spend = (error as { spend?: ClaudeSpend }).spend;
     const status = (error as { status?: number }).status;
-    const why = spend ? 'Claude declined to read it' : status === 401 || status === 403 ? 'Claude’s key was not accepted (ANTHROPIC_API_KEY)' : status === 429 ? 'Claude is busy or out of credit: try again later' : `Claude could not read it (${status ?? said(error)})`;
+    const shut = status === 400 && /not accessible to our user agent/i.test(String((error as { message?: unknown }).message ?? ''));
+    const why = spend ? 'Claude declined to read it' : shut ? `${platform.name} keeps Claude’s web search out: its links are added by hand` : status === 401 || status === 403 ? 'Claude’s key was not accepted (ANTHROPIC_API_KEY)' : status === 429 ? 'Claude is busy or out of credit: try again later' : `Claude could not read it (${status ?? said(error)})`;
     return { ...base, by: 'claude', error: failed ? `${failed}. ${why}` : why, ...(spend && { spend }) };
   }
 }
