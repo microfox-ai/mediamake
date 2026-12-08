@@ -20,6 +20,7 @@ export const TYPOKINETIC_IDS = [
   'fire-streak',
   'font-flicker',
   'giant-crop',
+  'glass-lens',
   'glitch-cut',
   'glow-on',
   'glyph-morph',
