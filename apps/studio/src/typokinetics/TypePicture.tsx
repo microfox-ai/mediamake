@@ -4,7 +4,7 @@
 // picture and flash it (pictureFilter). A re-crop (`cut`) is not done here: the picture's own layers take it through
 // the cover's motion. A score whose styles say nothing about the picture draws nothing here.
 import React, { useMemo } from 'react';
-import { AbsoluteFill } from 'remotion';
+import { AbsoluteFill, useVideoConfig } from 'remotion';
 import type { SceneComponent } from '../kit/contract';
 import { useSongTime } from '../kit/hooks';
 import { pictureFilter } from './picture';
@@ -21,7 +21,8 @@ export type TypePictureProps = {
 export const TypePicture: SceneComponent<TypePictureProps> = ({ score, picture = 'dark', manifest }) => {
   const ids = useMemo(() => styleIds(score, manifest.lyrics), [score, manifest.lyrics]);
   const styles = useStyles(ids);
-  const want = useMemo(() => (styles ? scorePicture(manifest.lyrics, score, manifest, styles) : null), [manifest, score, styles]);
+  const { fps } = useVideoConfig();
+  const want = useMemo(() => (styles ? scorePicture(manifest.lyrics, score, manifest, styles, fps) : null), [manifest, score, styles, fps]);
   const t = useSongTime();
   const state = pictureState(want?.(t) ?? null);
   const filter = pictureFilter(state, picture);

@@ -48,15 +48,16 @@ export const cutMotion = (m: CoverMotion, cut: PictureState['cut'], size: { widt
 
 /**
  * The re-crop a type score's styles ask for at song time t (the `cut` of their picture state), over the manifest's
- * lines; `styles` are the ones loaded for the score (null while they load). No score, or its styles not loaded yet:
- * undefined, and the cover's motion stays as it is.
+ * lines; `styles` are the ones loaded for the score (null while they load), `fps` the video's. No score, or its styles
+ * not loaded yet: undefined, and the cover's motion stays as it is.
  */
 export const typeCuts = (
   score: TypeScore | undefined,
   manifest: Manifest,
   styles: StyleTable | null,
+  fps = 30,
 ): ((t: number) => PictureState['cut']) | undefined => {
   if (!score || !styles) return undefined;
-  const want = scorePicture(manifest.lyrics, score, manifest, styles);
+  const want = scorePicture(manifest.lyrics, score, manifest, styles, fps);
   return t => pictureState(want(t)).cut;
 };

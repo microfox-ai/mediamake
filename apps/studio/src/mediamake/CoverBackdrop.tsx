@@ -313,7 +313,7 @@ export const useCoverMotion = (
   const score = cover.typeScore;
   const ids = useMemo(() => (score ? styleIds(score, manifest.lyrics) : []), [score, manifest.lyrics]);
   const styles = useStyles(ids);
-  const cutAt = useMemo(() => typeCuts(score, manifest, styles), [score, manifest, styles]);
+  const cutAt = useMemo(() => typeCuts(score, manifest, styles, fps), [score, manifest, styles, fps]);
   return coverMotionAt(cover, { width, height, fps, t, pulse, energy, manifest }, cutAt);
 };
 

@@ -3,7 +3,7 @@
 // node tests can give their own.
 import type { LyricLine, Manifest } from '../kit/manifest.ts';
 import { TYPOKINETIC_IDS } from './list.ts';
-import { splitByScore, type ScorePart } from './sections.ts';
+import { inWindow, partRuns, splitByScore, type ScorePart } from './sections.ts';
 import type { Hit, PictureState, PictureWant, Typokinetic, TypeScore } from './types.ts';
 
 /** What this file needs of each style. */
@@ -77,28 +77,36 @@ export const scoreHits = (lines: LyricLine[], score: TypeScore, manifest: Manife
     })
     .sort((a, b) => a.t - b.t);
 
+/** Two parts' lines closer than this keep a picture wish between them: the picture does not go back to itself for the gap. */
+export const PICTURE_HOLD = 0.5;
+
 /**
  * The picture the score wants at song time t. Each part's style answers over its own stretches of the song: a run
- * of its lines in a row, from the first one's start to the last one's end. Outside every stretch, or in a stretch
- * whose style has no `picture`, null (the picture as it is). `styles` must be the ones loaded for
- * `styleIds(score, lines)`: a line's own `metadata.type` goes to its style only when that style is among them.
+ * of its lines in a row, from the first one's start to the last one's end, and never outside the part's windows
+ * (sections.ts, partWindows: the time in which the part draws). Where the next part's line starts under 0.5 s after
+ * the run's last line ends, the run's style answers on to the end of its window and the next part's style from there,
+ * so two parts that ask for the same picture do not show the picture as it is for the gap between two lines. Outside
+ * every stretch, or in a stretch whose style has no `picture`, null (the picture as it is). `styles` must be the ones
+ * loaded for `styleIds(score, lines)`: a line's own `metadata.type` goes to its style only when that style is among
+ * them. `fps` is the video's (the windows change one frame and 0.2 s before a line).
  */
-export const scorePicture = (lines: LyricLine[], score: TypeScore, manifest: Manifest, styles: StyleTable): ((t: number) => PictureWant) => {
+export const scorePicture = (lines: LyricLine[], score: TypeScore, manifest: Manifest, styles: StyleTable, fps = 30): ((t: number) => PictureWant) => {
   const parts = splitByScore(lines, manifest.sections, score, Object.keys(styles));
   const wants = parts.map(part => styles[part.id].picture?.(part.lines, part.options, manifest) ?? null);
   if (!wants.some(Boolean)) return () => null;
-  const partOf = new Map<LyricLine, number>();
-  parts.forEach((part, i) => part.lines.forEach(l => partOf.set(l, i)));
-  const runs: { from: number; to: number; part: number }[] = [];
-  for (const line of [...lines].sort((a, b) => a.start - b.start)) {
-    const part = partOf.get(line)!;
-    const last = runs[runs.length - 1];
-    if (last && last.part === part) last.to = Math.max(last.to, line.end);
-    else runs.push({ from: line.start, to: line.end, part });
-  }
+  const runs = partRuns(parts, lines, fps);
+  const stretches = runs.map((run, i) => {
+    const before = runs[i - 1];
+    const after = runs[i + 1];
+    return {
+      part: run.part,
+      from: before && run.start - before.end < PICTURE_HOLD ? run.from : Math.max(run.from, run.start),
+      to: after && after.start - run.end < PICTURE_HOLD ? run.to : Math.min(run.to, run.end),
+    };
+  });
   return t => {
-    const run = runs.find(r => r.from <= t && t < r.to);
-    return run ? (wants[run.part]?.(t) ?? null) : null;
+    const stretch = stretches.find(s => inWindow(s, t));
+    return stretch ? (wants[stretch.part]?.(t) ?? null) : null;
   };
 };
 

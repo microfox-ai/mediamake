@@ -1,8 +1,10 @@
 // The scene a video uses: splits the song's lines by its type score and lets each style draw its own. Only the styles
-// the score reaches are loaded; the scene draws nothing until they are (the render waits for them).
+// the score reaches are loaded; the scene draws nothing until they are (the render waits for them). With more than one
+// part, a part shows only inside its windows of the song (sections.ts, partWindows), so two styles never draw at once.
 import React, { useMemo } from 'react';
 import { AbsoluteFill, useVideoConfig } from 'remotion';
 import type { SceneComponent } from '../kit/contract';
+import { useSongTime } from '../kit/hooks';
 import type { Manifest } from '../kit/manifest';
 import { coverStill, type CoverBackdropProps } from '../mediamake/CoverBackdrop';
 import type { FontSet } from '../mediamake/look';
@@ -10,7 +12,7 @@ import { subjectStill, type SubjectProps } from '../mediamake/Subject';
 import type { Artwork } from './artwork';
 import { TYPOKINETIC_IDS } from './list';
 import { layerParts, styleIds } from './score';
-import { splitByScore, withHeroEffect } from './sections';
+import { inWindows, partWindows, splitByScore, withHeroEffect } from './sections';
 import type { Region, TypeColours, TypeScore as Score } from './types';
 import { useStyles } from './useStyles';
 
@@ -50,12 +52,18 @@ export const typeArtwork = (cover: CoverBackdropProps | undefined, subject: Subj
 const INSET = 0.08;
 
 export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts, colours, cover, subject, layer, manifest, section }) => {
-  const { width, height } = useVideoConfig();
+  const { width, height, fps } = useVideoConfig();
+  const t = useSongTime();
   const area = region ?? { x: width * INSET, y: height * INSET, width: width * (1 - 2 * INSET), height: height * (1 - 2 * INSET) };
   const parts = useMemo(
     () => splitByScore(manifest.lyrics, manifest.sections, score, TYPOKINETIC_IDS),
     [manifest.lyrics, manifest.sections, score],
   );
+  // each part's windows, by its key: worked out over every part, whichever of them this layer draws
+  const windows = useMemo(() => {
+    const all = partWindows(parts, manifest.lyrics, fps);
+    return new Map(parts.map((part, i) => [part.key, all[i]]));
+  }, [parts, manifest.lyrics, fps]);
   const ids = useMemo(() => styleIds(score, manifest.lyrics), [score, manifest.lyrics]);
   const styles = useStyles(ids);
   const artwork = useMemo(() => typeArtwork(cover, subject, manifest), [cover, subject, manifest]);
@@ -67,7 +75,7 @@ export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts
           const { Scene } = style;
           // `heroEffect` names another style whose hero effect this part draws its hero words with
           const options = withHeroEffect({ ...style.defaults, ...part.options }, id => styles[id]?.parts?.heroEffect);
-          return (
+          const scene = (
             <Scene
               key={part.key}
               lines={part.lines}
@@ -79,6 +87,14 @@ export const TypeScore: SceneComponent<TypeScoreProps> = ({ score, region, fonts
               manifest={manifest}
               section={section}
             />
+          );
+          // a score with one part draws as it always did; with more, a part stays mounted (its fonts and measures
+          // are kept) and is hidden outside its windows, from the frame alone
+          if (parts.length === 1) return scene;
+          return (
+            <AbsoluteFill key={part.key} style={inWindows(windows.get(part.key) ?? [], t) ? undefined : { visibility: 'hidden' }}>
+              {scene}
+            </AbsoluteFill>
           );
         })}
     </AbsoluteFill>

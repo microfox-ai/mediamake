@@ -9,11 +9,12 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { parseCard, type Traits } from '../src/typokinetics/card.ts';
 import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
-import { baseLabel, partOf, sectionOf, splitByScore, withHeroEffect } from '../src/typokinetics/sections.ts';
+import { baseLabel, inWindows, partOf, partRuns, partWindows, sectionOf, splitByScore, withHeroEffect, type PartWindow } from '../src/typokinetics/sections.ts';
 import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumblePicture, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
-import { scoreHits, scorePicture, scoreWantsPicture, styleIds, type StyleTable } from '../src/typokinetics/score.ts';
+import { PICTURE_HOLD, scoreHits, scorePicture, scoreWantsPicture, styleIds, type StyleTable } from '../src/typokinetics/score.ts';
+import { pictureProblems } from './typokinetics/conformance.ts';
 import { styleLoader } from '../src/typokinetics/load.ts';
 import { storyboardLook } from '../src/mediamake/look.ts';
 import { checkShelf, keepBeside, newStyle, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
@@ -77,6 +78,119 @@ test('options given in another key order share one part', () => {
 test('an unknown style id is named with the ids there are; a score needs a default', () => {
   assert.throws(() => splitByScore([L('a', 1)], [], { default: 'nope' }, ['kinetic']), /No typokinetic "nope".*kinetic/);
   assert.throws(() => splitByScore([L('a', 1)], [], {} as never, ['kinetic']), /default/);
+});
+
+// a made-up song for the part windows: n lines `step` apart, each 0.8 of a step long, the section of each from `pattern`
+const windowSong = (pattern: string, n: number, step = 2, from = 10) =>
+  Array.from({ length: n }, (_, i) => ({ id: `w${i}`, text: `w${i}`, start: from + i * step, end: from + i * step + step * 0.8, words: [], metadata: { section: pattern[i % pattern.length] } as { section?: string } }));
+const TWO = ['kinetic', 'rumble'];
+const twoParts = (lines: ReturnType<typeof windowSong>, sections: typeof SECTIONS = []) =>
+  splitByScore(lines, sections, { default: 'kinetic', b: 'rumble', chorus: 'rumble' }, TWO);
+/**
+ * What is wrong with a score's windows: a part's windows out of order or empty, two windows that share time, time no
+ * window holds, a line that starts outside its own part's windows or inside another's. [] when they tile the song.
+ */
+const windowProblems = (windows: PartWindow[][], parts: { lines: { id: string; start: number }[] }[]): string[] => {
+  const out: string[] = [];
+  const all = windows.flatMap((ws, part) => ws.map(w => ({ ...w, part }))).sort((a, b) => a.from - b.from);
+  if (!all.length) return parts.some(p => p.lines.length) ? ['no window at all'] : [];
+  if (all[0].from !== -Infinity) out.push(`nothing may draw before ${all[0].from} s`);
+  if (all.at(-1)!.to !== Infinity) out.push(`nothing may draw after ${all.at(-1)!.to} s`);
+  for (const w of all) if (!(w.to > w.from)) out.push(`an empty window at ${w.from} s`);
+  for (let i = 0; i + 1 < all.length; i++) {
+    if (all[i].to > all[i + 1].from) out.push(`two windows share ${all[i + 1].from}-${all[i].to} s`);
+    if (all[i].to < all[i + 1].from) out.push(`no window holds ${all[i].to}-${all[i + 1].from} s`);
+    if (all[i].part === all[i + 1].part) out.push(`a part's window is cut in two at ${all[i].to} s`);
+  }
+  parts.forEach((part, i) =>
+    part.lines.forEach(l => {
+      if (!inWindows(windows[i], l.start)) out.push(`line ${l.id} starts outside its part's windows`);
+      windows.forEach((ws, j) => j !== i && inWindows(ws, l.start) && out.push(`line ${l.id} starts inside another part's window`));
+    }));
+  return out;
+};
+
+test('partWindows: a score with one part has one window, the whole song', () => {
+  const lines = windowSong('a', 6);
+  const parts = splitByScore(lines, [], { default: 'kinetic' }, TWO);
+  assert.deepEqual(partWindows(parts, lines, 30), [[{ from: -Infinity, to: Infinity }]]);
+  assert.deepEqual(partRuns(parts, lines, 30), [{ part: 0, from: -Infinity, to: Infinity, start: 10, end: 21.6 }]);
+  for (const t of [-5, 0, 10, 1e6]) assert.ok(inWindows(partWindows(parts, lines, 30)[0], t), String(t));
+  // no line, no window
+  assert.deepEqual(partWindows(splitByScore([], [], { default: 'kinetic' }, TWO), [], 30), []);
+});
+
+test("partWindows: parts that take every other line change 0.2 s and a frame before each line of the other part", () => {
+  for (const fps of [24, 30, 60]) {
+    const lines = windowSong('ab', 6);
+    const parts = twoParts(lines);
+    const m = 0.2 + 1 / fps;
+    const [a, b] = partWindows(parts, lines, fps);
+    assert.deepEqual(a, [{ from: -Infinity, to: 12 - m }, { from: 14 - m, to: 16 - m }, { from: 18 - m, to: 20 - m }]);
+    assert.deepEqual(b, [{ from: 12 - m, to: 14 - m }, { from: 16 - m, to: 18 - m }, { from: 20 - m, to: Infinity }]);
+    assert.deepEqual(windowProblems([a, b], parts), []);
+    // the frame at the change belongs to the part that comes, the one before to the part that leaves
+    const change = Math.ceil((12 - m) * fps - 1e-6) / fps;
+    assert.ok(inWindows(b, change) && !inWindows(a, change), `${fps} fps: the frame at the change`);
+    assert.ok(inWindows(a, change - 1 / fps) && !inWindows(b, change - 1 / fps), `${fps} fps: the frame before the change`);
+  }
+});
+
+test("partWindows: a part's own lines in a row share one window (every two lines, and by the manifest's sections)", () => {
+  const lines = windowSong('aabb', 8);
+  const parts = twoParts(lines);
+  const m = 0.2 + 1 / 30;
+  assert.deepEqual(partWindows(parts, lines, 30), [
+    [{ from: -Infinity, to: 14 - m }, { from: 18 - m, to: 22 - m }],
+    [{ from: 14 - m, to: 18 - m }, { from: 22 - m, to: Infinity }],
+  ]);
+  assert.deepEqual(windowProblems(partWindows(parts, lines, 30), parts), []);
+  // sections of the manifest: a verse of 5 lines, then a chorus; the lines carry no section of their own
+  const plain = windowSong('a', 8, 2, 1).map(l => ({ ...l, metadata: {} }));
+  const bySection = twoParts(plain, SECTIONS);
+  assert.deepEqual(bySection.map(p => p.lines.length), [5, 3]);
+  assert.deepEqual(partWindows(bySection, plain, 30), [[{ from: -Infinity, to: 11 - m }], [{ from: 11 - m, to: Infinity }]]);
+  // lines given out of song order give the same windows
+  assert.deepEqual(partWindows(parts, [...lines].reverse(), 30), partWindows(parts, lines, 30));
+});
+
+test('partWindows: the windows tile the song on fast and uneven songs, three parts too; lines that start together leave no empty window', () => {
+  const songs = [windowSong('ab', 40, 0.3), windowSong('abb', 30, 0.5), windowSong('aabab', 25, 1.1), windowSong('ab', 12, 0.1)];
+  for (const lines of songs)
+    for (const fps of [24, 30, 60]) {
+      const parts = twoParts(lines);
+      assert.deepEqual(windowProblems(partWindows(parts, lines, fps), parts).filter(p => !/starts (outside|inside)/.test(p)), [], `${lines.length} lines at ${fps} fps`);
+    }
+  const three = windowSong('abc', 12);
+  const parts3 = splitByScore(three, [], { default: 'kinetic', b: 'rumble', c: 'comet-streak' }, [...TWO, 'comet-streak']);
+  assert.equal(parts3.length, 3);
+  assert.deepEqual(windowProblems(partWindows(parts3, three, 30), parts3), []);
+  // two lines of two parts with one start: the later one in the list has the time. When that is the part already
+  // drawing, the other part gets no window there and the two stretches close up into one
+  const [a0, a1] = windowSong('a', 2);
+  const same = { ...a1, id: 'same', metadata: { section: 'b' } };
+  const m = 0.2 + 1 / 30;
+  assert.deepEqual(partWindows(twoParts([a0, same, a1]), [a0, same, a1], 30), [[{ from: -Infinity, to: Infinity }], []]);
+  assert.deepEqual(partWindows(twoParts([a0, a1, same]), [a0, a1, same], 30), [[{ from: -Infinity, to: 12 - m }], [{ from: 12 - m, to: Infinity }]]);
+});
+
+test('partWindows need check: windows that overlap, leave a gap, split a part or shut a line out are each named', () => {
+  const lines = windowSong('ab', 4);
+  const parts = twoParts(lines);
+  const good = partWindows(parts, lines, 30);
+  assert.deepEqual(windowProblems(good, parts), []);
+  const edit = (f: (w: PartWindow[][]) => void) => {
+    const copy = good.map(ws => ws.map(w => ({ ...w })));
+    f(copy);
+    return windowProblems(copy, parts).join('; ');
+  };
+  assert.match(edit(w => { w[0][0].to += 0.5; }), /two windows share/);
+  assert.match(edit(w => { w[0][0].to -= 0.5; }), /no window holds/);
+  assert.match(edit(w => { w[1][0].from = 12.5; w[0][0].to = 12.5; }), /line w1 starts outside its part's windows; line w1 starts inside another part's window/);
+  assert.match(edit(w => { w[0][0].from = 0; }), /nothing may draw before 0 s/);
+  assert.match(edit(w => { w[1].pop(); w[0][1].to = Infinity; }), /starts outside/);
+  // every line of a part every style used to draw over the whole song: the old behaviour is what the check refuses
+  assert.match(windowProblems([[{ from: -Infinity, to: Infinity }], [{ from: -Infinity, to: Infinity }]], parts).join('; '), /two windows share/);
 });
 
 test('every style folder has a valid card with its own id, a sample, and is on the list', () => {
@@ -527,6 +641,127 @@ test("scoreWantsPicture: a line whose metadata.type names a style with a picture
   const picture = scorePicture(typed, score, m as never, STYLES);
   const state = rumbleState([typed[0]], {}, m as never);
   for (let t = v.start; t < v.end; t += 0.25) assert.equal(picture(t), state(t) === 0 ? 'light' : 'dark', String(t));
+});
+
+// two stand-in styles that each ask for one tone over the whole song, as the shelf's dark styles do
+const TONE_STYLES: StyleTable = {
+  kinetic: { defaults: {}, picture: () => () => 'dark' },
+  rumble: { defaults: {}, picture: () => () => 'dark' },
+  'comet-streak': { defaults: {}, picture: () => () => 'light' },
+  plain: { defaults: {} },
+};
+const gapSong = (gap: number, length = 1) => {
+  const lines = [0, 1, 2, 3].map(i => ({ id: `g${i}`, text: `g${i}`, start: 10 + i * (length + gap), end: 10 + i * (length + gap) + length, words: [], metadata: { section: 'ab'[i % 2] } }));
+  return { lines, manifest: { ...BARE, lyrics: lines, audio: { src: '', duration: 40 } } as never };
+};
+
+test('scorePicture: two parts that ask for the same picture keep it across a gap under 0.5 s between their lines; a longer gap shows the picture as it is', () => {
+  assert.equal(PICTURE_HOLD, 0.5);
+  const fps = 30;
+  const held = gapSong(0.3);
+  const both = scorePicture(held.lines, { default: 'kinetic', b: 'rumble' }, held.manifest, TONE_STYLES, fps);
+  for (let t = held.lines[0].start; t < held.lines[3].end - 1e-9; t += 1 / fps) assert.equal(both(t), 'dark', `at ${t.toFixed(2)} s`);
+  assert.equal(both(held.lines[0].start - 0.01), null, 'before the first line');
+  assert.equal(both(held.lines[3].end + 0.01), null, 'after the last line');
+  assert.deepEqual(pictureProblems(both, 0, 30, fps), []);
+  // need check: the picture as it is for each gap, as a run that ends with its line gives, breaks the 3-a-second cap
+  const fast = gapSong(0.1, 0.4);
+  const gapped = (t: number) => (fast.lines.some(l => l.start <= t && t < l.end) ? 'dark' : null);
+  assert.match(pictureProblems(gapped, 0, 30, fps).join('; '), /picture changes in the second/);
+  assert.deepEqual(pictureProblems(scorePicture(fast.lines, { default: 'kinetic', b: 'rumble' }, fast.manifest, TONE_STYLES, fps), 0, 30, fps), []);
+  // a gap of 0.5 s or more: null from the line's end to the next line's start, as before
+  const apart = gapSong(0.6);
+  const wide = scorePicture(apart.lines, { default: 'kinetic', b: 'rumble' }, apart.manifest, TONE_STYLES, fps);
+  assert.equal(wide(apart.lines[0].end - 0.01), 'dark');
+  for (const t of [apart.lines[0].end + 0.01, apart.lines[1].start - 0.3, apart.lines[1].start - 0.01]) assert.equal(wide(t), null, `at ${t.toFixed(2)} s`);
+  assert.equal(wide(apart.lines[1].start), 'dark');
+});
+
+test("scorePicture: each part answers only inside its windows: the picture changes with the part, 0.2 s and a frame before the other part's line", () => {
+  for (const fps of [24, 30, 60]) {
+    const { lines, manifest } = gapSong(0.3);
+    const score = { default: 'kinetic', b: 'comet-streak' };
+    const want = scorePicture(lines, score, manifest, TONE_STYLES, fps);
+    const windows = partWindows(splitByScore(lines, [], score, Object.keys(TONE_STYLES)), lines, fps);
+    for (let f = Math.round(lines[0].start * fps); f / fps < lines[3].end - 1e-9; f++) {
+      const t = f / fps;
+      assert.equal(want(t), inWindows(windows[0], t) ? 'dark' : 'light', `${fps} fps, at ${t.toFixed(3)} s`);
+    }
+    // lines that overlap: the part that leaves stops answering where its window closes, though its line is still sung
+    const [a, b] = lines;
+    const over = [a, { ...b, start: a.end - 0.5 }];
+    const lapped = scorePicture(over, score, { ...BARE, lyrics: over } as never, TONE_STYLES, fps);
+    const change = over[1].start - 0.2 - 1 / fps;
+    assert.equal(lapped(change - 0.01), 'dark');
+    assert.equal(lapped(change + 0.01), 'light');
+    assert.equal(lapped(a.end - 0.01), 'light', "the first part's line is still sung, in the other part's window");
+    // beside a style with no picture wish, the wish ends where the window does and the gap is the picture as it is
+    const alone = scorePicture(lines, { default: 'kinetic', b: 'plain' }, manifest, TONE_STYLES, fps);
+    assert.equal(alone(lines[0].end + 0.01), 'dark', 'held to the end of its window');
+    assert.equal(alone(lines[1].start - 0.2 - 1 / fps + 0.001), null);
+    assert.equal(alone(lines[1].start + 0.1), null);
+  }
+});
+
+test("scorePicture over pairs of the shelf's picture styles: no pair that keeps its own picture steady breaks the picture cap, on verses and a chant", async () => {
+  const shelf = path.join(STUDIO, 'src/typokinetics');
+  // the styles whose index.tsx gives `picture: () => () => 'dark'`
+  const table: StyleTable = Object.fromEntries(['colour-cycle', 'glow-on', 'smear-in', 'word-conveyor'].map(id => [id, { defaults: {}, picture: () => () => 'dark' as const }]));
+  const OWN = { 'beat-flip': 'plan', 'bloom-pulse': 'plan', 'ink-splash': 'plan', 'letter-mosaic': 'plan', 'new-look-per-line': 'plan', 'picture-cuts': 'plan', 'picture-in-letters': 'timing', 'scene-captions': 'plan', 'shape-wipe': 'timing', 'stretch-morph': 'plan' };
+  for (const [id, file] of Object.entries(OWN)) {
+    const { pictureOf } = await import(path.join(shelf, id, `${file}.ts`));
+    assert.equal(typeof pictureOf, 'function', `${id}/${file}.ts has no pictureOf`);
+    table[id] = { defaults: {}, picture: pictureOf };
+  }
+  // These two change the picture by themselves on their own lines (a flip, a new cut a line). Beside another picture
+  // style every change of part adds its own change to theirs: that sum is the screen's rate, which no part can keep
+  // alone, and is not held here.
+  const OWN_CHANGES = ['beat-flip', 'picture-cuts'];
+  const WORDS = 'amber birch cedar delta ember fjord grove haven inlet jade kelp lumen marsh north opal pine quartz reef stone tidal'.split(' ');
+  const song = (pattern: string, n: number, wordsPer: number, step: number, dur: number, gap: number) => {
+    const lines: { id: string; text: string; start: number; end: number; words: { text: string; start: number; end: number }[]; metadata: { section: string } }[] = [];
+    let t = 2;
+    for (let i = 0; i < n; i++) {
+      const words = Array.from({ length: wordsPer }, (_, k) => ({ text: WORDS[(i * wordsPer + k) % WORDS.length], start: +(t + k * step).toFixed(3), end: +(t + k * step + dur).toFixed(3) }));
+      lines.push({ id: `l-${i}`, text: words.map(w => w.text).join(' '), start: words[0].start, end: words.at(-1)!.end, words, metadata: { section: pattern[i % pattern.length] } });
+      t = words.at(-1)!.end + gap;
+    }
+    return lines;
+  };
+  const SONGS = { 'sections of 4 lines': song('aaaabbbb', 24, 4, 0.45, 0.35, 0.15), 'every line': song('ab', 24, 4, 0.45, 0.35, 0.15), 'a chant, every line': song('ab', 32, 2, 0.22, 0.18, 0.1) };
+  const problems = (a: string, b: string, lines: ReturnType<typeof song>, gaps = false) => {
+    const end = lines.at(-1)!.end + 3;
+    const manifest = { ...BARE, lyrics: lines, audio: { src: '', duration: end } } as never;
+    const want = scorePicture(lines, { default: a, b }, manifest, { [a]: table[a], [b]: table[b] }, 30);
+    // `gaps`: the picture as it is between any two lines, as a run that ended with its line gave
+    return pictureProblems(gaps ? t => (lines.some(l => l.start <= t && t < l.end) ? want(t) : null) : want, 0, end - 0.1, 30);
+  };
+  const ids = Object.keys(table);
+  let pairs = 0;
+  let needed = 0;
+  for (const [name, lines] of Object.entries(SONGS))
+    for (const a of ids)
+      for (const b of ids) {
+        if (a === b) continue;
+        const found = problems(a, b, lines);
+        // whatever the pair, every answer is a picture want and no flash outstays its 0.2 s
+        assert.deepEqual(found.filter(p => !/picture changes in the second/.test(p)), [], `${a} + ${b}, ${name}`);
+        if (OWN_CHANGES.includes(a) || OWN_CHANGES.includes(b)) continue;
+        pairs++;
+        assert.deepEqual(found, [], `${a} + ${b}, ${name}`);
+        if (problems(a, b, lines, true).length) needed++;
+      }
+  assert.equal(pairs, 3 * 12 * 11);
+  // need check: with the gaps back, pairs of these same styles break the cap (on the chant, where a gap comes every half second)
+  assert.ok(needed >= 20, `only ${needed} pairs break the cap when the gaps show the picture as it is`);
+  // each of the two alone, and beside a style with no picture wish, keeps the cap
+  table.plain = { defaults: {} };
+  for (const [name, lines] of Object.entries(SONGS))
+    for (const id of ids) {
+      assert.deepEqual(problems(id, id, lines), [], `${id} alone, ${name}`);
+      assert.deepEqual(problems('plain', id, lines), [], `${id} beside a style with no picture, ${name}`);
+      assert.deepEqual(problems(id, 'plain', lines), [], `${id} before a style with no picture, ${name}`);
+    }
 });
 
 test('styleIds: every style a score can reach: its sections, its default, a heroEffect it names, and the type of its lines', () => {
