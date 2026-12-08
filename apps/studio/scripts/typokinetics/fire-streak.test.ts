@@ -332,7 +332,44 @@ test('fire-streak: a burn-in finishes on its last frame: at most 5 % of the lett
 
 // ---------------------------------------------------------------- the word's own change cap and the flames' flicker
 
-test("fire-streak: the word's own brightness changes at most 3 times a second (it arrives, it leaves; its face never flickers); the flames' strength swings at most 0.06 a frame at 24 fps (need: a flicker 4 times as fast breaks it)", () => {
+/** The most screens that arrive (first drawn frame) in any one second of a plan, read from what is drawn at `fps`, and where. */
+const screensASecond = (p: StylePlan, fps: number): { most: number; at: number } => {
+  const arrivals = p.units
+    .map(u => drawnFrames(u.start - 0.1, u.gone + 0.1, fps).find(t => unitPose(p, u, t)))
+    .filter((t): t is number => t !== undefined)
+    .sort((a, b) => a - b);
+  let most = 0;
+  let at = 0;
+  arrivals.forEach((a, i) => {
+    let j = i;
+    while (j < arrivals.length && arrivals[j] < a + 1 - 1e-9) j++;
+    if (j - i > most) [most, at] = [j - i, a];
+  });
+  return { most, at };
+};
+
+test('fire-streak: brightness changes at most 3 times a second: no more than 3 screens arrive in any one second, on the cases and the demo, in every look, at 24, 30 and 60 fps (need: a plan cut a screen a word breaks it)', () => {
+  let worst = { most: 0, where: '' };
+  const songs: [string, LyricLine[], Manifest][] = [...Object.entries(SONGS).map(([name, lines]) => [name, lines, manifestOf()] as [string, LyricLine[], Manifest]), ...(demo ? [['the demo', demo.lyrics, demo] as [string, LyricLine[], Manifest]] : [])];
+  for (const fps of [24, 30, 60])
+    for (const given of LOOKS)
+      for (const [name, lines, manifest] of songs) {
+        const p = planOf(lines, given, REGION, manifest, fps);
+        const { most, at } = screensASecond(p, fps);
+        if (most > worst.most) worst = { most, where: `${JSON.stringify(given)} ${name} @${fps} from ${at.toFixed(2)} s` };
+        assert.ok(most <= 3, `${JSON.stringify(given)} ${name} @${fps}: ${most} screens arrive in the second from ${at.toFixed(2)} s`);
+      }
+  console.log(`# fire-streak: at most ${worst.most} screens arrive in one second (${worst.where})`);
+  // need: the same count on a plan cut a screen a word, where words come 0.3 s apart, is over the bar
+  for (const fps of [24, 30, 60]) {
+    const lines = SONGS['one-word lines 0.3 s apart'];
+    const each = lines.map((_, i) => [i, i] as [number, number]);
+    const p = plan({ lines, region: REGION, options: optionsOf({}), manifest: manifestOf(), fps, measure: STAND_IN_MEASURE }, { cut: each });
+    assert.ok(screensASecond(p, fps).most > 3, `@${fps}: a screen a word 0.3 s apart counts ${screensASecond(p, fps).most}`);
+  }
+});
+
+test("fire-streak: a screen's own brightness changes twice in its life (it arrives once, it leaves once; its face never flickers at rest); the flames' strength swings at most 0.06 a frame at 24 fps (need: a flicker 4 times as fast breaks it)", () => {
   for (const given of LOOKS)
     for (const [name, lines] of Object.entries(SONGS)) {
       const p = planOf(lines, given);
@@ -346,9 +383,9 @@ test("fire-streak: the word's own brightness changes at most 3 times a second (i
           if (prev !== null && now !== prev) ev.push(t);
           prev = now;
         }
-        const most = Math.max(0, ...ev.map(a => ev.filter(x => x >= a - 1e-9 && x < a + 1 - 1e-9).length));
-        // arriving (none to moving, moving to rest) and leaving (rest to moving, moving to none) are two changes each
-        assert.ok(most <= 2 * 3, `${JSON.stringify(given)} ${name}: "${textOf(u)}" changes ${most} times in a second`);
+        // one arrival (none to moving, moving to rest) and one leaving (rest to moving, moving to none): 4 steps at the
+        // most in its whole life, so the screens' arrivals are the brightness changes (3 a second: the test above)
+        assert.ok(ev.length <= 4, `${JSON.stringify(given)} ${name}: "${textOf(u)}" changes state ${ev.length} times: it arrives or leaves more than once`);
         for (const t of drawnFrames(u.whole, u.exit)) assert.equal(unitPose(p, u, t)?.opacity, 1, `${name}: the face dims at rest at ${t}`);
       }
     }

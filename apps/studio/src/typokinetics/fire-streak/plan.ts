@@ -14,6 +14,11 @@ export const EARLY = 0.4;
 export const APART = 0.5;
 /** The least time a screen stands whole (every word at full strength, sharp, at rest, the burn's edge off it), s. */
 export const WHOLE = 0.25;
+/**
+ * The least time from a screen's arrival to the next screen's, s: a screen arriving is a brightness change of the words
+ * as a whole, and no more than 3 may come in any one second, at any frame rate.
+ */
+export const APIECE = 1 / 3;
 /** The most words a screen takes, whatever the singing: two or three where words come fast. */
 export const MOST_WORDS = 3;
 /**
@@ -204,7 +209,8 @@ export const enterOf = (room: number, frame: number, most: number) => clamp(Math
 
 /**
  * The screens: runs of words shown together. A word stands alone when, from its arrival to the next screen's, there is
- * room for its entrance and 0.25 s whole; otherwise it joins the words beside it until the screen has that room. Of the
+ * room for its entrance and 0.25 s whole, and a third of a second at the least (3 screens a second at the most, at any
+ * frame rate); otherwise it joins the words beside it until the screen has that room. Of the
  * ways to cut the song that meet this, it takes the one that leaves the most words alone, then the one whose shared
  * screens are smallest; it crosses a line break only where a screen would otherwise not stand whole 0.25 s. A screen never
  * takes a word sung 0.5 s or more after the word before it, a word it would draw more than 0.4 s before it is sung, nor
@@ -222,7 +228,7 @@ export const unitsOf = (S: Sung[], frame = 1 / 30, arrive = ARRIVE.flame): [numb
     let breaks = 0;
     for (let k = i; k < j; k++) if (S[k].last) breaks++;
     const size = j - i + 1;
-    return 1e5 * Math.max(0, aim - whole) + (size > 1 ? size + 0.1 * (size - 1) : 0) + (size >= 3 ? 4 : 0) + 100 * breaks;
+    return 1e5 * (Math.max(0, aim - whole) + Math.max(0, APIECE - room - 1e-9)) + (size > 1 ? size + 0.1 * (size - 1) : 0) + (size >= 3 ? 4 : 0) + 100 * breaks;
   };
   const best: number[] = [0];
   const from: number[] = [0];
