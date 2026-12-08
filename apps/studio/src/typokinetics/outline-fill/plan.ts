@@ -27,6 +27,8 @@ export const MOST_WORDS = 3;
 export const FILL_MIN = 0.12;
 /** ...and at most this long, so a held word is solid before its end, s. */
 export const FILL_MAX = 1.2;
+/** A word joined to others in a unit is filled by its own sung end plus at most this, s (the sweep then waits for the next word). */
+export const JOINED_LATE = 0.2;
 /** The fill ends at least this long before the unit is cut, when the unit's time allows, s. */
 export const SOLID = 0.1;
 /** The last unit of a line stays this long after it is whole when the song leaves room (and at least to the line's end), s. */
@@ -254,6 +256,8 @@ export type Unit = {
   from: number;
   wholeAt: number;
   gone: number;
+  /** The next unit comes in exactly at `gone`: this one still shows at `gone` (the next shows only after its from), so no frame is empty. */
+  handover: boolean;
 };
 export type StylePlan = { units: Unit[]; o: Options; region: Region; frame: number; italic: boolean };
 
@@ -378,7 +382,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure, ink }: Pl
       const solidBy = Math.max(wholeAt + frame, gone - SOLID);
       const fillFroms = ws.map(w => Math.min(Math.max(w.start, wholeAt), solidBy - frame));
       const fillTos = ws.map((w, k) =>
-        k + 1 < ws.length ? Math.max(fillFroms[k] + frame, Math.min(fillFroms[k + 1], solidBy)) : Math.min(fillFroms[k] + clamp(w.end - w.start, FILL_MIN, FILL_MAX), solidBy),
+        k + 1 < ws.length ? Math.max(fillFroms[k] + frame, Math.min(fillFroms[k + 1], solidBy, w.end + JOINED_LATE)) : Math.min(fillFroms[k] + clamp(w.end - w.start, FILL_MIN, FILL_MAX), solidBy),
       );
       // ---- where: rows centred in the box, each row's ink centred
       const height = blockHeight(rows.length, size);
@@ -431,11 +435,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure, ink }: Pl
       order.forEach((k, rank) => {
         all[k].arrive = from + (rank / Math.max(1, order.length)) * draw * 0.75;
       });
-      units.push({ id: `${line.id}:${i}`, lineId: line.id, words: placed, size, stroke: strokeOf(o, size), from, wholeAt, gone });
+      units.push({ id: `${line.id}:${i}`, lineId: line.id, words: placed, size, stroke: strokeOf(o, size), from, wholeAt, gone, handover: false });
     });
   });
   // a unit is cut as the next comes, never after it
-  for (let u = 0; u + 1 < units.length; u++) units[u].gone = Math.min(units[u].gone, units[u + 1].from);
+  for (let u = 0; u + 1 < units.length; u++) {
+    units[u].gone = Math.min(units[u].gone, units[u + 1].from);
+    units[u].handover = units[u].gone === units[u + 1].from;
+  }
   const kept = units.filter(u => u.gone > u.from + frame / 2);
   return keyCapped({ units: kept, o, region, frame, italic: font.italic });
 };
@@ -484,7 +491,7 @@ export const fillOf = (w: UnitWord, t: number) => (!w.fills ? 0 : w.fillTo > w.f
 
 /** A unit as it stands at song time t, or null when it does not show. */
 export const unitAt = (u: Unit, t: number): UnitPose | null => {
-  if (t <= u.from || t >= u.gone) return null;
+  if (t <= u.from || t > u.gone || (t === u.gone && !u.handover)) return null;
   const draw = u.wholeAt - u.from;
   const k = draw > 0 ? clamp((t - u.from) / draw) : 1;
   const words = u.words.map(word => {
@@ -533,7 +540,7 @@ export const changesOf = (p: StylePlan, fps = Math.round(1 / p.frame)): { t: num
   const out: { t: number; unit: string; what: 'arrive' | 'fill' | 'cut' }[] = [];
   p.units.forEach((u, i) => {
     const first = Math.floor(u.from * fps + 1e-9) + 1;
-    const last = Math.ceil(u.gone * fps - 1e-9) - 1;
+    const last = u.handover ? Math.floor(u.gone * fps + 1e-9) : Math.ceil(u.gone * fps - 1e-9) - 1;
     if (last < first) return;
     out.push({ t: first / fps, unit: u.id, what: 'arrive' });
     let prev = 0;

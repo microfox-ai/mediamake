@@ -388,3 +388,61 @@ test('outline-fill: over the whole demo song: every word reads within 0.2 s, eve
       assert.ok(most <= 60, `${most} elements`);
     }
 });
+
+// ---------------------------------------------------------------- fix round 1
+
+/** The pairs of units where one is cut exactly as the next comes in (its gone is the next one's from). */
+const touching = (p: StylePlan) => p.units.slice(1).map((u, i) => [p.units[i], u] as const).filter(([a, b]) => Math.abs(a.gone - b.from) < 1e-9);
+/** The drawn frames from a touching pair's first unit coming in to its second one's cut that show neither of them, or both. */
+const handoverProblems = (p: StylePlan, fps: number) => {
+  const bad: string[] = [];
+  for (const [a, b] of touching(p))
+    for (const t of frames(a.from, b.gone, fps)) {
+      if (t <= a.from + 1e-9) continue;
+      const shown = [unitAt(a, t), unitAt(b, t)].filter(Boolean).length;
+      if (shown !== 1) bad.push(`${t.toFixed(3)} s shows ${shown} of "${textOf(a)}" / "${textOf(b)}"`);
+    }
+  return bad;
+};
+
+test('outline-fill (fix 1): where one unit is cut as the next comes in, every drawn frame shows exactly one of the two, also when the handover lies on a frame (needs: a cut that hides both at that frame leaves it empty)', () => {
+  for (const fps of [24, 30, 60]) {
+    // a pair whose handover lies exactly on a frame: the second unit comes in LEAD before its word, at frame 30
+    const on = 1 + 30 / fps;
+    const p = planOf([line('a', 'hold', 0.6, on + 0.1, [0.6]), line('b', 'fast', on + LEAD, on + 1, [on + LEAD])], {}, fps);
+    const pairs = touching(p);
+    assert.ok(pairs.length >= 1 && pairs.some(([, b]) => Math.abs(b.from * fps - Math.round(b.from * fps)) < 1e-6), `${fps} fps: no handover on a frame (${p.units.map(u => `${u.from}-${u.gone}`)})`);
+    assert.deepEqual(handoverProblems(p, fps), [], `${fps} fps`);
+    // the outgoing unit is not cut shorter, and the incoming one shows no earlier than its from
+    for (const [a, b] of pairs) {
+      assert.ok(!unitAt(b, b.from), 'the incoming unit shows at its own from');
+      assert.ok(measured(a, fps).wholeFor >= WHOLE - 1e-6);
+    }
+  }
+});
+
+test('outline-fill (fix 1): over the whole demo song at 24, 30 and 60 fps no drawn frame of a touching handover is empty or shows both units', { skip: !demo }, () => {
+  for (const fps of [24, 30, 60]) {
+    const p = plan({ lines: demo!.lyrics, region: REGION, options: optionsOf({}), manifest: { ...demo!, lyrics: [] } as Manifest, fps, measure: STAND_IN_MEASURE });
+    assert.ok(touching(p).length > 0, `${fps} fps: no touching handovers to check`);
+    assert.deepEqual(handoverProblems(p, fps), [], `${fps} fps`);
+    for (const t of frames(0, 200, fps)) assert.ok(drawAt(p, t).length <= 1, `two units at ${t.toFixed(3)} s`);
+  }
+});
+
+test('outline-fill (fix 1): a word joined to others in a unit is filled by its own sung end plus at most 0.2 s (needs: a fill that runs on to the next word\'s start ends late on a wide gap)', () => {
+  // three words in one unit with a wide gap after the first (sung 1.0-1.05, the next at 1.3)
+  const lines = [line('a', 'I do not', 1, 3, [1, 1.3, 1.35], undefined, [1.05, 1.34, 3])];
+  const p = planOf(lines);
+  const u = p.units[0];
+  assert.equal(u.words.length, 3);
+  const words = lines[0].words!;
+  for (const [k, w] of u.words.slice(0, -1).entries()) assert.ok(w.fillTo <= Math.max(words[k].end + 0.2, w.fillFrom + 2 / 30) + 1e-9, `"${w.text}" fills until ${w.fillTo.toFixed(2)} s, sung until ${words[k].end}`);
+  // and on every song, every look
+  for (const given of LOOKS)
+    for (const [name, ls] of Object.entries(SONGS)) {
+      const q = planOf(ls, given);
+      const ends = new Map(ls.flatMap(l => (l.words ?? []).map(w => [w.start, w.end] as const)));
+      for (const x of q.units) for (const w of x.words.slice(0, -1)) assert.ok(w.fillTo <= Math.max(ends.get(w.sung)! + 0.2, w.fillFrom + 2 / 30) + 1e-9, `${name}: "${w.text}" at ${w.sung} fills until ${w.fillTo.toFixed(2)}`);
+    }
+});
