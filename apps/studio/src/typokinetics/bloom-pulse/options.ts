@@ -5,8 +5,8 @@ import { mergeOptions } from '../options.ts';
 export type Face = 'rounded' | 'block';
 /**
  * When the picture is shown as its negative: 'calm' turns it with a marked word as it lands (or a strong beat), never
- * faster than once a second, which on a song with a marked word in every line is about half the time, a stretch every
- * second or two; 'beats' on the beat, up to 3 times a second (fast: it can tire the eyes); 'off' never.
+ * faster than once a second, which on a song with a marked word in every line is about half the time (a turn about
+ * every 1.6 s, a negative stretch beginning about every 3 s); 'beats' on the beat, up to 3 times a second (fast: it can tire the eyes); 'off' never.
  */
 export type Invert = 'calm' | 'beats' | 'off';
 

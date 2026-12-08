@@ -12,8 +12,8 @@
 //   (never past 0.4 s), and where that is not enough, the next line joins it as more rows (a fast chant stacks).
 // - A block shows from its first word until the next block's first word, or after its line for its hold. Blocks that
 //   follow each other with the same number of rows keep one grid (the same size and row places): at the handover the
-//   old block's rows that the new one does not share fade out over GO (0.15 s) from the new block's first word, each
-//   gone at once when the new row in its place appears (a hard swap, never two words cross-fading in one place), and
+//   old block's rows that the new one does not share dip to 0.4 just before the new block's first word (PRE, once the
+//   old block was whole) and fade out over GO (0.15 s) from it, each gone at once when the new row in its place appears (a hard swap, never two words cross-fading in one place), and
 //   each new row appears in its place as it is sung; a row whose words are the same in both stays, so in a chant that
 //   changes one word only that word swaps. Otherwise (or with `swap` off) the old block is gone as the new one's first
 //   word lands.
@@ -22,8 +22,9 @@
 //   `picture` gives exactly what the scene draws).
 // - The glow rests, breathes slowly, and swells on every second beat or so (on the sung lines without beats); a marked
 //   word that takes the key colour gets the biggest swell. On the turned (light) picture it rests stronger and wider,
-//   so the ring round the dark letters reads at rest; the change between the two rides the turn. Swells, turns and key-colour arrivals together come at most
-//   3 times in any second. The glow never gets so strong next to the letters that they lose their edge on it.
+//   so the ring round the dark letters reads at rest, and a swell there goes to full strength and widens the ring; the
+//   change between the two rides the turn. Swells, turns and key-colour arrivals together come at most 3 times in any
+//   second. The glow never gets so strong next to the letters that they lose their edge on it.
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import type { Measure, PictureWant, PlanInput, Region, TextBox } from '../types.ts';
@@ -49,6 +50,14 @@ const FADE_GAP = 0.3;
  * word, s (linearly: half strength at half of it). None waits at a faint level.
  */
 export const GO = 0.15;
+/**
+ * They are already down to AT_HANDOVER on the frame the new block's first word is drawn: they dip from full over PRE
+ * before it, never starting before the old block has been whole its 0.25 s (with no room left the dip is the step to
+ * AT_HANDOVER on that frame), then fade from there to nothing over GO. So an old row and
+ * a new one are never both at half strength or more, even for a frame.
+ */
+export const PRE = 0.05;
+export const AT_HANDOVER = 0.4;
 /** A new row shows at least this strong from its first frame (its fade-in starts there, never at nothing). */
 const FIRST_FRAME = 0.2;
 /**
@@ -77,12 +86,19 @@ export const REST = 0.38;
  */
 export const REST_LIGHT = 0.85;
 export const LIGHT_BLUR = 1.3;
+/**
+ * There the strength has little room left, so a swell shows mainly as the ring widening: at a swell's peak the glow's
+ * strength goes to full and its width grows by WIDEN_BEAT (a beat) or WIDEN_KEY (a marked word) of the rest width, in
+ * step with the swell's rise and fall.
+ */
+export const WIDEN_BEAT = 0.3;
+export const WIDEN_KEY = 0.55;
 const BREATH = 0.05;
 const BREATH_PERIOD = 2.4;
 export const BEAT_PEAK = 0.72;
 export const KEY_PEAK = 1;
 /** A swell rises over RISE and falls back over FALL, s; swells are at least SWELL_GAP apart. */
-export const RISE = 0.14;
+export const RISE = 0.16;
 export const FALL = 0.6;
 export const SWELL_GAP = 0.9;
 /** The blurred letters' strength is multiplied by this before it is coloured (a blurred edge is half strength). */
@@ -382,6 +398,8 @@ export type Block = {
   lineIds: string[];
   /** It hands over to the next block in place (same grid): the rows the next one does not share fade out over GO. */
   swaps: boolean;
+  /** Where those rows start their dip to AT_HANDOVER (at most PRE before `to`, never before the block was whole). */
+  dipFrom: number;
 };
 export type Swell = { t: number; peak: number };
 export type StylePlan = {
@@ -558,7 +576,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const lay = layoutOf(i, j)!;
     const lineIds = [...new Set(lay.rows.flat().map(k => words[k].lineId))];
     const rows: Row[] = lay.rows.map((r, q) => ({ words: r, keys: r.map(() => false), text: textOf(r), x: 0, y: 0, w: 0, h: 0, on: lay.ons[q], kept: false, leaves: false, takenAt: Infinity }));
-    return { id: `${lineIds.join('+')}-${i}`, index, rows, size: lay.size, from: words[i].s, to: 0, fadeOut: 0, lineIds, swaps: false };
+    return { id: `${lineIds.join('+')}-${i}`, index, rows, size: lay.size, from: words[i].s, to: 0, fadeOut: 0, lineIds, swaps: false, dipFrom: 0 };
   });
   blocks.forEach((b, k) => {
     const next = blocks[k + 1];
@@ -577,6 +595,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     if (next && b.to > nextFrom) b.to = nextFrom;
     const handsOver = !!next && Math.abs(b.to - nextFrom) < 1e-9;
     b.fadeOut = handsOver ? 0 : Math.min(FADE_GAP, Math.max(0, b.to - readBy));
+    b.dipFrom = Math.min(b.to, Math.max(b.to - PRE, readBy));
   });
 
   // ---- grids: blocks that hand over to each other with the same number of rows share one size and row places
@@ -698,31 +717,45 @@ const outOf = (b: Block, t: number) => (b.fadeOut > 0 ? clamp((b.to - t) / b.fad
 /** How strongly a row of block b shows at t: fading in (from FIRST_FRAME), full, fading out after a handover, or gone. */
 export const rowAlpha = (b: Block, r: Row, t: number): { alpha: number; ghost: boolean } => {
   if (t < r.on - 1e-9) return { alpha: 0, ghost: false };
+  const leaving = b.swaps && r.leaves;
   if (t < b.to - 1e-9) {
     const inn = r.kept ? 1 : Math.max(FIRST_FRAME, clamp((t - r.on) / FADE_IN));
-    return { alpha: inn * outOf(b, t), ghost: false };
+    const dip = leaving && b.to - b.dipFrom > 1e-6 ? 1 - (1 - AT_HANDOVER) * clamp((t - b.dipFrom) / (b.to - b.dipFrom)) : 1;
+    return { alpha: inn * outOf(b, t) * dip, ghost: false };
   }
-  if (b.swaps && r.leaves && t < b.to + GO - 1e-9 && t < r.takenAt - 1e-9) return { alpha: 1 - (t - b.to) / GO, ghost: true };
+  if (leaving && t < b.to + GO - 1e-9 && t < r.takenAt - 1e-9) return { alpha: AT_HANDOVER * (1 - (t - b.to) / GO), ghost: true };
   return { alpha: 0, ghost: false };
 };
 
-/** A swell's peak on the turned picture: the same share of the way from rest to full strength. */
-export const peakOn = (peak: number, turned: boolean) => (turned ? REST_LIGHT + ((peak - REST) / (1 - REST)) * (1 - REST_LIGHT) : peak);
+/** A swell's peak strength: on the turned picture every swell goes to full (it shows there mainly as the ring widening). */
+export const peakOn = (peak: number, turned: boolean) => (turned ? 1 : peak);
+/** The latest swell at t: how far up it is (0 at rest, 1 at its peak) and its peak. */
+export const swellAt = (p: StylePlan, t: number): { env: number; peak: number } => {
+  let env = 0;
+  let peak = 0;
+  for (const s of p.swells) {
+    if (s.t > t + 1e-9) break;
+    const k = t - s.t;
+    env = k < RISE ? smooth(k / RISE) : k < RISE + FALL ? 1 - smooth((k - RISE) / FALL) : 0;
+    peak = s.peak;
+  }
+  return { env, peak };
+};
 /**
  * The glow's strength at t (before its cap): at rest, breathing, and the latest swell rising or falling; on the turned
- * picture from its own rest, the swell rising the same share of the way to full.
+ * picture from its own rest to full.
  */
 export const glowAt = (p: StylePlan, t: number, turned = false): number => {
   const rest = turned ? REST_LIGHT : REST;
   const breath = BREATH * Math.sin((2 * Math.PI * t) / BREATH_PERIOD);
-  let swell = 0;
-  for (const s of p.swells) {
-    if (s.t > t + 1e-9) break;
-    const k = t - s.t;
-    const lift = peakOn(s.peak, turned) - rest;
-    swell = k < RISE ? lift * smooth(k / RISE) : k < RISE + FALL ? lift * (1 - smooth((k - RISE) / FALL)) : 0;
-  }
-  return rest + breath + swell;
+  const { env, peak } = swellAt(p, t);
+  return rest + breath + (env ? (peakOn(peak, turned) - rest) * env : 0);
+};
+/** How much wider than its strength alone makes it the glow is at t: LIGHT_BLUR on the turned picture, widening on a swell. */
+export const widthAt = (p: StylePlan, t: number, turned: boolean): number => {
+  if (!turned) return 1;
+  const { env, peak } = swellAt(p, t);
+  return LIGHT_BLUR * (1 + env * (peak >= KEY_PEAK - 1e-9 ? WIDEN_KEY : WIDEN_BEAT));
 };
 
 /** Everything drawn at song time t: the rows that show (their strength, colours), the glow and the picture's turn. */
@@ -748,7 +781,7 @@ export const poseAt = (p: StylePlan, t: number): Pose => {
     const y0 = Math.min(...lit.map(r => r.y));
     const x1 = Math.max(...lit.map(r => r.x + r.w));
     const y1 = Math.max(...lit.map(r => r.y + r.h));
-    glow = { strength, blur: size * p.o.bloom.size * (0.45 + 0.55 * strength) * (turned ? LIGHT_BLUR : 1), x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    glow = { strength, blur: size * p.o.bloom.size * (0.45 + 0.55 * strength) * widthAt(p, t, turned), x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
   return { rows, glow, turned, tone };
 };

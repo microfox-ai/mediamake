@@ -26,6 +26,9 @@ import {
   REST,
   REST_LIGHT,
   RISE,
+  swellAt,
+  AT_HANDOVER,
+  PRE,
   settle,
   SWELL_GAP,
   TURN_GAP,
@@ -146,6 +149,14 @@ type Sweep = {
    * such stand. */
   late: string[];
   onlyOld: string[];
+  /** Frames where rows of two blocks both show at half strength or more, and the handovers they fall in. */
+  mixed: string[];
+  mixedHandovers: Set<number>;
+  /** The largest one-frame change of the glow's strength and of its width (as a part of its state's rest width) away
+   * from turns, and the strength's step on a turn's frame. */
+  strengthStep: number;
+  widthStep: number;
+  turnStep: number;
   oldSeconds: number;
   oldLongest: number;
   /** The moments the unit changes: a swell starting, the letters turning, a key-colour arrival (one a frame). */
@@ -164,7 +175,7 @@ type Sweep = {
   most: number;
 };
 const sweep = (p: StylePlan, lines: LyricLine[], fps: number, manifest: Manifest, poseOf: (t: number) => Pose = t => poseAt(p, t), from = 0, to = endOf(lines)): Sweep => {
-  const out: Sweep = { first: new Map(), readable: new Map(), whole: new Map(), late: [], onlyOld: [], oldSeconds: 0, oldLongest: 0, changes: [], swellStarts: [], keyArrivals: [], steepest: 0, lowContrast: [], faintRing: [], disagree: [], most: 0 };
+  const out: Sweep = { first: new Map(), readable: new Map(), whole: new Map(), late: [], onlyOld: [], mixed: [], mixedHandovers: new Set(), strengthStep: 0, widthStep: 0, turnStep: 0, oldSeconds: 0, oldLongest: 0, changes: [], swellStarts: [], keyArrivals: [], steepest: 0, lowContrast: [], faintRing: [], disagree: [], most: 0 };
   const firstDrawn = new Map<number, number>();
   let lastTurn = -Infinity;
   let lastRise = -Infinity;
@@ -186,6 +197,11 @@ const sweep = (p: StylePlan, lines: LyricLine[], fps: number, manifest: Manifest
         }
       }
       for (const r of pose.rows) if (!firstDrawn.has(r.block)) firstDrawn.set(r.block, t);
+      const strong = [...new Set(pose.rows.filter(r => r.alpha >= 0.5).map(r => r.block))];
+      if (strong.length > 1) {
+        out.mixed.push(`${t.toFixed(3)} s: blocks ${strong.join(', ')}`);
+        out.mixedHandovers.add(Math.min(...strong));
+      }
       // a block is replaced once the next one is drawn; its rows go within GO and a frame
       const replaced = (bi: number) => firstDrawn.has(bi + 1) && t >= firstDrawn.get(bi + 1)! - 1e-9;
       const old = pose.rows.filter(r => replaced(r.block));
@@ -228,7 +244,17 @@ const sweep = (p: StylePlan, lines: LyricLine[], fps: number, manifest: Manifest
       const g0 = prev.glow?.strength ?? 0;
       const g1 = pose.glow?.strength ?? 0;
       const same = pose.turned === prev.turned;
-      const rise = pose.glow && prev.glow && same ? (g1 - g0) * fps > 1 : false;
+      if (pose.glow && prev.glow) {
+        if (same) {
+          const unitOf = (q: Pose) => Math.max(...q.rows.filter(r => !r.ghost).map(r => r.size)) * o.bloom.size;
+          const restW = (0.45 + 0.55 * (pose.turned ? REST_LIGHT : REST)) * (pose.turned ? LIGHT_BLUR : 1);
+          out.strengthStep = Math.max(out.strengthStep, Math.abs(g1 - g0));
+          out.widthStep = Math.max(out.widthStep, Math.abs(pose.glow.blur / unitOf(pose) - prev.glow.blur / unitOf(prev)) / restW);
+        } else out.turnStep = Math.max(out.turnStep, Math.abs(g1 - g0));
+      }
+      // a swell shows as the glow's strength × width rising (on the light picture mostly the width)
+      const figOf = (q: Pose) => q.glow!.strength * (q.glow!.blur / (Math.max(...q.rows.filter(r => !r.ghost).map(r => r.size)) * o.bloom.size));
+      const rise = pose.glow && prev.glow && same ? (figOf(pose) - figOf(prev)) * fps > 1 : false;
       if (pose.glow && prev.glow && same) out.steepest = Math.max(out.steepest, g1 - g0);
       if (!same) lastTurn = t;
       // a rise that goes on after a turn (a swell rising, held at the cap, when the picture turned) is the same swell
@@ -269,6 +295,57 @@ const legacy = (p: StylePlan) => (t: number): Pose => {
   }
   return { ...pose, rows };
 };
+/** bloom-pulse at fix round 1 (ef8f43b6): the leaving rows at full strength up to the new block's first word, then
+ * fading from 1 over GO. For need tests. */
+const roundOne = (p: StylePlan) => (t: number): Pose => {
+  const pose = poseAt(p, t);
+  return {
+    ...pose,
+    rows: pose.rows.map(r => {
+      const b = p.blocks[r.block];
+      const row = b.rows[r.row];
+      if (!b.swaps || !row.leaves) return r;
+      const alpha = t < b.to - 1e-9 ? Math.max(0.2, Math.min(1, (t - row.on) / 0.06)) : 1 - (t - b.to) / GO;
+      return { ...r, alpha };
+    }),
+  };
+};
+/** bloom-pulse at fix round 1: on the light picture a swell rose the same share of the way to full, and the ring kept
+ * its width. For need tests. */
+const roundOneLight = (p: StylePlan) => (t: number): Pose => {
+  const pose = poseAt(p, t);
+  if (!pose.glow || !pose.turned) return pose;
+  const { env, peak } = swellAt(p, t);
+  const top = REST_LIGHT + ((peak - REST) / (1 - REST)) * (1 - REST_LIGHT);
+  const strength = Math.min(1, REST_LIGHT + 0.05 * Math.sin((2 * Math.PI * t) / 2.4) + (env ? (top - REST_LIGHT) * env : 0));
+  const unit = Math.max(...pose.rows.filter(r => !r.ghost).map(r => r.size)) * p.o.bloom.size;
+  return { ...pose, glow: { ...pose.glow, strength, blur: unit * (0.45 + 0.55 * strength) * LIGHT_BLUR } };
+};
+/**
+ * How big each swell is drawn: per swell that stays on one picture through its rise, the change in strength × width
+ * (the width as the blur over the letters' size × bloom.size) from the frame before it to its peak, and the width's
+ * growth; grouped by picture (dark, light) and kind (beat, key).
+ */
+const swellSizes = (p: StylePlan, fps: number, poseOf: (t: number) => Pose = t => poseAt(p, t)) => {
+  const out: Record<string, { size: number[]; widen: number[] }> = {};
+  const fig = (q: Pose) => {
+    const unit = Math.max(...q.rows.filter(r => !r.ghost).map(r => r.size)) * p.o.bloom.size;
+    return { g: q.glow!.strength * (q.glow!.blur / unit), w: q.glow!.blur / unit };
+  };
+  for (const sw of p.swells) {
+    const before = Math.ceil(sw.t * fps - 1e-9) / fps - 1 / fps;
+    const span = frames(before, sw.t + RISE + 2 / fps, fps).map(t => before + Math.round((t - before) * fps) / fps);
+    const poses = span.map(poseOf);
+    if (poses.some(q => !q.glow) || poses.some(q => q.turned !== poses[0].turned)) continue;
+    const g0 = fig(poses[0]);
+    const peak = poses.slice(1).map(fig).reduce((a, b) => (b.g > a.g ? b : a));
+    const key = `${poses[0].turned ? 'light' : 'dark'} ${sw.peak >= KEY_PEAK - 1e-9 ? 'key' : 'beat'}`;
+    (out[key] ??= { size: [], widen: [] }).size.push(peak.g - g0.g);
+    out[key].widen.push(peak.w / g0.w);
+  }
+  return out;
+};
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const perSecond = (times: number[]) => Math.max(0, ...times.map(a => times.filter(x => x >= a - 1e-9 && x < a + 1 - 1e-9).length));
 
 const checkReading = (p: StylePlan, lines: LyricLine[], fps: number, s: Sweep, label: string) => {
@@ -336,10 +413,25 @@ test('bloom-pulse: on the whole demo song (24, 30 and 60 fps, every look) the re
       checkReading(p, lines, fps, s, `${fps} fps ${name(given)}`);
       assert.deepEqual(s.late.slice(0, 3), [], `${fps} fps ${name(given)}: old rows stay`);
       assert.deepEqual(s.onlyOld.slice(0, 3), [], `${fps} fps ${name(given)}: only replaced rows show`);
+      assert.deepEqual(s.mixed.slice(0, 3), [], `${fps} fps ${name(given)}: rows of two blocks at half strength together`);
       assert.ok(s.oldLongest <= GO + 1 / fps + 1e-6, `${fps} fps ${name(given)}: replaced rows stand ${s.oldLongest.toFixed(3)} s`);
       if (fps === 30 && !Object.keys(given).length) console.log(`replaced rows drawn ${s.oldSeconds.toFixed(2)} s of the song, at most ${s.oldLongest.toFixed(3)} s at a time`);
       for (const b of p.blocks) assert.ok(b.size >= FLOOR * Math.min(DEMO_REGION.width, DEMO_REGION.height) - 1e-6, `a block at ${b.from} s is ${b.size.toFixed(1)} px`);
     }
+});
+
+test('bloom-pulse: on the frame the new block\'s first word is drawn the old rows are at 0.4 at most; fix round 1 (old rows fading from full) fails the mixed-stack count', () => {
+  for (const fps of DEMO_FPS) {
+    const { p, lines, s } = demoSweep({}, fps);
+    for (const a of p.blocks.filter(b => b.swaps)) {
+      const b = p.blocks[a.index + 1];
+      const t = Math.ceil(b.from * fps - 1e-9) / fps;
+      for (const r of poseAt(p, t).rows.filter(x => x.block === a.index)) assert.ok(r.alpha <= AT_HANDOVER + 1e-6, `${fps} fps: an old row at ${r.alpha.toFixed(2)} at ${t.toFixed(3)} s`);
+    }
+    const old = sweep(p, lines, fps, manifestOf(200.5, lines), roundOne(p));
+    assert.ok(old.mixedHandovers.size > 20, `${fps} fps: only ${old.mixedHandovers.size} mixed handovers counted at fix round 1`);
+    if (fps === 30) console.log(`mixed handovers at 30 fps: fix round 1 ${old.mixedHandovers.size} (${old.mixed.length} frames), now ${s.mixedHandovers.size}`);
+  }
 });
 
 test('bloom-pulse: the old rows waiting at 0.16 until replaced (before fix round 1) fail both counts: rows staying, and frames of replaced rows only', () => {
@@ -399,6 +491,26 @@ test('bloom-pulse: on the whole demo song the letters keep their edge on the glo
     return pose.glow && pose.turned ? { ...pose, glow: { ...pose.glow, strength: Math.min(glowAt(d, t, false), d.caps.turned), blur: pose.glow.blur / LIGHT_BLUR } } : pose;
   };
   assert.ok(sweep(d, dl, 30, manifestOf(200.5, dl), asDark).faintRing.length > 0, 'the count misses a ring as faint as on the dark picture');
+});
+
+test('bloom-pulse: on the light picture the pulse reads: a beat\'s swell draws at least 0.6 of a dark one\'s (strength × width), the ring widens 1.35× on a beat and 1.6× on a key swell, a key swell is the biggest in both; steps stay small away from turns and the turn\'s step is bounded; fix round 1\'s light swell fails', () => {
+  for (const fps of DEMO_FPS) {
+    const { p, s } = demoSweep({}, fps);
+    const z = swellSizes(p, fps);
+    for (const k of ['dark beat', 'dark key', 'light beat', 'light key']) assert.ok(z[k]?.size.length >= 5, `${fps} fps: ${z[k]?.size.length ?? 0} ${k} swells`);
+    const m = (k: string) => median(z[k].size);
+    assert.ok(m('light beat') >= 0.6 * m('dark beat'), `${fps} fps: a light beat draws ${m('light beat').toFixed(3)} against ${m('dark beat').toFixed(3)}`);
+    assert.ok(m('dark key') > m('dark beat') && m('light key') > m('light beat'), `${fps} fps: a key swell is not the biggest`);
+    assert.ok(median(z['light beat'].widen) >= 1.35 && median(z['light key'].widen) >= 1.6, `${fps} fps: the ring widens ${median(z['light beat'].widen).toFixed(2)} / ${median(z['light key'].widen).toFixed(2)}`);
+    assert.ok(s.strengthStep <= 0.272 + 1e-6 && s.widthStep <= 0.272 + 1e-6, `${fps} fps: one-frame steps ${s.strengthStep.toFixed(3)} / ${s.widthStep.toFixed(3)}`);
+    assert.ok(s.turnStep <= 0.55, `${fps} fps: the glow steps ${s.turnStep.toFixed(3)} on a turn's frame`);
+    console.log(
+      `${fps} fps: swell sizes (median strength × width) dark beat ${m('dark beat').toFixed(3)}, dark key ${m('dark key').toFixed(3)}, light beat ${m('light beat').toFixed(3)}, light key ${m('light key').toFixed(3)}; widening light beat ${median(z['light beat'].widen).toFixed(2)}× (min ${Math.min(...z['light beat'].widen).toFixed(2)}), light key ${median(z['light key'].widen).toFixed(2)}× (min ${Math.min(...z['light key'].widen).toFixed(2)}), dark beat ${median(z['dark beat'].widen).toFixed(2)}×; steps away from turns: strength ${s.strengthStep.toFixed(3)}, width ${s.widthStep.toFixed(3)}; on a turn's frame ${s.turnStep.toFixed(3)}`,
+    );
+    const old = swellSizes(p, fps, roundOneLight(p));
+    assert.ok(median(old['light beat'].size) < 0.6 * median(old['dark beat'].size), `${fps} fps: fix round 1's light beat passes (${median(old['light beat'].size).toFixed(3)})`);
+    if (fps === 30) console.log(`fix round 1 at 30 fps: light beat ${median(old['light beat'].size).toFixed(3)}, light key ${median(old['light key'].size).toFixed(3)}, widening ${median(old['light beat'].widen).toFixed(2)}× / ${median(old['light key'].widen).toFixed(2)}×`);
+  }
 });
 
 test('bloom-pulse: on the whole demo song the picture turns at most once a second (calm), the letters turn with it, and it is never turned outside the lines', () => {
