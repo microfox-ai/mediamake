@@ -9,6 +9,8 @@ import {
   boxesAt,
   CHANGES,
   coloursOf,
+  ENTER,
+  LETTER,
   contrast,
   FLOOR,
   HANDOVER_FRAMES,
@@ -176,6 +178,49 @@ const sweep = (p: StylePlan, fps: number, from = 0, to = DEMO_END) => {
 const within = (times: number[], cap: number) => times.every(a => times.filter(b => b >= a - 1e-9 && b < a + 1 - 1e-9).length <= cap);
 const texts = (u: Unit) => u.words.map(w => w.text).join(' ');
 
+/** The demo's sections, by a unit's start. */
+const SECTIONS: Record<string, [number, number][]> = {
+  verse: [[15.9, 47.7], [79.7, 111.75]],
+  chorus: [[47.7, 63.95], [111.75, 127.95], [161.7, 178]],
+  bridge: [[143.8, 161.7]],
+};
+/** A letter's squash or stretch: its map's long side over its short side, less 1 (0 for a letter only scaled or turned). */
+const stretchOf = (m: number[]) => {
+  const [a, b, c, d] = m;
+  const p = a * a + b * b + c * c + d * d;
+  const q = Math.sqrt(Math.max(0, p * p - 4 * (a * d - b * c) ** 2));
+  const hi = Math.sqrt((p + q) / 2);
+  const lo = Math.sqrt(Math.max(1e-12, (p - q) / 2));
+  return hi / lo - 1;
+};
+/** Per section, on drawn frames: the share of units that land in a surface other than gloss, and the share that show a
+ * squash or stretch of 8 % or more on 3 or more drawn frames (entrance, beat or exit; never inside the 0.25 s whole). */
+const showing = (p: StylePlan, fps: number) => {
+  const surface = new Map<string, string>();
+  const frames = new Map<string, number>();
+  for (let k = 0; k / fps < DEMO_END; k++) {
+    const seen = new Set<string>();
+    for (const d of poseAt(p, k / fps)) {
+      if (!surface.has(d.unit)) surface.set(d.unit, d.material);
+      if (!seen.has(d.unit) && stretchOf(d.m) >= 0.08) {
+        seen.add(d.unit);
+        frames.set(d.unit, (frames.get(d.unit) ?? 0) + 1);
+      }
+    }
+  }
+  const out: Record<string, { units: number; surface: number; motion: number }> = {};
+  for (const [name, spans] of Object.entries(SECTIONS)) {
+    const us = p.units.filter(u => spans.some(([a, b]) => u.start >= a && u.start < b));
+    out[name] = {
+      units: us.length,
+      surface: us.filter(u => surface.has(u.id) && surface.get(u.id) !== 'gloss').length / us.length,
+      motion: us.filter(u => (frames.get(u.id) ?? 0) >= 3).length / us.length,
+    };
+  }
+  return out;
+};
+
+
 /** The reading bars on every unit of a plan, read from the frames drawn at `fps`. */
 const readingBars = (p: StylePlan, fps: number, name: string, to: number) => {
   const { stats, shared } = sweep(p, fps, 0, to);
@@ -196,13 +241,14 @@ const readingBars = (p: StylePlan, fps: number, name: string, to: number) => {
   }
   // lateness never grows along the song (a frame of rounding aside)
   assert.ok(late[late.length - 1] <= late[Math.min(2, late.length - 1)] + F + 1e-6, `${name}: lateness grows`);
-  // two units only at a handover: the old one shrinking away for at most 3 frames, gone before the new one has landed
+  // two units only at a handover: the old one squashing away, still there at most 2 frames after the new one starts and
+  // gone before it has landed
   const byId = new Map(p.units.map(u => [u.id, u]));
   for (const { t, ids } of shared) {
     assert.ok(ids.length === 2, `${name}: ${ids.length} units at ${t.toFixed(2)} s`);
     const [a, b] = ids.map(id => byId.get(id)!).sort((x, y) => x.start - y.start);
     assert.ok(a.handover && t >= a.exit - 1e-9 && t < b.whole, `${name} at ${fps} fps: "${texts(a)}" and "${texts(b)}" both drawn at ${t.toFixed(2)} s`);
-    assert.ok(a.gone - a.exit <= HANDOVER_FRAMES * p.frame + 1e-9, `${name}: "${texts(a)}" takes ${((a.gone - a.exit) / p.frame).toFixed(1)} frames to go`);
+    assert.ok(a.gone - b.start <= HANDOVER_FRAMES * p.frame + 1e-9, `${name}: "${texts(a)}" stays ${((a.gone - b.start) / p.frame).toFixed(1)} frames into the next`);
   }
   // key colours arrive at most 3 times a second across the screen
   const keys = [...stats.values()].map(s => s.keyAt).filter(Number.isFinite);
@@ -249,10 +295,14 @@ test('balloon-letters: need tests: the bars above catch a unit drawn too late, a
 
 // ---------------------------------------------------------------- the look
 
-test('balloon-letters: the letters bounce in one after another (staggered, overshooting their size), landed within 0.2 s; squash 0 lands them still', () => {
+test('balloon-letters: the letters bounce in one after another (staggered, overshooting their size, each about 0.2 s of jelly at any frame rate), landed within 0.2 s; squash 0 lands them still', () => {
   const p = planOf([line('a', 'balloon', 2, 4, [2])]);
   const u = p.units[0];
-  assert.ok(u.enter <= 0.2 + 1e-9);
+  assert.ok(Math.abs(u.enter - ENTER) < 1e-9 && u.whole <= 2 + 0.2);
+  // the same entrance in seconds at 24, 30 and 60 fps, never a number of frames
+  for (const fps of [24, 60]) assert.ok(Math.abs(planOf([line('a', 'balloon', 2, 4, [2])], {}, REGION, manifestOf(), fps).units[0].enter - ENTER) < 1e-9, `${fps} fps`);
+  const moving = Array.from({ length: 120 }, (_, i) => u.start + i / 240).filter(t => poseAt(p, t).some(d => d.letter === 0 && offRest(p, d) > REST));
+  assert.ok(moving.length && moving.at(-1)! - moving[0] >= LETTER * 0.75, `the first letter moves for ${(moving.at(-1)! - moving[0]).toFixed(3)} s`);
   const firstFrame = (k: number) => Array.from({ length: 30 }, (_, i) => u.start + i / 120).find(t => poseAt(p, t).some(d => d.letter === k))!;
   assert.ok(firstFrame(6) > firstFrame(0) + 0.05, 'the last letter starts later than the first');
   const peak = Math.max(...Array.from({ length: 60 }, (_, i) => u.start + (i * u.enter) / 60).flatMap(t => poseAt(p, t).map(d => Math.hypot(d.m[0], d.m[1]))));
@@ -269,7 +319,7 @@ test('balloon-letters: the letters bounce in one after another (staggered, overs
   assert.equal(moves(planOf([line('a', 'balloon', 2, 4, [2])], { squash: 0 })), 0);
 });
 
-test('balloon-letters: a held word squashes on the beat once it has been read (or on a steady step with no beats), and changes surface with swap', () => {
+test('balloon-letters: a held word squashes on the beat once it has stood whole 0.25 s (or on a steady step with no beats), and changes surface with swap', () => {
   const held = [line('a', 'hold', 2, 4.4, [2])];
   const p = planOf(held);
   const u = p.units[0];
@@ -277,7 +327,8 @@ test('balloon-letters: a held word squashes on the beat once it has been read (o
   const swaps = u.changes.filter(c => c.kind === 'swap');
   assert.ok(squashes.length >= 1, 'a 2 s held word squashes');
   assert.ok(swaps.length >= 1, 'a 2 s held word changes surface');
-  for (const c of u.changes) assert.ok(c.t >= u.whole + 0.3 + 0.12 - 1e-9, `a change at ${c.t.toFixed(2)} s eats the reading time`);
+  for (const c of u.changes) assert.ok(c.t >= u.whole + WHOLE - 1e-9, `a change at ${c.t.toFixed(2)} s is inside the first 0.25 s whole`);
+  assert.ok(squashes[0].t < u.whole + 0.3 + 0.12 + 0.5, 'the first squash comes on the first beat after the 0.25 s whole');
   for (const c of squashes) assert.ok(BEATS.some(b => Math.abs(b.t - c.t) < 1e-9), `a squash at ${c.t.toFixed(2)} s is off the beat`);
   const squashed = poseAt(p, squashes[0].t + 0.06);
   assert.ok(squashed.some(d => offRest(p, d) > 0.04), 'the squash is plain to see');
@@ -290,11 +341,20 @@ test('balloon-letters: a held word squashes on the beat once it has been read (o
   assert.ok(mats.length >= 2 && mats[0] === 'gloss' && mats[1] === 'chrome', `surfaces ${mats.join(', ')}`);
 });
 
-test('balloon-letters: the old word shrinks away in at most 3 frames as the next bounces in, or falls apart into a gap', () => {
+test('balloon-letters: the old word squashes flat into the next one\'s arrival (over the room left, or its first 2 frames), or falls apart into a gap, stretching as it drops', () => {
   const p = planOf([line('a', 'go now', 1, 1.6, [1, 1.6]), line('b', 'later', 4, 5, [4])]);
   const [a, b, c] = p.units;
-  assert.ok(a.handover && a.gone - a.exit <= HANDOVER_FRAMES / 30 + 1e-9 && a.gone < b.whole);
+  assert.ok(a.handover && a.gone <= b.start + 1e-9 && a.gone - a.exit >= 3 / 30 - 1e-9, `"GO" squashes from ${a.exit.toFixed(3)} to ${a.gone.toFixed(3)} s, the next at ${b.start.toFixed(3)} s`);
+  const flat = poseAt(p, (a.exit + a.gone) / 2).filter(d => d.unit === a.id);
+  assert.ok(flat.length && flat.every(d => stretchOf(d.m) >= 0.08), 'the leaving word is squashed flat');
+  // with no room left it squashes in the next one's first 2 frames
+  const ones = run(6, 1, 0.3, 0.3);
+  const tight = plan({ lines: ones, region: REGION, options: optionsOf({}), manifest: manifestOf(), fps: 30, measure: STAND_IN_MEASURE }, ones.map((_, i) => [i, i]));
+  const [x, y] = tight.units;
+  assert.ok(x.handover && Math.abs(x.exit - y.start) < 1e-9 && x.gone - y.start <= HANDOVER_FRAMES / 30 + 1e-9);
+  assert.ok(poseAt(tight, y.start + 1 / 30).filter(d => d.unit === x.id).every(d => stretchOf(d.m) >= 0.08), 'squashed in its last frame');
   assert.ok(!b.handover && b.gone - b.exit > 0.2, 'a word before a gap falls apart');
+  assert.ok(poseAt(p, (b.exit + b.gone) / 2).some(d => stretchOf(d.m) >= 0.08), 'stretching as it falls');
   // falling: its letters drop
   const mid = (b.exit + b.gone) / 2;
   const ys = poseAt(p, mid).map(d => d.box.y);
@@ -460,4 +520,85 @@ test('balloon-letters: an option of the wrong kind draws the default look; the o
   assert.notEqual(sig({ squash: 0 }), sig({}));
   const p = planOf([line('z', 'the end', 9.5, 9.9, [9.5, 9.7])], {}, REGION, manifestOf(10));
   assert.deepEqual(boxesAt(p, 10 - 1 / 30), []);
+});
+
+// ---------------------------------------------------------------- the style shows at song pace (fix round 1)
+
+test('balloon-letters: figures: surface and squash or stretch shown, by section, on the demo at 24, 30 and 60 fps', () => {
+  const lines = demoSong();
+  const rows: string[] = [];
+  for (const fps of [24, 30, 60]) {
+    const f = showing(planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), fps), fps);
+    rows.push(`${fps} fps: ` + Object.entries(f).map(([n, v]) => `${n} ${v.units} units, not gloss ${(v.surface * 100).toFixed(0)} %, squash or stretch ${(v.motion * 100).toFixed(0)} %`).join('; '));
+    for (const [n, v] of Object.entries(f)) {
+      assert.ok(v.surface >= 1 / 3, `${fps} fps ${n}: only ${(v.surface * 100).toFixed(0)} % of units land in a surface other than gloss`);
+      assert.ok(v.motion >= 0.8, `${fps} fps ${n}: only ${(v.motion * 100).toFixed(0)} % of units show a squash or stretch`);
+    }
+  }
+  console.log(rows.join('\n'));
+});
+
+test('balloon-letters: need tests: the figures catch a song all in gloss, and a 4-frame pop with a 2-frame shrink (the fix base) at 24 fps', () => {
+  const lines = demoSong();
+  const p = planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), 24);
+  assert.ok(Object.values(showing({ ...p, units: p.units.map(u => ({ ...u, material: 'gloss' as const })) }, 24)).every(v => v.surface === 0));
+  assert.ok(Object.values(showing(planOf(lines, { swap: false }, DEMO_REGION, manifestOf(DEMO_END, lines), 24), 24)).every(v => v.surface === 0), 'swap off keeps the chosen material');
+  // the fix base's entrance (at most 4 frames) and its exits (gone at the next one's start, with no squash)
+  const pop = 4 / 24;
+  const base = { ...p, units: p.units.map(u => ({ ...u, enter: Math.min(u.enter, pop), whole: u.start + Math.min(u.enter, pop), exit: u.handover ? u.gone : u.exit, changes: [] })) };
+  assert.ok(Object.values(showing(base, 24)).some(v => v.motion < 0.8), JSON.stringify(showing(base, 24)));
+});
+
+/** Every word of every line is in the plan, in the order sung. */
+const everyWord = (p: StylePlan, lines: LyricLine[], name: string) => {
+  const planned = p.units.flatMap(u => u.words.map(w => w.sung));
+  const sung = lines.flatMap(l => (l.words ?? []).map(w => w.start)).sort((a, b) => a - b);
+  assert.deepEqual(planned, sung, `${name}: words drawn ${planned.join(', ')}, sung ${sung.join(', ')}`);
+};
+
+test('balloon-letters: no word is dropped when lines overlap (a duet, an ad-lib): every word of both lines is drawn in the order sung and keeps every reading bar', () => {
+  const cases: Record<string, LyricLine[]> = {
+    'a duet': [line('a', 'we were running far', 1, 4, [1, 2, 3, 3.5]), line('b', 'say it again', 2.5, 4.6, [2.5, 3.2, 3.9])],
+    'an ad-lib': [line('a', 'hold the line for me', 1, 3.6, [1, 1.5, 2, 2.5, 3]), line('b', 'hey', 1.8, 2.05, [1.8])],
+    // six lines of four words 0.45 s apart, each starting 1 s after the last (their words interleave)
+    'overlapping lines': Array.from({ length: 6 }, (_, i) => line(`o${i}`, ['sky', 'falls', 'down', 'now'].join(' '), 1 + i, 1 + i + 1.8, [0, 1, 2, 3].map(k => 1 + i + 0.45 * k))),
+  };
+  for (const fps of [24, 30, 60])
+    for (const given of LOOKS)
+      for (const [name, lines] of Object.entries(cases)) {
+        const p = planOf(lines, given, REGION, manifestOf(20), fps);
+        everyWord(p, lines, name);
+        readingBars(p, fps, `${name} ${JSON.stringify(given)}`, 12);
+      }
+  const duet = planOf(cases['a duet']);
+  assert.ok(duet.units.flatMap(u => u.words.map(w => w.text)).includes('RUNNING') && duet.units.flatMap(u => u.words.map(w => w.text)).includes('FAR'));
+  // need test: a plan that leaves a word out fails the check
+  const S = cases['a duet'];
+  const short = plan({ lines: S, region: REGION, options: optionsOf({}), manifest: manifestOf(20), fps: 30, measure: STAND_IN_MEASURE }, [[0, 0], [1, 1], [2, 2], [4, 4], [5, 5]]);
+  assert.throws(() => everyWord(short, S, 'a word left out'));
+});
+
+/** The unit holding the word sung at `sung` is drawn, whole, on every frame from when it lands until `until`. */
+const heldThrough = (p: StylePlan, sung: number, until: number, fps: number) => {
+  const u = p.units.find(x => x.words.some(w => Math.abs(w.sung - sung) < 1e-9))!;
+  for (let t = Math.ceil(u.whole * fps) / fps; t < until - 1e-9; t += 1 / fps) {
+    const ds = poseAt(p, t).filter(d => d.unit === u.id);
+    assert.ok(ds.length === u.letters.length && ds.every(d => d.opacity >= 0.9), `the word sung at ${sung} s is not whole at ${t.toFixed(2)} s, still sung until ${until} s`);
+  }
+};
+
+test('balloon-letters: a held word stays while it is sung however long (the demo\'s last line, an 8 s note), squashing and changing surface within the caps', () => {
+  const lines = demoSong();
+  for (const fps of [24, 30, 60]) {
+    const p = planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), fps);
+    heldThrough(p, 192.48, 198.53, fps);
+    const note = planOf([line('a', 'forever', 2, 10, [2])], {}, REGION, manifestOf(20), fps);
+    heldThrough(note, 2, 10, fps);
+    readingBars(note, fps, 'an 8 s note', 14);
+    assert.ok(note.units[0].changes.some(c => c.kind === 'squash') && note.units[0].changes.some(c => c.kind === 'swap'));
+  }
+  // need test: a hold cut at 2.5 s (the fix base's cap) fails the check
+  const note = planOf([line('a', 'forever', 2, 10, [2])]);
+  const cut = { ...note, units: note.units.map(u => ({ ...u, exit: u.whole + 2.5, gone: u.whole + 2.8 })) };
+  assert.throws(() => heldThrough(cut, 2, 10, 30));
 });

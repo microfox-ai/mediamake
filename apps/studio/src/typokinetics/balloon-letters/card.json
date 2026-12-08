@@ -1,19 +1,19 @@
 {
   "id": "balloon-letters",
   "name": "Balloon Letters",
-  "about": "A word at a time, centred and big, in puffy glossy letters: a heavy rounded face filled with a colour that is light at the top left and deep at the bottom right, a white gloss spot and streak on each letter, a dark rim and a soft shadow under it. It is flat type painted to look inflated (gradients, no 3D). The letters bounce in one after another as the word is sung, overshooting and jiggling like jelly, landed within 0.2 s, then rest with a small wobble. Once a held word has been read it squashes and stretches on the beat, and now and then changes surface: coloured gloss, chrome-like metal, a pearly sheen. The word shrinks away as the next one bounces in, or falls apart letter by letter into a gap. Where the singing is fast, two or three words share the screen in one or two rows. One balloon colour a line from a small palette (pink, purple, aqua, blue, green); a marked key word is gold (or the video's hero colour). It draws no background and nothing round the words.",
+  "about": "A word at a time, centred and big, in puffy glossy letters: a heavy rounded face filled with a colour that is light at the top left and deep at the bottom right, a white gloss spot and streak on each letter, a dark rim and a soft shadow under it. It is flat type painted to look inflated (gradients only, no 3D and no bulge past the letter's outline). The letters bounce in one after another as the word is sung, each overshooting and jiggling like jelly for about 0.2 s, landed within 0.2 s, then rest with a small wobble. Each line lands in a surface of its own: with swap on (the default) the lines take turns in a seeded cycle in which coloured gloss leads, so about every other line is chrome-like metal or a pearly sheen; a word held long changes surface in place now and then, and with swap off every word keeps the chosen material. Once a held word has stood whole a quarter second it squashes and stretches on the beat. It stays while it is sung, however long the note. The word squashes flat into its foot as the next one bounces in, or falls apart letter by letter, stretching as it drops, into a gap. Where the singing is fast, up to four words share the screen in one to three rows. Where lines overlap (a duet, an ad-lib) every word is still shown, in the order sung. One balloon colour a line from a small palette (pink, purple, aqua, blue, green); a marked key word is gold (or the video's hero colour). It draws no background and nothing round the words: no props, no camera move.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
     "build": "replace",
     "lead": "material",
-    "layout": ["one word centred", "centred", "two rows"],
+    "layout": ["one word centred", "centred", "stacked rows"],
     "enter": ["pop", "scale pop", "letters fly in"],
     "sustain": ["wobble", "pulse", "hold"],
-    "exit": ["fall", "replaced by the next"],
+    "exit": ["fall", "stretch away", "replaced by the next"],
     "handover": ["next word forms", "swap"],
     "letterforms": ["bold sans", "display", "uppercase"],
-    "material": ["gradient", "3d", "chrome"],
+    "material": ["gradient", "chrome"],
     "graphics": ["none"],
     "emphasis": ["colour", "hero word"],
     "drivenBy": "words"
@@ -25,9 +25,9 @@
   "options": [
     { "name": "face", "type": "choice", "default": "Fredoka", "choices": ["Fredoka", "Modak"], "about": "The face: Fredoka, heavy and rounded and easy to read, or Modak, whose letters are already swollen and touch like a heap of balloons" },
     { "name": "gloss", "type": "colour", "default": "", "about": "The balloons' colour as #rrggbb; empty takes the palette, one colour a line (pink, purple, aqua, blue, green, and the video's accent). A colour too near the key colour is not used" },
-    { "name": "material", "type": "choice", "default": "gloss", "choices": ["gloss", "chrome", "pearl"], "about": "The surface the words land with: coloured gloss, chrome-like metal tinted by the colour, or a pearly pink, lilac and aqua sheen" },
-    { "name": "squash", "type": "number", "default": 0.6, "min": 0, "max": 1, "about": "How strongly the letters squash and stretch: the jelly as they land, the idle wobble and the squash on the beat once a word has been read. 0 is still once landed" },
-    { "name": "swap", "type": "boolean", "default": true, "about": "A held word changes surface now and then (gloss, chrome, pearl), never in its first quarter second and never more than 3 changes a second; on a fast verse words seldom hold long enough" }
+    { "name": "material", "type": "choice", "default": "gloss", "choices": ["gloss", "chrome", "pearl"], "about": "The surface: coloured gloss, chrome-like metal tinted a little by the colour, or a pearly pink, lilac and aqua sheen. With swap off every word has it; with swap on it leads the cycle of surfaces the lines take turns in" },
+    { "name": "squash", "type": "number", "default": 0.6, "min": 0, "max": 1, "about": "How strongly the letters squash and stretch: the jelly as they land, the idle wobble and the squash on the beat once a word has stood whole a quarter second. 0 is still once landed (the exit still squashes or falls)" },
+    { "name": "swap", "type": "boolean", "default": true, "about": "The lines take turns in surfaces (the material, then another, then the material, then the third), and a word held long changes surface in place now and then, never in its first quarter second and never more than 3 changes a second. Off: every word has the material" }
   ],
   "references": { "pins": ["4b047b4c0405", "cc8236db4db7", "5112fa58d02c", "54820228e228", "60b3045a5e5d", "9190ef3e59dd", "9201283c09f8", "dc2ea816a954", "dd4ad9c7ff81", "e22e692d842e", "1322cbdde45b", "1975cdbd736e", "76e683c9dcf3", "d110b6feaac3"] }
 }

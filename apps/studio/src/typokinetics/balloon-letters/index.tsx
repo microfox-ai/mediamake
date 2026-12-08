@@ -1,5 +1,5 @@
 // balloon-letters: a word or two at a time, centred, in puffy glossy letters that bounce in one after another, wobble
-// and squash while they hold, change surface now and then, and shrink away or fall apart. Everything about what is
+// and squash while they hold, change surface now and then, and squash flat or fall apart. Everything about what is
 // where and when is in plan.ts; this file draws `poseAt` for the current frame, inside the region.
 import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';

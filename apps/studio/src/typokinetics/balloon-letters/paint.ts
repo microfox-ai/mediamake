@@ -19,19 +19,20 @@ const CHROME_GLOSS =
   'radial-gradient(10% 7% at 30% 26%, rgba(255,255,255,1), rgba(255,255,255,0.7) 40%, rgba(255,255,255,0) 100%), ' +
   'linear-gradient(160deg, rgba(255,255,255,0) 36%, rgba(255,255,255,0.5) 40%, rgba(255,255,255,0) 44%)';
 
-/** The middle tone of each surface, for contrast figures: the gloss colour itself, chrome's mid grey, pearl's lilac (gold on a key word). */
-export const midOf = (material: Material, colour: string, key = false): string => (material === 'gloss' ? colour : material === 'chrome' ? '#9aa4b2' : key ? '#ffd36e' : '#c8b4ff');
+/** The middle tone of each surface, for contrast figures: the gloss colour itself, chrome's light steel, pearl's lilac (gold on a key word). */
+export const midOf = (material: Material, colour: string, key = false): string => (material === 'gloss' ? colour : material === 'chrome' ? '#c9d1db' : key ? '#ffd36e' : '#c8b4ff');
 
 /** The paint of a letter of `colour` (a balloon colour, or the key colour on a key word) in `material`. */
 export const paintOf = (material: Material, colour: string, key: boolean): Paint => {
   const c = parseColour(colour) ?? [255, 79, 163];
   if (material === 'chrome') {
-    // a sky above a dark horizon and a bright floor, the metal tinted a little by the colour (more on a key word)
-    const k = key ? 0.5 : 0.22;
+    // a bright sky above a thin steel horizon and a bright floor (light enough to hold on a dark picture), the metal
+    // tinted a little by the colour (more on a key word); the rim a near-black steel for a light picture
+    const k = key ? 0.45 : 0.12;
     const s = (v: string) => hex(mix(parseColour(v)!, c, k));
     return {
-      body: `linear-gradient(180deg, ${s('#f4f7fb')} 0%, ${s('#c3cdd9')} 26%, ${s('#2b313c')} 47%, ${s('#6f7988')} 55%, ${s('#e8edf4')} 73%, ${s('#8a94a3')} 100%)`,
-      rim: hex(mix([21, 25, 32], c, 0.12)),
+      body: `linear-gradient(180deg, ${s('#ffffff')} 0%, ${s('#dfe6ee')} 28%, ${s('#5f6a78')} 46%, ${s('#9aa5b4')} 53%, ${s('#f4f7fa')} 72%, ${s('#b9c2ce')} 100%)`,
+      rim: hex(mix([16, 19, 25], c, 0.1)),
       gloss: CHROME_GLOSS,
     };
   }
