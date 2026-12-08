@@ -50,6 +50,7 @@ export const TYPOKINETIC_IDS = [
   'text-ring',
   'tile-repeat',
   'torn-paper',
+  'tracking-squeeze',
   'weight-wave',
   'word-conveyor',
   'word-pop',
