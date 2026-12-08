@@ -1,0 +1,31 @@
+{
+  "id": "word-tunnel",
+  "name": "Word Tunnel",
+  "about": "A tunnel made of the words being sung. Four walls run from the region's edges to a window at its centre, each carrying rows of the words, big at the edge and smaller and smaller toward the window, so the region reads as a corridor of type with a clear end. In the window one flat, upright copy of the same words faces the viewer: that is the copy to read, white with a dark edge, bigger and brighter than the walls. A few words share a tunnel (two to four on quick singing, one on slow lines), so it repaints at most about twice a second. As a tunnel starts its copy pops into the window and its first word's rows slide out from the window along the walls; each later word joins the walls as it is sung, never before. The tunnel holds still (or, with creep, its rows drift slowly toward the viewer and loop) and cuts straight to the next one. A floor and a ceiling alone make a funnel for a tall region. This is one-point perspective drawn with CSS transforms on plain letters: no lit walls, no glow or figure in the doorway, no background behind the words.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "layout",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["slide", "scale pop"],
+    "sustain": ["hold", "drift"],
+    "exit": ["cut", "replaced by the next"],
+    "handover": ["hard cut", "clear and rebuild"],
+    "letterforms": ["condensed", "uppercase"],
+    "material": ["flat", "3d"],
+    "graphics": ["none"],
+    "emphasis": ["colour"],
+    "drivenBy": "words"
+  },
+  "tags": ["tunnel", "perspective", "vanishing point", "repeated words", "corridor", "poster"],
+  "suits": ["chorus", "hook", "title", "bridge", "chant", "verse"],
+  "needs": [],
+  "options": [
+    { "name": "rows", "type": "number", "default": 5, "min": 2, "max": 10, "about": "Rows of words on each wall, from the region's edge to the window; fewer where the region is too small for them" },
+    { "name": "depth", "type": "number", "default": 0.6, "min": 0.3, "max": 0.8, "about": "How deep the tunnel looks: the window at its end is (1 - depth) of the region, and never too small for the words to read" },
+    { "name": "creep", "type": "number", "default": 0, "min": 0, "max": 1, "about": "How fast the walls' rows drift toward the viewer and loop, in rows a second; 0 holds them still" },
+    { "name": "walls", "type": "choice", "default": "four", "choices": ["four", "floor-ceiling"], "about": "Four walls round the window, or only a floor and a ceiling (a funnel above and below, for a tall region)" }
+  ],
+  "references": { "pins": ["737788b7017c", "02c1f57b2c43", "a809e1c7d0dd", "1a4ccc98bd49"] }
+}
