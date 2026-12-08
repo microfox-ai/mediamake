@@ -1,0 +1,35 @@
+{
+  "id": "tracking-squeeze",
+  "name": "Tracking Squeeze",
+  "about": "A word at a time, centred, in spaced capitals. Each word arrives with its letters spread wide apart and closes up tight in a quick ease as it is sung (whole about 0.16 s after the voice), then holds, its letters tightening by a few pixels, until the next word cuts in; with a gap after it, its letters open out again and fade. A key word (a marked word; with no marks in the song, each line's longest word) gets one giant gradient initial: its own first letter, sliding across the region into place on the word's baseline as the small letters close up around it. Where words come too fast to read one by one, two or three share the screen (on a quick verse, many screens), closing up together. Two other looks: one letter of each word drawn in a yellow outline slides across the word to its place, pushing the other letters aside as it passes; or the letters are drawn in outline and trailed by filled red copies as they move, the last copy settling inside them as their fill. What it does not draw: the giant initial stands on the word's baseline as its first letter (in the clip it lies behind the word, bigger, cropped by the frame); the outline letter only ever travels to its own place in the word (in the clip it wanders round the word and swaps places); the echo is three trailing copies, not a time echo; no footage clips, logo or tutorial screens.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["one word centred", "centred", "stacked rows"],
+    "enter": ["letters fly in", "slide", "fade"],
+    "sustain": ["hold", "drift"],
+    "exit": ["fade", "replaced by the next"],
+    "handover": ["hard cut"],
+    "letterforms": ["bold sans", "uppercase", "condensed", "outline"],
+    "material": ["flat", "gradient", "outline"],
+    "graphics": ["none"],
+    "emphasis": ["size", "colour", "hero word", "outline versus solid"],
+    "drivenBy": "words"
+  },
+  "tags": ["tracking", "letter spacing", "spaced capitals", "close up", "giant initial", "gradient letter", "outline letter", "echo", "opener"],
+  "suits": ["verse", "intro", "chorus", "bridge", "outro"],
+  "needs": ["word times (without them a line's words are spread evenly over it)", "hero marks (optional, for the giant initial; with none, each line's longest word of 6 letters or more is picked)"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "size", "type": "number", "default": 120, "min": 16, "max": 400, "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller region scales it, a line with a long word is smaller" },
+    { "name": "font", "type": "choice", "default": "Montserrat", "choices": ["Montserrat", "Oswald", "Bebas Neue"], "about": "The face: a wide geometric sans, a tall condensed sans, or a narrow display sans" },
+    { "name": "tracking.start", "type": "number", "default": 1.2, "min": 0, "max": 3, "about": "The space between letters as a word arrives, in ems; a long word in a narrow region starts closer, never wider than the region" },
+    { "name": "tracking.rest", "type": "number", "default": 0.22, "min": 0, "max": 0.4, "about": "The space between letters once a word has landed, in ems" },
+    { "name": "initial", "type": "boolean", "default": true, "about": "A key word gets one giant gradient initial that slides into place" },
+    { "name": "look", "type": "choice", "default": "plain", "choices": ["plain", "slide", "echo"], "about": "What else moves: nothing more; one outline letter that slides across the word and pushes the others aside; or outline letters trailed by a filled red echo" },
+    { "name": "hold", "type": "number", "default": 0.2, "min": 0, "max": 5, "about": "Seconds added to how long a word stays when the song leaves a gap after it" }
+  ],
+  "references": { "pins": ["881c02b640e7", "99e10a23974b", "e0a39a5eaaa3"] }
+}
