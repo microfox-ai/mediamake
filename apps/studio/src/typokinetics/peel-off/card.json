@@ -1,0 +1,137 @@
+{
+  "id": "peel-off",
+  "name": "Peel Off",
+  "about": "Letters are stickers lying on the picture: heavy capitals in a flat colour with a light rim and a soft shadow, a phrase at a time (a line or a piece of one, in one or two rows), the block lying back a little. Each letter lays down as its word is sung: a fold sweeps across it and its back, folded over, presses flat. Where a phrase holds long enough (chants, hooks, titles, slow lines), a peel front runs through it in reading order: one letter at a time lifts its top corner along a straight fold, showing the sticker's darker back over a widening shadow, and lays it down again, never hiding more than a third of the letter. When the next phrase comes, the letters peel off in reading order and are all gone before the new ones lay down. On ordinary verse lines there is no time for a lift, so the stickers only lay down and peel off. It is drawn flat: the face cut along the fold and the flap mirrored over it, with no curled surface and no 3D camera. A marked word takes the key colour (the video's hero colour, else yellow); with no colours from the video the stickers are red.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "material",
+    "layout": [
+      "centred",
+      "two rows"
+    ],
+    "enter": [
+      "wipe"
+    ],
+    "sustain": [
+      "hold"
+    ],
+    "exit": [
+      "wipe",
+      "replaced by the next"
+    ],
+    "handover": [
+      "clear and rebuild"
+    ],
+    "letterforms": [
+      "bold sans",
+      "uppercase"
+    ],
+    "material": [
+      "paper",
+      "cutout"
+    ],
+    "graphics": [
+      "sticker"
+    ],
+    "emphasis": [
+      "colour"
+    ],
+    "drivenBy": "words"
+  },
+  "suits": [
+    "chant",
+    "hook",
+    "intro",
+    "outro"
+  ],
+  "needs": [],
+  "options": [
+    {
+      "name": "underside",
+      "type": "choice",
+      "default": "shade",
+      "choices": [
+        "shade",
+        "black",
+        "kraft"
+      ],
+      "about": "The colour of a sticker's back where it folds over: a darker shade of the letter, near black, or brown paper"
+    },
+    {
+      "name": "peel",
+      "type": "choice",
+      "default": "corner",
+      "choices": [
+        "corner",
+        "none"
+      ],
+      "about": "What lifts while a phrase holds: one letter's corner at a time, or nothing (the stickers only lay down and peel off)"
+    },
+    {
+      "name": "speed",
+      "type": "number",
+      "default": 1,
+      "min": 0.5,
+      "max": 1,
+      "about": "How fast the stickers lay down, lift and peel off: 1 is the default, 0.5 half as fast"
+    },
+    {
+      "name": "tilt",
+      "type": "number",
+      "default": 28,
+      "min": 0,
+      "max": 35,
+      "about": "How far the block lies back, degrees; 0 is flat"
+    },
+    {
+      "name": "size",
+      "type": "number",
+      "default": 0.17,
+      "min": 0.04,
+      "max": 0.4,
+      "about": "The letters' size, as a part of the region's shorter side; a long phrase or a small region makes them smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Rubik",
+      "about": "A Google font, by its family name; a heavy rounded or grotesque face looks most like stickers"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 800,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "allCaps",
+      "type": "boolean",
+      "default": true,
+      "about": "Words in capitals"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds a phrase stays after its line when no phrase comes next"
+    }
+  ],
+  "references": {
+    "pins": [
+      "7607ca394d2b"
+    ]
+  },
+  "tags": [
+    "sticker",
+    "peel",
+    "fold",
+    "underside",
+    "perspective"
+  ]
+}
