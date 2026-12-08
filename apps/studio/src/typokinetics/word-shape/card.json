@@ -23,7 +23,7 @@
   "needs": [],
   "options": [
     { "name": "shape", "type": "choice", "default": "cycle", "choices": ["cycle", "hourglass", "bulge", "wave", "ribbon", "glyph"], "about": "The silhouette the repeats make; cycle cuts through hourglass, wave, bulge and ribbon at line breaks; glyph cuts full rows to the line's first letter" },
-    { "name": "rows.size", "type": "number", "default": 0.05, "min": 0.045, "max": 0.1, "about": "Size of the repeats, as a part of the region's shorter side; the words in the middle are about 2.4 times it" },
+    { "name": "rows.size", "type": "number", "default": 0.045, "min": 0.045, "max": 0.1, "about": "Size of the repeats, as a part of the region's shorter side; the words in the middle are about 2.4 times it" },
     { "name": "rows.slant", "type": "boolean", "default": false, "about": "Every other row of repeats in italic" },
     { "name": "sway.speed", "type": "number", "default": 1, "min": 0, "max": 3, "about": "How fast the rows slide and the shape breathes and sways; 0 holds the shape still" },
     { "name": "texture", "type": "number", "default": 0.4, "min": 0.15, "max": 0.7, "about": "Strength of the repeats; the words in the middle are always at full strength" },

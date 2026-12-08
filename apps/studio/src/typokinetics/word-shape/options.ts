@@ -30,7 +30,7 @@ export type Options = {
 
 export const DEFAULTS: Options = {
   shape: 'cycle',
-  rows: { size: 0.05, slant: false },
+  rows: { size: 0.045, slant: false },
   sway: { speed: 1 },
   texture: 0.4,
   font: 'Archivo',

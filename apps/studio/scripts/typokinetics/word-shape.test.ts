@@ -34,7 +34,7 @@ const VARIANTS: Record<string, unknown>[] = [
   // 62d4c68942d7: big rows of slanted heavy caps in a breathing hourglass
   { shape: 'hourglass', rows: { size: 0.08, slant: true } },
   // d6e08039e8c7: a slim column of small repeated lines, sheared side to side
-  { shape: 'ribbon', rows: { size: 0.045 }, texture: 0.5 },
+  { shape: 'ribbon', texture: 0.55 },
   // 47251ef9b234 (approximated): full rows cut to a giant letter
   { shape: 'glyph' },
 ];
@@ -250,8 +250,12 @@ test('word-shape: on an ordinary verse the shape cuts to the next at line breaks
   const s = p.segments[1];
   const early = drawAt(p, s.from + FRAME)!;
   const late = drawAt(p, s.from + 0.35)!;
-  const spread = (d: Drawn) => Math.max(...d.rows.map(r => r.y)) - Math.min(...d.rows.map(r => r.y));
-  assert.ok(spread(early) < spread(late) * 0.8, 'the rows do not grow out of the waist');
+  const spread = (d: Drawn) => d.rows.reduce((sum, r) => sum + (r.x1 - r.x0), 0);
+  assert.ok(early.rows.length < late.rows.length && spread(early) < spread(late) * 0.5, 'the rows do not grow out of the waist');
+  // the rows nearest the waist open first
+  const nearest = (d: Drawn) => Math.min(...d.rows.map(r => Math.abs(r.y + r.size / 2 - (p.Y0 + p.H / 2))));
+  const farthest = (d: Drawn) => Math.max(...d.rows.map(r => Math.abs(r.y + r.size / 2 - (p.Y0 + p.H / 2))));
+  assert.ok(farthest(early) < farthest(late) && nearest(early) <= nearest(late) + 1e-6);
 });
 
 test('word-shape: every box is inside the region on every frame, for every look, in a wide, a narrow and a tiny region', () => {
@@ -286,7 +290,7 @@ test('word-shape: sizes keep their floor: repeats at least 0.045 of the shorter 
 });
 
 test('word-shape: the drawing stays small: at most 40 rows, 60 repeats a row', () => {
-  for (const look of [...LOOKS, { rows: { size: 0.045 } }])
+  for (const look of [...LOOKS, { rows: { size: 0.1 } }])
     for (const region of [REGION, { x: 0, y: 0, width: 1920, height: 1080 }, { x: 0, y: 0, width: 1080, height: 1920 }]) {
       const p = planOf([sung('a', [1], ['I'])], look, manifestOf(5), region);
       for (const t of frames(1, 2)) {
@@ -409,7 +413,7 @@ test("word-shape: in a score, a part's block and shape are gone before another p
   const songs: [string, LyricLine[], Manifest][] = [['a two-part song', SCORED, manifestOf(40, SCORED)]];
   if (demo) songs.push(['the demo song', demo.lyrics, demo]);
   for (const [song, lines, manifest] of songs)
-    for (const base of [{}, { hold: 0 }, { hold: 1.8 }, { shape: 'glyph' }, { shape: 'ribbon', rows: { size: 0.045 } }]) {
+    for (const base of [{}, { hold: 0 }, { hold: 1.8 }, { shape: 'glyph' }, { shape: 'ribbon', rows: { size: 0.08 } }]) {
       const scores = [
         { default: ['word-shape', base], chorus: ['word-shape', { ...base, shape: 'wave' }] },
         { default: ['word-shape', base], verse: ['word-shape', { ...base, shape: 'hourglass' }], chant: ['word-shape', { ...base, shape: 'bulge' }] },

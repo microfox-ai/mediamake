@@ -153,7 +153,7 @@ export type Piece = {
   /** The band the block keeps free of repeats: its top and bottom, frame pixels. */
   bandTop: number;
   bandBottom: number;
-  /** The neck: the block's half width as a part of half the inner width (no row of the shape is narrower at the waist). */
+  /** The neck: the hourglass's narrowest rows, beside the block, as a part of the inner width (a third of the block's width). */
   neck: number;
   /** The shape it is drawn in (an index into the plan's segments). */
   segment: number;
@@ -373,7 +373,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       rep,
       bandTop: top - BAND_GAP * rep,
       bandBottom: top + tall + BAND_GAP * rep,
-      neck: clamp((widest + 2 * rep) / W),
+      neck: clamp(Math.max(0.16, (0.35 * widest + 2 * rep) / W)),
       segment,
     });
   }
@@ -383,7 +383,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 /**
  * A row's profile at a place u (-1 at the top of the inner region, 0 at the waist, 1 at the bottom) and song time t:
  * its half width and its centre's offset, both as parts of half the inner width, kept inside it. Every sway is
- * written as f(u) - f(0), so the waist never moves; the neck is the narrowest a row is at the waist.
+ * written as f(u) - f(0), so the waist never moves; the neck is the hourglass's narrowest row, at the waist.
  */
 export const profile = (shape: Shape, u: number, t: number, neck: number, speed: number): { hw: number; cx: number } => {
   const b = (2 * Math.PI * t * speed) / BREATH;
@@ -396,14 +396,14 @@ export const profile = (shape: Shape, u: number, t: number, neck: number, speed:
     cx = 0.06 * (Math.sin(Math.PI * u + s) - Math.sin(s));
   } else if (shape === 'bulge') {
     const tip = 0.22 + 0.05 * Math.sin(b);
-    hw = Math.max(neck * (1 - a), 1 - (1 - tip) * a ** (1.3 + 0.4 * Math.sin(b + 1)));
+    hw = 1 - (1 - tip) * a ** (1.3 + 0.4 * Math.sin(b + 1));
     cx = 0.05 * (Math.sin(1.3 * Math.PI * u + s) - Math.sin(s));
   } else if (shape === 'wave') {
-    hw = Math.max(neck, 0.46 + 0.06 * Math.sin(b));
-    cx = 0.42 * (Math.sin(1.6 * Math.PI * u + s) - Math.sin(s));
+    hw = 0.4 + 0.06 * Math.sin(b);
+    cx = 0.45 * (Math.sin(1.6 * Math.PI * u + s) - Math.sin(s));
   } else if (shape === 'ribbon') {
-    hw = Math.max(neck, 0.32 + 0.03 * Math.sin(b));
-    cx = 0.55 * (Math.sin(0.9 * Math.PI * u + s) - Math.sin(s));
+    hw = 0.28 + 0.03 * Math.sin(b);
+    cx = 0.4 * (Math.sin(0.9 * Math.PI * u + s) - Math.sin(s));
   }
   hw = clamp(hw);
   return { hw, cx: clamp(cx, -(1 - hw), 1 - hw) };
@@ -448,14 +448,13 @@ export const drawAt = (p: StylePlan, t: number): Drawn | null => {
   const rows: RowDrawn[] = [];
   slotsOf(p, piece).forEach((slot, i) => {
     const u = clamp((slot.y + piece.rep / 2 - mid) / (H / 2), -1, 1);
-    // the rows near the waist grow first; each moves out from the band's edge to its place
-    const g = ease(clamp((k - 0.35 * Math.abs(u)) / 0.65));
+    // the shape grows out of the waist: the rows near it first, each sliding open sideways from the middle to its span
+    const g = ease(clamp((k - 0.45 * Math.abs(u)) / 0.55));
     if (g <= 1e-3) return;
     const target = profile(segment.shape, u, t, piece.neck, speed);
-    const hw = piece.neck + (target.hw - piece.neck) * g;
+    const hw = target.hw * g;
     const cx = target.cx * g;
-    const from = slot.up ? piece.bandTop - piece.rep : piece.bandBottom;
-    const y = from + (slot.y - from) * g;
+    const y = slot.y;
     const x0 = X0 + (W / 2) * (1 + cx - hw);
     const x1 = X0 + (W / 2) * (1 + cx + hw);
     if (x1 - x0 < 0.5) return;
