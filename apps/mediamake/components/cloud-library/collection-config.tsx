@@ -8,16 +8,19 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { FieldValue, MediaValue } from '@/lib/cloud-library';
-import { canConfigure, changedFields, dayText, type CollectionView, type FieldView, type SpaceView } from '@/lib/cloud-library/view';
+import { canChange, canConfigure, changedFields, dayText, spaceFor, type CollectionView, type FieldView, type SpaceView } from '@/lib/cloud-library/view';
 import { libraryApi, uploadFiles } from './api';
 import { FieldInput } from './field-input';
 import { MediaValueView, Value } from './entry-view';
+import { LinkSyncCard } from './link-sync-card';
+import { LinkSyncDialog } from './link-sync-dialog';
 
 /**
  * The Config tab of a collection: what belongs to the whole collection rather than one entry (a
  * songs collection's artist, the artist's photo and store pages), one card a group of fields.
  * Everyone who can open the collection reads it; the space's owner and its admins change it, in a
- * dialog. lib/cloud-library/config has the rules.
+ * dialog. A songs collection's first card is its store links: the last sync, Sync links and whether
+ * it syncs by itself (./link-sync-card). lib/cloud-library/config has the rules.
  */
 
 const card = 'rounded-xl border bg-card p-4';
@@ -31,10 +34,15 @@ function groupsOf(fields: FieldView[]): [string, FieldView[]][] {
 
 export function CollectionConfig({ space, collection, onSaved }: { space: SpaceView; collection: CollectionView; onSaved: () => void }) {
   const [editing, setEditing] = React.useState(false);
+  const [syncing, setSyncing] = React.useState(false);
+  const [synced, setSynced] = React.useState(0);
   const fields = collection.configFields ?? [];
   const config = collection.config ?? { fields: {}, extra: {}, rev: 0 };
   const extra = Object.entries(config.extra ?? {});
   const may = canConfigure(space, collection);
+  // a collection that keeps each song's store links and the artist's page on each store can sync them: whoever may change its songs
+  const syncs = fields.some(field => field.key === 'artistLinks') && collection.fields.some(field => field.key === 'storeLinks');
+  const maySync = syncs && canChange(spaceFor(space, collection));
   const set = fields.filter(field => config.fields[field.key] !== undefined).length + extra.length;
 
   return (
@@ -50,12 +58,16 @@ export function CollectionConfig({ space, collection, onSaved }: { space: SpaceV
             {!may && (collection.shared ? ` · ${collection.shared.by} keeps it` : ' · the owner and admins of this space change it')}
           </p>
         </div>
-        {may && (
-          <Button size="sm" onClick={() => setEditing(true)}>
-            <PencilIcon /> Edit config
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {may && (
+            <Button size="sm" onClick={() => setEditing(true)}>
+              <PencilIcon /> Edit config
+            </Button>
+          )}
+        </div>
       </div>
+
+      {syncs && <LinkSyncCard space={space} collection={collection} maySync={maySync} refresh={synced} onSync={() => setSyncing(true)} />}
 
       {groupsOf(fields).map(([group, list]) => (
         <section key={group} className={card}>
@@ -88,6 +100,7 @@ export function CollectionConfig({ space, collection, onSaved }: { space: SpaceV
       )}
 
       {may && <ConfigDialog open={editing} onClose={() => setEditing(false)} space={space} collection={collection} onSaved={onSaved} />}
+      {maySync && <LinkSyncDialog open={syncing} onClose={() => (setSyncing(false), setSynced(count => count + 1))} space={space} collection={collection} onSaved={onSaved} onEditConfig={may ? () => (setSyncing(false), setEditing(true)) : undefined} />}
     </div>
   );
 }

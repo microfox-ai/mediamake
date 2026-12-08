@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { configLine, foundLine, shareLine, cachePath, cardOfItem, inputFolder, takenNote, entryLines, fieldsFrom, filesFrom, itemsFrom, listOf, madeFromOf, overviewLines, parseArgs, pickSpace, privateDetails, reportLines, sha256Of, sizeOf } from './library.mjs';
+import { configLine, foundLine, shareLine, cachePath, cardOfItem, inputFolder, takenNote, entryLines, fieldsFrom, filesFrom, itemsFrom, listOf, madeFromOf, overviewLines, parseArgs, pickSpace, privateDetails, reportLines, sha256Of, sizeOf, syncLines, syncSentence, autoEvery, autoLines } from './library.mjs';
 
 test('arguments: positionals, repeated flags and switches', () => {
   const { args, flags } = parseArgs(['save', 'songs', 'nakama', '--set', 'title=Nakama! = fun', '--set', 'use=Released', '--file', 'master=a b.wav', '--project=Get Into Zone', '--yes', '--has=transcript', '--has=stems']);
@@ -428,4 +428,61 @@ test('a config value reads in one line', () => {
   assert.equal(configLine({ kind: 'links' }, [{ platform: 'Spotify', url: 'https://open.spotify.com/artist/1' }]), 'Spotify https://open.spotify.com/artist/1');
   assert.equal(configLine({ kind: 'media' }, { name: 'artist.jpg', url: 'https://s3.example.com/a' }), 'artist.jpg (https://s3.example.com/a)');
   assert.equal(configLine({ kind: 'longtext' }, 'Two\nlines'), 'Two lines');
+});
+
+test('a link sync reads as lines, and asks one sentence for what it would save', () => {
+  const status = { platforms: [
+    { id: 'spotify', name: 'Spotify', reads: 'direct', how: 'Its artist page' },
+    { id: 'tidal', name: 'Tidal', reads: 'claude', how: 'Claude reads it with web search' },
+    { id: 'amazon-music', name: 'Amazon Music', reads: 'claude', how: 'Claude reads it with web search' },
+    { id: 'instagram', name: 'Instagram', reads: 'none', how: 'It has no public page for a song' },
+  ] };
+  const reads = {
+    spotify: { by: 'code', tracks: [{}, {}], note: '3 more releases are looked up by the next sync' },
+    tidal: { by: 'claude', tracks: [{}] },
+    'amazon-music': { by: 'none', tracks: [], error: 'Claude is not set up on this deployment' },
+  };
+  const plan = {
+    changes: [{ slug: 'nakama', title: 'Nakama!', add: [{ platform: 'Spotify', url: 'https://open.spotify.com/track/1' }, { platform: 'Tidal', url: 'https://tidal.com/track/2' }] }, { slug: 'atomic', title: 'Atomic', add: [], isrc: 'QZNWU2645886' }],
+    songs: [{ title: 'Sun & Moon', fields: { isrc: 'QT3F62516867' }, links: [{ platform: 'Spotify', url: 'https://open.spotify.com/track/3' }] }],
+    notes: ['Two songs share the title Atomic'],
+  };
+  assert.deepEqual(syncLines(status, reads), [
+    '  Spotify (by code): 2 song pages (3 more releases are looked up by the next sync)',
+    '  Tidal (by Claude): 1 song page',
+    '  Amazon Music (by Claude): could not be read: Claude is not set up on this deployment',
+    '  Instagram (not read): It has no public page for a song',
+  ]);
+  assert.deepEqual(syncLines(status, reads, { plan }).slice(4), [
+    '',
+    'New links for 2 songs here:',
+    '  Nakama!: Spotify, Tidal',
+    '  Atomic: ISRC QZNWU2645886',
+    '',
+    '1 song that is not here yet:',
+    '  Sun & Moon (QT3F62516867): Spotify',
+    '',
+    '  ! Two songs share the title Atomic',
+  ]);
+  const where = { collection: 'Songs', space: 'Sample Team' };
+  assert.equal(syncSentence(plan, where), 'Add 2 store links to 1 song and the ISRC of 1 song and 1 new song to the Songs collection of the Sample Team space (cloud)?');
+  assert.equal(syncSentence({ ...plan, songs: [] }, where), 'Add 2 store links to 1 song and the ISRC of 1 song to the Songs collection of the Sample Team space (cloud)?');
+  assert.equal(syncSentence({ changes: [], songs: [] }, where), 'Nothing new for the Songs collection of the Sample Team space: every song has the links the platforms list.');
+});
+
+test('syncing by itself is set with one sentence first, and says when the deployment has no schedule', () => {
+  assert.equal(autoEvery(true), 'day');
+  assert.equal(autoEvery('Week'), 'week');
+  assert.equal(autoEvery('weekly'), 'week');
+  assert.equal(autoEvery('off'), 'off');
+  assert.equal(autoEvery('hourly'), null);
+  const where = { collection: 'Songs', space: 'Sample Team' };
+  const ask = 'Sync the store links of the Songs collection of the Sample Team space (cloud) by itself every day, adding links and new songs without asking each time?';
+  assert.deepEqual(autoLines('day', { ask }, where, false), [ask, 'Nothing was changed. Show the person the sentence, and after they agree: add --yes.']);
+  assert.deepEqual(autoLines('day', { ask, auto: { every: 'day' }, autoReady: true }, where, true), ['✔ The Songs collection of the Sample Team space syncs its store links by itself every day.']);
+  assert.deepEqual(autoLines('week', { ask, auto: { every: 'week' }, autoReady: false }, where, true), [
+    '✔ The Songs collection of the Sample Team space syncs its store links by itself every week.',
+    '  ! The schedule is not set up on this deployment yet (CRON_SECRET): it starts running once that is added.',
+  ]);
+  assert.deepEqual(autoLines('off', { ask: 'x', autoReady: false }, where, true), ['✔ The Songs collection of the Sample Team space no longer syncs its store links by itself.']);
 });
