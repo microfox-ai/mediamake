@@ -1,0 +1,43 @@
+{
+  "id": "typewriter",
+  "name": "Typewriter",
+  "about": "Small text types itself on letter by letter behind a cursor, in time with the song: each word is typed so it stands whole as it is sung, faster (a few letters a frame) where the singing is fast. A line types in the place of the one before; a line that comes too soon to replace it types on the row below, up to three lines like a terminal, and nothing typed ever moves. The cursor is a thin bar, a block or an underscore the size of a letter; it stays lit while typing and blinks only when the typing has stopped and the song leaves room. When a page has been read it is typed away from the end (backspace), breaks up in a quick glitch, or is cut as the next line starts. A short marked line with room before the next one stands as a big staggered stack of its words instead, each arriving out of a blur and readable once sharp, the marked word in the key colour. Marked words are bold in the small text. A soft glow in the letters' own colour sits behind a thin dark shadow, so it never lowers their contrast. With retype on, where the song leaves a gap after a line has been read, its last word is typed away and typed again (the same word). The scramble of letters between screens in one member clip is drawn only as the glitch exit; the letter-by-letter scatter of another is not drawn.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["centred", "stacked rows", "changes per line"],
+    "enter": ["typed", "blur in"],
+    "sustain": ["cursor blink", "hold"],
+    "exit": ["cut", "glitch out", "fade", "replaced by the next"],
+    "handover": ["clear and rebuild", "hard cut"],
+    "letterforms": ["bold sans", "monospace", "uppercase"],
+    "material": ["flat", "glow"],
+    "graphics": ["bar"],
+    "emphasis": ["weight", "size", "colour", "hero word"],
+    "picture": ["none"],
+    "drivenBy": "words"
+  },
+  "tags": ["typewriter", "cursor", "type on", "terminal", "backspace", "punch stack"],
+  "suits": ["verse", "bridge", "intro", "outro", "chant"],
+  "needs": ["word times (typing follows them; without them a line's words are spread over its time)", "marked words for the big stacks (optional)"],
+  "options": [
+    { "name": "face", "type": "choice", "default": "sans", "choices": ["sans", "mono"], "about": "A plain sans (Poppins) or a typewriter mono (IBM Plex Mono)" },
+    { "name": "size", "type": "number", "default": 0.05, "min": 0.045, "max": 0.12, "about": "The letters' size as a part of the region's shorter side; a long line or a small region makes them smaller" },
+    { "name": "caps", "type": "boolean", "default": false, "about": "Capital letters" },
+    { "name": "align", "type": "choice", "default": "centre", "choices": ["centre", "left"], "about": "Each row centred, or the rows left-aligned as a block in the middle" },
+    { "name": "cursor", "type": "choice", "default": "bar", "choices": ["bar", "block", "underscore"], "about": "A thin bar, a block the size of a letter, or an underscore" },
+    { "name": "speed", "type": "number", "default": 16, "min": 6, "max": 30, "about": "Letters a second the typing likes to go at; the song's word times win, so a word is always typed by the time it is sung" },
+    { "name": "stack", "type": "number", "default": 3, "min": 2, "max": 4, "about": "The most lines one page takes when lines come too soon to replace each other" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to the time a page stays to be read" },
+    { "name": "exit", "type": "choice", "default": "backspace", "choices": ["backspace", "glitch", "cut"], "about": "How a page goes when the song leaves room; else it is cut as the next line starts" },
+    { "name": "retype", "type": "boolean", "default": false, "about": "Where the song leaves a gap after a line has been read and sung, its last word is typed away and typed again (the same word; never while it is sung)" },
+    { "name": "punch.on", "type": "boolean", "default": true, "about": "A short marked line (four words or fewer) with 1.2 s or more before the next line stands as a big stack of its words, arriving out of a blur" },
+    { "name": "punch.size", "type": "number", "default": 0.14, "min": 0.08, "max": 0.25, "about": "The stack's size as a part of the region's shorter side" },
+    { "name": "glow", "type": "number", "default": 0.5, "min": 0, "max": 1, "about": "A glow round the letters in their own colour, behind a thin dark shadow" },
+    { "name": "tint", "type": "choice", "default": "word", "choices": ["word", "cycle"], "about": "Every page in the video's word colour, or the pages taking turns in it, light blue and light green" },
+    { "name": "key", "type": "colour", "default": "#ffcf3a", "about": "The marked word's colour in a stack when the video gives no hero colour (at most three arrive a second)" }
+  ],
+  "references": { "pins": ["16c19001d42a", "557cd4703aeb", "786d73429c47"] }
+}
