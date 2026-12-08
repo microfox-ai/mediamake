@@ -1,0 +1,37 @@
+{
+  "id": "lens",
+  "name": "Lens",
+  "about": "The whole line sits faint in rows across the region. A drawn lens, a magnifying glass by default, glides from word to word as they are sung, and the word under it glows; once the lens moves on the word stays half bright, so the line reads as it goes, while the sung words collect in a small line at the top. When words come fast the lens sits over two or three at once rather than flick. A marked word glows in the key colour. The next line's field takes over as the lens glides there; in a long gap everything clears.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "accumulate",
+    "lead": "graphics",
+    "layout": ["stacked rows", "changes per line", "two rows"],
+    "enter": ["fade"],
+    "sustain": ["glow", "hold"],
+    "exit": ["fade", "replaced by the next"],
+    "handover": ["camera moves", "cross-fade"],
+    "letterforms": ["bold sans", "lowercase"],
+    "material": ["glow", "flat"],
+    "graphics": ["circle", "shape"],
+    "emphasis": ["glow", "colour", "hero word"],
+    "frame": ["dark"],
+    "drivenBy": "words"
+  },
+  "suits": ["verse", "bridge", "intro", "outro"],
+  "needs": ["word times (without them the line's words are spread over its time)", "hero marks for the key colour (optional)"],
+  "options": [
+    { "name": "lens", "type": "choice", "default": "magnifier", "choices": ["magnifier", "ring", "pill"], "about": "The lens's outline: a magnifying glass, a ring alone, or a pill around the word; each is fitted to the word" },
+    { "name": "glow", "type": "colour", "default": "", "about": "The colour of the plain glow; empty for the words' own colour. The key word keeps the key colour" },
+    { "name": "line", "type": "boolean", "default": true, "about": "The sung words collect in a small line at the top of the region" },
+    { "name": "key", "type": "colour", "default": "#3dffb4", "about": "The marked word's glow when the video gives no hero colour" },
+    { "name": "size", "type": "number", "default": 96, "min": 16, "max": 400, "about": "The most the field's words may be, px, in a region 960 wide and tall; a long line or a small region makes them smaller" },
+    { "name": "font", "type": "font", "default": "Montserrat", "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "faint", "type": "number", "default": 0.3, "min": 0.15, "max": 0.5, "about": "How strongly the words not yet sung show" },
+    { "name": "sung", "type": "number", "default": 0.66, "min": 0.45, "max": 0.85, "about": "How strongly a sung word shows after the lens has moved on" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 5, "about": "Seconds a field stays after its line is sung, unless the next line comes first" }
+  ],
+  "references": { "pins": ["eb5a69bdc272"] }
+}
