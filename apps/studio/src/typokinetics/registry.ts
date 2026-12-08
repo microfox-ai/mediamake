@@ -36,6 +36,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'neon-sign': () => import('./neon-sign/index.tsx'),
   'new-look-per-line': () => import('./new-look-per-line/index.tsx'),
   'offset-echo': () => import('./offset-echo/index.tsx'),
+  'outline-fill': () => import('./outline-fill/index.tsx'),
   'particle-form': () => import('./particle-form/index.tsx'),
   'picture-cuts': () => import('./picture-cuts/index.tsx'),
   'picture-in-letters': () => import('./picture-in-letters/index.tsx'),

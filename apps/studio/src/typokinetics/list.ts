@@ -32,6 +32,7 @@ export const TYPOKINETIC_IDS = [
   'neon-sign',
   'new-look-per-line',
   'offset-echo',
+  'outline-fill',
   'particle-form',
   'picture-cuts',
   'picture-in-letters',
