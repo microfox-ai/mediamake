@@ -1,0 +1,641 @@
+// balloon-letters's plan: which words share a screen, where each letter rests, when the letters bounce in, how they
+// wobble, squash and change surface while they hold, and how they leave. Worked out once from the lines; pure, with no
+// JSX, so it is tested in node with a stand-in measure. index.tsx only draws `poseAt` for the current frame.
+import type { LyricLine } from '../../kit/manifest.ts';
+import { likeDefaults } from '../options.ts';
+import { hash, rng } from '../random.ts';
+import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
+import { DEFAULTS, FACE_NAMES, MATERIALS, type Material, type Options } from './options.ts';
+
+/** A unit starts bouncing in this long before its first word is sung, s. */
+export const LEAD = 0.04;
+/** A word is never drawn more than this long before it is sung, s (words joined into a unit come with it). */
+export const EARLY = 0.4;
+/** A unit never takes a word sung this long or more after the word before it, s. */
+export const APART = 0.5;
+/** The least time a unit stands whole (every letter landed, at full strength, at rest), s. */
+export const WHOLE = 0.25;
+/** The most words a unit takes. */
+export const MOST_WORDS = 4;
+/** The longest the letters take to bounce in, s (the whole unit is landed by then). */
+export const ENTER = 0.2;
+/** The share of the entrance over which the letters' starts are spread, first letter to last. */
+const STAGGER = 0.4;
+/** A unit leaving into a gap takes this long to fall apart, s. */
+export const OUT = 0.32;
+/** At a handover the old unit shrinks away in at most this many frames, while the next one's letters are still small. */
+export const HANDOVER_FRAMES = 2;
+/** Nothing is left this long after its line (or its last word) ends, s. */
+const CLEAR = 1.9;
+/** A unit holds until the next one when that comes within this long of its reading time's end, s. */
+const BRIDGE = 0.6;
+/** The longest a unit holds its last word's sung length past landing, s (a long note keeps its word, wobbling and squashing). */
+const SUSTAIN = 2.5;
+/** A line's last unit, with a gap after it, stays at least this long landed, s. */
+const LINE_TAIL = 0.8;
+/** A unit of another part may start this early: a part's last unit is gone this long (plus a frame) before its line, s. */
+export const MARGIN = 0.2;
+/** No word is drawn smaller than this share of the region's shorter side. */
+export const FLOOR = 0.045;
+/** The words' size at most, as a share of the region's shorter side. */
+export const BASE = 0.34;
+/** Consecutive units' sizes differ by at most this ratio. */
+export const STEP = 1.35;
+/** Room kept round a unit for its letters' overshoot and squash, as a factor on its size at rest. */
+const PEAK_ROOM = 1.3;
+/** Rows of a unit sit this many times the size apart; words in a row this share of the size apart. */
+const PITCH = 1.04;
+const GAP = 0.24;
+/** At rest a letter moves at most this share of its size (the idle wobble stays inside it). */
+export const REST = 0.02;
+/** The idle wobble's scale swing at the default squash (0.6). */
+const WOBBLE = 0.011;
+/** A squash on a beat lasts this long, s. */
+export const SQUASH_TIME = 0.36;
+/** A held unit's surface changes at most this often, s apart. */
+const SWAP_EVERY = 0.7;
+/** At most this many changes of a unit's look (a squash, a change of surface) in any second. */
+export const CHANGES = 3;
+/** At most this many key-colour arrivals in any second, across the screen. */
+export const KEY_ARRIVALS = 3;
+/** With no beats in the song, a held unit squashes on this step, s. */
+const NO_BEAT_STEP = 0.8;
+
+const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const pick = <T extends string>(list: readonly T[], v: unknown, d: T): T => ((list as readonly string[]).includes(v as string) ? (v as T) : d);
+
+// ---------------------------------------------------------------- colours (pure, shared with index.tsx)
+
+type RGB = [number, number, number];
+/** A colour as red, green, blue (0-255): #rgb, #rrggbb or rgb()/rgba(); null for anything else. */
+export const parseColour = (v: string): RGB | null => {
+  const s = v.trim().toLowerCase();
+  let m = /^#([0-9a-f]{3})$/.exec(s);
+  if (m) return [...m[1]].map(c => parseInt(c + c, 16)) as RGB;
+  m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(s);
+  if (m) return [0, 2, 4].map(i => parseInt(m![1].slice(i, i + 2), 16)) as RGB;
+  m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/.exec(s);
+  if (m) return [1, 2, 3].map(i => clamp(Number(m![i]), 0, 255)) as RGB;
+  return null;
+};
+export const hex = (c: RGB) => `#${c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('')}`;
+export const mix = (a: RGB, b: RGB, k: number): RGB => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+/** A colour's hue, degrees (0 for a grey). */
+export const hueOf = ([r, g, b]: RGB): number => {
+  const [x, y, z] = [r / 255, g / 255, b / 255];
+  const max = Math.max(x, y, z);
+  const d = max - Math.min(x, y, z);
+  if (d < 1e-6) return 0;
+  const h = max === x ? ((y - z) / d) % 6 : max === y ? (z - x) / d + 2 : (x - y) / d + 4;
+  return (h * 60 + 360) % 360;
+};
+/** How far apart two hues are round the colour wheel, degrees (0-180). */
+export const hueGap = (a: number, b: number) => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+/** WCAG relative luminance and contrast ratio. */
+export const luminance = (c: RGB) => {
+  const [r, g, b] = c.map(v => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export const contrast = (a: RGB, b: RGB) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+
+/** The style's own balloon colours (pink, purple, aqua, blue, green) and its own key colour (a warm gold). */
+export const PALETTE = ['#ff4fa3', '#8f6bff', '#22d3c5', '#3f9bff', '#57d163'];
+export const OWN_KEY = '#ffc531';
+/** No balloon colour is nearer the key colour than this round the colour wheel, degrees. */
+export const KEY_HUE_GAP = 60;
+
+/**
+ * The colours drawn: the balloons' palette (the gloss option's one colour, else the style's palette with the video's
+ * accent added) and the key colour (the video's hero colour, else gold). A balloon colour within 60° of the key colour's
+ * hue is left out, so a balloon is never taken for a key word; a palette left empty falls back to the farthest own colour.
+ */
+export const coloursOf = (o: Options, colours?: { word?: string; hero?: string; accent?: string }): { palette: string[]; key: string } => {
+  const keyRgb = parseColour(colours?.hero ?? '') ?? parseColour(OWN_KEY)!;
+  const keyHue = hueOf(keyRgb);
+  const far = (c: string) => {
+    const rgb = parseColour(c);
+    return !!rgb && hueGap(hueOf(rgb), keyHue) >= KEY_HUE_GAP;
+  };
+  const one = parseColour(o.gloss);
+  let palette = one ? [hex(one)].filter(far) : [...PALETTE, ...(colours?.accent && parseColour(colours.accent) ? [hex(parseColour(colours.accent)!)] : [])].filter(far);
+  palette = [...new Set(palette)];
+  if (!palette.length) palette = [[...PALETTE].sort((a, b) => hueGap(hueOf(parseColour(b)!), keyHue) - hueGap(hueOf(parseColour(a)!), keyHue))[0]];
+  return { palette, key: hex(keyRgb) };
+};
+
+// ---------------------------------------------------------------- options
+
+/** The options as the plan trusts them: a value of the wrong kind, an unknown choice or one out of range gives the default. */
+export const trusted = (given: unknown): Options => {
+  const o = likeDefaults(DEFAULTS, given);
+  return {
+    face: pick(FACE_NAMES, o.face, DEFAULTS.face),
+    gloss: parseColour(o.gloss) ? o.gloss.trim() : '',
+    material: pick(MATERIALS, o.material, DEFAULTS.material),
+    squash: Number.isFinite(o.squash) && o.squash >= 0 && o.squash <= 1 ? o.squash : DEFAULTS.squash,
+    swap: o.swap,
+  };
+};
+
+/** The room kept free inside each edge of the region, where RegionClip fades. */
+export const edgeOf = (region: Region): number => Math.max(2, Math.min(region.width, region.height) * 0.04);
+
+// ---------------------------------------------------------------- words
+
+const bare = (s: string) =>
+  s
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+
+/** A line's words with their times: its own when they spell the line, else its text spread evenly over its time. */
+export const timedWords = (line: LyricLine): { text: string; start: number; end: number }[] => {
+  const texts = line.text.split(/\s+/).filter(Boolean);
+  const own = (line.words ?? []).filter(w => w.text?.trim() && Number.isFinite(w.start));
+  const end = Math.max(Number.isFinite(line.end) ? line.end : line.start, line.start + 0.3);
+  if (own.length === texts.length && own.length && bare(own.map(w => w.text).join('')) === bare(texts.join('')))
+    return own.map((w, i) => ({ text: texts[i], start: w.start, end: Number.isFinite(w.end) ? Math.max(w.start, w.end) : w.start }));
+  const step = (end - line.start) / Math.max(1, texts.length);
+  return texts.map((text, i) => ({ text, start: line.start + i * step, end: line.start + (i + 1) * step }));
+};
+
+/** Which of a line's words its htmlText marks with <b>; a line whose words are all marked counts as having none. */
+export const marksOf = (line: LyricLine, words: string[]): boolean[] => {
+  const none = words.map(() => false);
+  const html = (line.metadata as { htmlText?: unknown } | undefined)?.htmlText;
+  if (typeof html !== 'string' || !/<b>/i.test(html)) return none;
+  const marked: boolean[] = [];
+  let bold = false;
+  for (const part of html.split(/(<\/?b>)/i)) {
+    if (/^<b>$/i.test(part)) bold = true;
+    else if (/^<\/b>$/i.test(part)) bold = false;
+    else for (const w of part.replace(/<[^>]*>/g, ' ').split(/\s+/)) if (w) marked.push(bold);
+  }
+  const out = marked.length === words.length ? marked : none;
+  return out.every(Boolean) ? none : out;
+};
+
+/** A sung word: its line, its place in the song's order of lines, whether it ends its line and whether it is marked. */
+export type Sung = { text: string; start: number; end: number; line: LyricLine; lineIndex: number; last: boolean; key: boolean };
+
+/** The song's words in order; a word sung at or after the next line's first word is left out (the next line takes over). */
+export const streamOf = (lines: LyricLine[]): Sung[] => {
+  const shown = [...lines].filter(l => l.text?.trim() && Number.isFinite(l.start)).sort((a, b) => a.start - b.start);
+  const timed = shown.map(timedWords);
+  const out: Sung[] = [];
+  shown.forEach((line, li) => {
+    const words = timed[li];
+    const keys = marksOf(line, words.map(w => w.text));
+    const cut = timed[li + 1]?.[0]?.start ?? Infinity;
+    let pushed = 0;
+    words.forEach((w, k) => {
+      const prev = out[out.length - 1];
+      if (w.start < cut && (!prev || w.start >= prev.start)) {
+        out.push({ ...w, line, lineIndex: li, last: false, key: keys[k] });
+        pushed++;
+      }
+    });
+    if (pushed) out[out.length - 1].last = true;
+  });
+  return out;
+};
+
+// ---------------------------------------------------------------- units
+
+/** 0.25 s rounded up to whole frames: a stretch that long holds at least that many drawn frames. */
+export const aimOf = (frame: number) => Math.ceil(WHOLE / frame - 1e-6) * frame;
+
+/** The entrance of a unit with `room` seconds before the next one: at most a third of it, leaving it 0.25 s whole; at least 2 frames. */
+export const entranceOf = (room: number, frame: number) => clamp(Math.min(ENTER, room / 3, room - aimOf(frame)), Math.min(2 * frame, ENTER), ENTER);
+
+/**
+ * The units: runs of words shown together. A word that can stand landed 0.25 s by itself stands alone; words join only
+ * where they come too fast, and cross a line break only where that is the only way to give a unit its 0.25 s. Of the
+ * cuts of the song, it takes the one that leaves no unit short of 0.25 s, then the one that shares the screen least,
+ * then the one that crosses the fewest line breaks. A unit never takes a word sung 0.5 s or more after the one before,
+ * one it would draw more than 0.4 s before it is sung, nor a fifth word.
+ */
+export const unitsOf = (S: Sung[], frame: number): [number, number][] => {
+  const n = S.length;
+  const startOf = (i: number) => Math.max(0, S[i].start - LEAD);
+  const aim = aimOf(frame);
+  const wholeFor = (i: number, j: number) => {
+    const next = j + 1 < n ? startOf(j + 1) : Infinity;
+    const start = startOf(i);
+    return next - start - entranceOf(next - start, frame);
+  };
+  const best: number[] = [0];
+  const from: number[] = [0];
+  for (let j = 1; j <= n; j++) {
+    best[j] = Infinity;
+    from[j] = j - 1;
+    for (let i = j - 1; i >= 0 && j - i <= MOST_WORDS; i--) {
+      // growing back to word i: i and i+1 under 0.5 s apart, and the unit's last word not 0.4 s after its start
+      if (i < j - 1 && !(S[i + 1].start - S[i].start < APART - 1e-9 && S[j - 1].start - startOf(i) <= EARLY + 1e-9)) break;
+      let breaks = 0;
+      for (let k = i; k < j - 1; k++) if (S[k].last) breaks++;
+      const size = j - i;
+      const cost = best[i] + 1e5 * Math.max(0, aim - wholeFor(i, j - 1)) + (size > 1 ? size + 0.1 * (size - 1) : 0) + 3 * breaks;
+      if (cost < best[j] - 1e-9) {
+        best[j] = cost;
+        from[j] = i;
+      }
+    }
+  }
+  const units: [number, number][] = [];
+  for (let j = n; j > 0; j = from[j]) units.unshift([from[j], j - 1]);
+  return units;
+};
+
+// ---------------------------------------------------------------- the plan's types
+
+type Box = { x: number; y: number; w: number; h: number };
+/** One letter (a whole cluster: a Telugu syllable is never split) at rest, in frame px. */
+export type Letter = { text: string; word: number; x: number; y: number; w: number; size: number; order: number; turn: number; drop: number; fall: number; phase: number };
+export type UnitWord = { text: string; sung: number; key: boolean };
+/** A change of a held unit's look: a squash, or a new surface. */
+export type Change = { t: number; kind: 'squash' | 'swap' };
+export type Unit = {
+  id: string;
+  lineIds: string[];
+  /** Its letters start bouncing in, the entrance's length, it is landed, its exit starts, it is gone. */
+  start: number;
+  enter: number;
+  whole: number;
+  exit: number;
+  gone: number;
+  /** It leaves by shrinking as the next one comes (true), or falls apart into a gap. */
+  handover: boolean;
+  words: UnitWord[];
+  letters: Letter[];
+  size: number;
+  block: Box;
+  /** The palette slot of its plain words (one a line), and whether its key words show the key colour. */
+  slot: number;
+  keyColour: boolean;
+  /** Its surface as it lands, and the changes while it holds. */
+  material: Material;
+  changes: Change[];
+};
+export type StylePlan = { units: Unit[]; o: Options; region: Region; frame: number };
+
+// ---------------------------------------------------------------- layout
+
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+/** A text's letters as whole clusters. */
+export const clusters = (s: string): string[] => (segmenter ? [...segmenter.segment(s)].map(x => x.segment) : [...s]);
+/** Capitals, letter by letter, where a capital is one letter (ß and the like stay as written). */
+export const capitals = (s: string) =>
+  clusters(s)
+    .map(c => {
+      const up = c.toLocaleUpperCase();
+      return [...up].length === [...c].length ? up : c;
+    })
+    .join('');
+
+/** The words in 1, 2 or 3 rows, whichever fits `room` biggest at `size` (fewer rows unless more are plainly bigger). */
+const arrange = (words: string[], size: number, room: { w: number; h: number }, measure: Measure): { rows: number[][]; fit: number; width: number; height: number } => {
+  const rowW = (row: number[]) => row.reduce((s, k) => s + measure(words[k], size), 0) + GAP * size * (row.length - 1);
+  let best: { rows: number[][]; fit: number; width: number; height: number } | null = null;
+  const consider = (rows: number[][]) => {
+    const width = Math.max(...rows.map(rowW));
+    const height = size + (rows.length - 1) * size * PITCH;
+    const fit = Math.min(room.w / Math.max(1e-6, width), room.h / Math.max(1e-6, height));
+    if (!best || Math.min(1, fit) > Math.min(1, best.fit) * (rows.length > best.rows.length ? 1.15 : 1)) best = { rows, fit, width, height };
+  };
+  const ks = words.map((_, k) => k);
+  consider([ks]);
+  for (let a = 1; a < ks.length; a++) consider([ks.slice(0, a), ks.slice(a)]);
+  if (ks.length >= 3) for (let a = 1; a < ks.length - 1; a++) for (let b = a + 1; b < ks.length; b++) consider([ks.slice(0, a), ks.slice(a, b), ks.slice(b)]);
+  return best!;
+};
+
+// ---------------------------------------------------------------- the plan
+
+/**
+ * The style's plan. Words join into short units only where they come too fast to stand alone (`unitsOf`). Each unit is
+ * centred in the region, in one to three rows, as big as it fits (at most 0.34 of the region's shorter side, never under
+ * the floor, at most 1.35 times its neighbour's). Its letters bounce in one after another
+ * as its first word is sung, landed within 0.2 s; it holds with a small wobble (squashing on the beat and changing
+ * surface once it has been read), and leaves by shrinking as the next unit comes, or by falling apart into a gap. Before
+ * another part's line (manifest.lyrics) it is gone 0.2 s and a frame early. `cut` (tests only) plans the given units.
+ */
+export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, cut?: [number, number][]): StylePlan => {
+  const o = trusted(options);
+  const frame = 1 / fps;
+  const aim = aimOf(frame);
+  const edge = edgeOf(region);
+  const box: Box = { x: region.x + edge, y: region.y + edge, w: Math.max(1, region.width - 2 * edge), h: Math.max(1, region.height - 2 * edge) };
+  const short = Math.min(region.width, region.height);
+  const floor = FLOOR * short;
+  const base = Math.max(floor, BASE * short);
+  const songEnd = (manifest.audio?.duration ?? Infinity) - 1.5 * frame;
+  const S = streamOf(lines);
+  const ranges = cut ?? unitsOf(S, frame);
+  const startOf = (i: number) => Math.max(0, S[i].start - LEAD);
+
+  // the next line of any part after a line (manifest.lyrics): when it is another part's, a unit is gone before it
+  const own = new Set(lines.map(l => l.id));
+  const all = [...(manifest.lyrics ?? [])].filter(l => l.text?.trim() && Number.isFinite(l.start)).sort((a, b) => a.start - b.start);
+  const boundOf = (line: LyricLine) => {
+    const next = all.find(l => l.start > line.start + 1e-6 && l.id !== line.id);
+    return next && !own.has(next.id) ? next.start - MARGIN - frame : Infinity;
+  };
+
+  // 1. when each unit starts, lands and goes
+  const read = (n: number) => 0.3 + 0.12 * n;
+  const stops = ranges.map(([, j]) => Math.min(S[j].line.end + CLEAR, S[j].end + CLEAR, songEnd, boundOf(S[j].line)));
+  const starts = ranges.map(([i]) => startOf(i));
+  const nexts = ranges.map((_, u) => (u + 1 < ranges.length ? starts[u + 1] : Infinity));
+  const enters = ranges.map((_, u) => {
+    const room = Math.min(nexts[u], stops[u]) - starts[u];
+    // before a bound the entrance gives way down to 2 frames so the unit still stands whole its 0.25 s
+    return stops[u] < nexts[u] ? Math.min(entranceOf(room, frame), Math.max(2 * frame, room - aim)) : entranceOf(room, frame);
+  });
+  const units: Unit[] = [];
+  ranges.forEach(([i, j], u) => {
+    const start = starts[u];
+    const stop = stops[u];
+    const next = nexts[u];
+    if (stop <= start + 2 * frame) return;
+    const enter = Math.max(Math.min(enters[u], stop - start - frame), frame);
+    const whole = start + enter;
+    const n = j - i + 1;
+    const natural = Math.max(whole + read(n), Math.min(S[j].end, whole + SUSTAIN), S[j].last ? whole + LINE_TAIL : 0);
+    let exit: number;
+    let gone: number;
+    let handover = false;
+    if (next < Infinity && next <= natural + BRIDGE && next <= stop) {
+      // the next unit's arrival is this one's exit: it shrinks away while the next one's letters are still small, gone
+      // a frame before the next one has landed
+      handover = true;
+      exit = next;
+      const nextEnter = enters[u + 1] ?? ENTER;
+      gone = Math.min(exit + Math.max(frame, Math.min(HANDOVER_FRAMES * frame, nextEnter - frame)), Math.max(exit, stop));
+    } else {
+      // on its own: its reading time, then it falls apart; before a bound the fall gives way first, then the hold
+      const want = (stop === songEnd ? 0.1 * n : 0) + aim;
+      const outLen = clamp(stop - whole - want, 0, OUT);
+      exit = Math.min(Math.max(natural, whole + want), stop - outLen);
+      // its 0.25 s landed wins over a bound (never over the song's end): the other part's first unit may come in up
+      // to 0.2 s early, so the two meet for a frame or two at most
+      exit = Math.min(Math.max(exit, whole + aim), songEnd);
+      gone = Math.max(exit, Math.min(exit + outLen, songEnd, stop));
+    }
+    units.push({
+      id: `${S[i].line.id}:${i}`,
+      lineIds: [...new Set(S.slice(i, j + 1).map(w => w.line.id))],
+      start,
+      enter,
+      whole,
+      exit,
+      gone,
+      handover,
+      words: S.slice(i, j + 1).map(w => ({ text: capitals(w.text), sung: w.start, key: w.key })),
+      letters: [],
+      size: 0,
+      block: { x: 0, y: 0, w: 0, h: 0 },
+      slot: S[i].lineIndex,
+      keyColour: false,
+      material: o.material,
+      changes: [],
+    });
+  });
+
+  // 2. one size a unit: the biggest that fits it with room for the bounce, at most the base, never under the floor;
+  // neighbouring units kept within 1.35 of each other (only ever made smaller to do it), so a short word stands big
+  // without the size jumping from screen to screen
+  const room = { w: box.w / PEAK_ROOM, h: box.h / PEAK_ROOM };
+  const order = units.map(un => Math.max(floor, base * Math.min(1, arrange(un.words.map(w => w.text), base, room, measure).fit)));
+  for (let k = 1; k < order.length; k++) order[k] = Math.min(order[k], order[k - 1] * STEP);
+  for (let k = order.length - 2; k >= 0; k--) order[k] = Math.min(order[k], order[k + 1] * STEP);
+  const sizes = new Map(units.map((un, k) => [un.id, Math.max(floor, order[k])]));
+
+  // 3. where each letter rests: the unit centred in the region, its rows centred; a word too long even at the floor is
+  // made smaller still (it always fits the width)
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  for (const unit of units) {
+    const words = unit.words.map(w => w.text);
+    let size = sizes.get(unit.id)!;
+    const laid = arrange(words, size, room, measure);
+    if (laid.fit < 1) size *= laid.fit;
+    unit.size = size;
+    const { rows } = arrange(words, size, room, measure);
+    const height = size + (rows.length - 1) * size * PITCH;
+    let y = cy - height / 2;
+    const r = rng(hash(`${unit.id}|${words.join(' ')}`));
+    let order = 0;
+    for (const row of rows) {
+      const rowW = row.reduce((s, k) => s + measure(words[k], size), 0) + GAP * size * (row.length - 1);
+      let x = cx - rowW / 2;
+      for (const k of row) {
+        const cs = clusters(words[k]);
+        let prefix = '';
+        let before = 0;
+        for (const c of cs) {
+          prefix += c;
+          const after = measure(prefix, size);
+          const sign = order % 2 ? 1 : -1;
+          unit.letters.push({
+            text: c,
+            word: k,
+            x: x + before,
+            y,
+            w: Math.max(0, after - before),
+            size,
+            order: order++,
+            // each letter its own tumble in and fall out, from the unit's seed
+            turn: sign * (0.1 + 0.18 * r()),
+            drop: 0.22 + 0.2 * r(),
+            fall: (r() - 0.5) * 1.2,
+            phase: r() * Math.PI * 2,
+          });
+          before = after;
+        }
+        x += measure(words[k], size) + GAP * size;
+      }
+      y += size * PITCH;
+    }
+    const xs = unit.letters.map(l => l.x);
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...unit.letters.map(l => l.x + l.w));
+    const y0 = Math.min(...unit.letters.map(l => l.y));
+    const y1 = Math.max(...unit.letters.map(l => l.y + l.size));
+    unit.block = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  // 4. the key colour is an emphasis, not a rhythm: a unit's marked words keep it only while at most 3 key-coloured
+  // units arrive in any second
+  const arrivals: number[] = [];
+  for (const unit of units) {
+    if (!unit.words.some(w => w.key)) continue;
+    const t = unit.start;
+    if (arrivals.filter(a => a > t - 1 + 1e-9).length < KEY_ARRIVALS) {
+      unit.keyColour = true;
+      arrivals.push(t);
+    }
+  }
+
+  // 5. while a unit holds, once it has been read: a squash on the beat (on a steady step with no beats) and, with swap,
+  // a new surface now and then; never more than 3 changes of its look in any second, none in its first 0.25 s landed
+  const beats = (manifest.beats?.list ?? []).map(b => b.t).filter(Number.isFinite).sort((a, b) => a - b);
+  for (const unit of units) {
+    const from = unit.whole + Math.max(read(unit.words.length), WHOLE);
+    const wants: Change[] = [];
+    if (o.squash > 0) {
+      const to = unit.exit - SQUASH_TIME;
+      const times = beats.length ? beats.filter(b => b >= from - 1e-9 && b <= to) : Array.from({ length: Math.max(0, Math.floor((to - from) / NO_BEAT_STEP) + 1) }, (_, k) => from + k * NO_BEAT_STEP);
+      for (const t of times) wants.push({ t, kind: 'squash' });
+    }
+    const fits = (c: Change) =>
+      !unit.changes.some(d => Math.abs(d.t - c.t) < 0.15 || (c.kind === 'squash' && d.kind === 'squash' && Math.abs(c.t - d.t) < SQUASH_TIME)) &&
+      [...unit.changes, c].every(a => [...unit.changes, c].filter(b => b.t >= a.t - 1e-9 && b.t < a.t + 1 - 1e-9).length <= CHANGES);
+    // the squashes first, on their beats; then the changes of surface, each moved on a little where a squash is near
+    for (const c of wants) if (fits(c)) unit.changes.push(c);
+    if (o.swap)
+      for (let t = Math.max(from, unit.whole + 0.5); t <= unit.exit - 0.15; ) {
+        const c: Change = { t, kind: 'swap' };
+        if (fits(c)) {
+          unit.changes.push(c);
+          t += SWAP_EVERY;
+        } else t += 0.05;
+      }
+    unit.changes.sort((a, b) => a.t - b.t);
+  }
+  return { units, o, region, frame };
+};
+
+// ---------------------------------------------------------------- what is drawn at a moment
+
+/** A 2D affine map as CSS matrix(a, b, c, d, e, f): (x, y) goes to (a x + c y + e, b x + d y + f). */
+export type Matrix = [number, number, number, number, number, number];
+const mul = (p: Matrix, q: Matrix): Matrix => [p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1], p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3], p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5]];
+const move = (x: number, y: number): Matrix => [1, 0, 0, 1, x, y];
+/** Scale by (sx, sy) and turn by `turn` radians about the point (ox, oy). */
+const about = (ox: number, oy: number, sx: number, sy: number, turn = 0): Matrix => {
+  const c = Math.cos(turn);
+  const s = Math.sin(turn);
+  return mul(move(ox, oy), mul([c, s, -s, c, 0, 0], mul([sx, 0, 0, sy, 0, 0], move(-ox, -oy))));
+};
+const apply = (m: Matrix, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+/** An overshooting ease that lands on 1 with no speed: `c` sets how far it overshoots. */
+const backOut = (k: number, c: number) => 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
+/** A squash's swing over its time, 0 to 1: squashed (+1 at most), stretched back (-), settled at 0. */
+const SQUASH_RAW = (k: number) => Math.exp(-2.2 * k) * Math.sin(2.6 * Math.PI * k) * (1 - k);
+const SQUASH_PEAK = Math.max(...Array.from({ length: 200 }, (_, i) => SQUASH_RAW(i / 200)));
+const swing = (k: number) => (k <= 0 || k >= 1 ? 0 : SQUASH_RAW(k) / SQUASH_PEAK);
+
+/** A letter as drawn at a moment: its map from its own box (0..w, 0..size) to the frame, its strength and surface. */
+export type Drawn = { unit: string; word: number; letter: number; text: string; w: number; size: number; m: Matrix; opacity: number; material: Material; key: boolean; slot: number; box: Box };
+
+/** A unit's surface at song time t: its material moved on one step at each change of surface so far. */
+export const materialAt = (u: Unit, t: number): Material => {
+  const steps = u.changes.filter(c => c.kind === 'swap' && c.t <= t + 1e-9).length;
+  return MATERIALS[(MATERIALS.indexOf(u.material) + steps) % MATERIALS.length];
+};
+
+/** The upright box round a letter's own box under the map `m`. */
+const boxOf = (m: Matrix, w: number, h: number): Box => {
+  const pts = [apply(m, 0, 0), apply(m, w, 0), apply(m, 0, h), apply(m, w, h)];
+  const xs = pts.map(p => p[0]);
+  const ys = pts.map(p => p[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+};
+
+/** Every letter drawn at song time t. */
+export const poseAt = (p: StylePlan, t: number): Drawn[] => {
+  const out: Drawn[] = [];
+  const { o, frame, region } = p;
+  const jelly = o.squash / 0.6;
+  for (const u of p.units) {
+    if (t < u.start || t >= u.gone || u.gone <= u.start) continue;
+    const N = u.letters.length;
+    const material = materialAt(u, t);
+    // the unit's own squash (about its foot) and, at a handover, its shrinking away (about its middle)
+    const foot = { x: u.block.x + u.block.w / 2, y: u.block.y + u.block.h };
+    let unitMap: Matrix = [1, 0, 0, 1, 0, 0];
+    let unitOpacity = 1;
+    for (const c of u.changes) {
+      if (c.kind !== 'squash' || t < c.t || t >= c.t + SQUASH_TIME) continue;
+      const g = swing((t - c.t) / SQUASH_TIME);
+      const a = 0.24 * o.squash * g;
+      unitMap = about(foot.x, foot.y, 1 + a, 1 - 1.25 * a);
+    }
+    const leaving = t >= u.exit && u.gone > u.exit;
+    if (leaving && u.handover) {
+      const q = clamp((t - u.exit) / (u.gone - u.exit));
+      unitMap = mul(about(u.block.x + u.block.w / 2, u.block.y + u.block.h / 2, 1 - 0.5 * q, 1 - 0.5 * q), unitMap);
+      unitOpacity = (1 - q) ** 2;
+    }
+    u.letters.forEach((l, li) => {
+      let opacity = unitOpacity;
+      let letterMap: Matrix = [1, 0, 0, 1, 0, 0];
+      const lcx = l.x + l.w / 2;
+      const lfoot = l.y + l.size;
+      const lcy = l.y + l.size / 2;
+      const stag = N > 1 ? STAGGER * u.enter : 0;
+      const len = u.enter - stag;
+      const ls = u.start + (N > 1 ? (stag * l.order) / (N - 1) : 0);
+      if (t < u.whole) {
+        // bouncing in: from small, high and turned, overshooting its size and place, with a jelly squash, landed at `whole`
+        if (t < ls) return;
+        const k = clamp((t - ls) / Math.max(1e-6, len));
+        const s = lerp(0.15, 1, backOut(k, 2.2));
+        const e = backOut(k, 1.4);
+        const j = 0.16 * Math.min(1.5, jelly) * Math.sin(3 * Math.PI * k) * (1 - k) ** 2;
+        // strength is read at the frame's end, so a letter's first frame already shows it
+        opacity *= clamp((t - ls + frame) / (0.3 * len + frame));
+        letterMap = mul(move(0, -l.drop * l.size * (1 - e)), about(lcx, lfoot, s * (1 + j), s * (1 - j), l.turn * (1 - e)));
+      } else if (leaving && !u.handover) {
+        // falling apart: each letter in turn drops, turns and shrinks away
+        const span = u.gone - u.exit;
+        const es = u.exit + (N > 1 ? (0.3 * span * l.order) / (N - 1) : 0);
+        const q = clamp((t - es) / Math.max(1e-6, span - (N > 1 ? 0.3 * span : 0)));
+        opacity *= 1 - q;
+        letterMap = mul(move(0, 0.7 * l.size * q * q), about(lcx, lcy, 1 - 0.3 * q, 1 - 0.3 * q, l.fall * q));
+      }
+      if (t >= u.whole && !(leaving && !u.handover && t >= u.exit)) {
+        // at rest: a small idle wobble, inside the at-rest bound
+        const w = Math.min(0.016, WOBBLE * jelly) * Math.sin(2 * Math.PI * 1.1 * (t - u.whole) + l.phase) * clamp((t - u.whole) / 0.15);
+        const bob = 0.5 * Math.min(0.016, WOBBLE * jelly) * l.size * Math.sin(2 * Math.PI * 0.8 * (t - u.whole) + 1.7 * l.phase) * clamp((t - u.whole) / 0.15);
+        letterMap = mul(move(0, bob), about(lcx, lcy, 1 + w, 1 - w));
+      }
+      if (opacity <= 1e-3) return;
+      let m = mul(unitMap, mul(letterMap, move(l.x, l.y)));
+      // kept inside the region whatever it does
+      const b = boxOf(m, l.w, l.size);
+      const dx = b.x < region.x ? region.x - b.x : b.x + b.w > region.x + region.width ? region.x + region.width - b.x - b.w : 0;
+      const dy = b.y < region.y ? region.y - b.y : b.y + b.h > region.y + region.height ? region.y + region.height - b.y - b.h : 0;
+      if (dx || dy) m = mul(move(dx, dy), m);
+      out.push({ unit: u.id, word: l.word, letter: li, text: l.text, w: l.w, size: l.size, m, opacity, material, key: u.words[l.word].key && u.keyColour, slot: u.slot, box: boxOf(m, l.w, l.size) });
+    });
+  }
+  return out;
+};
+
+/** How far a drawn letter is from where it rests, as a share of its size: its corners' largest move. */
+export const offRest = (p: StylePlan, d: Drawn): number => {
+  const l = p.units.find(u => u.id === d.unit)!.letters[d.letter];
+  const corners: [number, number][] = [
+    [0, 0],
+    [l.w, 0],
+    [0, l.size],
+    [l.w, l.size],
+  ];
+  return Math.max(...corners.map(([x, y]) => Math.hypot(apply(d.m, x, y)[0] - (l.x + x), apply(d.m, x, y)[1] - (l.y + y)))) / l.size;
+};
+
+/** What the style draws at song time t, in frame pixels: one box a letter that shows, as it is moved, turned and scaled. */
+export const boxesAt = (p: StylePlan, t: number): TextBox[] => poseAt(p, t).map(d => ({ ...d.box, text: d.text }));
