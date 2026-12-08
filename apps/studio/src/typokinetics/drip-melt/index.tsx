@@ -124,11 +124,16 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, options, ma
                   <feGaussianBlur stdDeviation={glow} />
                 </filter>
               </defs>
-              {/* the vertical smear: stretched copies of the words streaking below them */}
+              {/* the vertical smear: stretched copies of the words dragged down from their top (and a material's colour split) */}
               {streaks.length > 0 && (
                 <g>
                   {streaks.map((s, i) => (
-                    <g key={i} transform={`translate(0 ${(s.dy + lift).toFixed(1)}) translate(0 ${cy}) scale(1 ${s.sy.toFixed(3)}) translate(0 ${-cy})`} fill={s.colour} opacity={s.alpha}>
+                    <g
+                      key={i}
+                      transform={`translate(${s.dx.toFixed(1)} ${(s.dy + lift).toFixed(1)}) translate(0 ${s.oy.toFixed(1)}) scale(1 ${s.sy.toFixed(3)}) translate(0 ${(-s.oy).toFixed(1)})`}
+                      fill={s.colour}
+                      opacity={s.alpha.toFixed(3)}
+                    >
                       {texts(u, 'all')}
                     </g>
                   ))}

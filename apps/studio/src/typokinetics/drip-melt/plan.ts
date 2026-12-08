@@ -41,8 +41,14 @@ export const RIM = 0.022;
 export const HOT = { length: 0.25, apart: 0.34 };
 /** A marked word's key colour arrives at most every `apart` s. */
 export const KEY_APART = 0.34;
-/** The smear: streaks pulling up into the letters for at most `in` s, the words dragged down off the region over at most `out` s, drawn with `copies` stretched copies. */
-export const SMEAR = { in: 0.15, out: 0.45, copies: 12 };
+/**
+ * The smear: a drag of `copies` stretched copies of the words hanging under them, pulling up into the letters for at most
+ * `in` s or dragging the words down over at most `out` s. The drag reaches `reach` cap heights below the words' box (less
+ * where the region ends), its copies evenly spaced (a fifth of a cap apart at most, so it reads as one drag), the nearest
+ * at `strength` of the letters'; `stretch` of each copy's offset is its stretch, the rest a slide. A material with a
+ * split also draws a copy each side, `split` sizes off, at `splitAlpha`, early in the smear.
+ */
+export const SMEAR = { in: 0.15, out: 0.45, copies: 14, reach: 2.5, strength: 0.85, stretch: 0.6, split: 0.08, splitAlpha: 0.9 };
 /** A screen leaving on its own melts away over at most MELT s: its drips let go, it slides down DROP cap heights and fades. */
 export const MELT = 0.4;
 export const DROP = 0.3;
@@ -91,7 +97,7 @@ export const SEEN = { length: 0.5, time: 0.15 };
 export const MARBLE = { period: 0.9, drift: 0.12, swing: 18, rate: 0.05 };
 
 /** A material: the letters' bands of colour (two layers that drift against each other), their dark edge, their glow, a marked word's key colour, the falling beads' colour and the smear's streak colours. */
-export type Palette = { bands: string[]; swirl: string[]; rim: string; glow: string; glowAlpha: number; key: string[]; bead: string; streaks: string[] };
+export type Palette = { bands: string[]; swirl: string[]; rim: string; glow: string; glowAlpha: number; key: string[]; bead: string; streaks: string[]; split: [string, string] | null };
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -152,6 +158,7 @@ const FIXED: Record<Exclude<Options['colour'], 'plain'>, Palette> = {
     key: ['#ff6fb0', '#ff2d6f', '#ff5c8f'],
     bead: '#ff8a1a',
     streaks: ['#ffd43b', '#ff7f12', '#f5520e'],
+    split: null,
   },
   blood: {
     bands: ['#ff8a8f', '#ef233c', '#c1121f', '#e5383b', '#ffb3b8', '#d90429'],
@@ -162,6 +169,7 @@ const FIXED: Record<Exclude<Options['colour'], 'plain'>, Palette> = {
     key: ['#ffe28a', '#ffb703', '#ffd166'],
     bead: '#d90429',
     streaks: ['#ffffff', '#ff5a5f', '#d90429'],
+    split: null,
   },
   frost: {
     bands: ['#ffffff', '#eef4ff', '#d6e4ff', '#ffffff', '#e2ecff', '#f7faff'],
@@ -171,7 +179,8 @@ const FIXED: Record<Exclude<Options['colour'], 'plain'>, Palette> = {
     glowAlpha: 0.9,
     key: ['#9ee7ff', '#38bdf8', '#7dd3fc'],
     bead: '#dce8ff',
-    streaks: ['#ff2a4a', '#2aff7a', '#2a6aff'],
+    streaks: ['#ffffff', '#cfe0ff', '#7fa8ff'],
+    split: ['#ff2a4a', '#2a6aff'],
   },
 };
 
@@ -190,6 +199,7 @@ export const paletteOf = (colour: Options['colour'], colours?: { word?: string; 
       key: ['#ffd166', '#ffb703', '#ffe28a'],
       bead: base,
       streaks: [mix(base, '#ffffff', 0.4), base, mix(base, '#000000', 0.3)],
+      split: null,
     };
   } else pal = FIXED[colour];
   return heroOk ? { ...pal, key: [mix(heroOk, '#ffffff', 0.3), heroOk, mix(heroOk, '#000000', 0.15)] } : pal;
@@ -742,11 +752,11 @@ export const unitPose = (p: StylePlan, u: Unit, t: number): UnitPose | null => {
   if (t < u.whole - TIE) {
     // smeared in: the streaks pull up into the letters, which come up to full strength as they settle
     const q = clamp((t - u.start + frame) / (u.whole - u.start + frame));
-    return { unit: u, phase: 'in', opacity: lerp(0.35, 1, q * q), dy: 0, heat, smear: 1 - q };
+    return { unit: u, phase: 'in', opacity: lerp(0.55, 1, q), dy: 0, heat, smear: 1 - q };
   }
   if (t < u.exit - TIE || u.leave === 'cut') return { unit: u, phase: 'rest', opacity: 1, dy: 0, heat, smear: 0 };
   const q = clamp((t - u.exit + frame) / Math.max(frame, u.gone - u.exit));
-  if (u.leave === 'smear') return { unit: u, phase: 'out', opacity: 1 - q, dy: q * q * 0.35 * u.below, heat, smear: q };
+  if (u.leave === 'smear') return { unit: u, phase: 'out', opacity: 1 - q ** 1.5, dy: q * q * 0.35 * u.below, heat, smear: q };
   return { unit: u, phase: 'out', opacity: 1 - q * q, dy: DROP * CAP * u.size * q * q, heat, smear: 0 };
 };
 
@@ -840,22 +850,50 @@ export const beadsAt = (p: StylePlan, t: number): Bead[] => {
   return out;
 };
 
-/** The streaks of a smear at a moment: copies of the words moved down by `dy` px and stretched `sy` times about their baseline, at a strength (far to near). */
-export type Streak = { dy: number; sy: number; alpha: number; colour: string };
+/**
+ * The streaks of a smear at a moment: copies of the words slid `dx`, `dy` px and stretched `sy` times down from `oy` (the
+ * words' top, so a copy never rises above them), at a strength relative to the letters', far to near; a split's two side
+ * copies last.
+ */
+export type Streak = { dx: number; dy: number; sy: number; oy: number; alpha: number; colour: string };
 export const smearAt = (p: StylePlan, pose: UnitPose, pal: Palette): Streak[] => {
   if (pose.smear <= 0) return [];
   const u = pose.unit;
-  const reach = pose.phase === 'in' ? 0.6 * u.below : 0.9 * u.below;
+  const cap = CAP * u.size;
   const k = pose.smear;
+  const oy = u.block.y;
+  const h = Math.max(1, u.block.h);
+  // the room under the words' box to the region's edge (the box's bottom is DESC under the bottom row's baseline)
+  const room = Math.max(0, u.below - DESC * u.size - pose.dy);
+  const most = Math.min(SMEAR.reach * cap, room);
+  // the drag is long at once and shortens as it pulls in (in), or grows fast as the words are dragged (out)
+  const length = most * Math.sqrt(k);
+  // in: as strong as it starts until it has pulled in; out: fading as the words go
+  const fade = pose.phase === 'in' ? 1 : 1 - k * k;
+  const n = SMEAR.copies;
   const out: Streak[] = [];
-  for (let i = SMEAR.copies; i >= 1; i--) {
-    const f = i / SMEAR.copies;
+  for (let i = n; i >= 1; i--) {
+    const d = (length * i) / n;
     out.push({
-      dy: f * reach * k,
-      sy: 1 + f * 2.5 * k,
-      alpha: clamp((pose.phase === 'in' ? 0.5 : 0.7) * (1 - f) ** 0.7 * (pose.phase === 'in' ? 1 : 1 - k ** 3)),
-      colour: pal.streaks[i % pal.streaks.length],
+      dx: 0,
+      dy: (1 - SMEAR.stretch) * d,
+      sy: 1 + (SMEAR.stretch * d) / h,
+      oy,
+      alpha: clamp(SMEAR.strength * (1 - (i - 1) / n) ** 0.6 * fade),
+      colour: pal.streaks[Math.min(pal.streaks.length - 1, Math.floor((pal.streaks.length * (i - 1)) / n))],
     });
+  }
+  if (pal.split) {
+    // the colour split: strong while the smear is young (in: its first half; out: its first 0.4, gone by 0.7)
+    const e = pose.phase === 'in' ? clamp((k - 0.4) / 0.2) : Math.min(clamp(k / 0.08), clamp((0.7 - k) / 0.3));
+    if (e > 0) {
+      const dx = SMEAR.split * u.size * e;
+      const d = 0.5 * cap * e;
+      out.push(
+        { dx: -dx, dy: (1 - SMEAR.stretch) * d, sy: 1 + (SMEAR.stretch * d) / h, oy, alpha: SMEAR.splitAlpha, colour: pal.split[0] },
+        { dx, dy: (1 - SMEAR.stretch) * d, sy: 1 + (SMEAR.stretch * d) / h, oy, alpha: SMEAR.splitAlpha, colour: pal.split[1] },
+      );
+    }
   }
   return out;
 };
