@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { caretAt, joinLine, relinedMoves, slotOf, splitLine, stepCaret, withLineTexts, type Relining } from './lines';
-import { changeCount, instructionsOf, linesOf, rangeContext, revisedWords, wordsOf } from './transcript';
+import { changeCount, instructionsOf, linesOf, rangeContext, revisedWords, revisionContent, wordsOf } from './transcript';
 import type { TranscriptFile, TranscriptRevision } from './types';
 
 // stanza 1: "a b c" / "d e" / "f" · stanza 2: "g h" / "i"
@@ -174,4 +174,33 @@ test('a stretch with words missing names the words around it and lands in the in
   assert.match(text, /after word #2 "c"/);
   assert.match(text, /before word #3 "d"/);
   assert.match(text, /between two lines/);
+});
+
+test('a revision only saved again, or read back from its file, says the same: it is not written again', () => {
+  const rev: TranscriptRevision = {
+    ...emptyRev(),
+    updatedAt: '2026-12-08T10:00:00.000Z',
+    marks: [{ id: 'm1', kind: 'wrong-word', at: 1.2, note: 'is it "blade"?', createdAt: '2026-12-08T09:00:00.000Z' }],
+    timings: [{ i: 2, text: 'c', from: { start: 1, end: 1.4 }, to: { start: 1.05, end: 1.4 } }],
+  };
+  // saved again a minute later
+  assert.equal(revisionContent({ ...rev, updatedAt: '2026-12-08T10:01:00.000Z' }), revisionContent(rev));
+  // read back from its file
+  assert.equal(revisionContent(JSON.parse(JSON.stringify(rev, null, 2))), revisionContent(rev));
+  // an older file lacks the lists it has nothing in, and has its keys in another order
+  const older = Object.entries(rev).filter(([key]) => !['lineEdits', 'lineMoves', 'deleted'].includes(key));
+  const reordered = Object.fromEntries(older.reverse()) as unknown as TranscriptRevision;
+  assert.equal(revisionContent(reordered), revisionContent(rev));
+});
+
+test('any change to what a revision says makes it different, so it is written', () => {
+  const rev: TranscriptRevision = { ...emptyRev(), marks: [{ id: 'm1', kind: 'wrong-word', at: 1.2, note: '', createdAt: '' }] };
+  const same = revisionContent(rev);
+  assert.notEqual(revisionContent({ ...rev, marks: [{ ...rev.marks[0], note: 'blade' }] }), same);
+  assert.notEqual(revisionContent({ ...rev, marks: [] }), same);
+  assert.notEqual(revisionContent({ ...rev, status: 'ready' }), same);
+  assert.notEqual(revisionContent({ ...rev, lead: 0.35 }), same);
+  assert.notEqual(revisionContent({ ...rev, deleted: [{ i: 0, text: 'a', start: 0, end: 0.4 }] }), same);
+  assert.notEqual(revisionContent({ ...rev, timings: [{ i: 0, text: 'a', from: { start: 0, end: 0.4 }, to: { start: 0.02, end: 0.4 } }] }), same);
+  assert.notEqual(revisionContent({ ...rev, id: 'rev-002' }), same);
 });

@@ -205,6 +205,31 @@ export function changeCount(rev: TranscriptRevision | null): number {
   );
 }
 
+/** A value with its keys in a fixed order, leaving out missing values and empty lists. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value).sort()) {
+    const v = (value as Record<string, unknown>)[key];
+    if (v === undefined || (Array.isArray(v) && !v.length)) continue;
+    out[key] = canonical(v);
+  }
+  return out;
+}
+
+/**
+ * What a revision says, as one string to compare. It covers everything but when it was saved (`updatedAt`), with keys
+ * in a fixed order, and treats a missing list the same as an empty one (older files lack some). The open revision is
+ * written only when this differs from what it said when its song was opened or it was last written. So a song that was
+ * only looked at leaves its file as it is, and can't put an old copy over edits saved since in another tab.
+ */
+export function revisionContent(rev: TranscriptRevision): string {
+  const said: Partial<TranscriptRevision> = { ...rev };
+  delete said.updatedAt;
+  return JSON.stringify(canonical(said));
+}
+
 /** The shortest stretch the timeline selects (a click is a seek, not a selection). */
 export const MIN_RANGE = 0.1;
 

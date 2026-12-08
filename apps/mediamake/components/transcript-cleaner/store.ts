@@ -18,6 +18,7 @@ import {
   revisionNumber,
   revisionsDirOf,
   revisedWords,
+  revisionContent,
   revisionToMarkdown,
   scanSongs,
   TRIM_TO,
@@ -203,6 +204,11 @@ let stopAt: number | null = null;
 let loopFrom: number | null = null;
 /** Revisions already written to disk (song id + rev id): one taken back to no changes is written again, empty. */
 const written = new Set<string>();
+/**
+ * What each revision says (song id + rev id → revisionContent) as it was opened or last written: the open revision is
+ * written only when it says something else.
+ */
+const savedAs = new Map<string, string>();
 
 const now = () => new Date().toISOString();
 
@@ -305,6 +311,7 @@ export const useTranscriptStore = create<State>((set, get) => {
       await writeFileIn(dir, revisionFileName(next.id), JSON.stringify(next, null, 2) + '\n');
       await writeFileIn(dir, `${next.id}.md`, revisionToMarkdown(next));
       written.add(`${song.entry.id}/${next.id}`);
+      savedAs.set(`${song.entry.id}/${next.id}`, revisionContent(next));
     }
     const what = applied
       ? `${revision.id} was applied to ${song.entry.transcript}, so it is left as it is${keep ? `: the changes made since are in ${next.id}` : ''}.`
@@ -570,6 +577,9 @@ export const useTranscriptStore = create<State>((set, get) => {
           lead: revision?.lead ?? get().lead,
           loading: null,
         });
+        // the revision as it opened (rebased onto a changed transcript, too) is written only once something in it changes:
+        // a rebase alone leaves its file as it is, edits whose words are gone included
+        if (revision) savedAs.set(`${entry.id}/${revision.id}`, revisionContent(withTimings(revision)));
         urlState(root.path, entry.folder || entry.title);
         if (!entry.audio) toast.message(`No audio beside ${entry.transcript}: the words show, nothing plays.`);
         // the waveform, decoded in the background
@@ -1035,6 +1045,7 @@ export const useTranscriptStore = create<State>((set, get) => {
     },
 
     flushSave: async opts => {
+      const pending = !!saveTimer;
       if (saveTimer) {
         clearTimeout(saveTimer);
         saveTimer = null;
@@ -1044,6 +1055,13 @@ export const useTranscriptStore = create<State>((set, get) => {
       let key = `${song.entry.id}/${revision.id}`;
       // nothing to save until the first change; a revision on disk taken back to nothing is written again, so it says so
       if (!changeCount(revision) && revision.status === 'open' && !written.has(key)) return;
+      // it says what it said when opened or last written: leaving a song only looked at (or ⌘S, or hiding the tab) writes
+      // nothing, and can't put this copy over edits saved since in another tab
+      if (savedAs.get(key) === revisionContent(withTimings(revision))) {
+        // an edit taken back: what is saved still says it
+        if (pending) set({ saveState: 'saved' });
+        return;
+      }
       set({ saveState: 'saving' });
       try {
         const dir = await getSubdir(song.dir, revisionsDirOf(song.entry), true);
@@ -1070,6 +1088,7 @@ export const useTranscriptStore = create<State>((set, get) => {
         await writeFileIn(dir, revisionFileName(rev.id), JSON.stringify(rev, null, 2) + '\n');
         await writeFileIn(dir, `${rev.id}.md`, revisionToMarkdown(rev));
         written.add(key);
+        savedAs.set(key, revisionContent(rev));
         // a newer edit may have landed while writing: keep it (under the number it was saved as), it saves next
         const latest = get().revision;
         if (latest === revision) set({ revision: rev });
