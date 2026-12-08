@@ -1,0 +1,29 @@
+{
+  "id": "text-storm",
+  "name": "Text Storm",
+  "about": "The line being sung stands in one steady band across the middle of the region, a phrase at a time (one to four words, one or two rows), in heavy white capitals with a dark edge, each word cut on as it is sung; the next phrase cuts in as the last is cut. Round it a storm builds from the section's own words: fragments of what has already been sung (a word, or a run of two or three) blink on in bursts at many sizes, in a lighter face and in lower or upper case, each at its own place that it keeps for its life, never on another fragment and never in the reading band or its margin. The bursts come on the strong beats when the song has them, else as each phrase hands over, never more than 3 a second; each burst adds a few fragments and swaps a few standing ones to another tone (the plain colour at three strengths, a red, with three colours a blue too), and a marked word takes the key colour (the video's hero colour, else yellow) in the line and may flash it in the storm. The storm grows from a quarter of its cap to all of it over the section; when the cap is reached the oldest fragments blink out, and at the end of the section, before a long gap or before another part's line it thins in bursts and is gone with the last phrase. It draws no ground colour and no bars behind words (the clip's coloured highlight bars and flipping grounds are left out: only the letters take colour), no pictures and no line drawings. It wants whole sections: where the score gives it single lines between other styles, the storm has no time to build and shows the line with a few fragments.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "accumulate",
+    "lead": "colour",
+    "layout": ["scattered", "centred"],
+    "enter": ["cut", "flicker"],
+    "sustain": ["flicker", "hold"],
+    "exit": ["cut", "replaced by the next"],
+    "handover": ["hard cut", "cut on the beat"],
+    "letterforms": ["bold sans", "uppercase", "lowercase"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["colour", "size", "weight"],
+    "drivenBy": "words"
+  },
+  "suits": ["chorus", "chant", "drop", "verse"],
+  "needs": ["whole sections of one style (a storm needs several lines to build)", "beats are used when the song has them, not needed"],
+  "options": [
+    { "name": "density", "type": "number", "default": 64, "min": 8, "max": 100, "about": "The most storm fragments standing at once; the storm builds up to it over a section. The fewest still reads as a sparse storm" },
+    { "name": "colours", "type": "number", "default": 2, "min": 1, "max": 3, "about": "Tones in the storm: 1 the plain colour at three strengths, 2 adds a red, 3 adds a red and a blue" },
+    { "name": "burst", "type": "number", "default": 3, "min": 1, "max": 6, "about": "How many fragments a burst may add, and how many it may swap to another tone. Bursts stay at most 3 a second whatever this is" }
+  ],
+  "references": { "pins": ["20a3e7ee5b0b", "d214b137f306"] }
+}
