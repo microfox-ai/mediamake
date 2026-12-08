@@ -1,7 +1,7 @@
 {
   "id": "offset-echo",
   "name": "Offset Echo",
-  "about": "A word pops in letter by letter with a small jolt, and a stack of offset copies of its letters fans out behind it like a dropped rainbow shadow, each copy edged in a dark line. It holds while the copies sway a little; the next word cuts it away, or, before a gap, the copies fold back behind it and its letters scatter, last first. Where the singing is fast, two or three words share the screen (on a quick verse that is most screens), up to four in the fastest stretches, and they pop in together. Only a marked word takes the key colour. The copies can be a rainbow set or one colour that gets fainter with each copy; in a small region the fan gets shorter before the words get smaller. The copies' colours are kept clearly darker than the words (paler under a dark word), so the rainbow's yellow is a mustard. Two looks are only approximated: the zigzag look steps the letters up and down with a long faint trail behind each letter (the reference blends from one letter to the next), and the script look is a script font, not lettering built from objects. The letters scatter as whole letters; they do not break into pixels.",
+  "about": "A word pops in letter by letter with a small jolt, big in its region, and a stack of offset copies of its letters fans out behind it like a dropped rainbow shadow, each copy edged in a dark line. It holds while the copies sway a little. Before the next word cuts it away, its copies snap back behind it in the last frames and the next word's copies spring out of the cut, where the singing leaves the time (most cuts on a verse); on the quickest words it simply cuts. When there is a gap after it, the copies fold back and its letters scatter, last first. A single word grows to fill 70 % of the region's width (or 0.4 of its height); where the singing is fast, two or three words share the screen (on a quick verse that is most screens), up to four in the fastest stretches, sized to the same room, and they pop in together. Only a marked word takes the key colour. The copies can be a rainbow set or one colour that gets fainter with each copy; in a tight region the fan gets shorter before the words get smaller. The copies' colours are kept clearly darker than the words (paler under a dark word), so the rainbow's yellow is a mustard. Two looks are only approximated: the zigzag look steps the letters up and down with a long faint trail behind each letter (the reference blends from one letter to the next), and the script look is a script font, not lettering built from objects. The letters scatter as whole letters; they do not break into pixels.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
@@ -90,7 +90,15 @@
       "default": 160,
       "min": 16,
       "max": 400,
-      "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller region scales it, a long word makes it smaller"
+      "about": "The words' least size, px, in a region 960 wide and 1080 tall (a smaller region scales it); a unit with room grows past it (fill), a long word makes it smaller"
+    },
+    {
+      "name": "fill",
+      "type": "number",
+      "default": 0.7,
+      "min": 0,
+      "max": 0.9,
+      "about": "How big a unit grows: its words up to this share of the region's width (and at most 0.4 of its height); 0 keeps every unit at size"
     },
     {
       "name": "caps",
@@ -146,7 +154,7 @@
       "default": 0.3,
       "min": 0.05,
       "max": 1,
-      "about": "Seconds the copies take to fan out behind a word that has just popped in (at most 3 fan-outs and fold-backs start in a second; the others come in already fanned)"
+      "about": "Seconds the copies take to fan out behind a word that has just popped in (at most 3 changes of the copies start in a second; a word that would be one more arrives with its copies as the screen had them)"
     },
     {
       "name": "fan.sway",

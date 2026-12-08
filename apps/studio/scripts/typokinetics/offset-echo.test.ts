@@ -2,22 +2,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
-import { contrast, distance, MIN_CONTRAST, MIN_KEY_DISTANCE, paletteOf } from '../../src/typokinetics/offset-echo/colours.ts';
+import { contrast, distance, MIN_CONTRAST, MIN_KEY_CONTRAST, MIN_KEY_DISTANCE, paletteOf } from '../../src/typokinetics/offset-echo/colours.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/offset-echo/options.ts';
 import {
   boxesAt,
   CHANGES,
   copyBoxesAt,
+  CUT_FOLD,
   FAN_MIN,
-  KEEP,
+  FILL_H,
   FLOOR,
   KEY_ARRIVALS,
   MARGIN,
   plan,
   poseAt,
   spreadAt,
-  STEP,
   trusted,
+  VECTORS,
   WHOLE,
   type StylePlan,
   type Unit,
@@ -147,33 +148,96 @@ for (const given of LOOKS)
       }
   });
 
-/** The moments a fan-out or a fold-back starts, read from the copies' spread on the drawn frames. */
-const fanChanges = (p: StylePlan, from: number, to: number) => {
+/**
+ * The moments a change of the copies starts, read from the drawn frames as the screen shows them (one unit at a time):
+ * the copies start to move (fan out or fold back), or a unit appears after an empty frame with its copies standing
+ * out, or a cut moves them (a unit arriving fanned after a screen whose copies were folded). Copies that keep moving
+ * across a cut, with no frame at rest, are one change (read over two frames, so a turn at the cut is not a rest).
+ */
+const fanChanges = (p: StylePlan, from: number, to: number, fps = FPS) => {
   const out: number[] = [];
-  const prev = new Map<string, { s: number; moving: boolean }>();
-  for (const t of frames(from, to)) {
-    const now = new Map<string, number>();
-    for (const d of poseAt(p, t)) now.set(d.unit, d.spread);
-    for (const [id, s] of now) {
-      const before = prev.get(id);
-      // the sway moves the spread by well under 0.01 a frame; a fan or a fold by more
-      const moving = before ? Math.abs(s - before.s) > 0.015 : s < 0.5;
-      if (moving && !before?.moving) out.push(t);
-      prev.set(id, { s, moving });
+  let prev: number | null = null;
+  let prev2: number | null = null;
+  let moving = false;
+  for (const t of frames(from, to, fps)) {
+    const ds = poseAt(p, t);
+    if (!ds.length) {
+      prev = prev2 = null;
+      moving = false;
+      continue;
     }
-    for (const id of [...prev.keys()]) if (!now.has(id)) prev.delete(id);
+    const s = ds[0].spread;
+    // the sway moves the spread by well under 0.01 a frame; a fan, a fold or a jump by more
+    const now = prev === null ? s > 0.015 : Math.abs(s - prev) > 0.015 || (prev2 !== null && Math.abs(s - prev2) > 0.015);
+    if (now && !moving) out.push(t);
+    moving = now;
+    prev2 = prev;
+    prev = s;
   }
   return out;
 };
 const perSecond = (times: number[]) => Math.max(0, ...times.map(a => times.filter(x => x >= a - 1e-9 && x < a + 1 - 1e-9).length));
 
-test('offset-echo: the copies fanning out and folding back start at most 3 times in any second, counted on the drawn frames, on every fast case and look', () => {
+test('offset-echo: the copies change (fan out, fold back, or arrive standing out after a screen with none) at most 3 times in any second, counted on the drawn frames, on every fast case and look, at 24, 30 and 60 fps', () => {
+  for (const fps of [24, 30, 60])
+    for (const given of LOOKS)
+      for (const [song, lines] of Object.entries(ALL_SONGS)) {
+        const p = planOf(lines, given, REGION, manifestOf(), fps);
+        const ch = fanChanges(p, 0, lines[lines.length - 1].end + 3, fps);
+        assert.ok(perSecond(ch) <= CHANGES, `${fps} fps ${name(given)} ${song}: ${perSecond(ch)} changes of the copies in one second`);
+      }
+});
+
+test('offset-echo: the count holds the arrivals too: a unit that cannot fan out arrives with its copies as the screen had them, so no cut moves the copies uncounted', () => {
+  // a need test: a plan whose units all arrive already fanned breaks the count on the drawn frames
+  const lines = SONGS['one-word lines 0.3 s apart'];
+  const p = planOf(lines);
+  const fanned = { ...p, units: p.units.map(u => ({ ...u, arrive: 1, fanAt: Infinity, fans: false, fold: 0 })) };
+  const gappy = { ...fanned, units: fanned.units.map(u => ({ ...u, gone: Math.min(u.gone, u.start + 0.2) })) };
+  assert.ok(perSecond(fanChanges(gappy, 0, 8)) > CHANGES, 'the count misses copies arriving fanned');
+  // on every fast case, every unit that does not fan out from nothing arrives as the screen before it was
   for (const given of LOOKS)
-    for (const [song, lines] of Object.entries(ALL_SONGS)) {
-      const p = planOf(lines, given);
-      const ch = fanChanges(p, 0, lines[lines.length - 1].end + 3);
-      assert.ok(perSecond(ch) <= CHANGES, `${name(given)} ${song}: ${perSecond(ch)} fan changes in one second`);
+    for (const [song, ls] of Object.entries(ALL_SONGS)) {
+      const q = planOf(ls, given);
+      q.units.forEach((u, k) => {
+        if (u.fanAt === u.start && u.arrive === 0) return;
+        const prev = q.units[k - 1];
+        const before = prev && prev.gone >= u.start - 1e-6 ? spreadAt(q, prev, prev.gone - 1e-6) : 0;
+        assert.ok(Math.abs(spreadAt(q, u, u.start) - before) < 0.015, `${name(given)} ${song}: "${u.words[0].text}" arrives at ${spreadAt(q, u, u.start).toFixed(2)} after ${before.toFixed(2)}`);
+      });
     }
+});
+
+test('offset-echo: before a cut the copies fold back in the last frames where the song leaves room, the letters whole through it; the fold never takes a word under its 0.25 s whole', () => {
+  for (const fps of [24, 30, 60])
+    for (const given of LOOKS)
+      for (const [song, lines] of Object.entries(ALL_SONGS)) {
+        const p = planOf(lines, given, REGION, manifestOf(), fps);
+        for (const u of p.units.filter(x => x.handover && x.fold > 0)) {
+          const label = `${fps} fps ${name(given)} ${song}: "${u.words[0].text}"`;
+          assert.ok(Math.abs(u.foldAt + u.fold - u.gone) < 1e-6 && u.fold >= Math.min(CUT_FOLD, 3 / fps) - 1e-6, `${label}: the fold does not end at the cut`);
+          // the letters stand whole from their pop to the cut, through the fold
+          let whole = 0;
+          for (const t of frames(Math.ceil(u.start * fps - 1e-6) / fps, u.gone + 0.2, fps)) if (isWhole(p, u, t)) whole++;
+          assert.ok(whole / fps >= WHOLE - 1e-6, `${label}: whole only ${(whole / fps).toFixed(3)} s`);
+          for (const t of frames(Math.ceil(u.foldAt * fps - 1e-6) / fps, u.gone - 1e-6, fps)) assert.ok(isWhole(p, u, t), `${label}: a letter moves during the fold at ${t.toFixed(3)}`);
+          assert.ok(spreadAt(p, u, u.gone - 1e-6) < 0.05, `${label}: the copies are not back at the cut`);
+        }
+      }
+  // a need test: the frame count catches a unit whose letters settle too late to stand whole 0.25 s before the cut
+  {
+    const p = planOf(verse());
+    const u = p.units.find(x => x.handover && x.fold > 0)!;
+    const late = { ...u, pop: u.gone - u.start - 0.15, whole: u.gone - 0.15 };
+    const q = { ...p, units: p.units.map(x => (x.id === u.id ? late : x)) };
+    let whole = 0;
+    for (const t of frames(Math.ceil(u.start * FPS - 1e-6) / FPS, u.gone + 0.2)) if (isWhole(q, late, t)) whole++;
+    assert.ok(whole / FPS < WHOLE, 'the count misses a short whole');
+  }
+  // on the demo verse most cuts fold
+  const v = planOf(verse());
+  const cuts = v.units.filter(u => u.handover);
+  assert.ok(cuts.filter(u => u.fold > 0).length >= 0.6 * cuts.length, `only ${cuts.filter(u => u.fold > 0).length} of ${cuts.length} cuts fold`);
 });
 
 test('offset-echo: the fan-out shows at the song\'s pace: on the chant every word fans out over several frames; on the demo verse most units fan out', () => {
@@ -224,29 +288,63 @@ test('offset-echo: the copies stay inside the region in every look, in the full 
     }
 });
 
-test('offset-echo: in a small region the words give up at most 15 % of their size to keep the whole fan; past that the fan gets shorter, never below its least length', () => {
+/** Whether a unit's words, fan and room round them fill the box one way (so its fan could be no longer at its size). */
+const fillsBox = (u: Unit, r: Region, given: unknown) => {
+  const [ax, ay] = VECTORS[trusted(optionsOf(given)).direction].map(Math.abs);
+  const edge = Math.max(2, Math.min(r.width, r.height) * 0.04);
+  return u.block.w + ax * u.fan + 0.2 * u.size >= r.width - 2 * edge - 1 || u.block.h + ay * u.fan + 0.2 * u.size >= r.height - 2 * edge - 1;
+};
+
+test('offset-echo: in a tight region the fan gets shorter first, never below its least length, and only then the words', () => {
   const small: Region = { x: 0, y: 0, width: 300, height: 200 };
   const word = [line('a', 'thunder', 1, 2, [1])];
   // the stand-in measure gives THUNDER 3.85 sizes wide; the box is the region less 8 px a side; PAD 0.1 a side
   const room = 284;
   const sizeAt = (fan: number) => room / (3.85 + 0.2 + fan);
-  // the whole fan costs under 15 %: the word gets a little smaller and keeps it
   const full = DEFAULTS.copies * DEFAULTS.step;
-  const p = planOf(word, { size: 365, direction: 'right' }, small);
-  assert.ok(Math.abs(p.units[0].size - sizeAt(full)) < 0.01, `the word is ${p.units[0].size.toFixed(2)} px`);
-  assert.ok(Math.abs(p.units[0].fan - full * p.units[0].size) < 0.01, 'the fan is not whole');
-  assert.ok(p.units[0].size >= KEEP * sizeAt(FAN_MIN * full) - 1e-6);
-  // a long fan costs more: the word gives up 15 % and the fan gets shorter
-  const long = 4 * 0.3;
-  const q = planOf(word, { size: 400, direction: 'right', step: 0.3 }, small);
-  assert.ok(Math.abs(q.units[0].size - KEEP * sizeAt(FAN_MIN * long)) < 0.01, `the word is ${q.units[0].size.toFixed(2)} px`);
-  assert.ok(q.units[0].fan < long * q.units[0].size - 1, 'the fan did not get shorter');
+  // the whole fan fits only if the word gets smaller: the word keeps its size (as it would with the least fan) and the
+  // fan gives way
+  const p = planOf(word, { size: 400, direction: 'right' }, small);
+  assert.ok(Math.abs(p.units[0].size - sizeAt(FAN_MIN * full)) < 0.01, `the word is ${p.units[0].size.toFixed(2)} px`);
+  assert.ok(p.units[0].fan < full * p.units[0].size - 1, 'the fan did not give way first');
+  assert.ok(p.units[0].fan >= FAN_MIN * full * p.units[0].size - 1e-6);
+  // a need test: a word smaller than the box keeps its whole fan
+  const q = planOf(word, { size: 40, fill: 0, direction: 'right' }, small);
+  assert.ok(Math.abs(q.units[0].fan - full * q.units[0].size) < 1e-6, 'the fan is cut with room to spare');
   for (const given of LOOKS)
     for (const r of [small, { x: 1600, y: 0, width: 240, height: 1080 }])
       for (const u of planOf(verse(), given, r).units) {
         const o = trusted(optionsOf(given));
         assert.ok(u.fan >= FAN_MIN * o.copies * o.step * u.size - 1e-6, `${name(given)}: a fan of ${u.fan.toFixed(1)} px`);
+        // a fan cut short takes all the room the box has
+        if (u.fan < o.copies * o.step * u.size - 1e-6) assert.ok(fillsBox(u, r, given), `${name(given)}: the fan is cut with room to spare`);
       }
+});
+
+test('offset-echo: a unit fills its room: a single word grows to 70 % of the region\'s width or 0.4 of its height, longer units to the same room, the fan with them, none smaller than at fill 0', () => {
+  for (const given of LOOKS)
+    for (const r of [REGION, { x: 0, y: 0, width: 1920, height: 1080 }]) {
+      const p = planOf(verse(), given, r);
+      const flat = planOf(verse(), { ...given, fill: 0 }, r);
+      const o = trusted(optionsOf(given));
+      let singles = 0;
+      p.units.forEach((u, k) => {
+        assert.ok(u.size >= flat.units[k].size - 1e-6, `${name(given)}: "${u.words[0].text}" is smaller than at fill 0`);
+        // a unit with room reaches its room: its block is 70 % of the width or 0.4 of the height (or it is at the base)
+        const atRoom = u.block.w >= 0.7 * r.width - 1 || u.block.h >= FILL_H * r.height - 1;
+        const atBase = Math.abs(u.size - flat.units[k].size) < 1e-6;
+        assert.ok(atRoom || atBase, `${name(given)} ${r.width}: "${u.words.map(w => w.text).join(' ')}" is ${u.block.w.toFixed(0)} x ${u.block.h.toFixed(0)}`);
+        assert.ok(u.block.w <= 0.7 * r.width + 1 || atBase);
+        if (u.words.length === 1 && atRoom) singles++;
+        // the fan grows with the letters: whole, unless the words at their base size leave the box no room for it
+        const full = o.copies * o.step * u.size;
+        assert.ok(Math.abs(u.fan - full) < 1e-6 || (atBase && fillsBox(u, r, given) && u.fan >= FAN_MIN * full - 1e-6), `${name(given)}: the fan is ${u.fan.toFixed(1)} of ${full.toFixed(1)}`);
+      });
+      if (r === REGION) assert.ok(singles >= p.units.filter(u => u.words.length === 1).length * 0.8, `${name(given)}: only ${singles} single words reach their room`);
+    }
+  // a need test: a single short word on its own reaches 70 % of the right half's width
+  const one = planOf([line('a', 'it!', 2, 3, [2])]);
+  assert.ok(Math.abs(one.units[0].block.w - 0.7 * 960) < 1 || one.units[0].block.h >= FILL_H * 1080 - 1, `IT! is ${one.units[0].block.w.toFixed(0)} wide`);
 });
 
 test('offset-echo: the copies are never near the front word\'s brightness: a contrast of 3 or more against the word and the key colour, and no copy reads as the key colour', () => {
@@ -259,7 +357,7 @@ test('offset-echo: the copies are never near the front word\'s brightness: a con
       for (const c of pal.copies) {
         assert.ok(contrast(c, pal.word) >= MIN_CONTRAST, `${name(given)} ${name(video)}: copy ${c} against the word ${pal.word}: ${contrast(c, pal.word).toFixed(2)}`);
         if (o.key === 'colour') {
-          assert.ok(contrast(c, pal.key) >= MIN_CONTRAST, `${name(given)} ${name(video)}: copy ${c} against the key ${pal.key}: ${contrast(c, pal.key).toFixed(2)}`);
+          assert.ok(contrast(c, pal.key) >= MIN_KEY_CONTRAST && MIN_KEY_CONTRAST >= 3.3, `${name(given)} ${name(video)}: copy ${c} against the key ${pal.key}: ${contrast(c, pal.key).toFixed(2)}`);
           assert.ok(distance(c, pal.key) >= MIN_KEY_DISTANCE, `${name(given)} ${name(video)}: copy ${c} looks like the key ${pal.key}`);
         }
       }
@@ -268,6 +366,8 @@ test('offset-echo: the copies are never near the front word\'s brightness: a con
       if (o.colours === 'trail') for (let k = 1; k < pal.alphas.length; k++) assert.ok(pal.alphas[k] < pal.alphas[k - 1]);
       else assert.ok(pal.alphas.every(a => a === 1));
     }
+  // a need test: the first build's mustard copy, 3.00 against the yellow key word, is under the floor
+  assert.ok(contrast('#9f7113', '#ffd23f') < MIN_KEY_CONTRAST);
   // the default palette, as the report gives it
   const pal = paletteOf(trusted({}));
   assert.deepEqual(pal.copies.length, 4);
@@ -349,7 +449,7 @@ test('offset-echo: edge cases: a one-word line, a 2 s word stays whole while it 
   }
 });
 
-test('offset-echo: letters read in order (rows top to bottom, left to right), one size a line within 1.25 of the next, never under the floor', () => {
+test('offset-echo: letters read in order (rows top to bottom, left to right), never under the floor', () => {
   for (const given of LOOKS) {
     const p = planOf(verse(), given);
     for (const u of p.units) {
@@ -361,10 +461,6 @@ test('offset-echo: letters read in order (rows top to bottom, left to right), on
       }
       assert.ok(u.size >= FLOOR * 960 - 1e-6);
     }
-    const byLine = new Map<string, number>();
-    for (const u of p.units) byLine.set(u.lineIds[0], u.size);
-    const sizes = [...byLine.values()];
-    for (let k = 1; k < sizes.length; k++) assert.ok(Math.max(sizes[k], sizes[k - 1]) / Math.min(sizes[k], sizes[k - 1]) <= STEP + 1e-6);
   }
 });
 

@@ -45,15 +45,20 @@ export const MARGIN = 0.2;
 export const LATE = 0.06;
 /** No word is drawn smaller than this share of the region's shorter side. */
 export const FLOOR = 0.045;
-/** Consecutive lines' sizes differ by at most this ratio. */
-export const STEP = 1.25;
-/** At most this many fan-outs and fold-backs start in any second, and at most this many key-colour arrivals. */
+/** A unit with room grows until its words are `fill` of the region's width or this share of its height. */
+export const FILL_H = 0.4;
+/**
+ * At most this many changes of the copies start in any second, counted on the drawn frames: a fan-out, a fold-back,
+ * and an arrival whose copies stand out differently from the screen before it. And at most this many key colours.
+ */
 export const CHANGES = 3;
 export const KEY_ARRIVALS = 3;
-/** In a small region the fan shrinks first, down to this share of its full length, before the words get smaller. */
+/** In a tight region the fan shrinks first, down to this share of its full length, before the words get smaller. */
 export const FAN_MIN = 0.3;
-/** The words give up at most this share of their size to keep the whole fan (1 - KEEP). */
-export const KEEP = 0.85;
+/** Before a cut, the copies fold back in this long (at least 3 frames) where the cap leaves room, s. */
+export const CUT_FOLD = 0.12;
+/** A cut fold starts at least this long after the unit is whole, s. */
+const HELD = 0.1;
 /** How far a zigzag letter steps up or down, a share of the size, and the room added between its letters (em). */
 const ZIG = 0.16;
 const ZIG_TRACK = 0.08;
@@ -78,6 +83,7 @@ export const trusted = (given: unknown): Options => {
   return {
     variant: pick(VARIANTS, o.variant, d.variant),
     size: within(o.size, 16, 400, d.size),
+    fill: within(o.fill, 0, 0.9, d.fill),
     caps: o.caps,
     copies: Math.round(within(o.copies, 1, 10, d.copies)),
     direction: pick(DIRECTIONS, o.direction, d.direction),
@@ -233,11 +239,19 @@ export type Unit = {
   whole: number;
   exit: number;
   gone: number;
-  /** Seconds of its exit the copies take to fold back (0: no fold, the letters scatter with their copies). */
+  /**
+   * Seconds the copies take to fold back, from `foldAt` (0: no fold). Before a gap the fold starts its exit and the
+   * letters scatter after it; before a cut it ends at the cut.
+   */
   fold: number;
+  foldAt: number;
   /** It is replaced by the next unit at once (a cut). */
   handover: boolean;
-  /** Its copies fan out as it pops in (false: they come in already fanned, where a fan-out would break the cap). */
+  /** How far its copies stand out as it arrives (0 folded, 1 the full fan): 0 when it fans out, else the screen's. */
+  arrive: number;
+  /** When its copies fan out (to the full fan, from `arrive`); Infinity: they never do. */
+  fanAt: number;
+  /** Its copies fan out while it shows (fanAt is finite). */
   fans: boolean;
   /** Its marked words show the key colour (false where that would bring more than 3 key colours in a second). */
   keyColour: boolean;
@@ -269,12 +283,13 @@ const metricsOf = (o: Options) => {
 /**
  * The style's plan. Words join into short units only where they come too fast to be read one by one (`unitsOf`). A
  * unit's letters pop in one after another with a small jolt as its first word is sung; its copies fan out behind it at
- * the same time (in at most 3 units a second; the others bring their copies already fanned), then sway a little while
- * it holds. The next unit cuts it away; with a gap after it, it holds its reading time, then its copies fold back and its
- * letters scatter, last first. Before another part's line (in manifest.lyrics) it is gone 0.2 s and a frame early: its
- * exit gives way first, then its hold. Every unit sits at the same spot, its words and fan together centred in the
- * region; in a small region the fan shrinks before the words do. A line with no text is left out; word times are not
- * needed. An option of the wrong kind falls back to its default.
+ * the same time, then sway a little while it holds (at most 3 changes of the copies start in a second; a unit that would
+ * be one more arrives with its copies as the screen had them). The next unit cuts it away, its copies snapping back in
+ * the last frames where there is time; with a gap after it, it holds its reading time, then its copies fold back and
+ * its letters scatter, last first. Before another part's line (in manifest.lyrics) it is gone 0.2 s and a frame early:
+ * its exit gives way first, then its hold. Every unit sits at the same spot, its words and fan together centred in the
+ * region, as big as its room allows (`fill`); in a tight region the fan shrinks before the words do. A line with no text
+ * is left out; word times are not needed. An option of the wrong kind falls back to its default.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, cut?: [number, number][]): StylePlan => {
   const o = trusted(options);
@@ -349,7 +364,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       exit,
       gone,
       fold: out >= SHORT_OUT ? Math.min(FOLD, out * (FOLD / (FOLD + SCATTER))) : 0,
+      foldAt: exit,
       handover,
+      arrive: 0,
+      fanAt: start,
       fans: true,
       keyColour: false,
       words: S.slice(i, j + 1).map(w => ({ text: o.caps ? w.text.toLocaleUpperCase() : w.text, sung: w.start, key: w.key })),
@@ -361,38 +379,81 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     });
   });
 
-  // 2. the copies fanning out and folding back are a change of the unit's brightness: at most 3 start in any second.
-  // A unit that would break the cap brings its copies already fanned; one that would fold past it scatters with them.
+  // 2. a change of the copies (they fan out, fold back, or arrive standing out differently from the screen before) is
+  // a change of the screen's brightness: at most 3 start in any second, counted with 2 frames to spare. First pass, in
+  // order: a unit fans out as it pops in where that fits; where it does not, it arrives with its copies as the screen
+  // had them (out after a screen with copies out, folded after a gap or folded copies), which changes nothing but the
+  // cut, and fans out later in its time if a slot comes. A fold before a gap that would break the cap is dropped (its
+  // letters scatter with their copies).
   const changes: number[] = [];
-  const fits = (at: number, cap: number, list: number[]) => windowOk([...list, at], cap);
-  for (const u of units) {
-    u.fans = u.gone - u.start > 3 * frame && fits(u.start, CHANGES, changes);
-    if (u.fans) changes.push(u.start);
+  const span = 1 + 2 * frame;
+  const fits = (at: number) => windowOk([...changes, at], CHANGES, span);
+  const lean = (u: Unit) => (u.handover ? u.gone : u.exit) - 0.5 * o.fan.time;
+  units.forEach((u, k) => {
+    const prev = units[k - 1];
+    const before = prev && prev.gone >= u.start - 1e-6 ? rawAt(o, prev, prev.gone - 1e-6) : 0;
+    u.arrive = 0;
+    u.fanAt = Infinity;
+    if (u.gone - u.start > 3 * frame && fits(u.start)) u.fanAt = u.start;
+    else {
+      u.arrive = before;
+      if (before < 0.9)
+        for (let t = u.start + frame; t <= lean(u) + 1e-9; t += frame)
+          if (fits(t)) {
+            u.fanAt = t;
+            break;
+          }
+    }
+    if (u.fanAt < Infinity) changes.push(u.fanAt);
     if (u.fold > 0) {
-      if (fits(u.exit, CHANGES, changes)) changes.push(u.exit);
+      if (rawAt(o, u, u.exit) > 0.1 && fits(u.exit)) changes.push(u.exit);
       else u.fold = 0;
     }
-  }
+    u.fans = u.fanAt < Infinity;
+  });
+  // second pass: before a cut to a unit that fans out from nothing, the copies fold back in the last frames, faster
+  // and faster into the cut, and the next unit's fan springs out of it: the copies never stop moving, so the fold and
+  // that fan-out are one change, which starts with the fold (the count moves it there, where the cap must hold it).
+  // Only where the unit has been whole a moment and its own fan is out by then.
+  const cutFold = Math.max(CUT_FOLD, 3 * frame);
+  units.forEach((u, k) => {
+    const next = units[k + 1];
+    if (!u.handover || !next || next.fanAt !== next.start || next.arrive !== 0) return;
+    const at = u.gone - cutFold;
+    // the copies only: its letters stay whole through the fold, to the cut; the fan has been out a moment first
+    if (at < u.whole + HELD - 1e-9) return;
+    if (u.fanAt < Infinity && at < u.fanAt + 0.6 * o.fan.time - 1e-9) return;
+    if (rawAt(o, u, at) < 0.3) return;
+    const i = changes.indexOf(next.start);
+    changes.splice(i, 1);
+    if (!fits(at)) {
+      changes.splice(i, 0, next.start);
+      return;
+    }
+    u.fold = cutFold;
+    u.foldAt = at;
+    changes.push(at);
+  });
   // only the marked word takes the key colour, and at most 3 key colours arrive in any second
   if (o.key === 'colour') {
     const arrivals: number[] = [];
     for (const u of units) {
       if (!u.words.some(w => w.key)) continue;
-      if (fits(u.start, KEY_ARRIVALS, arrivals)) {
+      if (windowOk([...arrivals, u.start], KEY_ARRIVALS)) {
         u.keyColour = true;
         arrivals.push(u.start);
       }
     }
   }
 
-  // 3. sizes: one a line. A unit keeps its whole fan when its words need give up no more than 15 % of their size for
-  // it; past that the fan gets shorter (down to FAN_MIN of its length) before the words get any smaller. Never over the
-  // base, never under the floor; neighbour lines kept within 1.25 of each other (only ever made smaller to do it)
+  // 3. sizes: each unit fills its room. It grows past the base until its words are `fill` of the region's width or
+  // FILL_H of its height, never smaller than the base; in a tight region its fan gets shorter first (down to FAN_MIN of
+  // its length), then its words. Never under the floor unless nothing else fits.
   const ax = Math.abs(dir[0]);
   const ay = Math.abs(dir[1]);
   const fullFan = o.copies * o.step;
   const tokWidth = (t: Tok, size: number) => measure(t.text, size) + m.track * size * Math.max(0, clusters(t.text).length - 1);
-  /** A unit's words in rows, at size 1: the rows and the block's width and height. */
+  /** A unit's words in rows: the rows and the block's width and height. */
   const shape = (rows: Tok[][], size: number) => {
     const rowW = (row: Tok[]) => row.reduce((s, t) => s + tokWidth(t, size), 0) + m.gap * size * (row.length - 1);
     return { rows, w: Math.max(...rows.map(rowW)), h: rows.length * m.rowH * size + (rows.length - 1) * (m.pitch - 1) * size };
@@ -404,20 +465,28 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const h = s.h + 2 * PAD * base + ay * share * fullFan * base;
     return base * Math.min(box.w / Math.max(1e-6, w), box.h / Math.max(1e-6, h));
   };
-  /** The size `rows` take: with the whole fan, unless that costs over 15 % of the size they would have with the least fan. */
-  const fitOf = (rows: Tok[][]) => {
-    const least = fitAt(rows, FAN_MIN);
-    return Math.min(least, Math.max(fitAt(rows, 1), KEEP * least));
+  /** The size `rows` would take with all the room they want: the base, or bigger up to `fill` wide and FILL_H tall. */
+  const roomOf = (rows: Tok[][]) => {
+    const s = shape(rows, base);
+    const grown = base * Math.min((o.fill * region.width) / Math.max(1e-6, s.w), (FILL_H * region.height) / Math.max(1e-6, s.h));
+    return Math.max(base, o.fill > 0 ? grown : base);
   };
+  /** The size `rows` take: their room, unless the box holds them only smaller with the least fan. */
+  const fitOf = (rows: Tok[][]) => Math.min(fitAt(rows, FAN_MIN), roomOf(rows));
   /** The words in 1 to 3 rows, whichever fits biggest (fewer rows unless more are plainly bigger). */
   const arrange = (toks: Tok[]): { rows: Tok[][]; fit: number } => {
+    // a way that cuts the fan counts as 15 % smaller, so the words take more rows rather than lose their fan
+    const worth = (rows: Tok[][], f: number) => f * (fitAt(rows, 1) >= f - 1e-9 ? 1 : 0.85);
     let bestRows: Tok[][] = [toks];
     let bestFit = fitOf(bestRows);
+    let bestWorth = worth(bestRows, bestFit);
     const consider = (rows: Tok[][]) => {
       const f = fitOf(rows);
-      if (Math.min(base, f) > Math.min(base, bestFit) * (rows.length > bestRows.length ? 1.15 : 1)) {
+      const w = worth(rows, f);
+      if (w > bestWorth * (rows.length > bestRows.length ? 1.15 : 1)) {
         bestRows = rows;
         bestFit = f;
+        bestWorth = w;
       }
     };
     const n = toks.length;
@@ -462,21 +531,11 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     }
     return { rows, fit };
   });
-  const lineOf = (u: Unit) => u.lineIds[0];
-  const lineIds = [...new Set(units.map(lineOf))];
-  const sizes = new Map<string, number>();
-  for (const id of lineIds) sizes.set(id, Math.max(floor, Math.min(base, ...units.flatMap((u, k) => (lineOf(u) === id ? [layouts[k].fit] : [])))));
-  const order = lineIds.map(id => sizes.get(id)!);
-  for (let k = 1; k < order.length; k++) order[k] = Math.min(order[k], order[k - 1] * STEP);
-  for (let k = order.length - 2; k >= 0; k--) order[k] = Math.min(order[k], order[k + 1] * STEP);
-  lineIds.forEach((id, k) => sizes.set(id, Math.max(floor, order[k])));
-
   // 4. where each unit's letters rest: its words and its fan together centred in the box; the fan as long as the box
   // allows, up to its full length
   units.forEach((u, k) => {
     const { rows, fit } = layouts[k];
-    // below the floor only when nothing else fits it
-    const size = Math.min(sizes.get(lineOf(u))!, fit);
+    const size = fit;
     const sh = shape(rows, size);
     const pad = PAD * size;
     const fx = ax > 1e-9 ? (box.w - sh.w - 2 * pad) / ax : Infinity;
@@ -513,10 +572,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 };
 
 /** Whether no window of 1 s holds more than `cap` of the times. */
-const windowOk = (times: number[], cap: number) => {
+const windowOk = (times: number[], cap: number, span = 1) => {
   const s = [...times].sort((a, b) => a - b);
   for (let a = 0, b = 0; a < s.length; a++) {
-    while (b < s.length && s[b] < s[a] + 1 - 1e-9) b++;
+    while (b < s.length && s[b] < s[a] + span - 1e-9) b++;
     if (b - a > cap) return false;
   }
   return true;
@@ -544,11 +603,16 @@ export type Drawn = {
 };
 
 /** How far a unit's copies stand out at song time t, 0 to 1. */
-export const spreadAt = (p: StylePlan, u: Unit, t: number): number => {
-  let s = u.fans ? easeOut((t - u.start) / p.o.fan.time) : 1;
-  // a slow sway while it holds, only ever shorter than the full fan
-  s *= 1 - p.o.fan.sway * (0.5 - 0.5 * Math.cos((2 * Math.PI * Math.max(0, t - u.start)) / SWAY_PERIOD));
-  if (u.fold > 0 && t >= u.exit) s *= 1 - easeInOut((t - u.exit) / u.fold);
+export const spreadAt = (p: StylePlan, u: Unit, t: number): number =>
+  // a slow sway, only ever shorter than the full fan, on the song's clock so it runs on unbroken across a cut
+  clamp(rawAt(p.o, u, t) * (1 - p.o.fan.sway * (0.5 - 0.5 * Math.cos((2 * Math.PI * Math.max(0, t)) / SWAY_PERIOD))));
+
+/** How far a unit's copies stand out at t before the sway: as it arrived, fanning out, folding back. */
+const rawAt = (o: Options, u: Pick<Unit, 'arrive' | 'fanAt' | 'fold' | 'foldAt' | 'handover'>, t: number): number => {
+  let s = t < u.fanAt ? u.arrive : lerp(u.arrive, 1, easeOut((t - u.fanAt) / o.fan.time));
+  // before a gap the fold eases in and out; before a cut it speeds into the cut
+  const k = clamp((t - u.foldAt) / u.fold);
+  if (u.fold > 0 && t >= u.foldAt) s *= u.handover ? 1 - k * k : 1 - easeInOut(k);
   return clamp(s);
 };
 
@@ -560,7 +624,8 @@ export const poseAt = (p: StylePlan, t: number): Drawn[] => {
     const spread = spreadAt(p, u, t);
     const n = u.letters.length;
     const rand = rng(u.seed);
-    const scatterFrom = u.exit + u.fold;
+    // a unit cut away never scatters
+    const scatterFrom = u.handover ? Infinity : u.exit + u.fold;
     const out_ = u.gone - scatterFrom;
     u.letters.forEach((l, k) => {
       const jx = (rand() * 2 - 1) * JOLT * u.size;

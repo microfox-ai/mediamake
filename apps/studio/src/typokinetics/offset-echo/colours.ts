@@ -1,14 +1,15 @@
 // offset-echo's colours: the front word, the key word, the dark keyline round every layer, and the copies behind.
 // Pure, so it is tested in node. Every copy colour is kept clearly apart from the word in front of it (a contrast of
-// 3 or more against the word's and the key word's colour) and from the key colour itself (so no copy reads as a key
+// 3 or more against the word's colour, 3.3 or more against the key word's) and from the key colour itself (so no copy reads as a key
 // word), by darkening it toward the keyline (or lightening it, for a dark word).
 
 /** The style's own colours, used when neither the options nor the video give one. */
 export const OWN = { word: '#fbf1e4', key: '#ffd23f', ink: '#1c1736', trail: '#5b8cff' };
 /** The rainbow copies, nearest the word first (cycled when there are more copies). */
 export const RAINBOW = ['#2f9e44', '#e8a400', '#e8412c', '#2b6fd8', '#9a3fd0', '#e0337a', '#16a3a3', '#ec6a12'];
-/** The least contrast between the word (or the key word) in front and any copy behind it. */
+/** The least contrast between the word in front and any copy behind it, and between the key word and any copy. */
 export const MIN_CONTRAST = 3;
+export const MIN_KEY_CONTRAST = 3.3;
 /** The least colour difference (CIE76 ΔE) between a copy and the key colour. */
 export const MIN_KEY_DISTANCE = 30;
 
@@ -64,9 +65,9 @@ const mix = (a: string, b: string, k: number) => {
 
 /** A copy colour moved toward `toward` until it stands apart from every front colour and from the key colour. */
 export const apart = (copy: string, fronts: string[], key: string | null, toward: string): string => {
-  for (let k = 0; k <= 1.0001; k += 0.04) {
+  for (let k = 0; k <= 1.0001; k += 0.02) {
     const c = mix(copy, toward, Math.min(1, k));
-    if (fronts.every(f => contrast(c, f) >= MIN_CONTRAST) && (!key || distance(c, key) >= MIN_KEY_DISTANCE)) return c;
+    if (fronts.every(f => contrast(c, f) >= MIN_CONTRAST) && (!key || (distance(c, key) >= MIN_KEY_DISTANCE && contrast(c, key) >= MIN_KEY_CONTRAST))) return c;
   }
   return toward;
 };

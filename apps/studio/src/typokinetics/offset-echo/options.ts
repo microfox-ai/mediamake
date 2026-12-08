@@ -20,8 +20,10 @@ export const KEYS = ['colour', 'none'] as const;
 export type Options = {
   /** The look: 'slab' (chunky slab capitals), 'zigzag' (letters stepping up and down), 'script' (a script face). */
   variant: Variant;
-  /** The words' size, px, in a region 960 wide and 1080 tall; a smaller region scales it, a long word makes it smaller. */
+  /** The words' least size, px, in a region 960 wide and 1080 tall (a smaller region scales it); a unit with room grows past it (`fill`), a long word makes it smaller. */
   size: number;
+  /** How wide a unit grows: its words up to this share of the region's width (and 0.4 of its height); 0 keeps every unit at `size`. */
+  fill: number;
   /** Capitals instead of the lyric as written. */
   caps: boolean;
   /** How many offset copies stand behind the word. */
@@ -45,6 +47,7 @@ export type Options = {
 export const DEFAULTS: Options = {
   variant: 'slab',
   size: 160,
+  fill: 0.7,
   caps: true,
   copies: 4,
   direction: 'down-right',
