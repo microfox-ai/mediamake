@@ -29,7 +29,7 @@ export const ENTER = 0.28;
 export const LETTER = 0.2;
 /** At least this share of a shortened entrance spreads the letters' starts, first letter to last. */
 const STAGGER = 0.2;
-/** A unit leaving into the next one squashes flat over at most this long, where the room after its 0.25 s whole allows, s. */
+/** A unit leaving into the next one squashes over at most this long, where the room after its 0.25 s whole allows, s. */
 export const OUT_SQUASH = 0.14;
 /** Where it has to give way, a unit's head start is cut down to an entrance of this long before its exit is cut, s. */
 const KEEP_ENTER = 0.12;
@@ -43,8 +43,8 @@ export const OVER = 0.1;
 const EPS = 1e-6;
 /** A unit leaving into a gap takes this long to fall apart, s. */
 export const OUT = 0.32;
-/** At a handover with no room left the old unit squashes flat in at most this many frames of the next one's entrance. */
-export const HANDOVER_FRAMES = 2;
+/** The frames two units of one run share at a handover: none (the old one is gone on the frame the next one starts). */
+export const HANDOVER_FRAMES = 0;
 /** Nothing is left this long after its line (or its last word) ends, s. */
 const CLEAR = 1.9;
 /** A unit holds until the next one when that comes within this long of its reading time's end, s. */
@@ -315,7 +315,7 @@ export type Unit = {
   whole: number;
   exit: number;
   gone: number;
-  /** It leaves by squashing flat into the next one's arrival (true), or falls apart into a gap. */
+  /** It leaves with a short squash and a pop as the next one starts (true), or falls apart into a gap. */
   handover: boolean;
   /** It holds words sung over a held word of another line (shown in its own row beside it). */
   over: boolean;
@@ -370,11 +370,12 @@ const arrange = (words: string[], size: number, room: { w: number; h: number }, 
  * centred in the region, in one to three rows, as big as it fits (at most 0.34 of the region's shorter side, never under
  * the floor, at most 1.35 times its neighbour's). With swap each line lands in a surface from a seeded cycle (the
  * material leads). Its letters bounce in one after another as its first word is sung, each with about 0.1 s of jelly
- * (up to 0.2 s where there is room), landed within 0.2 s; it holds with a small wobble while its words are sung (squashing on the beat and, held long,
- * changing surface once it has stood whole 0.25 s), and leaves by squashing flat into the next unit's arrival, or by
- * falling apart into a gap, never before its last word's end. Words another voice sings over a held word (`voicesOf`) are
+ * (up to 0.2 s where there is room), landed within 0.2 s; it holds with a small wobble while its words are sung
+ * (squashing on the beat and, held long, changing surface once it has stood whole 0.25 s), and leaves with a short squash
+ * and a pop on the frame the next unit starts (two never share a frame), or by falling apart into a gap, never before its
+ * last word's end. Words another voice sings over a held word (`voicesOf`) are
  * timed as a run of their own and set in a smaller row above or below it. Before another part's line (manifest.lyrics)
- * it is gone 0.2 s and a frame early. `cut`
+ * it is gone 0.2 s and a frame early; a unit with no room to stand whole before that line joins the one before it. `cut`
  * (tests only) plans the given units.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, cut?: [number, number][]): StylePlan => {
@@ -419,8 +420,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     });
     // a handover happens on a frame where one lies between `least` and `most`: the time the old unit is gone and the new
     // one starts is one frame time (the first at or after `t`, else the last at or before `most`). Either way it is the
-    // same number for both, so the old one's last frame (still drawn: its exit never fades under 0.6) and the new one's
-    // first are neighbours
+    // same number for both, so the old one's last frame and the new one's first are neighbours and never the same frame
     const onFrame = (t: number, least: number, most: number) => {
       const up = Math.ceil(t * fps - 1e-6) / fps;
       if (up <= most + 1e-9) return up;
@@ -429,60 +429,62 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     };
     const out: Unit[] = [];
     let carry = -Infinity;
-    let cutBefore: Unit | null = null;
+    let dropped = -1;
+    // a unit may join the one before it when both come before the same other part's line and the two have at most 5 words
+    const joinable = (u: number) =>
+      u > 0 && R[u][1] - R[u - 1][0] + 1 <= 5 && boundOf(T[R[u - 1][1]].line) === boundOf(T[R[u][1]].line) && Number.isFinite(boundOf(T[R[u][1]].line));
     R.forEach(([i, j], u) => {
       // a unit starts as the one before it is gone (never later than it can still land on time)
       const start = carry > -Infinity ? carry : early[u];
       carry = -Infinity;
       const stop = stops[u];
       const next = u + 1 < n ? early[u + 1] : Infinity;
-      if (stop <= start + 2 * frame) return;
+      if (stop <= start + 2 * frame) {
+        if (joinable(u)) dropped = dropped < 0 ? u : dropped;
+        return;
+      }
       // its room runs to when the next one really starts: no earlier than a frame before its own last word's end
       const room = Math.min(next < Infinity ? Math.max(next, latest[u] - frame) : next, stop) - start;
       // before a bound the entrance gives way down to 2 frames so the unit still stands whole its 0.25 s
       const e = stop < next ? Math.min(entranceOf(room, frame), Math.max(2 * frame, room - aim)) : entranceOf(room, frame);
       const enter = Math.max(Math.min(landedBy(T, i, start, e, frame), stop - start - frame), frame);
       const whole = start + enter;
-      if (cutBefore) cutBefore.gone = Math.max(start + frame, Math.min(cutBefore.gone, whole - frame));
-      cutBefore = null;
+      // before another part's line it is gone by the bound: its last frame at or before it. One that cannot stand whole
+      // its 0.25 s by then joins the one before it (below), shown with it inside the bound
+      const bounded = boundOf(T[j].line) <= stop + 1e-9;
+      const limit = bounded ? Math.floor(stop * fps + 1e-6) / fps + frame : Infinity;
+      if (bounded && joinable(u) && whole + aim + frame > limit + 1e-9) {
+        dropped = dropped < 0 ? u : dropped;
+        return;
+      }
       const words = j - i + 1;
       // every word in it stays while it is sung, however long it is held
       const natural = Math.max(whole + read(words), latest[u], T[j].last ? whole + LINE_TAIL : 0);
       let exit: number;
       let gone: number;
       let handover = false;
-      let isCut = false;
       if (next < Infinity && next <= natural + BRIDGE && next <= stop) {
-        // it squashes flat into the next one's arrival, starting no earlier than 0.1 s before its words are all sung,
-        // over up to 0.14 s; the next one starts the moment it is gone (the same number, so no frame falls between).
-        // Where the next one must start before that to land on time, it is cut: it squashes in the next one's first
-        // 2 frames, while that one's letters are still small, and is gone before the next one has landed
+        // a short squash, starting no earlier than 0.1 s before its words are all sung, over up to 0.14 s, then it pops
+        // out; the next one starts on that frame
         handover = true;
         const earliest = Math.max(whole + aim, latest[u] - LEAVE);
         exit = Math.max(earliest, next - OUT_SQUASH);
-        // either way it is drawn on every frame until its last word's end: a word being sung stays on screen
-        if (exit + 2 * frame <= roomy[u + 1] + 1e-9 && latest[u] <= cap[u + 1] + 1e-9) {
-          const most = Math.max(roomy[u + 1], Math.min(latest[u] + frame, cap[u + 1]));
-          gone = onFrame(Math.max(next, latest[u], Math.min(exit + OUT_SQUASH, roomy[u + 1])), next, most);
-          carry = gone;
-        } else {
-          // it starts to squash as before (no earlier than 0.1 s before its words are sung), the next one starts a frame
-          // before its last word ends, and it is gone 2 frames later: the two share at most 2 frames
-          const head = onFrame(Math.max(next, latest[u] - frame, exit), next, cap[u + 1]);
-          exit = Math.min(exit, head);
-          carry = head;
-          gone = Math.min(head + HANDOVER_FRAMES * frame, Math.max(head + frame, stop));
-          isCut = true;
-        }
+        // it is gone on the frame the next one starts (the same number): the two never share a frame and no frame falls
+        // between. It stays to its last word's end where the next one can still land on time, and its squash takes the
+        // room up to that frame (up to 0.14 s; where the next one must start first, as little as a frame)
+        const most = Math.max(roomy[u + 1], Math.min(Math.max(latest[u] + frame, exit + 2 * frame), Math.max(cap[u + 1], earliest + frame)));
+        gone = onFrame(Math.max(next, latest[u], earliest + frame, Math.min(exit + OUT_SQUASH, roomy[u + 1])), next, most);
+        gone = Math.min(gone, limit);
+        exit = Math.min(exit, gone - frame);
+        carry = gone;
       } else {
         // on its own: its reading time, then it falls apart; before a bound the fall gives way first, then the hold
         const want = (stop === songEnd ? 0.1 * words : 0) + aim;
         const outLen = clamp(stop - whole - want, 0, OUT);
         exit = Math.min(Math.max(natural, whole + want), stop - outLen);
-        // its 0.25 s landed wins over a bound (never over the song's end): the other part's first unit may come in up
-        // to 0.2 s early, so the two meet for a frame or two at most
-        exit = Math.min(Math.max(exit, whole + aim), songEnd);
-        gone = Math.max(exit, Math.min(exit + outLen, songEnd, stop));
+        // its 0.25 s landed wins over the fall, never over a bound or the song's end
+        exit = Math.min(Math.max(exit, whole + aim), songEnd, limit - frame);
+        gone = Math.min(Math.max(exit, Math.min(exit + outLen, songEnd, stop)), limit);
       }
       const unit: Unit = {
         id: `${T[i].line.id}:${isOver ? 'over:' : ''}${i}`,
@@ -503,9 +505,11 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         material: o.swap ? cycle[T[i].lineIndex % cycle.length] : o.material,
         changes: [],
       };
-      if (isCut) cutBefore = unit;
       out.push(unit);
     });
+    // a unit with no room before a bound (another part's line) joins the one before it, shown with it inside the bound,
+    // rather than being lost
+    if (dropped > 0) return timeRun(T, [...R.slice(0, dropped - 1), [R[dropped - 1][0], R[dropped][1]], ...R.slice(dropped + 1)], isOver);
     return out;
   };
   const mains = timeRun(main, ranges, false);
@@ -604,7 +608,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const beats = (manifest.beats?.list ?? []).map(b => b.t).filter(Number.isFinite).sort((a, b) => a - b);
   for (const unit of units) {
     // (two frames past it, for the jelly's last swing at a strong squash)
-    const from = unit.whole + aim + 2 * frame;
+    const from = unit.whole + aim;
     const wants: Change[] = [];
     if (o.squash > 0) {
       const to = unit.exit - SQUASH_TIME;
@@ -678,7 +682,7 @@ export const poseAt = (p: StylePlan, t: number): Drawn[] => {
     if (t < u.start - EPS || t >= u.gone - EPS || u.gone <= u.start) continue;
     const N = u.letters.length;
     const material = materialAt(u, t);
-    // the unit's own squash (about its foot) and, at a handover, its squashing flat into its foot as it goes
+    // the unit's own squash (about its foot) and, at a handover, its short squash into its foot before it pops out
     const foot = { x: u.block.x + u.block.w / 2, y: u.block.y + u.block.h };
     let unitMap: Matrix = [1, 0, 0, 1, 0, 0];
     let unitOpacity = 1;
@@ -714,7 +718,8 @@ export const poseAt = (p: StylePlan, t: number): Drawn[] => {
         const k = clamp((t - ls + 0.5 * frame) / Math.max(1e-6, len));
         const s = lerp(0.3, 1, backOut(k, 2.2));
         const e = backOut(k, 1.4);
-        const j = 0.2 * Math.min(1.5, jelly) * Math.sin(3 * Math.PI * k) * (1 - k) ** 2;
+        // an entrance under 3 frames swings once each way (wide, then tall), so each of its frames shows the jelly
+        const j = len < 3 * frame - 1e-9 ? 0.12 * Math.min(1.5, jelly) * Math.cos(Math.PI * k) * (1 - k) ** 0.3 : 0.2 * Math.min(1.5, jelly) * Math.sin(3 * Math.PI * k) * (1 - k) ** 2;
         // strength is read at the frame's end, so a letter's first frame already shows it
         opacity *= clamp((t - ls + frame) / (0.1 * len + frame));
         letterMap = mul(move(0, -l.drop * l.size * (1 - e)), about(lcx, lfoot, s * (1 + j), s * (1 - j), l.turn * (1 - e)));

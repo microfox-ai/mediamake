@@ -345,18 +345,18 @@ test('balloon-letters: a held word squashes on the beat once it has stood whole 
   assert.ok(mats.length >= 2 && mats[0] === 'gloss' && mats[1] === 'chrome', `surfaces ${mats.join(', ')}`);
 });
 
-test('balloon-letters: the old word squashes flat into the next one\'s arrival (no earlier than 0.1 s before its words are sung; over the room left, or the next one\'s first 2 frames), or falls apart into a gap, stretching as it drops', () => {
+test('balloon-letters: the old word gives a short squash (no earlier than 0.1 s before its words are sung, over the room left) and pops out on the frame the next one starts, or falls apart into a gap, stretching as it drops', () => {
   const p = planOf([line('a', 'go now', 1, 1.6, [1, 1.6]), line('b', 'later', 4, 5, [4])]);
   const [a, b, c] = p.units;
   assert.ok(a.handover && a.gone <= b.start + 1e-9 && a.gone - a.exit >= 3 / 30 - 1e-9, `"GO" squashes from ${a.exit.toFixed(3)} to ${a.gone.toFixed(3)} s, the next at ${b.start.toFixed(3)} s`);
   const flat = poseAt(p, (a.exit + a.gone) / 2).filter(d => d.unit === a.id);
   assert.ok(flat.length && flat.every(d => stretchOf(d.m) >= 0.08), 'the leaving word is squashed flat');
-  // with no room left it squashes in the next one's first 2 frames
+  // with little room it still squashes, then pops on the frame the next one starts
   const ones = run(6, 1, 0.3, 0.3);
   const tight = plan({ lines: ones, region: REGION, options: optionsOf({}), manifest: manifestOf(), fps: 30, measure: STAND_IN_MEASURE }, ones.map((_, i) => [i, i]));
   const [x, y] = tight.units;
-  // one word every 0.3 s: no room to squash out first, so it starts to squash no earlier than 0.1 s before its word's end,
-  // stays to that end, and shares at most the next one's first 2 frames, gone before that one has landed
+  // one word every 0.3 s: little room, so it starts to squash no earlier than 0.1 s before its word's end, stays to that
+  // end, and is gone on the frame the next one starts
   assert.ok(x.handover && x.exit <= y.start && x.exit >= 1.3 - 0.1 - 1e-9 && x.gone >= 1.3 - 1e-9 && x.gone - y.start <= HANDOVER_FRAMES / 30 + 1e-9 && x.gone < y.whole, `exit ${x.exit.toFixed(3)}, gone ${x.gone.toFixed(3)}, next ${y.start.toFixed(3)}`);
   assert.ok(poseAt(tight, x.gone - 1 / 30).filter(d => d.unit === x.id).every(d => stretchOf(d.m) >= 0.08 && d.opacity >= 0.6), 'squashed, and still reading, in its last frame');
   // with room, the next starts the moment it is gone: the same number
@@ -742,4 +742,106 @@ test('balloon-letters: on the whole demo at 24, 30 and 60 fps, every unit is dra
   const p = planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), 30);
   const early = { ...p, units: p.units.map(u => (u.handover ? { ...u, gone: Math.max(u.whole + 1 / 30, Math.max(...u.words.map(w => ends.get(w.sung) ?? w.sung)) - 0.1) } : u)) };
   assert.ok(missing(early, 30).length > 0);
+});
+
+// ---------------------------------------------------------------- one unit at a time, and the part bound under any split (fix round 3)
+
+/** Frames (k / fps, to `to`) on which two units of one run are drawn (a row over a held word is part of its screen). */
+const sharedFrames = (p: StylePlan, fps: number, to: number) => {
+  const out: number[] = [];
+  for (let k = 0; k / fps < to; k++) {
+    const ids = new Set(poseAt(p, k / fps).map(d => d.unit));
+    const runs = [...ids].map(id => p.units.find(u => u.id === id)!.over);
+    if (runs.filter(o => !o).length > 1 || runs.filter(o => o).length > 1) out.push(k / fps);
+  }
+  return out;
+};
+
+test('balloon-letters: two units never share a frame (the old one is gone on the frame the next one starts), and no sung frame is blank: the whole demo and the overlapping voices at 24, 30 and 60 fps', () => {
+  const lines = demoSong();
+  for (const fps of [24, 30, 60]) {
+    const p = planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), fps);
+    const s = sharedFrames(p, fps, DEMO_END);
+    assert.equal(s.length, 0, `${fps} fps: two units drawn at ${s.slice(0, 5).map(t => t.toFixed(3)).join(', ')} s`);
+    assert.equal(sungFigures(p, lines, fps, DEMO_END - 1.5 / fps).blank, 0);
+    for (const u of p.units) {
+      const next = p.units.find(x => x.over === u.over && x.start >= u.start && x !== u && x.start < u.gone + 1e-9);
+      if (next && u.handover) assert.ok(u.gone <= next.start + 1e-9, `${fps} fps: "${texts(u)}" gone ${u.gone.toFixed(3)}, next at ${next.start.toFixed(3)}`);
+    }
+  }
+  const voices: LyricLine[][] = [
+    [line('a', 'hold it forever now', 1, 6.3, [1, 5, 5.4, 5.8]), line('b', 'hey', 2, 2.4, [2])],
+    [line('a', 'love me', 1.5, 8, [1.5, 2]), line('b', 'ooh', 4, 4.4, [4])],
+    [line('a', 'into the light', 4, 8.6, [4, 5, 8]), line('b', 'we rise again and again', 5.5, 8.2, [5.5, 6.2, 6.9, 7.3, 7.7])],
+    [line('a', 'we were running far', 1, 4, [1, 2, 3, 3.5]), line('b', 'say it again', 2.5, 4.6, [2.5, 3.2, 3.9])],
+  ];
+  for (const fps of [24, 30, 60])
+    for (const v of voices) {
+      const p = planOf(v, {}, REGION, manifestOf(12, v), fps);
+      const s = sharedFrames(p, fps, 12);
+      assert.equal(s.length, 0, `${texts(p.units[0])} at ${fps} fps: two units drawn at ${s.slice(0, 5).map(t => t.toFixed(3)).join(', ')} s`);
+      assert.equal(sungFigures(p, v, fps, 10).blank, 0);
+    }
+  // need test: the old unit kept 2 frames into the next one (the fix base's handover) is caught
+  const p = planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), 30);
+  const late = { ...p, units: p.units.map(u => (u.handover ? { ...u, gone: u.gone + 2 / 30 } : u)) };
+  assert.ok(sharedFrames(late, 30, DEMO_END).length > 0);
+});
+
+/** The demo song split into two parts, the lines alternating every `every` lines; this style draws the even groups. */
+const splitDemo = (every: number) => {
+  const all = demoSong().map((l, i) => (Math.floor(i / every) % 2 ? { ...l, metadata: { ...l.metadata, type: 'other' } } : l)) as LyricLine[];
+  const parts = splitByScore(all, [], { default: 'balloon-letters' } as never, ['balloon-letters', 'other']);
+  return { all, mine: parts.find(x => x.id === 'balloon-letters')!.lines };
+};
+/** Under a split: the units drawn past the next other part's line less 0.2 s and a frame (by how much), the frames on
+ * which they are still drawn while that line is sung, and the own words not drawn. */
+const partFigures = (p: StylePlan, all: LyricLine[], mine: LyricLine[], fps: number) => {
+  const own = new Set(mine.map(l => l.id));
+  const others = all.filter(l => !own.has(l.id));
+  const over: string[] = [];
+  let worst = 0;
+  for (const u of p.units) {
+    const first = Math.min(...u.words.map(w => w.sung));
+    const other = others.find(l => l.start > first + 1e-6);
+    if (!other) continue;
+    const bound = other.start - MARGIN - 1 / fps;
+    const last = (Math.ceil(u.gone * fps - 1e-6) - 1) / fps;
+    if (last > bound + 1e-6) {
+      over.push(`"${texts(u)}" to ${last.toFixed(3)} s, bound ${bound.toFixed(3)} s`);
+      worst = Math.max(worst, last - bound);
+    }
+  }
+  // frames on which a unit sung before another part's line is still drawn while that line is sung
+  let during = 0;
+  for (const u of p.units) {
+    const first = Math.min(...u.words.map(w => w.sung));
+    const other = others.find(l => l.start > first + 1e-6);
+    if (!other) continue;
+    for (let t = Math.ceil(other.start * fps - 1e-6) / fps; t < other.end; t += 1 / fps) if (poseAt(p, t).some(d => d.unit === u.id)) during++;
+  }
+  const drawn = new Set(p.units.flatMap(u => u.words.map(w => w.sung)));
+  const dropped = mine.flatMap(l => (l.words ?? []).filter(w => !drawn.has(w.start)).map(w => `${w.text}@${w.start}`));
+  return { over, worst, during, dropped };
+};
+
+test('balloon-letters: under a part split (the demo, alternating every 1, 2 and 3 lines) at 24, 30 and 60 fps, no unit is drawn past the other part\'s next line less 0.2 s and a frame, none while that line is sung, and no own word is lost', () => {
+  const rows: string[] = [];
+  const bad: number[] = [];
+  for (const every of [1, 2, 3])
+    for (const fps of [24, 30, 60]) {
+      const { all, mine } = splitDemo(every);
+      const p = planOf(mine, {}, DEMO_REGION, manifestOf(DEMO_END, all), fps);
+      const f = partFigures(p, all, mine, fps);
+      rows.push(`every ${every} at ${fps} fps: ${f.over.length} units past the bound, ${f.during} frames drawn over the other part, ${f.dropped.length} own words dropped${f.dropped.length ? ` (${f.dropped.join(', ')})` : ''}`);
+      if (f.over.length) rows.push(`  ${f.over.slice(0, 4).join('; ')}`);
+      bad.push(f.over.length + f.during + f.dropped.length);
+    }
+  console.log(rows.join('\n'));
+  assert.ok(bad.every(b => b === 0), rows.join('\n'));
+  // need test: a unit's gone pulled out to the next own unit's start (the fix base's stale handover) is caught
+  const { all, mine } = splitDemo(1);
+  const p = planOf(mine, {}, DEMO_REGION, manifestOf(DEMO_END, all), 24);
+  const stale = { ...p, units: p.units.map((u, i) => (p.units[i + 1] ? { ...u, gone: Math.max(u.gone, p.units[i + 1].start) } : u)) };
+  assert.ok(partFigures(stale, all, mine, 24).over.length > 0);
 });
