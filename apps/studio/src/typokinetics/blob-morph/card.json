@@ -1,0 +1,32 @@
+{
+  "id": "blob-morph",
+  "name": "Blob Morph",
+  "about": "One chunky word at a time, centred, made of goo. A word arrives as a few soft round blobs that swell, fuse and grow into its bubbly letters, their edges going from blobby to sharp; it then rests as plain, sharp type in one flat colour with a slight slow wobble; when the next word comes, its letters pull back into a few blobs (one for every three letters or fewer), and those blobs slide over and grow the next word, so one word melts into the next. With no word soon after, it melts into blobs that shrink away and nothing is left. A word is read only while it is sharp: it is formed by about 0.1 s after it is sung (the blobs may show up to about a third of a second before, the word itself never more than 0.4 s before), and it stays sharp at least a quarter of a second. When the words come too fast for that, two or three join on one screen, in one or two rows. It is a goo filter (a blur cut at a hard edge, so near shapes fuse) over shrinking and growing letters and round blobs, not a liquid: nothing floods, pours or fills the letters, there is no 3D gloss, and the letters never turn into other shapes. A thin dark rim and a soft shadow round the goo hold it on a dark, mid or light picture (a dark goo colour gets a light rim). Where another part of the score comes next, a word has gone before that part's next line.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "letterforms",
+    "layout": ["one word centred", "centred", "two rows"],
+    "enter": ["scale pop", "blur in"],
+    "sustain": ["wobble"],
+    "exit": ["dissolve", "replaced by the next"],
+    "handover": ["next word forms"],
+    "letterforms": ["display", "bold sans"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "frame": ["plain"],
+    "emphasis": ["none"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["goo", "blob", "metaball", "morph", "bubbly", "liquid look", "melt"],
+  "suits": ["verse", "chorus", "hook", "chant"],
+  "needs": ["word times (a line without them is spread evenly over its time)"],
+  "options": [
+    { "name": "face", "type": "choice", "default": "DynaPuff", "choices": ["DynaPuff", "Fredoka"], "about": "The bubbly face: DynaPuff (puffy, hand-drawn) or Fredoka (round and even)" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The goo's colour; empty takes the video's accent colour, else white. A dark colour gets a light rim" },
+    { "name": "morph", "type": "number", "default": 0.45, "min": 0.15, "max": 0.7, "about": "The longest a word takes to grow out of its blobs, in seconds; a fast song makes it shorter" }
+  ],
+  "references": { "pins": ["28609054ff52", "4c44dfa891f9", "60527fcaac8f", "8e7b6954b61c", "fb11310dc070", "0c6c467b1e1d", "7bc17def2552", "97f4ca84672b"] }
+}
