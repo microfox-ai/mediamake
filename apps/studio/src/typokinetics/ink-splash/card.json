@@ -1,0 +1,32 @@
+{
+  "id": "ink-splash",
+  "name": "Ink Splash",
+  "about": "A word or two at a time, centred and set in a brush face, painted on by a brush as each word is sung: a ragged, bristled edge sweeps across the word with streaks of ink running ahead of it, and the ink it flings lands round the words as blots with trailing drops and fine specks, which then hold still. The words stand still to be read; where the song leaves time a ragged stroke wipes them and their ink off, else the next word's brush takes over on a cut. Fast singing shares a unit between two to four words, each still painted as it is sung. The marked word takes the key colour. It is not a paint simulation: the stroke is a mask with a ragged edge and the ink is drawn shapes, so there is no fluid ink, no paper texture and no letters drawn stroke by stroke.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["one word centred", "centred", "two rows"],
+    "enter": ["wipe", "drawn on"],
+    "sustain": ["hold", "static"],
+    "exit": ["wipe", "cut", "replaced by the next"],
+    "handover": ["hard cut", "wipe"],
+    "letterforms": ["script", "handwriting"],
+    "material": ["ink"],
+    "graphics": ["particles"],
+    "emphasis": ["colour", "red"],
+    "drivenBy": "words"
+  },
+  "suits": ["verse", "chorus", "chant", "bridge"],
+  "needs": [],
+  "options": [
+    { "name": "brush", "type": "choice", "default": "kaushan", "choices": ["kaushan", "knewave", "mansalva"], "about": "The brush face: a brush script (kaushan), a heavy painted brush (knewave) or a thin dry brush (mansalva)" },
+    { "name": "ink", "type": "choice", "default": "plain", "choices": ["plain", "sumi", "gold"], "about": "The ink: the video's word colour with a dark edge (plain), black ink with a light edge on a lightened picture (sumi), or gold with a dark edge" },
+    { "name": "splash", "type": "number", "default": 0.6, "min": 0, "max": 1, "about": "How much ink the stroke flings round the words: 0 none (the brushed word alone), 1 the most" },
+    { "name": "wipe", "type": "choice", "default": "stroke", "choices": ["stroke", "cut"], "about": "How a unit leaves where there is time: a ragged stroke wipes it off, or a cut" },
+    { "name": "size", "type": "number", "default": 150, "min": 16, "max": 500, "about": "Size of the words, px, at a region of 960 × 1080 (it scales with the region); a long unit gets smaller" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds a unit stays after its reading time, unless the next one comes first" }
+  ],
+  "references": { "pins": ["1bed889cab20", "a5f5a9f6e4b5", "ff16226ff6f5", "40df438c46a1", "c4706598eea3", "011d69551fa8"] }
+}
