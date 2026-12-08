@@ -1,0 +1,41 @@
+{
+  "id": "panel-grid",
+  "name": "Panel Grid",
+  "about": "The type region splits into coloured panels of the picture, laid out again for each block of words (a line, or part of a long one). A panel is a window of the artwork in place, washed in two shades of one palette colour (by default the picture's darks take the bright shade, so a dark cover gives vivid panels with its lit parts as dark silhouettes; a flat colour with no artwork), with a thin gutter of the plain picture between panels. Panels slide in from the side they have free, one as each part of the line is sung, and tile beside the ones already there; each carries a small tag of one to three of the line's words in capitals in a corner, shown from the frame it lands. The line's marked word is the title: it gets a dark band across the block and lands big in the key colour as it is sung. The next block's first panel pushes the whole old block out; in a gap the panels slide back out and the picture is clear. At most three panels arrive in any second, on the beat where the song has beats and the words allow, so on fast singing a tag takes a few words. The panels are still copies of the picture: they do not follow the cover's slow motion. A block is a line; fast short lines share a block.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "accumulate",
+    "lead": "graphics",
+    "layout": ["grid", "changes per line", "over footage"],
+    "enter": ["slide", "wipe", "pop"],
+    "sustain": ["hold", "static"],
+    "exit": ["wipe", "replaced by the next"],
+    "handover": ["push", "wipe", "cut on the beat"],
+    "letterforms": ["bold sans", "monospace", "uppercase"],
+    "material": ["flat", "video fill"],
+    "graphics": ["box", "frame"],
+    "frame": ["grid", "colour", "collage"],
+    "emphasis": ["size", "colour", "hero word"],
+    "picture": ["split screen", "duotone", "tinted"],
+    "drivenBy": "words"
+  },
+  "suits": ["verse", "intro", "chant", "bridge"],
+  "needs": [
+    "the artwork as a still (panels are washed windows of it; without it they are flat colour)",
+    "beats, optionally: a panel lands on the nearest beat that keeps its words readable in time",
+    "marked words (<b>) for the titles; a line with none has tags only"
+  ],
+  "options": [
+    { "name": "panels", "type": "number", "default": 4, "min": 2, "max": 6, "about": "The most panels a block holds; a long line splits into blocks of about this many. Five or more put three panels to a row" },
+    { "name": "palette", "type": "choice", "default": "bebop", "choices": ["bebop", "signal"], "about": "The panels' colours: bebop (blue, red, yellow, purple, orange, teal; a yellow title) or signal (red, off-white, grey; a red title). Every tag keeps a contrast of 4.5 or more against its panel" },
+    { "name": "wash", "type": "choice", "default": "negative", "choices": ["negative", "positive"], "about": "How the picture maps onto a panel's two shades: negative (its darks take the bright shade, its lights the deep one: a dark cover gives vivid panels with the lit subject as a dark silhouette) or positive (lights bright, darks deep: for a light cover)" },
+    { "name": "tag.font", "type": "choice", "default": "Space Mono", "choices": ["Space Mono", "Archivo Narrow"], "about": "The tags' face" },
+    { "name": "tag.size", "type": "number", "default": 0.05, "min": 0.045, "max": 0.12, "about": "The tags' size as a share of the region's shorter side (smaller only where a tag cannot fit its panel)" },
+    { "name": "title.scale", "type": "number", "default": 3.6, "min": 1.5, "max": 3.8, "about": "The title at most this many times the tags' size (it is sized to its band)" },
+    { "name": "gap", "type": "number", "default": 0.018, "min": 0, "max": 0.08, "about": "The gutter between panels as a share of the region's shorter side; a wide gutter floats the panels apart over the picture" },
+    { "name": "videoColours", "type": "boolean", "default": true, "about": "Take the video's accent colour for the first panel colour and its hero colour for the title, where they keep the contrast" },
+    { "name": "hold", "type": "number", "default": 0.3, "min": 0, "max": 5, "about": "Seconds a block stays after it is read, unless the next block comes first" }
+  ],
+  "references": { "pins": ["c2cf4f7db785", "7fdf541d5c7e", "debd42b6eae8", "9f71d21bf87a"] }
+}
