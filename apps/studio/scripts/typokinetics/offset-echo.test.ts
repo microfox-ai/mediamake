@@ -149,42 +149,41 @@ for (const given of LOOKS)
   });
 
 /**
- * The moments a change of the copies starts, read from the drawn frames as the screen shows them (one unit at a time):
- * the copies start to move (fan out or fold back), or a unit appears after an empty frame with its copies standing
- * out, or a cut moves them (a unit arriving fanned after a screen whose copies were folded). Copies that keep moving
- * across a cut, with no frame at rest, are one change (read over two frames, so a turn at the cut is not a rest).
+ * The screen's spread of the copies on each drawn frame, in time order: the spread of what is drawn (one unit at a
+ * time), 0 on a frame with nothing drawn.
  */
-const fanChanges = (p: StylePlan, from: number, to: number, fps = FPS) => {
+const screenSpreads = (p: StylePlan, from: number, to: number, fps = FPS) =>
+  frames(from, to, fps).map(t => ({ t, s: poseAt(p, t)[0]?.spread ?? 0 }));
+/**
+ * The moments the copies leave a word: each rise of the screen's spread from a low, whether or not the copies rested
+ * there. A rise starts on the first frame the spread goes up by more than a small step (the sway moves it by well
+ * under 0.01 a frame) after a frame where it did not; a fold before a cut, the same drop made gradual, is not counted.
+ */
+const rises = (spreads: { t: number; s: number }[]) => {
   const out: number[] = [];
-  let prev: number | null = null;
-  let prev2: number | null = null;
-  let moving = false;
-  for (const t of frames(from, to, fps)) {
-    const ds = poseAt(p, t);
-    if (!ds.length) {
-      prev = prev2 = null;
-      moving = false;
-      continue;
-    }
-    const s = ds[0].spread;
-    // the sway moves the spread by well under 0.01 a frame; a fan, a fold or a jump by more
-    const now = prev === null ? s > 0.015 : Math.abs(s - prev) > 0.015 || (prev2 !== null && Math.abs(s - prev2) > 0.015);
-    if (now && !moving) out.push(t);
-    moving = now;
-    prev2 = prev;
-    prev = s;
+  let up = false;
+  for (let k = 1; k < spreads.length; k++) {
+    const now = spreads[k].s - spreads[k - 1].s > 0.015;
+    if (now && !up) out.push(spreads[k].t);
+    up = now;
   }
   return out;
 };
+const fanChanges = (p: StylePlan, from: number, to: number, fps = FPS) => rises(screenSpreads(p, from, to, fps));
 const perSecond = (times: number[]) => Math.max(0, ...times.map(a => times.filter(x => x >= a - 1e-9 && x < a + 1 - 1e-9).length));
 
-test('offset-echo: the copies change (fan out, fold back, or arrive standing out after a screen with none) at most 3 times in any second, counted on the drawn frames, on every fast case and look, at 24, 30 and 60 fps', () => {
+test('offset-echo: the copies leave a word (a rise of the screen\'s spread from a low, rested or not) at most 3 times in any second, counted on the drawn frames in time order, on every fast case and look, at 24, 30 and 60 fps', () => {
+  // a need test: a pulse train, the copies fanning out 4.5 times a second with no frame at rest, counts more than 3
+  for (const fps of [24, 30, 60]) {
+    const train = frames(0, 3, fps).map(t => ({ t, s: 0.5 - 0.5 * Math.cos(2 * Math.PI * 4.5 * t) }));
+    assert.ok(perSecond(rises(train)) > CHANGES, `${fps} fps: the count misses a pulse train (${perSecond(rises(train))} in a second)`);
+  }
   for (const fps of [24, 30, 60])
     for (const given of LOOKS)
       for (const [song, lines] of Object.entries(ALL_SONGS)) {
         const p = planOf(lines, given, REGION, manifestOf(), fps);
         const ch = fanChanges(p, 0, lines[lines.length - 1].end + 3, fps);
-        assert.ok(perSecond(ch) <= CHANGES, `${fps} fps ${name(given)} ${song}: ${perSecond(ch)} changes of the copies in one second`);
+        assert.ok(perSecond(ch) <= CHANGES, `${fps} fps ${name(given)} ${song}: the copies leave a word ${perSecond(ch)} times in one second`);
       }
 });
 
