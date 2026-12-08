@@ -1,0 +1,209 @@
+{
+  "id": "offset-echo",
+  "name": "Offset Echo",
+  "about": "A word pops in letter by letter with a small jolt, and a stack of offset copies of its letters fans out behind it like a dropped rainbow shadow, each copy edged in a dark line. It holds while the copies sway a little; the next word cuts it away, or, before a gap, the copies fold back behind it and its letters scatter, last first. Where the singing is fast, two or three words share the screen (on a quick verse that is most screens), up to four in the fastest stretches, and they pop in together. Only a marked word takes the key colour. The copies can be a rainbow set or one colour that gets fainter with each copy; in a small region the fan gets shorter before the words get smaller. The copies' colours are kept clearly darker than the words (paler under a dark word), so the rainbow's yellow is a mustard. Two looks are only approximated: the zigzag look steps the letters up and down with a long faint trail behind each letter (the reference blends from one letter to the next), and the script look is a script font, not lettering built from objects. The letters scatter as whole letters; they do not break into pixels.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "material",
+    "layout": [
+      "one word centred",
+      "centred"
+    ],
+    "enter": [
+      "pop",
+      "scale pop"
+    ],
+    "sustain": [
+      "hold",
+      "drift"
+    ],
+    "exit": [
+      "replaced by the next",
+      "cut",
+      "dissolve"
+    ],
+    "handover": [
+      "hard cut"
+    ],
+    "letterforms": [
+      "display",
+      "serif",
+      "uppercase",
+      "script"
+    ],
+    "material": [
+      "3d",
+      "outline",
+      "flat"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "emphasis": [
+      "colour"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "offset copies",
+    "rainbow shadow",
+    "echo",
+    "retro",
+    "70s",
+    "extruded type",
+    "trail",
+    "one word at a time"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "chant",
+    "intro",
+    "outro"
+  ],
+  "needs": [
+    "word times (without them a line's words are spread evenly over it)",
+    "hero marks (optional: only a marked word takes the key colour)"
+  ],
+  "scripts": [
+    "latin",
+    "telugu",
+    "japanese"
+  ],
+  "options": [
+    {
+      "name": "variant",
+      "type": "choice",
+      "default": "slab",
+      "choices": [
+        "slab",
+        "zigzag",
+        "script"
+      ],
+      "about": "The look: chunky slab capitals, letters stepping up and down with a long faint trail (approximated), or a script face (approximated)"
+    },
+    {
+      "name": "size",
+      "type": "number",
+      "default": 160,
+      "min": 16,
+      "max": 400,
+      "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller region scales it, a long word makes it smaller"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Capitals instead of the lyric as written"
+    },
+    {
+      "name": "copies",
+      "type": "number",
+      "default": 4,
+      "min": 1,
+      "max": 10,
+      "about": "How many offset copies stand behind the word"
+    },
+    {
+      "name": "direction",
+      "type": "choice",
+      "default": "down-right",
+      "choices": [
+        "down-right",
+        "down-left",
+        "up-right",
+        "up-left",
+        "down",
+        "up",
+        "right",
+        "left"
+      ],
+      "about": "Where the copies fan out to"
+    },
+    {
+      "name": "step",
+      "type": "number",
+      "default": 0.09,
+      "min": 0.02,
+      "max": 0.8,
+      "about": "The gap from one copy to the next, as a share of the size (0.5 or more stacks the copies like rows)"
+    },
+    {
+      "name": "colours",
+      "type": "choice",
+      "default": "rainbow",
+      "choices": [
+        "rainbow",
+        "trail"
+      ],
+      "about": "The copies' colours: a rainbow set, or one colour (colour.trail) that gets fainter with each copy"
+    },
+    {
+      "name": "fan.time",
+      "type": "number",
+      "default": 0.3,
+      "min": 0.05,
+      "max": 1,
+      "about": "Seconds the copies take to fan out behind a word that has just popped in (at most 3 fan-outs and fold-backs start in a second; the others come in already fanned)"
+    },
+    {
+      "name": "fan.sway",
+      "type": "number",
+      "default": 0.08,
+      "min": 0,
+      "max": 0.3,
+      "about": "How much the fan breathes shorter and back while the word holds, a share of its length"
+    },
+    {
+      "name": "key",
+      "type": "choice",
+      "default": "colour",
+      "choices": [
+        "colour",
+        "none"
+      ],
+      "about": "A marked word in the key colour (at most 3 arrive in a second), or no key colour"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 5,
+      "about": "Seconds added to how long a word stays when the song leaves a gap after it"
+    },
+    {
+      "name": "colour.word",
+      "type": "colour",
+      "default": "",
+      "about": "The words' colour; empty takes the video's, else a warm cream"
+    },
+    {
+      "name": "colour.key",
+      "type": "colour",
+      "default": "",
+      "about": "A marked word's colour; empty takes the video's hero colour, else a warm yellow"
+    },
+    {
+      "name": "colour.ink",
+      "type": "colour",
+      "default": "",
+      "about": "The thin line round every letter and copy; empty is a deep navy under a light word"
+    },
+    {
+      "name": "colour.trail",
+      "type": "colour",
+      "default": "",
+      "about": "The copies' colour with colours: trail; empty takes the video's accent, else a blue"
+    }
+  ],
+  "references": {
+    "pins": [
+      "81195432a208",
+      "151f5873baf5",
+      "56bd6929b4e0"
+    ]
+  }
+}
