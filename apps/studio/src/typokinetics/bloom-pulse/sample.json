@@ -1,0 +1,8 @@
+{
+  "lines": [
+    {"id": "s-0", "text": "this is so loud", "start": 0.0, "end": 1.9, "words": [{"text": "this", "start": 0.0, "end": 0.4}, {"text": "is", "start": 0.45, "end": 0.85}, {"text": "so", "start": 0.9, "end": 1.3}, {"text": "loud", "start": 1.35, "end": 1.9}], "metadata": {"htmlText": "this is so <b>loud</b>"}},
+    {"id": "s-1", "text": "this is so quiet", "start": 2.0, "end": 3.9, "words": [{"text": "this", "start": 2.0, "end": 2.4}, {"text": "is", "start": 2.45, "end": 2.85}, {"text": "so", "start": 2.9, "end": 3.3}, {"text": "quiet", "start": 3.35, "end": 3.9}], "metadata": {"htmlText": "this is so <b>quiet</b>"}},
+    {"id": "s-2", "text": "every window holds a spark", "start": 4.4, "end": 6.6, "words": [{"text": "every", "start": 4.4, "end": 4.8}, {"text": "window", "start": 4.85, "end": 5.25}, {"text": "holds", "start": 5.3, "end": 5.7}, {"text": "a", "start": 5.75, "end": 6.0}, {"text": "spark", "start": 6.05, "end": 6.6}], "metadata": {"htmlText": "every window holds a <b>spark</b>"}},
+    {"id": "s-3", "text": "and the night is ours", "start": 7.0, "end": 9.2, "words": [{"text": "and", "start": 7.0, "end": 7.4}, {"text": "the", "start": 7.45, "end": 7.85}, {"text": "night", "start": 7.9, "end": 8.3}, {"text": "is", "start": 8.35, "end": 8.6}, {"text": "ours", "start": 8.65, "end": 9.2}]}
+  ]
+}

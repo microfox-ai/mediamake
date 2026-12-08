@@ -1,0 +1,45 @@
+{
+  "id": "bloom-pulse",
+  "name": "Bloom Pulse",
+  "about": "A held, centred stack of heavy capitals, one to four rows, with a hot glow round the letters (red at its edge, yellow close in) that swells on the beat and breathes between beats. Nothing flies in: the rows appear in place as they are sung, and at a handover the new words take the old ones' places row by row, the old rows waiting faint until each is replaced; in a chant that changes one word, only that word swaps. When a marked word lands it takes the key colour and the biggest swell, and now and then the picture turns (inverts) with it, the letters turning dark on the light picture; the picture turns at most once a second and is back as it was before the lines end. The glow is light round the letters, never a panel, and it never gets so strong beside them that they lose their edge: the reference's glow that swallows the letters whole is only approximated, the letters always stay sharp on top. A white glow with no turns and no swaps gives a soft, breathing title look. Swells, turns and key-colour arrivals together come at most 3 times a second.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["cut", "fade"],
+    "sustain": ["glow", "pulse", "breathe"],
+    "exit": ["swap", "replaced by the next", "fade"],
+    "handover": ["swap"],
+    "letterforms": ["bold sans", "uppercase", "display"],
+    "material": ["glow"],
+    "graphics": ["none"],
+    "frame": ["black", "white"],
+    "emphasis": ["colour", "glow", "hero word"],
+    "picture": ["behind"],
+    "drivenBy": "beats"
+  },
+  "suits": ["chorus", "hook", "chant", "verse", "title"],
+  "needs": [
+    "beats (without them the glow swells on the sung lines and the picture turns on marked words, as calmly)",
+    "word times (without them a line's words are spread over its time)",
+    "a dark picture: the letters are light on it, and dark when the style turns it light"
+  ],
+  "options": [
+    { "name": "face", "type": "choice", "default": "rounded", "choices": ["rounded", "block"], "about": "The letters: a heavy rounded face (Rubik Black) or a heavy square one (Archivo Black)" },
+    { "name": "allCaps", "type": "boolean", "default": true, "about": "Words in capitals" },
+    { "name": "size", "type": "number", "default": 0.3, "min": 0.05, "max": 0.6, "about": "The biggest the words may be, as a part of the region's shorter side; a long row or a small region makes them smaller" },
+    { "name": "bloom.colour", "type": "colour", "default": "#ff3d14", "about": "The glow's colour at its outer edge" },
+    { "name": "bloom.core", "type": "colour", "default": "#ffc84a", "about": "The glow's colour close to the letters (the same as the outer colour for a plain glow, white for a white one)" },
+    { "name": "bloom.size", "type": "number", "default": 0.22, "min": 0, "max": 0.6, "about": "How far the glow spreads at its strongest, as a part of the letters' size" },
+    { "name": "invert", "type": "choice", "default": "calm", "choices": ["calm", "beats", "off"], "about": "When the picture turns (inverts): calm, with a marked word as it lands or a strong beat now and then, at most once a second; on the beat, up to 3 times a second (fast flashing between dark and light: it can tire the eyes and is not for everyone); or never" },
+    { "name": "swap", "type": "boolean", "default": true, "about": "At a handover the new words take the old ones' places row by row, the old rows waiting faint; off, the old stack goes at once and the new rows come in as they are sung" },
+    { "name": "hold", "type": "number", "default": 0.8, "min": 0, "max": 1.8, "about": "Seconds a stack stays after its line when nothing comes next" },
+    { "name": "ink", "type": "colour", "default": "#f7efe2", "about": "The letters on the picture as it is (a dark one)" },
+    { "name": "dark", "type": "colour", "default": "#160f0c", "about": "The letters on the turned, light picture" },
+    { "name": "key", "type": "colour", "default": "#ffd84a", "about": "A marked word's colour on the dark picture (the video's accent colour wins when it gives one)" },
+    { "name": "keyOnLight", "type": "colour", "default": "#c4141c", "about": "A marked word's colour on the turned, light picture" }
+  ],
+  "references": { "pins": ["eae180d40065", "f37a9bbb0d71"] }
+}
