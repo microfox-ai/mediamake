@@ -14,8 +14,8 @@ export const EARLY = 0.4;
 export const APART = 0.5;
 /** The least time a screen stands whole (every word at full strength, sharp, at rest, the burn's edge off it), s. */
 export const WHOLE = 0.25;
-/** The most words a screen takes, whatever the singing: two or three where words come fast, a fourth only where no cut gives three their 0.25 s. */
-export const MOST_WORDS = 4;
+/** The most words a screen takes, whatever the singing: two or three where words come fast. */
+export const MOST_WORDS = 3;
 /**
  * How early a screen arrives before its first word is sung, and its longest entrance, s: a burn-in takes longer, short
  * enough that the word is whole within 0.2 s of being sung less a frame; the others cut in with a quick fade.
@@ -26,6 +26,9 @@ export const ARRIVE: Record<Options['effect'], { lead: number; enter: number }> 
   streak: { lead: 0.04, enter: 0.1 },
   shadow: { lead: 0.04, enter: 0.1 },
 };
+/** A burn-in runs at most this long (it may start up to 0.2 s before the word, where the screen before keeps its 0.25 s whole); a burn in or away given less than MIN_BURN is a fade or a cut instead, s. */
+export const BURN_IN = 0.3;
+export const MIN_BURN = 0.2;
 /** A screen with a burn-in denied by the cap fades in over at most this long, s. */
 export const FADE_IN = 0.1;
 /** How big a fading screen starts (it settles to 1), kept inside the region. */
@@ -66,14 +69,18 @@ export const BASE = 0.87;
 export const FLAME = { height: 0.62, copies: 11, shake: 0.3, noise: [2.4, 0.75] as [number, number], rise: 1.5, stroke: 0.05, soften: 0.012 };
 /** The flames' strength (their opacity) and how much it and their height flicker. */
 export const FLICKER = { base: 0.9, swing: 0.07, height: 0.14 };
-/** The streaks: copies scaled out from the word's centre, each this much bigger than the last (vertically by `squash` of that), blurred by `blur` sizes. */
+/** The streaks: copies scaled out from the word's centre, each this much bigger than the last (vertically by `squash` of that), blurred by `blur` sizes; each screen's copies reach only as far as the room it has (Unit.fan). */
 export const STREAK = { copies: 24, step: 0.025, squash: 0.42, blur: 0.012, alpha: 0.36 };
 /** A streak pulse lifts the streaks' length by `lift` and their strength by `glow`, rising over `rise` s and dying over `fall` s; pulses come on beats at least `gap` s apart, else every `every` s. */
 export const PULSE = { lift: 0.22, glow: 0.18, rise: 0.06, fall: 0.2, gap: 0.5, every: 0.6 };
 /** The long shadow: copies scaled out from a point `vanish` sizes above the word's top, each this much bigger than the last. */
 export const SHADOW = { copies: 32, step: 0.028, vanish: 0.9, blur: 0.012, alpha: 0.3 };
 /** The burn's edge: how ragged it is (its radius swings by up to `ragged` of itself), the points round it, its bands' widths in sizes (hot to deep), how fast it crawls, and the fringe round the letters its glow shows in, in sizes. */
-export const BURN = { ragged: 0.16, points: 64, bands: [0.045, 0.09, 0.15] as [number, number, number], crawl: 1.2, fringe: 0.09 };
+export const BURN = { ragged: 0.16, points: 64, bands: [0.045, 0.09, 0.15] as [number, number, number], crawl: 1.2, fringe: 0.09, span: Math.SQRT2 };
+/** In `streak` and `shadow` a screen's words take at most this share of the region's width (less its edges), so at least 22.5 % of the width is left each side for the fan, which at the default strength reaches 0.37 (streak, at a pulse's top) or 0.45 (shadow) of the words' width beyond them. */
+export const FAN_WIDTH = 0.55;
+/** A copy fainter than this is not counted as seen (the fan's far copies fade to nothing before the region's edge). */
+export const VISIBLE = 0.01;
 /** The burn style's smoulder while a word holds: a soft hot glow round the letters, its width and blur in sizes, and its strength. */
 export const SMOULDER = { width: 0.07, blur: 0.035, base: 0.8, swing: 0.1 };
 
@@ -197,8 +204,8 @@ export const enterOf = (room: number, frame: number, most: number) => clamp(Math
  * ways to cut the song that meet this, it takes the one that leaves the most words alone, then the one whose shared
  * screens are smallest; it crosses a line break only where a screen would otherwise not stand whole 0.25 s. A screen never
  * takes a word sung 0.5 s or more after the word before it, a word it would draw more than 0.4 s before it is sung, nor
- * a fifth word (a fourth only where three cannot have their 0.25 s); where no cut gives a screen its 0.25 s, the whole
- * time gives way.
+ * a fourth word; where no cut gives a screen its 0.25 s, the plan makes the next screen arrive later (inside the 0.2 s
+ * lateness).
  */
 export const unitsOf = (S: Sung[], frame = 1 / 30, arrive = ARRIVE.flame): [number, number][] => {
   const n = S.length;
@@ -211,7 +218,7 @@ export const unitsOf = (S: Sung[], frame = 1 / 30, arrive = ARRIVE.flame): [numb
     let breaks = 0;
     for (let k = i; k < j; k++) if (S[k].last) breaks++;
     const size = j - i + 1;
-    return 1e5 * Math.max(0, aim - whole) + (size > 1 ? size + 0.1 * (size - 1) : 0) + (size >= 3 ? 4 : 0) + (size >= 4 ? 40 : 0) + 100 * breaks;
+    return 1e5 * Math.max(0, aim - whole) + (size > 1 ? size + 0.1 * (size - 1) : 0) + (size >= 3 ? 4 : 0) + 100 * breaks;
   };
   const best: number[] = [0];
   const from: number[] = [0];
@@ -260,6 +267,8 @@ export type Unit = {
   peak: number;
   /** The streaks' pulses (song s). */
   pulses: number[];
+  /** The share of its full length the streaks' or the shadow's fan takes, so its farthest copy ends inside the region (0 to 1). */
+  fan: number;
   /** A seed for its flicker, its noise and its burn's shape. */
   seed: number;
 };
@@ -316,10 +325,13 @@ const roomOf = (o: Options) => ({
 
 // ---------------------------------------------------------------- the burn's cap
 
-/** Whether a pass [a, b] of the burn's edge fits the cap with the passes already taken. */
-const passFits = (passes: [number, number][], a: number, b: number) => {
-  const all = [...passes, [a, b] as [number, number]].sort((x, y) => x[0] - y[0]);
-  for (let i = 0; i < all.length; i++) if (all.filter(p => p[0] >= all[i][0] - 1e-9 && p[0] < all[i][0] + 1 - 1e-9).length > PASSES) return false;
+/**
+ * Whether a pass [a, b] of the burn's edge fits the cap with the passes already taken. A pass is counted a frame longer
+ * than planned and its start a frame either way, so the cap holds on the frames drawn, whatever their phase.
+ */
+const passFits = (passes: [number, number][], a: number, b: number, frame: number) => {
+  const all = [...passes, [a, b + frame] as [number, number]].sort((x, y) => x[0] - y[0]);
+  for (let i = 0; i < all.length; i++) if (all.filter(p => p[0] >= all[i][0] - 1e-9 && p[0] < all[i][0] + 1 + frame - 1e-9).length > PASSES) return false;
   // the share of any 2 s covered: the worst window starts at a pass's start or ends at a pass's end
   const covered = (w0: number) => all.reduce((s, [x, y]) => s + Math.max(0, Math.min(y, w0 + 2) - Math.max(x, w0)), 0);
   for (const [x, y] of all) if (covered(x) > 2 * COVER + 1e-9 || covered(y - 2) > 2 * COVER + 1e-9) return false;
@@ -332,10 +344,13 @@ const passFits = (passes: [number, number][], a: number, b: number) => {
  * The style's plan. Words are joined into short screens (two or three words, one row or two) only where they come too
  * fast to be read one by one (`unitsOf`). Every screen is drawn centred in the region (a little low under flames, a
  * little high over a shadow), one size for each line (fitting its longest screen, never under the floor, at most 1.25
- * times its neighbour line's). A screen arrives just before its first word is sung: through a ragged burn with the burn
- * effect, else with a quick fade and settle while its flames, streaks or shadow grow. At a handover it is cut as the next
- * arrives; with a gap after it, it stays for its reading time, then burns away. The burn's edge is an opaque graphic:
- * where a burn would break its cap (2 passes a second, 40 % of any 2 s), the screen fades instead. Before another part's
+ * times its neighbour line's; in `streak` and `shadow` its words take at most FAN_WIDTH of the region's width and their fan
+ * reaches only as far as the room each screen has). A screen arrives just before its first word is sung: through a ragged
+ * burn with the burn effect (starting up to 0.2 s before the word where the screen before keeps its 0.25 s), else with a
+ * quick fade and settle while its flames, streaks or shadow grow. At a handover it is cut as the next arrives; with a gap
+ * after it, it stays for its reading time, then burns away. A burn given less than 0.2 s is a fade (or a cut) instead. The
+ * burn's edge is an opaque graphic: where a burn would break its cap (2 passes a second, 40 % of any 2 s, on the frames
+ * drawn), the screen fades instead. Before another part's
  * line (in manifest.lyrics) it is gone 0.2 s and a frame early. A line with no text is left out; word times are not needed.
  *
  * `extra.cut` (for tests) plans the given units.
@@ -370,14 +385,37 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   // 1. when each screen arrives, is whole, and goes
   const read = (n: number) => 0.3 + 0.12 * n;
   const units: Unit[] = [];
+  // where a screen could not stand whole 0.25 s even with a 2-frame entrance, the next one arrives later (it is still drawn
+  // and whole within 0.2 s of its first word)
+  const starts = ranges.map(([i]) => startOf(i));
+  for (let u = 0; u + 1 < ranges.length; u++) {
+    const need = starts[u] + 2 * frame + aim;
+    if (starts[u + 1] < need - 1e-9) starts[u + 1] = Math.max(starts[u + 1], Math.min(need, S[ranges[u + 1][0]].start + 0.2 - 3.1 * frame));
+  }
   ranges.forEach(([i, j], u) => {
-    const start = startOf(i);
-    const next = ranges[u + 1] ? startOf(ranges[u + 1][0]) : Infinity;
+    let start = starts[u];
+    const next = u + 1 < ranges.length ? starts[u + 1] : Infinity;
     const stop = Math.min(S[j].line.end + CLEAR, S[j].end + CLEAR, songEnd, boundOf(S[j].line));
     if (stop <= start + 2 * frame) return;
     const limit = Math.min(next, stop);
     // whole within 0.2 s of its first word less a frame, also where the song's start holds it back
-    const enter = Math.min(enterOf(limit - start, frame, arrive.enter), limit - start, Math.max(2 * frame, S[i].start + 0.2 - 1.05 * frame - start));
+    let enter = Math.min(enterOf(limit - start, frame, arrive.enter), limit - start, Math.max(2 * frame, S[i].start + 0.2 - 1.05 * frame - start));
+    let how: Unit['enter'] = 'fade';
+    if (o.effect === 'burn') {
+      // a burn-in up to BURN_IN long: it starts as early as it may, up to 0.2 s before the word (no word over 0.4 s early)
+      // where the screen before keeps its 0.25 s whole, and it is over (the word whole) within 0.2 s of the word less a
+      // frame, leaving this screen its 0.25 s; given less than MIN_BURN it is a quick fade instead
+      const prev = units[units.length - 1];
+      const earliest = Math.max(0, S[i].start - 0.2, S[j].start - EARLY, prev ? (prev.leave === 'cut' ? prev.whole + aim : prev.gone) : 0);
+      const from = Math.min(start, earliest);
+      const wholeBy = Math.min(from + BURN_IN, S[i].start + 0.2 - 1.05 * frame, limit - aim);
+      if (wholeBy - from >= MIN_BURN - 1e-9) {
+        start = from;
+        enter = wholeBy - from;
+        how = 'burn';
+        if (prev && prev.leave === 'cut' && prev.gone > start) prev.exit = prev.gone = start;
+      } else enter = Math.min(enter, FADE_IN);
+    }
     const whole = start + enter;
     const n = j - i + 1;
     const nextInLine = ranges[u + 1] && S[ranges[u + 1][0]].line === S[j].line ? next : 0;
@@ -398,7 +436,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       exit = Math.min(Math.max(exit, whole + aim), songEnd);
       // the burn is over before the next screen arrives
       gone = Math.max(exit, Math.min(exit + outLen, songEnd, next));
-      leave = gone - exit < 2 * frame ? 'cut' : 'burn';
+      // a burn given less than MIN_BURN is a quick fade instead (a cut under 2 frames)
+      leave = gone - exit < 2 * frame ? 'cut' : gone - exit < MIN_BURN - 1e-9 ? 'fade' : 'burn';
       if (leave === 'cut') gone = exit;
     }
     units.push({
@@ -408,7 +447,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       whole,
       exit,
       gone,
-      enter: o.effect === 'burn' ? 'burn' : 'fade',
+      enter: how,
       leave,
       words: S.slice(i, j + 1).map(w => ({ text: w.text, sung: w.start, pieces: [] })),
       size: 0,
@@ -416,6 +455,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       reach: { x: 0, y: 0, w: 0, h: 0 },
       peak: 1,
       pulses: [],
+      fan: 1,
       seed: hash(`${S[i].line.id}|${i}|${S.slice(i, j + 1).map(w => w.text).join(' ')}`),
     });
   });
@@ -429,7 +469,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   events.sort((a, b) => a.at - b.at);
   for (const e of events) {
     const [a, b] = e.kind === 'in' ? [e.u.start, e.u.whole] : [e.u.exit, e.u.gone];
-    if (passFits(passes, a, b)) passes.push([a, b]);
+    if (passFits(passes, a, b, frame)) passes.push([a, b + frame]);
     else if (e.kind === 'in') {
       // a quick fade instead, so the word is whole sooner, never later
       e.u.enter = 'fade';
@@ -442,7 +482,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 
   // 3. one size a line: the biggest that fits its longest screen, not over the base, never under the floor
   const fire = roomOf(o);
-  const roomFor = (size: number) => ({ w: box.w, h: Math.max(1, box.h - fire.above * size) / (1 + fire.below) });
+  // the streaks and the shadow fan out sideways: their words leave room for it
+  const roomFor = (size: number) => ({ w: box.w * (o.effect === 'streak' || o.effect === 'shadow' ? FAN_WIDTH : 1), h: Math.max(1, box.h - fire.above * size) / (1 + fire.below) });
   const toksOf = (unit: Unit): Tok[] => unit.words.map((w, word) => ({ word, text: w.text.toLocaleUpperCase() }));
   const lineOf = (unit: Unit) => unit.lineIds[0];
   const lineIds = [...new Set(units.map(lineOf))];
@@ -506,6 +547,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const x1 = Math.max(...flat.map(p => p.x + p.w));
     const y1 = Math.max(...flat.map(p => p.y + p.size));
     unit.block = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    unit.fan = fanOf(o, unit, box);
     unit.reach = reachOf(o, unit);
     const bcx = (x0 + x1) / 2;
     const bcy = (y0 + y1) / 2;
@@ -540,14 +582,29 @@ const union = (a: Box, b: Box): Box => {
   const y = Math.min(a.y, b.y);
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 };
+/** The longest copy's growth over the word at full strength (at full growth and a pulse's top), before a screen's room caps it. */
+const fullLength = (o: Options) => (o.effect === 'streak' ? STREAK.copies * STREAK.step * o.strength * (1 + PULSE.lift) : SHADOW.copies * SHADOW.step * o.strength);
 /** The longest copy's scale (at full growth and a pulse's top), x and y. */
-const farthest = (o: Options): [number, number] => {
-  if (o.effect === 'streak') {
-    const l = STREAK.copies * STREAK.step * o.strength * (1 + PULSE.lift);
-    return [1 + l, 1 + l * STREAK.squash];
-  }
-  const l = SHADOW.copies * SHADOW.step * o.strength;
-  return [1 + l, 1 + l];
+const farthest = (o: Options, fan = 1): [number, number] => {
+  const l = fullLength(o) * fan;
+  return o.effect === 'streak' ? [1 + l, 1 + l * STREAK.squash] : [1 + l, 1 + l];
+};
+/**
+ * The share of its full length a screen's fan takes so that its farthest copy, blur and all, ends inside the region less
+ * its edges: the room left and right of the words (and above and below for the streaks, below for the shadow) over what
+ * the full fan would take. The copies fade along the fan, so its tips fade to nothing before that.
+ */
+export const fanOf = (o: Options, u: Unit, box: Box): number => {
+  if (o.effect !== 'streak' && o.effect !== 'shadow') return 1;
+  const b = u.block;
+  const c = copyCentre(o, u);
+  const m = 3 * (o.effect === 'shadow' ? SHADOW.blur : STREAK.blur) * u.size + 1;
+  const L = fullLength(o);
+  const side = (Math.min(c.x - box.x, box.x + box.w - c.x) - m) / Math.max(1e-6, b.w / 2) - 1;
+  let fit = side / L;
+  if (o.effect === 'streak') fit = Math.min(fit, ((Math.min(c.y - box.y, box.y + box.h - c.y) - m) / Math.max(1e-6, b.h / 2) - 1) / (L * STREAK.squash));
+  else fit = Math.min(fit, ((box.y + box.h - m - c.y) / Math.max(1e-6, b.y + b.h - c.y) - 1) / L);
+  return clamp(fit);
 };
 /** The box the fire round a unit can reach at its fullest (the burn's edge must pass all of it). */
 export const reachOf = (o: Options, u: Unit): Box => {
@@ -559,7 +616,7 @@ export const reachOf = (o: Options, u: Unit): Box => {
     return { x: grown.x - FLAME.shake * u.size, y: grown.y - up, w: grown.w + 2 * FLAME.shake * u.size, h: grown.h + up };
   }
   if (o.effect === 'streak' || o.effect === 'shadow') {
-    const [sx, sy] = farthest(o);
+    const [sx, sy] = farthest(o, u.fan);
     return union(grown, scaled(grown, copyCentre(o, u), sx, sy));
   }
   return grown;
@@ -584,21 +641,30 @@ export const FLICKER_RATE = 6.283 * (0.5 * 1.7 + 0.3 * 2.9 + 0.2 * 4.3);
  */
 export type UnitPose = { unit: Unit; phase: 'in' | 'rest' | 'out'; opacity: number; scale: number; grow: number; burn: { kind: 'in' | 'out'; k: number } | null };
 
+const TIE = 1e-7;
+/** How far a burn has gone on the frame `since` s into it, of `length` s: 1/(n+1) on its first frame to n/(n+1) on its last, for its n frames. */
+const stepOf = (since: number, length: number, frame: number) => clamp((Math.floor(since / frame + 1e-6) + 1) / (Math.ceil(length / frame - 1e-6) + 1));
 /** A screen's pose at song time t (null when it is not drawn). */
 export const unitPose = (p: StylePlan, u: Unit, t: number): UnitPose | null => {
-  if (t < u.start || t >= u.gone || u.gone <= u.start) return null;
+  // a frame on a plan time counts as after it (a sum of seconds may land a hair past the frame it is meant for)
+  if (t < u.start - TIE || t >= u.gone - TIE || u.gone <= u.start) return null;
   const { frame } = p;
   // read at the frame's end, so the first frame already shows something
   const grow = easeOut((t - u.start + frame) / GROW, 2);
-  if (t < u.whole) {
+  if (t < u.whole - TIE) {
     const e = easeOut(clamp((t - u.start + frame) / (u.whole - u.start + frame)));
-    // the burn crawls across at a steady pace, so its edge is on the letters for most of the entrance
-    if (u.enter === 'burn') return { unit: u, phase: 'in', opacity: 1, scale: 1, grow, burn: { kind: 'in', k: clamp((t - u.start + frame) / (u.whole - u.start + frame)) } };
+    // the burn crawls across the letters at a steady pace, a step a frame: on the first frame it has bitten in, on the
+    // last it is still on the letters
+    if (u.enter === 'burn') return { unit: u, phase: 'in', opacity: 1, scale: 1, grow, burn: { kind: 'in', k: stepOf(t - u.start, u.whole - u.start, frame) } };
     return { unit: u, phase: 'in', opacity: lerp(0.35, 1, e), scale: lerp(u.peak, 1, e), grow, burn: null };
   }
-  if (t < u.exit || u.leave === 'cut') return { unit: u, phase: 'rest', opacity: 1, scale: 1, grow, burn: null };
+  if (t < u.exit - TIE || u.leave === 'cut') return { unit: u, phase: 'rest', opacity: 1, scale: 1, grow, burn: null };
   const q = clamp((t - u.exit) / Math.max(frame, u.gone - u.exit));
-  if (u.leave === 'burn') return { unit: u, phase: 'out', opacity: 1, scale: 1, grow, burn: { kind: 'out', k: easeOut(q, 1.6) } };
+  if (u.leave === 'burn') {
+    // the holes eat the letters at a steady pace while the fire round them dies down with them
+    const k = stepOf(t - u.exit, u.gone - u.exit, frame);
+    return { unit: u, phase: 'out', opacity: 1, scale: 1, grow: grow * (1 - k) ** 2, burn: { kind: 'out', k } };
+  }
   const opacity = 1 - easeOut(q, 2);
   return opacity > 1e-3 ? { unit: u, phase: 'out', opacity, scale: 1, grow: grow * opacity, burn: null } : null;
 };
@@ -679,7 +745,7 @@ export const copiesAt = (p: StylePlan, pose: UnitPose, t: number): Copy[] => {
   const out: Copy[] = [];
   if (o.effect === 'streak') {
     const pulse = pulseAt(u, t);
-    const len = STREAK.step * o.strength * pose.grow * (1 + PULSE.lift * pulse);
+    const len = STREAK.step * o.strength * pose.grow * u.fan * (1 + PULSE.lift * pulse);
     const glow = (1 + PULSE.glow * pulse) * Math.min(1, pose.opacity);
     for (let k = STREAK.copies; k >= 1; k--) {
       const s = 1 + k * len;
@@ -687,7 +753,7 @@ export const copiesAt = (p: StylePlan, pose: UnitPose, t: number): Copy[] => {
     }
   } else {
     const f = flicker(u.seed, t);
-    const len = SHADOW.step * o.strength * pose.grow;
+    const len = SHADOW.step * o.strength * pose.grow * u.fan;
     const glow = (1 + 0.05 * f) * Math.min(1, pose.opacity);
     for (let k = SHADOW.copies; k >= 1; k--) {
       const s = 1 + k * len;
@@ -700,46 +766,59 @@ export const copiesAt = (p: StylePlan, pose: UnitPose, t: number): Copy[] => {
 export const copyBlurOf = (p: StylePlan, u: Unit) => (p.o.effect === 'shadow' ? SHADOW.blur : STREAK.blur) * u.size;
 
 /**
- * The burn at a moment: its ragged edges (closed outlines in frame px: one hole opening from the word's centre as it
- * burns in, or two holes eating in from its top and bottom as it burns away), and the bands of its glowing edge (each
+ * The burn at a moment: its ragged edges (closed outlines in frame px: one hole opening from the words' centre as they
+ * burn in, or two holes eating in from their top and bottom as they burn away), and the bands of its glowing edge (each
  * an outline beside the edge: hot nearest to it, deep farthest), and the fringe round the letters the bands' glow shows in
- * (px). Burning in, the word shows inside the edges; burning away, outside them.
+ * (px). Burning in, the word shows inside the edges; burning away, outside them. The holes are sized to the words' own
+ * block (ellipses as wide and tall as the capitals, whose mean edge reaches the block's corners at k = 1), so the edge
+ * crosses the letters from the first frame of a burn to its last at a steady pace.
  */
 export type Burn = { kind: 'in' | 'out'; edges: Pt[][]; bands: { colour: string; outline: Pt[][] }[]; fringe: number };
 export const burnAt = (p: StylePlan, pose: UnitPose, t: number): Burn | null => {
   if (!pose.burn) return null;
   const u = pose.unit;
   const { kind, k } = pose.burn;
-  const r = u.reach;
+  const b = u.block;
   const pal = paletteOf(p);
-  const w = BURN.bands.map(b => b * u.size * p.o.strength);
-  const widest = w[w.length - 1];
-  const origins: Pt[] =
+  const w = BURN.bands.map(bw => bw * u.size * p.o.strength);
+  // the letters' own block: from the capitals' top to the baseline
+  const top = b.y + CAP_TOP * u.size;
+  const foot = b.y + b.h - (1 - BASE) * u.size;
+  // each hole: its centre and the half-width and half-height it covers (its half of the letters, burning away)
+  // burning in, the hole opens on the middle piece's letters (never in the gap between two rows)
+  const pieces = u.words.flatMap(w => w.pieces);
+  const mid = pieces[(pieces.length - 1) >> 1];
+  const o: Pt = { x: mid.x + mid.w / 2, y: mid.y + ((CAP_TOP + BASE) / 2) * mid.size };
+  // (its span: at k = 1 the mean edge reaches the farthest corner of the capitals it covers)
+  const holes: { o: Pt; dx: number; dy: number; span: number }[] =
     kind === 'in'
-      ? [{ x: r.x + r.w / 2, y: r.y + r.h / 2 }]
-      : [
-          { x: r.x + r.w * (0.35 + 0.3 * rng(u.seed)()), y: r.y },
-          { x: r.x + r.w * (0.35 + 0.3 * rng(u.seed + 1)()), y: r.y + r.h },
-        ];
+      ? [{ o, dx: Math.max(o.x - b.x, b.x + b.w - o.x), dy: Math.max(o.y - top, foot - o.y), span: 0 }]
+      : [rng(u.seed)(), rng(u.seed + 1)()].map((r, i) => {
+          const x = b.x + b.w * (0.35 + 0.3 * r);
+          return { o: { x, y: i ? foot : top }, dx: Math.max(x - b.x, b.x + b.w - x), dy: (foot - top) / 2, span: BURN.span };
+        });
+  if (kind === 'in') {
+    const h = holes[0];
+    // (less its raggedness, so the farthest letters are still being eaten on its last frame)
+    h.span = Math.max(1e-6, ...pieces.flatMap(pc => [pc.x, pc.x + pc.w].flatMap(x => [pc.y + CAP_TOP * pc.size, pc.y + BASE * pc.size].map(y => Math.hypot((x - h.o.x) / h.dx, (y - h.o.y) / h.dy))))) / (1 + BURN.ragged);
+  }
   const rand = rng(u.seed ^ 0x2545f491);
   const waves = [3, 5, 8, 13].map((n, i) => ({ n, w: [0.42, 0.28, 0.18, 0.12][i], ph: rand() * 6.283, sp: (rand() - 0.5) * 2 * BURN.crawl }));
-  const outline = (o: Pt, radius: number, grow: number): Pt[] =>
+  const outline = (h: (typeof holes)[number], grow: number): Pt[] =>
     Array.from({ length: BURN.points }, (_, i) => {
       const th = (i / BURN.points) * 6.283;
       const g = waves.reduce((s, v) => s + v.w * Math.sin(v.n * th + v.ph + v.sp * t), 0);
+      // the ellipse's radius at this angle, grown with k
+      const radius = (k * h.span) / Math.hypot(Math.cos(th) / h.dx, Math.sin(th) / h.dy);
       const rr = Math.max(0, radius * (1 + BURN.ragged * g) + grow);
-      return { x: o.x + Math.cos(th) * rr, y: o.y + Math.sin(th) * rr };
+      return { x: h.o.x + Math.cos(th) * rr, y: h.o.y + Math.sin(th) * rr };
     });
   const edges: Pt[][] = [];
   const bands: Burn['bands'] = [0, 1, 2].map(i => ({ colour: [pal.core, pal.mid, pal.edge][i], outline: [] as Pt[][] }));
-  for (const o of origins) {
-    // at k = 1 the edge, less its raggedness and its glowing bands, is past the farthest corner of what the fire reaches
-    const far = Math.max(...[r.x, r.x + r.w].flatMap(x => [r.y, r.y + r.h].map(y => Math.hypot(x - o.x, y - o.y))));
-    const full = (far + widest + 2) / (1 - BURN.ragged);
-    const radius = k * full;
-    edges.push(outline(o, radius, 0));
+  for (const h of holes) {
+    edges.push(outline(h, 0));
     // the bands lie on the side of the edge where the word still shows: inside it burning in, outside it burning away
-    w.forEach((bw, i) => bands[i].outline.push(outline(o, radius, kind === 'in' ? -bw : bw)));
+    w.forEach((bw, i) => bands[i].outline.push(outline(h, kind === 'in' ? -bw : bw)));
   }
   return { kind, edges, bands, fringe: BURN.fringe * u.size };
 };

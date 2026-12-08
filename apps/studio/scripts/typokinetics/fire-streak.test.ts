@@ -14,12 +14,21 @@ import {
   copiesAt,
   COVER,
   EARLY,
+  FLAME,
   flameAt,
   flicker,
   FLICKER,
   FLICKER_RATE,
+  FAN_WIDTH,
   FLOOR,
   MARGIN,
+  MIN_BURN,
+  MOST_WORDS,
+  VISIBLE,
+  CAP_TOP,
+  BASE,
+  copyBlurOf,
+  edgeOf,
   PALETTES,
   PASSES,
   piecesAt,
@@ -131,7 +140,8 @@ const readingBars = (name: string, p: StylePlan, words: number[], fps: number) =
     for (const phase of [0, 1 / fps / 3]) {
       const m = measured(p, u, fps, phase);
       const lateness = m.first - u.words[0].sung;
-      if (phase === 0) late.push(lateness);
+      // lateness is how late a screen comes: one drawn early (a burn-in may start up to 0.2 s before its word) is not late
+      if (phase === 0) late.push(Math.max(0, lateness));
       assert.ok(lateness >= -0.2 - 1e-6 && lateness <= 0.2 + 1e-6, `${name}: "${textOf(u)}" first drawn ${lateness.toFixed(3)} s from its first word`);
       for (const w of u.words) assert.ok(m.wholeFrom <= w.sung + 0.2 + 1e-6, `${name}: "${w.text}" (sung ${w.sung}) readable only at ${m.wholeFrom.toFixed(3)} s`);
       assert.ok(m.wholeFor >= WHOLE - 1e-6, `${name} at ${fps} fps: "${textOf(u)}" at ${u.start.toFixed(2)} whole for ${m.wholeFor.toFixed(3)} s`);
@@ -167,31 +177,105 @@ test('fire-streak: the same bars at 24 and 60 fps, in every effect', () => {
       }
 });
 
-test('fire-streak: a burn-in really hides part of the word until it is whole (need: "whole" would fail if the edge were still on it)', () => {
-  const p = planOf([line('a', 'ember', 1, 3, [1])], { effect: 'burn' });
-  const u = p.units[0];
-  assert.equal(u.enter, 'burn');
-  const inFrames = drawnFrames(u.start, u.whole);
-  assert.ok(inFrames.length >= 3, 'the burn-in is seen on several frames');
-  for (const t of inFrames) {
-    const pose = unitPose(p, u, t)!;
-    assert.ok(burnAt(p, pose, t), `no burn edge at ${t}`);
-    assert.ok(!isWhole(p, u, t), `counted whole while burning in at ${t}`);
+/** Whether a point is inside a closed outline (even-odd). */
+const inPoly = (pt: { x: number; y: number }, poly: { x: number; y: number }[]) => {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > pt.y !== b.y > pt.y && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) c = !c;
   }
-  // halfway through the burn-in the edge is still crossing the letters: some of the block is inside it, some outside
-  const mid = inFrames[Math.floor(inFrames.length / 2)];
-  const b = burnAt(p, unitPose(p, u, mid)!, mid)!;
-  const bl = u.block;
-  const o = { x: u.reach.x + u.reach.w / 2, y: u.reach.y + u.reach.h / 2 };
-  const corner = Math.max(...[bl.x, bl.x + bl.w].flatMap(x => [bl.y, bl.y + bl.h].map(y => Math.hypot(x - o.x, y - o.y))));
-  const nearest = Math.min(...b.edges[0].map(pt => Math.hypot(pt.x - o.x, pt.y - o.y)));
-  assert.ok(nearest < corner, 'halfway through, the edge has already passed the whole word');
-  // burning away: the holes start at the reach's top and bottom and the word under them is hidden; nothing at the end
-  const p2 = planOf([line('a', 'ember', 1, 1.5, [1])], { effect: 'burn' }, REGION, manifestOf(20));
-  const u2 = p2.units[0];
-  assert.equal(u2.leave, 'burn');
-  for (const t of drawnFrames(u2.exit, u2.gone)) assert.ok(burnAt(p2, unitPose(p2, u2, t)!, t)?.kind === 'out');
-  assert.deepEqual(boxesAt(p2, u2.gone + 0.01), []);
+  return c;
+};
+/** The capitals' boxes of a screen (from the capitals' top to the baseline), and points spread over them. */
+const lettersOf = (u: Unit) => {
+  const boxes = u.words.flatMap(w => w.pieces.map(pc => ({ x0: pc.x, y0: pc.y + CAP_TOP * pc.size, x1: pc.x + pc.w, y1: pc.y + BASE * pc.size })));
+  const points = boxes.flatMap(b => Array.from({ length: 24 * 6 }, (_, i) => ({ x: b.x0 + ((b.x1 - b.x0) * ((i % 24) + 0.5)) / 24, y: b.y0 + ((b.y1 - b.y0) * (Math.floor(i / 24) + 0.5)) / 6 })));
+  return { boxes, points };
+};
+/** Whether the burn's ragged edge is on the letters: part of them inside its holes and part outside, or the edge itself crossing a capital's box. */
+const edgeOnLetters = (u: Unit, edges: { x: number; y: number }[][]) => {
+  const { boxes, points } = lettersOf(u);
+  const inside = points.filter(q => edges.some(e => inPoly(q, e))).length;
+  if (inside > 0 && inside < points.length) return true;
+  return edges.some(e => e.some(q => boxes.some(b => q.x > b.x0 && q.x < b.x1 && q.y > b.y0 && q.y < b.y1)));
+};
+/** Every run of frames a screen burns in or away: its kind and its frames. */
+const burnsOf = (p: StylePlan, u: Unit, fps: number) => {
+  const out: { kind: 'in' | 'out'; frames: number[] }[] = [];
+  for (const t of drawnFrames(u.start - 0.1, u.gone + 0.1, fps)) {
+    const pose = unitPose(p, u, t);
+    const b = pose && burnAt(p, pose, t);
+    if (!b) continue;
+    const last = out[out.length - 1];
+    if (last && last.kind === b.kind && Math.abs(last.frames[last.frames.length - 1] + 1 / fps - t) < 1e-6) last.frames.push(t);
+    else out.push({ kind: b.kind, frames: [t] });
+  }
+  return out;
+};
+
+test('fire-streak: a burn is seen for as long as it runs: on every frame of every burn in and away the ragged edge is on the letters, every burn runs at least 0.2 s (less a frame), the fire dies with a burn-away, and nothing is left after it, in `burn` and the default, on the cases and the demo, at 24, 30 and 60 fps (need: the fix base\'s holes, sized to the fire\'s reach and eased, leave the letters early)', () => {
+  const plans: [string, StylePlan, number][] = [];
+  for (const fps of [24, 30, 60])
+    for (const given of [{}, { effect: 'burn' }]) {
+      for (const [name, lines] of Object.entries(SONGS)) plans.push([`${name} ${JSON.stringify(given)} @${fps}`, planOf(lines, given, REGION, manifestOf(), fps), fps]);
+      if (demo) plans.push([`demo ${JSON.stringify(given)} @${fps}`, plan({ lines: demo.lyrics, region: REGION, options: optionsOf(given), manifest: demo, fps, measure: STAND_IN_MEASURE }), fps]);
+    }
+  let burns = 0;
+  for (const [name, p, fps] of plans)
+    for (const u of p.units) {
+      if (u.enter === 'burn') assert.ok(u.whole - u.start >= MIN_BURN - 1e-6, `${name}: "${textOf(u)}" burns in for ${(u.whole - u.start).toFixed(3)} s`);
+      if (u.leave === 'burn') assert.ok(u.gone - u.exit >= MIN_BURN - 1e-6, `${name}: "${textOf(u)}" burns away for ${(u.gone - u.exit).toFixed(3)} s`);
+      for (const run of burnsOf(p, u, fps)) {
+        burns++;
+        assert.ok(run.frames.length / fps >= MIN_BURN - 1 / fps - 1e-6, `${name}: "${textOf(u)}" burns ${run.kind} on ${run.frames.length} frames`);
+        for (const t of run.frames) assert.ok(edgeOnLetters(u, burnAt(p, unitPose(p, u, t)!, t)!.edges), `${name}: "${textOf(u)}" burning ${run.kind} at ${t.toFixed(3)}: the edge is off the letters`);
+        if (run.kind === 'out') {
+          const t = run.frames[run.frames.length - 1];
+          const f = flameAt(p, unitPose(p, u, t)!, t);
+          if (f) assert.ok(f.height <= 0.15 * FLAME.height * p.o.strength * u.size, `${name}: "${textOf(u)}": flames of ${f.height.toFixed(0)} px stand on the last frame of its burn-away`);
+          assert.equal(unitPose(p, u, t + 1 / fps), null, `${name}: "${textOf(u)}" left standing after its burn-away`);
+        }
+      }
+    }
+  assert.ok(burns > 100, `only ${burns} burns`);
+  // need: the fix base's burn-away holes (from the top and bottom of the fire's reach, sized to it, eased) eat the
+  // default's letters well before the burn ends: on its later frames the edge is off the letters
+  const p = planOf([line('a', 'ember', 1, 1.5, [1])], {}, REGION, manifestOf(20));
+  const u = p.units[0];
+  assert.equal(u.leave, 'burn');
+  // the fix base's holes: rings from the reach's top and bottom, at k = 1 past its farthest corner, the bands' width and
+  // the raggedness, eased (1 - (1 - q)^1.6)
+  const r = u.reach;
+  const oldEdges = (q: number) =>
+    [
+      { x: r.x + r.w / 2, y: r.y },
+      { x: r.x + r.w / 2, y: r.y + r.h },
+    ].map(o => {
+      const far = Math.max(...[r.x, r.x + r.w].flatMap(x => [r.y, r.y + r.h].map(y => Math.hypot(x - o.x, y - o.y))));
+      const radius = (1 - (1 - q) ** 1.6) * ((far + 0.15 * u.size + 2) / (1 - 0.16));
+      return Array.from({ length: 64 }, (_, i) => {
+        const th = (i / 64) * 2 * Math.PI;
+        const rr = radius * (1 + 0.16 * Math.sin(5 * th));
+        return { x: o.x + Math.cos(th) * rr, y: o.y + Math.sin(th) * rr };
+      });
+    });
+  const off = drawnFrames(u.exit, u.gone).filter(t => !edgeOnLetters(u, oldEdges((t - u.exit) / (u.gone - u.exit))));
+  assert.ok(off.length >= 3, `the fix base's holes stay on the letters (${off.length} frames off)`);
+});
+
+test('fire-streak: a screen planned to stand whole 0.25 s is whole on that many drawn frames even where its times are sums of seconds that land a hair past a frame (need: read strictly, the frame on its whole time is lost: 7 frames at 30 fps)', () => {
+  const p = planOf([line('a', 'a thousand', 1, 1.6, [1, 1.3]), line('b', 'more', 1.6, 2.5, [1.6])], { effect: 'burn' }, REGION, manifestOf(), 30);
+  const u = { ...p.units[0] };
+  // whole and exit 8 frames apart, each a hair past its frame, as a sum of song seconds gives
+  u.whole = 29 / 30 + 1e-12;
+  u.exit = u.gone = 37 / 30 + 1e-12;
+  u.leave = 'cut';
+  const q = { ...p, units: [u] };
+  const frames = drawnFrames(u.start, u.gone + 0.1).filter(t => isWhole(q, u, t));
+  assert.equal(frames.length, 8, `whole on ${frames.length} frames`);
+  // need: read strictly (t < whole is still arriving), the first of those frames is lost
+  assert.equal(frames.filter(t => t >= u.whole && t < u.exit).length, 7);
 });
 
 // ---------------------------------------------------------------- the word's own change cap and the flames' flicker
@@ -273,14 +357,15 @@ const capBroken = (passes: [number, number][]) => {
   return { most, worst };
 };
 
-test('fire-streak: the burn edge passes at most twice a second and covers the words at most 40 % of any 2 s, on every case and effect at 24, 30 and 60 fps (need: every screen burning in breaks it)', () => {
+test('fire-streak: the burn edge passes at most twice a second and covers the words at most 40 % of any 2 s (counted on the frames drawn, with no allowance), on every case and effect at 24, 30 and 60 fps; a screen carries at most 3 words (need: every screen burning in breaks the cap)', () => {
   for (const fps of [24, 30, 60])
     for (const given of LOOKS)
       for (const [name, lines] of Object.entries(SONGS)) {
         const p = planOf(lines, given, REGION, manifestOf(), fps);
         const { most, worst } = capBroken(passesOf(p, 60, fps));
         assert.ok(most <= PASSES, `${JSON.stringify(given)} ${name} @${fps}: ${most} burn passes start in a second`);
-        assert.ok(worst <= 2 * COVER + 2 / fps + 1e-6, `${JSON.stringify(given)} ${name} @${fps}: the burn covers ${worst.toFixed(2)} s of 2 s`);
+        assert.ok(Math.max(...p.units.map(u => u.words.length)) <= MOST_WORDS, `${JSON.stringify(given)} ${name} @${fps}: a screen of more than ${MOST_WORDS} words`);
+        assert.ok(worst <= 2 * COVER + 1e-6, `${JSON.stringify(given)} ${name} @${fps}: the burn covers ${worst.toFixed(3)} s of 2 s`);
       }
   // the burn effect does burn on an ordinary verse
   const ord = planOf(SONGS['an ordinary verse (lines 0.55-1.2 s apart)'], { effect: 'burn' });
@@ -333,6 +418,68 @@ test('fire-streak: every effect draws something different round the same word (f
     const later = posesAt(p, p.units[0].start + 0.35)[0];
     assert.ok(early.grow < 0.5 && later.grow > 0.95, `${effect}: the fire does not grow in`);
   }
+});
+
+/** The streaks' or shadow's copies at t that are seen (VISIBLE or stronger), each as the box it covers with its blur. */
+const seenCopies = (p: StylePlan, t: number) =>
+  posesAt(p, t).flatMap(pose => {
+    const b = pose.unit.block;
+    const blur = 2 * copyBlurOf(p, pose.unit);
+    return copiesAt(p, pose, t)
+      .filter(c => c.alpha >= VISIBLE)
+      .map(c => ({ pose, x0: c.cx + (b.x - c.cx) * c.sx - blur, x1: c.cx + (b.x + b.w - c.cx) * c.sx + blur, y0: c.cy + (b.y - c.cy) * c.sy - blur, y1: c.cy + (b.y + b.h - c.cy) * c.sy + blur }));
+  });
+/** The share of the words' width the fan reaches beyond them at its shorter side, at t (null when it is not at rest and grown). */
+const fanShare = (p: StylePlan, t: number) => {
+  const seen = seenCopies(p, t);
+  const pose = seen[0]?.pose;
+  if (!pose || pose.phase !== 'rest' || pose.grow < 0.999) return null;
+  const b = pose.unit.block;
+  return Math.min(b.x - Math.min(...seen.map(c => c.x0)), Math.max(...seen.map(c => c.x1)) - b.x - b.w) / b.w;
+};
+/** The fan reaches at least this share of the words' width beyond them on each side, at rest and grown, at the default strength. */
+const FAN_SHARE = 0.2;
+
+test(`fire-streak: in \`streak\` and \`shadow\` the fan fits the room it has: on every drawn frame at 24, 30 and 60 fps, in the demo region, 300×200 and 500×300, every copy seen (alpha ${VISIBLE} or more, with its blur) lies inside the region, the words take at most ${FAN_WIDTH} of its width and the fan reaches at least ${FAN_SHARE} of their width beyond them on each side (need: the fix base's fan, uncapped, crosses the region's edge)`, () => {
+  const songs: [string, LyricLine[], Manifest][] = [
+    ...Object.entries(SONGS).map(([n, l]) => [n, l, manifestOf()] as [string, LyricLine[], Manifest]),
+    ['long words', [line('a', 'Unforgettables!', 1, 3, [1]), line('b', 'I', 4, 5, [4]), line('c', 'extraordinary thunderstorms', 6, 8, [6, 7])], manifestOf(10)],
+    ...(demo ? [['demo', demo.lyrics, demo] as [string, LyricLine[], Manifest]] : []),
+  ];
+  let least = Infinity;
+  for (const fps of [24, 30, 60])
+    for (const region of [REGION, SMALL, MID])
+      for (const given of [{ effect: 'streak' }, { effect: 'shadow' }])
+        for (const [name, lines, manifest] of songs) {
+          const p = planOf(lines, given, region, manifest, fps);
+          const box = region.width - 2 * edgeOf(region);
+          const floor = FLOOR * Math.min(region.width, region.height);
+          for (const u of p.units) assert.ok(u.block.w <= FAN_WIDTH * box + 1e-6 || u.size <= floor + 1e-6, `${name}: "${textOf(u)}" takes ${(u.block.w / box).toFixed(2)} of the width`);
+          const to = name === 'demo' ? demo!.audio.duration : lines[lines.length - 1].end + 3;
+          for (const t of drawnFrames(0, to, fps)) {
+            for (const c of seenCopies(p, t))
+              assert.ok(c.x0 >= region.x - 1e-6 && c.x1 <= region.x + region.width + 1e-6 && c.y0 >= region.y - 1e-6 && c.y1 <= region.y + region.height + 1e-6, `${JSON.stringify(given)} ${name} ${JSON.stringify(region)} @${fps}: a copy of "${textOf(c.pose.unit)}" reaches past the region at ${t.toFixed(3)}`);
+            const share = fanShare(p, t);
+            if (share !== null) {
+              least = Math.min(least, share);
+              assert.ok(share >= FAN_SHARE, `${JSON.stringify(given)} ${name} ${JSON.stringify(region)} @${fps}: the fan of "${textOf(posesAt(p, t)[0].unit)}" reaches only ${share.toFixed(2)} of its width at ${t.toFixed(3)}`);
+            }
+          }
+        }
+  console.log(`# fire-streak: the fan reaches at least ${least.toFixed(2)} of the words' width beyond them on each side (bound ${FAN_SHARE})`);
+  // need: the fix base's fan (its full length whatever the room, the words the region's full width) crosses the edge
+  if (demo)
+    for (const effect of ['streak', 'shadow']) {
+      const p = plan({ lines: demo.lyrics, region: REGION, options: optionsOf({ effect }), manifest: demo, fps: 30, measure: STAND_IN_MEASURE });
+      for (const u of p.units) {
+        const cx = u.block.x + u.block.w / 2;
+        const wide = Math.min(1, (REGION.width - 2 * edgeOf(REGION)) / u.block.w) / FAN_WIDTH;
+        u.block = { ...u.block, x: cx - (u.block.w * wide) / 2, w: u.block.w * wide };
+        u.fan = 1;
+      }
+      const outside = drawnFrames(0, demo.audio.duration, 10).filter(t => seenCopies(p, t).some(c => c.x0 < REGION.x || c.x1 > REGION.x + REGION.width || c.y1 > REGION.y + REGION.height)).length;
+      assert.ok(outside > 100, `${effect}: the uncapped fan stays inside (${outside} frames out)`);
+    }
 });
 
 test('fire-streak: the streaks pulse on the beat at most twice a second, or every 0.6 s with no beats; the flames rise with the time alone', () => {
@@ -405,7 +552,8 @@ test('fire-streak: on the whole demo song, frame by frame at 24, 30 and 60 fps, 
       readingBars(name, p, demoWords(), fps);
       oneAtATime(name, p, demo!.audio.duration, fps);
       const { most, worst } = capBroken(passesOf(p, demo!.audio.duration, fps));
-      assert.ok(most <= PASSES && worst <= 2 * COVER + 2 / fps + 1e-6, `${name}: burn cap ${most} / ${worst.toFixed(2)}`);
+      assert.ok(most <= PASSES && worst <= 2 * COVER + 1e-6, `${name}: burn cap ${most} / ${worst.toFixed(3)}`);
+      assert.ok(Math.max(...p.units.map(u => u.words.length)) <= MOST_WORDS, `${name}: a screen of more than ${MOST_WORDS} words`);
       for (const u of p.units) for (const w of u.words) for (const pc of w.pieces) assert.ok(pc.size >= FLOOR * 960 - 1e-6, `${name}: "${pc.text}" under the floor`);
     }
 });
