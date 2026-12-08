@@ -510,6 +510,36 @@ test('peel-off: nothing of a part is drawn after its bound (another part\'s next
       }
 });
 
+// Units drawn whole under 0.25 s less a frame under each split, at most as many as the plan before staying while sung
+// was added (ecfc6d7e); those left are cut by the part bound or the 0.2 s cap, which come before WHOLE.
+const SPLIT_SHORT: Record<string, number[]> = { 'every line': [14, 13, 1], 'every 2 lines': [6, 5, 0], 'every 3 lines': [4, 4, 0], 'chorus apart': [0, 0, 0], 'chant apart': [0, 0, 0], 'verse apart': [0, 0, 0] };
+test('peel-off: under a part split staying while sung never costs a phrase its 0.25 s whole, at 24, 30 and 60 fps', { skip: !demo && 'no demo song on this computer' }, () => {
+  const all = demo!.lyrics;
+  const scores: [string, LyricLine[][]][] = SPLITS.map(([title, side]) => {
+    const tagged = all.map((l, i) => ({ ...l, metadata: { ...(l.metadata ?? {}), section: side(i) } }) as LyricLine);
+    return [title, ['a', 'b'].map(k => tagged.filter(l => l.metadata?.section === k))];
+  });
+  for (const kind of ['chorus', 'chant', 'verse'])
+    scores.push([`${kind} apart`, splitByScore(all, demo!.sections ?? [], { default: 'peel-off', [kind]: 'peel-off-b' } as never, ['peel-off', 'peel-off-b']).map(x => x.lines)]);
+  for (const [title, groups] of scores)
+    ALL_FPS.forEach((fps, n) => {
+      let short = 0;
+      for (const own of groups) {
+        const p = planOf(own, {}, REGION, manifestOf(demo!.audio.duration, all), fps);
+        for (const u of p.units) {
+          let run = 0;
+          let best = 0;
+          for (let f = Math.floor(u.from * fps); f <= Math.ceil(u.to * fps); f++) {
+            run = u.letters.every((_, m) => letterAt(p, u, m, f / fps)?.kind === 'flat') ? run + 1 : 0;
+            best = Math.max(best, run);
+          }
+          if (best / fps < WHOLE - 1 / fps - 1e-6) short++;
+        }
+      }
+      assert.ok(short <= SPLIT_SHORT[title][n], `${title} @${fps}: ${short} phrases whole under 0.25 s (at most ${SPLIT_SHORT[title][n]})`);
+    });
+});
+
 test('peel-off: nothing in a long gap, nothing on the last frame of the demo song', () => {
   const lines = [...run(3, 4, 0.3, 1, 1), ...run(3, 4, 0.3, 1, 30)];
   const p = planOf(lines, {}, REGION, manifestOf(40));

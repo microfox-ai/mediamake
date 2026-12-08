@@ -11,7 +11,8 @@
 //   it only where that one would otherwise be whole (every letter flat) for under WHOLE, never across words NEVER_JOIN
 //   or more apart.
 // - A phrase starts LEAD before its first word, later to give the phrase before it its WHOLE and then to keep that one
-//   until its words are sung (its last word to its sung end, each at least STAY), never more than LATE late. Where the
+//   until its words are sung (its last word to its sung end, each at least STAY), never more than LATE late; a push for
+//   that stay is taken back wherever it would cost this or a later phrase its WHOLE before its next start or part bound. Where the
 //   phrase before is still there (a direct handover) it starts on a frame and its first word lays down within FIRST_LAY,
 //   its letters together, while the old phrase's last word goes in CUT: a line change leaves no readable word for only a
 //   few frames. Its other words lay down as they are sung, each flat about NATURAL after it; where the phrase would
@@ -497,22 +498,63 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   };
   // a phrase starts as sung (LEAD before), later to give the phrase before its WHOLE and to keep it until its words are
   // sung (in that order), never more than LATE late; it follows directly when the phrase before is still there
-  const starts = ranges.map(([i]) => Math.max(0, words[i].s - LEAD));
+  const asSung = ranges.map(([i]) => Math.max(0, words[i].s - LEAD));
+  const starts = [...asSung];
   const direct = ranges.map(() => false);
-  for (let k = 1; k < ranges.length; k++) {
-    const [i] = ranges[k];
-    const [pi, pj] = ranges[k - 1];
-    const lo = Math.max(0, words[i].s - LATE);
-    const hi = Math.max(lo, words[i].s + LATE - firstLay);
-    const need = wholeFrom(pi, pj, starts[k - 1], direct[k - 1]) + WHOLE + cut;
-    const want = stayOf(pi, pj) + cut;
-    // on a frame, so the cut and the first word's lay-down each take whole frames
-    const at = clamp(Math.max(starts[k], Math.min(need, hi), Math.min(want, hi)), lo, hi);
-    const up = Math.ceil(at * fps - 1e-9) / fps;
-    const S = up > hi + 1e-9 ? Math.floor(at * fps + 1e-9) / fps : up;
-    const reach = reachOf(pi, pj);
-    if (S <= reach + 1e-9) starts[k] = S;
-    direct[k] = starts[k] <= reach + 1e-9;
+  /** The latest phrase k may start (LATE after its first word, less its fast first lay-down). */
+  const hiOf = (k: number) => {
+    const s = words[ranges[k][0]].s;
+    return Math.max(Math.max(0, s - LATE), s + LATE - firstLay);
+  };
+  /**
+   * The latest a phrase may start for the phrase before's stay and still stand whole in its own room (before its part
+   * bound, its line's AFTER_LINE and the latest the next phrase may start); -Infinity where its later words leave no room.
+   */
+  const stayCapOf = (k: number) => {
+    const [i, j] = ranges[k];
+    const room = Math.min(reachOf(i, j), k + 1 < ranges.length ? hiOf(k + 1) : Infinity) - WHOLE - cut - frame;
+    for (let q = i + 1; q < j; q++) if (words[q].s - EARLY + Math.min(winOf(q), minimum) > room + 1e-9) return -Infinity;
+    return Math.min(hiOf(k), room - Math.max(firstLay, minimum) - frame);
+  };
+  // phrases whose start no longer moves for the phrase before's stay, and those that did move for it
+  const noStay = ranges.map(() => false);
+  const byStay = ranges.map(() => false);
+  const startAll = () => {
+    for (let k = 1; k < ranges.length; k++) {
+      const [i] = ranges[k];
+      const [pi, pj] = ranges[k - 1];
+      const lo = Math.max(0, words[i].s - LATE);
+      const hi = hiOf(k);
+      // the phrase before's WHOLE, its last cut shortened to two frames where that keeps it (as its exit does)
+      const need = wholeFrom(pi, pj, starts[k - 1], direct[k - 1]) + WHOLE + minimum;
+      // staying while sung comes after every phrase's own WHOLE
+      const want = noStay[k] ? -Infinity : Math.min(stayOf(pi, pj) + cut, stayCapOf(k));
+      const base = clamp(Math.max(asSung[k], Math.min(need, hi)), lo, hi);
+      // on a frame, so the cut and the first word's lay-down each take whole frames
+      const at = clamp(Math.max(base, Math.min(want, hi)), lo, hi);
+      const up = Math.ceil(at * fps - 1e-9) / fps;
+      const S = up > hi + 1e-9 ? Math.floor(at * fps + 1e-9) / fps : up;
+      const reach = reachOf(pi, pj);
+      starts[k] = S <= reach + 1e-9 ? S : asSung[k];
+      byStay[k] = at > base + 1e-9;
+      direct[k] = starts[k] <= reach + 1e-9;
+    }
+  };
+  // where a phrase could no longer stand whole before the next start or its bound, the nearest push for a stay at or
+  // before it (through the phrases that follow straight on) is taken back, until none is left to take back
+  for (let round = 0; round <= ranges.length; round++) {
+    startAll();
+    let changed = false;
+    for (let k = 0; k < ranges.length && !changed; k++) {
+      const [i, j] = ranges[k];
+      const end = Math.min(reachOf(i, j), k + 1 < ranges.length && direct[k + 1] ? starts[k + 1] : Infinity);
+      if (wholeFrom(i, j, starts[k], direct[k]) + WHOLE + minimum <= end + 1e-9) continue;
+      for (let m = k; m >= 1 && !changed; m--) {
+        if (byStay[m] && !noStay[m]) changed = noStay[m] = true;
+        if (!direct[m]) break;
+      }
+    }
+    if (!changed) break;
   }
 
   // ---- hero arrivals: at most HERO_PER_SECOND a second take the key colour
@@ -548,7 +590,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     for (let k = i; k < j; k++) {
       if (k === i && direct[index]) {
         // after a direct handover the first word lays down fast, its letters together
-        const flat = Math.max(S + 1e-3, Math.min(S + firstLay, E - minimum));
+        // (shortened to two frames where its whole would otherwise fall short)
+        const flat = Math.max(S + 1e-3, Math.min(S + firstLay, Math.max(S + minimum, E - minimum - WHOLE), E - minimum));
         flats.push(flat);
         wins.push(flat - S);
         continue;
