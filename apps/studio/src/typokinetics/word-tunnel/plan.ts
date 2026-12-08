@@ -52,8 +52,8 @@ export const FILL = 0.12;
 export const CHANGES = 3;
 /** A unit's last word stays on screen at least this long after it is sung, where the next unit can wait for it. */
 export const AFTER = 0.1;
-/** A lone letter first ("I") makes no wall: the walls wait for the next word when that is sung within this long. */
-export const LONE_WAIT = 0.3;
+/** A word of this many letters or fewer ("I", "A") makes no wall rows: a row of it would read as a line of dashes. */
+export const LONE = 1;
 /** At most this many key-colour arrivals in any second. */
 export const KEY_ARRIVALS = 3;
 
@@ -292,6 +292,9 @@ export type Unit = {
   cross: boolean;
   /** The word a row holds until its own joins: the widest of those the walls arrive with. */
   base: number;
+  /** The words that make wall rows (every word but a lone letter), in order: row slot p carries word
+   * wall[(rows - 1 - p) mod their count]. Empty: the unit has no walls. */
+  wall: number[];
   /** How long the walls' rows take to slide out from the window. */
   slide: number;
   /** The window's share of the region, its box in frame px. */
@@ -299,8 +302,7 @@ export type Unit = {
   window: Box;
   read: ReadWord[];
   size: number;
-  /** Per wall, the words its rows carry (row slot p from the window: word (rows - 1 - p) mod the unit's words, the first
-   * word until that one is sung). */
+  /** Per wall, each word's copies along a row (which word a row carries: `wall`, and `base` until its own joins). */
   rowWords: Record<WallName, RowWord[]>;
   /** Its marked words show the key colour. */
   keyColour: boolean;
@@ -508,19 +510,24 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     }
     // the first word's rows join the walls (sliding out from the window) once it is sung; the later words' rows are paced
     // below, across units
+    // a lone letter makes no wall rows: the walls arrive with the first longer word, when that is sung (every word sung by
+    // then arrives with it); a unit of lone letters only has no walls
+    const wallWords = ws.map((_, q) => q).filter(q => bare(ws[q].text).length > LONE);
     const fills: number[] = ws.map(() => Infinity);
-    let first = up(Math.max(start, ws[0].start));
-    if (bare(ws[0].text).length <= 1 && ws.length > 1 && ws[1].start <= ws[0].start + LONE_WAIT + EPS) first = up(Math.max(first, ws[1].start));
-    if (first < gone - EPS) for (let q = 0; q < ws.length; q++) if (ws[q].start <= first + EPS) fills[q] = first;
-    const arrived = ws.map((_, q) => q).filter(q => fills[q] <= first + EPS);
+    if (wallWords.length) {
+      const first = up(Math.max(start, ws[wallWords[0]].start));
+      if (first < gone - EPS) for (let q = 0; q < ws.length; q++) if (ws[q].start <= first + EPS) fills[q] = first;
+    }
+    const arrived = wallWords.filter(q => Number.isFinite(fills[q]));
     const base = arrived.length ? arrived.reduce((a, q) => (measure(texts[q], LOCAL) > measure(texts[a], LOCAL) ? q : a), arrived[0]) : 0;
     // fading a later word in over the word it held draws both: only where that stays within the cap
     let most = MOST_WORDS;
-    for (const wall of walls)
-      for (let slot = 0; slot < rows; slot++) {
-        const own = (rows - 1 - slot) % ws.length;
-        most += rowWords[wall.name][own].copies + (own !== base ? rowWords[wall.name][base].copies : 0);
-      }
+    if (wallWords.length)
+      for (const wall of walls)
+        for (let slot = 0; slot < rows; slot++) {
+          const own = wallWords[(rows - 1 - slot) % wallWords.length];
+          most += rowWords[wall.name][own].copies + (own !== base ? rowWords[wall.name][base].copies : 0);
+        }
     const slide = clamp(0.35 * (gone - fills[0]), 2 * frame, SLIDE);
     return {
       id: `${ws[0].line.id}:${i}`,
@@ -533,6 +540,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       wallsGone: gone,
       cross: most <= CAP,
       base,
+      wall: wallWords,
       slide: Number.isFinite(slide) ? slide : SLIDE,
       k,
       window: { x: cx - hw * k, y: cy - hh * k, w: 2 * hw * k, h: 2 * hh * k },
@@ -551,8 +559,11 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const events: number[] = [];
   units.forEach((u, n) => {
     const next = units[n + 1];
+    // (never past its bound, nor CLEAR after its line's end)
+    const [a, b] = timed[n].range;
+    const lineEnd = Math.max(...S.slice(a, b + 1).map(w => Math.max(w.end, w.line.end)));
     if (next && Number.isFinite(u.fills[0]) && Math.abs(next.start - u.gone) < EPS && Number.isFinite(next.fills[0]))
-      u.wallsGone = Math.min(next.fills[0], limitOf(S[lastOf.get(u)!]));
+      u.wallsGone = Math.max(u.gone, Math.min(next.fills[0], limitOf(S[lastOf.get(u)!]), lineEnd + CLEAR));
     if (Number.isFinite(u.fills[0])) events.push(u.fills[0]);
   });
   units.forEach((u, n) => {
@@ -568,16 +579,15 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   };
   for (const u of units) {
     if (!Number.isFinite(u.fills[0])) continue;
-    let q = 1;
-    while (q < u.words.length && Number.isFinite(u.fills[q])) q++;
-    while (q < u.words.length) {
+    // only words that make rows are paced (a lone letter has none)
+    const waiting = () => u.wall.find(q => !Number.isFinite(u.fills[q]));
+    for (let q = waiting(); q !== undefined; q = waiting()) {
       let at = up(Math.max(u.fills[0] + frame, u.words[q].sung));
       while (at < u.wallsGone - FILL - EPS && !fits(at)) at = up(at + frame);
       if (at >= u.wallsGone - FILL - EPS) break;
-      for (let r = q; r < u.words.length; r++) if (!Number.isFinite(u.fills[r]) && u.words[r].sung <= at + EPS) u.fills[r] = at;
+      for (const r of u.wall) if (!Number.isFinite(u.fills[r]) && u.words[r].sung <= at + EPS) u.fills[r] = at;
       events.push(at);
       events.sort((a, b) => a - b);
-      while (q < u.words.length && Number.isFinite(u.fills[q])) q++;
     }
   }
 
@@ -664,7 +674,6 @@ export const poseAt = (p: StylePlan, t: number): Piece[] => {
   const { frame } = p;
   for (const u of p.units) {
     if (t < u.start - EPS || t >= Math.max(u.gone, u.wallsGone) - EPS) continue;
-    const m = u.words.length;
     const z1 = 1 / u.k;
     const rho = rhoOf(u.k, p.rows);
     // the walls: only words already sung, the first word's rows sliding out from the window
@@ -674,7 +683,7 @@ export const poseAt = (p: StylePlan, t: number): Piece[] => {
         for (let slot = 0; slot < p.rows; slot++) {
           // a row holds its own word once that is sung, the base word until then (so the walls are full from the start);
           // the own word fades in over the base, which stays at strength until it is gone (no dip)
-          const own = (p.rows - 1 - slot) % m;
+          const own = u.wall[(p.rows - 1 - slot) % u.wall.length];
           const { at, alpha: wrap } = rowAt(p, u, slot, t);
           const zFar = z1 * rho ** (e * (at + ROW_GAP));
           const zNear = z1 * rho ** (e * (at + 1 - ROW_GAP));

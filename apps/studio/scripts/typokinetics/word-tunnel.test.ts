@@ -15,7 +15,6 @@ import {
   FILL,
   FLOOR,
   KEY_ARRIVALS,
-  LONE_WAIT,
   MARGIN,
   plan,
   poseAt,
@@ -383,29 +382,28 @@ test('word-tunnel: the walls are one field: at most 3 changes of it start in any
   assert.ok(repaints(fieldChanges(paced, 30, 14, 64)) > CHANGES, `${repaints(fieldChanges(paced, 30, 14, 64))}`);
 });
 
-test('word-tunnel: a lone letter first ("I") never makes the walls alone when the next word is sung within 0.3 s: they arrive with both, and rows waiting for their own word hold the wider one; on the demo no unit\'s walls show only a lone letter while a later word of it is sung', () => {
-  const lonely = (p: StylePlan) => {
+test('word-tunnel: a lone letter ("I", "A") makes no wall rows: no wall row drawn on the demo carries a one-letter word, at 24, 30 and 60 fps in every look; rows map over the longer words, and a unit of lone letters only has no walls', () => {
+  /** Wall rows drawn whose text is a single letter (a line of dashes), read frame by frame. */
+  const dashes = (p: StylePlan, fps: number, from = 0, to = DEMO_END) => {
     const out: string[] = [];
-    for (const u of p.units) {
-      if (u.words.length < 2 || u.words[0].text.replace(/[^\p{L}]/gu, '').length > 1 || u.words[1].sung > u.words[0].sung + LONE_WAIT) continue;
-      for (let t = u.fills[0]; t < Math.min(u.wallsGone, u.fills[0] + 0.3); t += p.frame) {
-        const ws = wallsOf(poseAt(p, t)).filter(d => d.unit === u.id && d.alpha > 0.5);
-        if (ws.length && ws.every(d => d.word === 0)) {
-          out.push(`"${texts(u)}" at ${t.toFixed(3)} s`);
+    for (let k = Math.ceil(from * fps); k / fps < to && out.length < 3; k++)
+      for (const d of wallsOf(poseAt(p, k / fps)))
+        if (d.text.replace(/[^\p{L}\p{N}]/gu, '').length <= 1) {
+          out.push(`"${d.text}" on the ${d.wall} wall at ${(k / fps).toFixed(3)} s`);
           break;
         }
-      }
-    }
     return out;
   };
-  for (const fps of FPS)
-    for (const given of LOOKS) assert.deepEqual(lonely(demoAt(given, fps).p).slice(0, 3), [], `${fps} fps ${JSON.stringify(given)}`);
+  for (const fps of FPS) for (const given of LOOKS) assert.deepEqual(dashes(demoAt(given, fps).p, fps), [], `${fps} fps ${JSON.stringify(given)}`);
   const p = planOf([line('a', 'I was shooting', 1, 3, [1, 1.12, 1.4])], {}, DEMO_REGION);
   const u = p.units[0];
-  assert.ok(u.fills[1] === u.fills[0] && u.base === 1, `fills ${u.fills}, base ${u.base}`);
-  // need test: walls that arrive with the letter alone, every row holding it, are caught
-  const alone = { ...p, units: p.units.map(v => ({ ...v, fills: v.fills.map((f, q) => (q ? Infinity : f)), base: 0 })) };
-  assert.ok(lonely(alone).length > 0);
+  assert.ok(!u.wall.includes(0) && u.wall[0] === 1, `rows over ${u.wall}`);
+  assert.ok(u.fills[0] === u.fills[1] && u.base === 1 && u.fills[0] >= u.words[1].sung - 1e-6, `fills ${u.fills}, base ${u.base}`);
+  const only = planOf([line('a', 'I', 1, 2, [1])], {}, DEMO_REGION);
+  assert.deepEqual(wallsOf(poseAt(only, 1.5)), [], 'a lone letter alone makes no walls');
+  // need test: rows mapped over every word, the lone letter's included, are caught
+  const every = { ...p, units: p.units.map(v => ({ ...v, wall: v.words.map((_, q) => q), fills: v.fills.map(() => v.fills[0]) })) };
+  assert.ok(dashes(every, 30, 0, 3).length > 0);
 });
 
 test('word-tunnel: only a marked word takes the key colour, on every unit of the demo (on the walls and in the copy to read), at 24, 30 and 60 fps in every look', () => {
