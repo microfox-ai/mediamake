@@ -21,6 +21,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'comet-streak': () => import('./comet-streak/index.tsx'),
   'decode': () => import('./decode/index.tsx'),
   'doodle-punch': () => import('./doodle-punch/index.tsx'),
+  'drip-melt': () => import('./drip-melt/index.tsx'),
   'echo-stack': () => import('./echo-stack/index.tsx'),
   'fire-streak': () => import('./fire-streak/index.tsx'),
   'font-flicker': () => import('./font-flicker/index.tsx'),
