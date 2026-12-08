@@ -511,6 +511,22 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   let epoch = 0;
   // the slowest a letter falls out (its own gravity at the least)
   const throughFall = (lay: Laid) => Math.sqrt((2 * Math.max(1, floor + lay.size - Math.min(...lay.letters.map(l => l.y)))) / (g * AIR_G[0]));
+  /**
+   * Whether unit v, its leading unit gone at `x`, still stands whole WHOLE after its last word comes whole and lets go
+   * (its leave at least TONE) by the latest its own next unit may come, so taking GIVE for the unit before costs it nothing.
+   */
+  const receiverKeeps = (v: number, x: number) => {
+    const [a, z] = groups[v];
+    const Fv = Math.min(Math.max(target(a), x + spanOf(a), spanOf(a)), s(a) + LATE - frame);
+    const Cv = Math.max(Fv, s(z) - LEAD + Math.max(0, spanOf(z) - (LATE - LEAD)));
+    const least = Math.max(Cv + WHOLE, s(z));
+    if (v + 1 >= groups.length) return true;
+    const n2 = groups[v + 1][0];
+    // a bound between them clears the floor instead (that branch keeps the bars)
+    if (foreign.some(t => t > s(a) + 1e-6 && t < s(n2) + 1e-6)) return true;
+    // its own next unit may come up to LATE late for its leave (as any squeezed unit's may), never later
+    return least + Math.max(2 * frame, TONE) <= s(n2) + LATE - frame - spanOf(n2) + 1e-9;
+  };
   for (let u = 0; u < groups.length; u++) {
     const [i, j] = groups[u];
     const lay = laid[u];
@@ -568,8 +584,13 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         // (nor where the next unit is itself short of time before a bound)
         const nextRoom = nextI >= 0 ? Math.min(songEnd, foreignAfter(s(nextI)) - LATE - frame) - s(groups[u + 1][1]) : 0;
         if (next - least < want && F <= target(i) + 1e-6 && nextRoom > 1) {
-          next = Math.max(next, Math.min(nMax, s(nextI) + GIVE - spanOf(nextI), least + want));
-          ex = Math.max(ex, Math.min(full, next - least));
+          const given = Math.max(next, Math.min(nMax, s(nextI) + GIVE - spanOf(nextI), least + want));
+          // (and only where the unit that comes late still stands whole WHOLE and leaves before its own next unit's
+          // target: the lateness is never passed on as a short whole, in any look)
+          if (given <= next + 1e-9 || receiverKeeps(u + 1, given)) {
+            next = given;
+            ex = Math.max(ex, Math.min(full, next - least));
+          }
         }
         if (next - ex < least) ex = Math.max(2 * frame, next - least);
         return { C: c, R: Math.max(c, next - ex), exit: ex, X: next, squeezed: true };
@@ -720,6 +741,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         if (o2.unit <= u || o2.appear >= latest + TONE) continue;
         if (inPlace(h, o2)) latest = Math.min(latest, o2.appear - TONE);
       }
+    // a later unit's throw flies across the region (not in its place): a marked word is never left standing under it,
+    // it lets go when the first letter is thrown
+    for (const o2 of letters) if (o2.unit > u && o2.mode === 'blast') latest = Math.min(latest, o2.r);
     // its letters too let go one after another, left to right, over up to HERO_SPREAD (all by the latest)
     if (latest <= Math.max(...heroes.map(h => h.r))) return;
     const r = latest;

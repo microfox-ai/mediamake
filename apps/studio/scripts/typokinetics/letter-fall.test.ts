@@ -562,11 +562,52 @@ test('letter-fall: the whole demo song at 24, 30 and 60 fps: the reading bars on
   }
 });
 
-test('letter-fall: the demo song at 24, 30 and 60 fps: a falling line is no longer a row (no three in order at one height under 30° from 0.1 s; five or more in order at one height in under a tenth of the airborne frames)', { skip: !demo && 'the demo manifest is not on this computer' }, () => {
+test('letter-fall: the whole demo song in every look that changes timing (drop, blast, pile off) at 24, 30 and 60 fps: the reading bars on drawn frames, and no letter lets go before its unit has stood whole 0.25 s less a frame (a unit that came late for the one before keeps its whole)', { skip: !demo && 'the demo manifest is not on this computer' }, () => {
+  for (const look of [{ enter: 'drop' }, { blast: true }, { pile: false, bounce: 1 }])
+    for (const fps of FPS_LIST) {
+      const p = plan({ lines: demo!.lyrics, region: DEMO_REGION, options: optionsOf(look), manifest: demo!, fps, measure: STAND_IN_MEASURE });
+      checkReading(p, fps, `demo ${JSON.stringify(look)}`);
+      for (const l of p.letters)
+        assert.ok(l.r >= p.units[l.unit].whole + WHOLE - 1 / fps - 1e-6, `${JSON.stringify(look)} ${fps} fps: "${l.ch}" of "${textOf(p, l.unit)}" lets go ${(l.r - p.units[l.unit].whole).toFixed(3)} s after it stands whole`);
+    }
+});
+
+test('letter-fall: the demo song with blast at 24, 30 and 60 fps: a thrown letter never passes over a marked word of an earlier line still standing (it lets go when the throw starts)', { skip: !demo && 'the demo manifest is not on this computer' }, () => {
+  for (const fps of FPS_LIST) {
+    const p = plan({ lines: demo!.lyrics, region: DEMO_REGION, options: optionsOf({ blast: true }), manifest: demo!, fps, measure: STAND_IN_MEASURE });
+    assert.ok(p.letters.some(l => l.held), 'no marked word stands on in the blast look');
+    for (let f = 0; f < demo!.audio.duration * fps; f++) {
+      const t = f / fps;
+      const drawn = drawnAt(p, t);
+      const thrown = drawn.filter(d => d.pose.state === 'blast');
+      if (!thrown.length) continue;
+      for (const h of drawn)
+        if (h.l.hero && h.pose.state === 'stand')
+          for (const x of thrown) assert.ok(x.l.unit <= h.l.unit || !overlap(p, x, h), `${fps} fps at ${t.toFixed(3)}: "${x.l.ch}" of "${textOf(p, x.l.unit)}" thrown over the standing marked "${p.words[h.l.word].text}"`);
+    }
+  }
+});
+
+/** Whether the resting letters lie in a line's reading order: three or more consecutive letters of a line, left to right, within 0.6 size of one height. */
+const heapInOrder = (p: StylePlan, drawn: Drawn[], t: number) => runsOf(p, drawn.filter(d => d.pose.state === 'rest'), t, 0).longest >= 3;
+
+test('letter-fall: a heap laid in a line\'s order is caught by the heap order check (the check can fail)', () => {
+  const p = planOf(fastVerse());
+  const t = endOf(p) - 1;
+  const line = p.letters.filter(l => p.words[l.word].lineIx === p.words[p.letters[0].word].lineIx).slice(0, 5);
+  const laidInOrder = line.map((l, k) => ({ l, pose: { ...poseAt(p, l, t), state: 'rest' as const, cx: 100 + k * l.size, cy: 900, turn: 40, alpha: HEAP_TONE } })) as unknown as Drawn[];
+  assert.ok(heapInOrder(p, laidInOrder, t), 'five letters of a line at one height, left to right, are not caught');
+  const shuffled = laidInOrder.map((d, k) => ({ ...d, pose: { ...d.pose, cx: 100 + ((k * 3) % 5) * d.l.size } })) as Drawn[];
+  assert.ok(!heapInOrder(p, shuffled, t), 'letters out of order are caught');
+});
+
+test('letter-fall: the demo song at 24, 30 and 60 fps: a falling line is no longer a row (no three in order at one height under 30° from 0.1 s; five or more in order at one height in under a tenth of the airborne frames), and the heap never keeps a line\'s order (no three in order at one height on any heap frame)', { skip: !demo && 'the demo manifest is not on this computer' }, () => {
   for (const fps of FPS_LIST) {
     const p = plan({ lines: demo!.lyrics, region: DEMO_REGION, options: optionsOf({}), manifest: demo!, fps, measure: STAND_IN_MEASURE });
     let air = 0;
     let five = 0;
+    let heap = 0;
+    let heapRuns = 0;
     for (let f = 0; f < demo!.audio.duration * fps; f++) {
       const t = f / fps;
       const drawn = drawnAt(p, t);
@@ -577,9 +618,14 @@ test('letter-fall: the demo song at 24, 30 and 60 fps: a falling line is no long
         assert.ok(!r.reads, `${fps} fps: three falling letters read in order at ${t.toFixed(3)}`);
         if (r.longest >= 5) five++;
       }
-      assert.ok(!runsOf(p, drawn.filter(d => d.pose.state === 'rest'), t, 0).reads, `${fps} fps: three resting letters read in order at ${t.toFixed(3)}`);
+      if (drawn.some(d => d.pose.state === 'rest')) {
+        heap++;
+        if (heapInOrder(p, drawn, t)) heapRuns++;
+      }
     }
     assert.ok(five < 0.1 * air, `${fps} fps: five or more in a row in ${((100 * five) / air).toFixed(1)} % of airborne frames`);
+    assert.ok(heap > 0.5 * demo!.audio.duration * fps, `${fps} fps: a heap on only ${heap} frames`);
+    assert.equal(heapRuns, 0, `${fps} fps: the heap keeps a line's order (3 in a row at one height) on ${heapRuns} of ${heap} frames`);
   }
 });
 
