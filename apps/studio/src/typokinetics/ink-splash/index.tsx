@@ -1,7 +1,8 @@
 // ink-splash: a word or two at a time, painted on by a brush as it is sung. A mask with a ragged, bristled leading edge
-// uncovers the brushed words, bristle streaks run ahead of the edge, and the ink the stroke flings lands round the words
-// as blots and specks that then hold still. A ragged stroke wipes the unit off where the song leaves time. Everything
-// about what is where and when is in plan.ts; this file draws `piecesAt`, `spatterAt` and `headsAt` for the frame.
+// uncovers the brushed words, bristle streaks run ahead of the edge, the brush leaves a tapering stroke under them, and
+// the ink it flings lands round the words as splashes, blots and specks that then hold still. A ragged stroke wipes the
+// unit off where the song leaves time. Everything about what is where and when is in plan.ts; this file draws
+// `swashesAt`, `spatterAt`, `headsAt` and `piecesAt` for the frame.
 import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
@@ -10,7 +11,7 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { BRUSHES, DEFAULTS, optionsOf, type Options } from './options';
-import { coloursOf, edgeOf, headsAt, KEYLINE, pictureOf, piecesAt, plan, spatterAt, trusted, type Pt } from './plan';
+import { coloursOf, edgeOf, headsAt, KEYLINE, pictureOf, piecesAt, plan, spatterAt, swashesAt, trusted, type Pt } from './plan';
 
 const f1 = (v: number) => v.toFixed(1);
 const path = (pts: Pt[]) => `M${pts.map(q => `${f1(q.x)},${f1(q.y)}`).join('L')}Z`;
@@ -44,7 +45,8 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   if (!p) return null;
   const pieces = piecesAt(p, t);
   const spots = spatterAt(p, t);
-  if (!pieces.length && !spots.length) return null;
+  const swashes = swashesAt(p, t);
+  if (!pieces.length && !spots.length && !swashes.length) return null;
   const heads = headsAt(p, t);
   const c = coloursOf(o, colours);
   const sizeOf = new Map(p.units.map(u => [u.id, u.size]));
@@ -53,8 +55,11 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const family = `"${font.family}", sans-serif`;
   return (
     <RegionClip region={region} edge={edgeOf(region)}>
-      {/* the ink round the words, and the brush head's bristles, in one layer under the words */}
+      {/* the stroke beside the words, the ink round them and the brush head's bristles, in one layer under the words */}
       <svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
+        {swashes.map(sw => (
+          <path key={`s${sw.unit}`} d={path(sw.pts)} fill={c.fill} stroke={c.edge} strokeWidth={(0.018 * (sizeOf.get(sw.unit) ?? 100)).toFixed(2)} paintOrder="stroke" strokeLinejoin="round" />
+        ))}
         {spots.map((s, i) => {
           const size = sizeOf.get(s.unit) ?? 100;
           if (s.kind === 'speck') return <circle key={i} cx={f1(s.x)} cy={f1(s.y)} r={(s.r * s.scale).toFixed(2)} fill={c.fill} />;

@@ -16,14 +16,10 @@ export type Options = {
   brush: Brush;
   /** The ink the words and the spatter are drawn in. */
   ink: Ink;
-  /** How much ink the stroke flings round the words: 0 none (a brushed word alone), 1 the most. */
+  /** How much ink the stroke flings round the words: 0.3 a little, 1 the most. */
   splash: number;
   /** How a unit leaves where the song leaves room: a ragged stroke wipes it off, or a cut. */
   wipe: Wipe;
-  /** The words' size, px, at a region of 960 × 1080 (it scales with the region); a long unit gets smaller. */
-  size: number;
-  /** Seconds a unit stays after its reading time, unless the next one comes first. */
-  hold: number;
 };
 
 export const DEFAULTS: Options = {
@@ -31,8 +27,6 @@ export const DEFAULTS: Options = {
   ink: 'plain',
   splash: 0.6,
   wipe: 'stroke',
-  size: 150,
-  hold: 0,
 };
 
 /**

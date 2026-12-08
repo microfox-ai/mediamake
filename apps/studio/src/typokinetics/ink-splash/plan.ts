@@ -21,15 +21,25 @@ export const LEAD = 0.03;
  */
 export const AHEAD = 0.36;
 /** A unit never takes a word sung this long or more after the word before it, s. */
-export const APART = 0.5;
-/** A unit never spans more than this from its first word's paint to its last word's singing, s. */
-export const EARLY = 0.4;
+export const APART = 0.6;
+/** A unit never spans more than this from its first word's paint to its last word's singing, s (each word is still painted at most 0.4 s before it is sung). */
+export const EARLY = 0.8;
 /** The least time a unit stands whole (every word painted, nothing wiping it), s. */
 export const WHOLE = 0.25;
 /** The most words a unit takes. */
 export const MOST_WORDS = 4;
-/** The longest the brush takes over one word, s; fast singing shortens it to 2 frames. */
-export const SWEEP = 0.16;
+/** The longest the brush takes over one word, s, where the song leaves time. */
+export const SWEEP = 0.2;
+/**
+ * A word counts as brushed when the edge is inside it (the mask covering 3 to 97 % of it) on this many drawn frames;
+ * the brush takes at least that long over a word (and 0.1 s at higher frame rates) unless the reading bars leave less.
+ */
+export const BRUSHED = 3;
+export const BRUSHED_LEAST = 0.1;
+/** The shortest sweep a word gets when the bars allow it, s, at this frame length. */
+export const leastOf = (frame: number) => Math.max(BRUSHED * frame, BRUSHED_LEAST) + 1e-4;
+/** Across a word the edge's base runs from this share of its width to this one, so every sweep frame shows part of it. */
+export const EDGE_RUN = [0.04, 0.9] as const;
 /** Every word is painted whole within this long of being sung, s. */
 export const READ_BY = 0.2;
 /** A ragged stroke wipes a unit off over this long where the song leaves a gap, s. */
@@ -53,21 +63,45 @@ export const STEP = 1.25;
 /** At most this many key-colour changes in any second. */
 export const KEY_CHANGES = 3;
 /** The edge's teeth reach this far each way, in letter heights (the font size). */
-export const ROUGH = 0.14;
+export const ROUGH = 0.2;
 /** The edge leans: its foot runs this far ahead of its head, per letter height. */
 export const SLANT = 0.18;
 /** The bristle streaks run at most this far ahead of the edge, in letter heights. */
-export const BRISTLE = 0.34;
-/** Blots a unit at splash 1 (the count scales with splash), their radius range in sizes, how far they land from the words. */
-export const BLOTS = { most: 8, r: [0.07, 0.22], from: [0.06, 0.56] } as const;
-/** Specks a unit at splash 1, their radius range in sizes, how far out they land (in sizes from the words' box). */
-export const SPECKS = { most: 30, r: [0.008, 0.026], reach: 0.9 } as const;
-/** A blot covers at most this share of any word's box, and never its middle band (the letters' body). */
-export const BLOT_SHARE = 0.03;
-/** The band of a word's box a blot never enters: all but this share at its top and at its foot. */
-export const BAND = 0.18;
-/** Specks keep this far clear of every word's box, in sizes (so none sits in a letter's counter). */
+export const BRISTLE = 0.45;
+/**
+ * A word's real ink round its font-size box, in sizes: the brush faces' ascenders, descenders and swashes, and the
+ * keyline (measured on Kaushan Script and Knewave over the demo song's words: top 0.03, foot 1.23, left -0.11, right
+ * +0.30 past the advance; the keyline adds 0.035). No ink of the stroke's lands in it.
+ */
+export const INK_BOX = { left: -0.16, right: 0.36, top: -0.09, foot: 1.32 } as const;
+/** How much of a word's box its letters cover (keyline included), by face: an upper estimate, for the ink's area. */
+export const WORD_FILL: Record<string, number> = { kaushan: 0.4, knewave: 0.6, mansalva: 0.45 };
+/** One or two large splashes a unit: radius range in sizes (at splash 1), the drops trailing them. */
+export const SPLASH = { r: [0.24, 0.5], arms: [3, 6], drops: [2, 5] } as const;
+/** Small blots a unit at splash 1 (seeded between the two counts), their radius range in sizes. */
+export const BLOTS = { count: [2, 7], r: [0.05, 0.15] } as const;
+/** Specks a unit at splash 1 (seeded between the two counts), their radius range in sizes, and their reach. */
+export const SPECKS = { count: [10, 36], r: [0.01, 0.035] } as const;
+/** The ink reaches at most this far from the words, as a share of the region's shorter side. */
+export const REACH_SHARE = 0.42;
+/** The spatter's area is at most this share of the unit's words' ink, and a splash's at most this of its largest word's. */
+export const SPOT_SHARE = 0.55;
+export const SPLASH_SHARE = 0.7;
+/** Specks keep this far clear of every word's ink box, blots this far, in sizes. */
 export const SPECK_CLEAR = 0.05;
+export const BLOT_CLEAR = 0.03;
+/** The stroke under the words: its thickness range and how far past the words' ends it runs, in sizes. */
+export const SWASH = { thick: [0.13, 0.2], before: 0.12, after: 0.35, gap: 0.04 } as const;
+/** The type: at most this share of the region's shorter side, its widest row at most this share of the region's width. */
+export const SIZE_CEIL = 0.22;
+export const WIDTH_SHARE = 0.84;
+/** A unit on screen less than this long (s) keeps all its ink under INK_MOST of the region's area. */
+export const FAST_UNIT = 0.36;
+export const INK_MOST = 0.055;
+/** A unit's rows take at most this share of the region's height (the rest is the stroke's and the ink's). */
+const HEIGHT_SHARE = 0.62;
+/** Function words a unit inside a line does not end on where the bars leave a choice. */
+const FUNCTION_WORDS = new Set(['in', 'of', 'for', 'a', 'an', 'the', 'to', 'and', 'at', 'on', 'with', 'by', 'is', 'as', 'or', 'my', 'i', 'but', 'from', 'into', 'that', 'than']);
 /** A blot or speck grows in over this many frames as the stroke passes, then holds still. */
 export const LAND_FRAMES = 2;
 /** The words' edge (a keyline round the letters), in sizes. */
@@ -97,10 +131,8 @@ export const trusted = (given: unknown): Options => {
   return {
     brush: pick(BRUSH_NAMES, o.brush, d.brush),
     ink: pick(INKS, o.ink, d.ink),
-    splash: within(o.splash, 0, 1, d.splash),
+    splash: within(o.splash, 0.3, 1, d.splash),
     wipe: pick(WIPES, o.wipe, d.wipe),
-    size: within(o.size, 16, 500, d.size),
-    hold: within(o.hold, 0, 5, d.hold),
   };
 };
 
@@ -229,46 +261,60 @@ export const streamOf = (lines: LyricLine[], all: LyricLine[] = []): Sung[] => {
 export const aimOf = (frame: number) => Math.ceil(WHOLE / frame - 1e-6) * frame;
 
 /**
- * When the brush paints each word of the unit S[i..j] that starts at `start`, with the next thing at `limit`: each
- * word from when it is sung (less LEAD) and never before the word before it is done, over SWEEP at most and done
- * READ_BY after it is sung (a frame early, so a drawn frame shows it whole in time), at least 2 frames for a lone word
- * and 1 a word in a shared unit (the brush runs on from word to word). Where that leaves the unit whole under 0.25 s before `limit`, the
- * sweeps shorten first (to those floors), then later words are
- * painted ahead of their singing (at most AHEAD). Gives each word's start `a` and length `d`, and the unit's whole time.
+ * When the brush paints each word of the unit S[i..j] that starts at `start`, with the next thing at `limit`. Each word
+ * has its own stroke, from when it is sung (less LEAD) but never before the word before it starts, over SWEEP at most,
+ * and is done READ_BY after it is sung (a frame early, so a drawn frame shows it whole in time); strokes of one unit may
+ * overlap, as a brush runs on. Every stroke lasts `leastOf(frame)` at least (3 drawn frames at 24 and 30 fps) where that
+ * leaves the unit whole 0.25 s before `limit`: the strokes shorten to it first, then later words are painted ahead of
+ * their singing (at most AHEAD, so never readable more than 0.4 s early). Only where even that cannot leave 0.25 s whole
+ * do strokes drop under it, to 2 frames and then 1. `flick` (tests only) gives every stroke that length. Gives each
+ * word's start `a` and length `d`, and the unit's whole time.
  */
-export const sweepOf = (S: Sung[], i: number, j: number, start: number, limit: number, frame: number) => {
+export const sweepOf = (S: Sung[], i: number, j: number, start: number, limit: number, frame: number, flick?: number) => {
   const aim = aimOf(frame);
-  const lengths = [...new Set([SWEEP, 0.12, 0.09, 3 * frame, 2 * frame, frame].filter(x => x >= frame - 1e-9 && x <= SWEEP + 1e-9))].sort((x, y) => y - x);
+  const least = leastOf(frame);
+  const tryWith = (ahead: number, D: number, floor: number) => {
+    const a: number[] = [];
+    const d: number[] = [];
+    for (let k = i; k <= j; k++) {
+      const ak = k === i ? start : Math.max(a[a.length - 1], S[k].start - LEAD - ahead);
+      const cap = S[k].start + READ_BY - frame;
+      a.push(ak);
+      d.push(clamp(Math.min(D, cap - ak), floor, Math.max(floor, D)));
+    }
+    return { a, d, whole: Math.max(...a.map((x, k) => x + d[k])) };
+  };
+  if (flick) return tryWith(0, flick, flick);
   const aheads = [0, 0.05, 0.1, 0.17, 0.25, AHEAD];
+  const lengths = [SWEEP, 0.16, 0.13, least].filter(x => x >= least - 1e-9);
   let best: { a: number[]; d: number[]; whole: number } | null = null;
   for (const ahead of aheads)
-    for (const D of lengths) {
-      const a: number[] = [];
-      const d: number[] = [];
-      let b = start;
-      for (let k = i; k <= j; k++) {
-        const ak = k === i ? start : Math.max(b, S[k].start - LEAD - ahead);
-        // a lone word's sweep shows on 2 frames at least; in a shared unit each word takes a frame at least, so the
-        // brush is still seen on 2 frames or more as it runs on from word to word
-        const least = k === i && j === i ? 2 * frame : frame;
-        const dk = clamp(Math.min(D, S[k].start + READ_BY - frame - ak), least, Math.max(least, D));
-        a.push(ak);
-        d.push(dk);
-        b = ak + dk;
-      }
-      const whole = b;
-      if (!best || limit - whole > limit - best.whole + 1e-9) best = { a, d, whole };
-      if (limit - whole >= aim - 1e-9) return { a, d, whole };
+    for (const D of [...new Set(lengths)]) {
+      const got = tryWith(ahead, D, least);
+      if (!best || got.whole < best.whole - 1e-9) best = got;
+      if (limit - got.whole >= aim - 1e-9) return got;
     }
+  for (const D of [2 * frame, frame]) {
+    const got = tryWith(AHEAD, D, D);
+    if (got.whole < best!.whole - 1e-9) best = got;
+    if (limit - got.whole >= aim - 1e-9) return got;
+  }
   return best!;
 };
 
+/** A word ends a sentence or a phrase: a unit inside a line is best cut after it. */
+const endsPhrase = (text: string) => /[,.;:!?…"”'’)\]—–-]$/.test(text.trim());
+const isFunctionWord = (text: string) => FUNCTION_WORDS.has(bare(text));
+
 /**
- * The units: runs of words painted together. A word stands alone when, from its paint to the next unit's, there is
- * room for its sweep and 0.25 s whole; otherwise it joins the words beside it until the unit has that room. Of the ways
- * to cut the song that meet this, it takes the one that leaves the most words alone, then the one whose shared units
- * are smallest; it crosses a line break only where a unit would otherwise not stand whole 0.25 s. A unit never takes a
- * word sung 0.5 s or more after the word before it, one sung more than 0.4 s after the unit starts, nor a fifth word.
+ * The units: runs of words painted together, inside a line: a unit crosses a line break only where a line's words
+ * could not otherwise stand whole 0.25 s (lines of one fast word). A word stands alone when, from its paint to
+ * the next unit's, there is room for its strokes and 0.25 s whole; otherwise it joins the words beside it until the
+ * unit has that room. Of the ways to cut a line that meet this, it takes the one that leaves the most words alone, then
+ * the one whose shared units are smallest and whose words get their 3-frame strokes, and where that leaves a choice it
+ * cuts after punctuation and never after a
+ * function word ("in", "of", "the" …). A unit never takes a word sung 0.5 s or more after the word before it, one sung
+ * more than 0.4 s after the unit starts, nor a fifth word.
  */
 export const unitsOf = (S: Sung[], frame = 1 / 30): [number, number][] => {
   const n = S.length;
@@ -276,11 +322,20 @@ export const unitsOf = (S: Sung[], frame = 1 / 30): [number, number][] => {
   const aim = aimOf(frame);
   const costOf = (i: number, j: number) => {
     const next = j + 1 < n ? startOf(j + 1) : Infinity;
-    const whole = next - sweepOf(S, i, j, startOf(i), next, frame).whole;
+    // after a word the unit before has done with (painted by READ_BY and whole 0.25 s), this unit may start early, up
+    // to MARGIN before its first word (the plan moves it there only where its strokes need it)
+    const early = i > 0 ? Math.max(S[i].start - MARGIN, S[i - 1].start + READ_BY + aim) : startOf(i);
+    const sw = [startOf(i), Math.min(startOf(i), early)].map(st => sweepOf(S, i, j, st, next, frame)).reduce((a, b) => (b.whole < a.whole - 1e-9 && b.d.every(d => d >= leastOf(frame) - 1e-6) ? b : a));
+    const whole = next - sw.whole;
+    // a word whose stroke is a flick (under 3 frames) costs more than sharing a unit
+    const flicks = sw.d.filter(d => d < leastOf(frame) - 1e-6).length;
+    const size = j - i + 1;
     let breaks = 0;
     for (let k = i; k < j; k++) if (S[k].last) breaks++;
-    const size = j - i + 1;
-    return 1e5 * Math.max(0, aim - whole) + (size > 1 ? size + 0.1 * (size - 1) : 0) + (size >= 4 ? 6 : 0) + 100 * breaks;
+    const inside = !S[j].last;
+    // after punctuation first ("cape on," ends a phrase), never after a bare function word ("Quincy in")
+    const end = !inside ? 0 : endsPhrase(S[j].text) ? -1.5 : isFunctionWord(S[j].text) ? 6 : 0;
+    return 1e5 * Math.max(0, aim - whole) + (size > 1 ? size + 0.1 * (size - 1) : 0) + (size >= 4 ? 6 : 0) + end + 2.5 * flicks + 1000 * breaks;
   };
   const best: number[] = [0];
   const from: number[] = [0];
@@ -341,7 +396,14 @@ export type Unit = {
   spots: Spot[];
   /** The wipe's teeth. */
   teeth: number[];
+  /** The stroke the brush leaves beside the words (null where the region has no room for it). */
+  swash: Swash | null;
 };
+/**
+ * The stroke under (or over) the words: a ragged band that tapers to a dry tail, sampled at `xs` with its top and foot
+ * edges; the brush draws it from left to right from `from` to `to`.
+ */
+export type Swash = { xs: number[]; top: number[]; foot: number[]; from: number; to: number };
 export type StylePlan = { units: Unit[]; o: Options; region: Region; frame: number; dropped: number };
 
 // ---------------------------------------------------------------- layout
@@ -393,11 +455,11 @@ const breakLong = (toks: Tok[], size: number, width: number, measure: Measure): 
 
 // ---------------------------------------------------------------- the ink's shapes
 
-/** An edge's teeth: mostly small wander, and every few a deep bristle tooth ahead or behind. */
-const teethOf = (r: () => number, n = 22): number[] =>
+/** An edge's teeth: an uneven wander, with deep bristle notches and points every few. */
+const teethOf = (r: () => number, n = 14): number[] =>
   Array.from({ length: n }, () => {
     const tooth = r();
-    return tooth < 0.18 ? -1 + 0.2 * r() : tooth > 0.86 ? 1 - 0.2 * r() : (r() - 0.5) * 0.9;
+    return tooth < 0.22 ? -1 + 0.25 * r() : tooth > 0.8 ? 1 - 0.3 * r() : (r() - 0.5) * 1.1;
   });
 
 /** A blot's outline: a rounded lump whose radius wanders, about (0, 0). */
@@ -407,6 +469,37 @@ const blotOutline = (r: () => number, rad: number): Pt[] => {
   // smoothed once so the lump stays round, not spiky
   const smooth = radii.map((v, k) => (radii[(k + n - 1) % n] + 2 * v + radii[(k + 1) % n]) / 4);
   return smooth.map((v, k) => ({ x: Math.cos((k / n) * Math.PI * 2) * v * 1.12, y: Math.sin((k / n) * Math.PI * 2) * v * 0.9 }));
+};
+
+/**
+ * A splash's outline about (0, 0): a lump with 3 to 6 arms flung out, most of them the stroke's way (to the right,
+ * `lean` radians off it), each arm a narrow point between two shoulders.
+ */
+const splashOutline = (r: () => number, rad: number, lean: number): Pt[] => {
+  const n = 28;
+  const radii = Array.from({ length: n }, () => rad * (0.78 + 0.3 * r()));
+  const arms = SPLASH.arms[0] + Math.floor(r() * (SPLASH.arms[1] - SPLASH.arms[0] + 1));
+  for (let k = 0; k < arms; k++) {
+    // two of three arms within 70° of the stroke's way, the rest anywhere
+    const ang = r() < 0.67 ? lean + (r() - 0.5) * 2.4 : r() * Math.PI * 2;
+    const at = Math.round((((ang % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * n) % n;
+    const long = rad * (1.35 + 0.75 * r());
+    radii[at] = Math.max(radii[at], long);
+    radii[(at + 1) % n] = Math.max(radii[(at + 1) % n], rad * 0.95);
+    radii[(at + n - 1) % n] = Math.max(radii[(at + n - 1) % n], rad * 0.95);
+  }
+  return radii.map((v, k) => ({ x: Math.cos((k / n) * Math.PI * 2) * v, y: Math.sin((k / n) * Math.PI * 2) * v * 0.92 }));
+};
+
+/** A polygon's area (shoelace). */
+export const polygonArea = (pts: Pt[]): number => {
+  let a = 0;
+  for (let k = 0; k < pts.length; k++) {
+    const p = pts[k];
+    const q = pts[(k + 1) % pts.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(a) / 2;
 };
 
 const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -433,24 +526,121 @@ export const spotBox = (s: { x: number; y: number; r: number; outline: Pt[]; dro
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 };
 
-/** A word piece's middle band: the letters' body, which no blot enters. */
-export const bandOf = (pc: { x: number; y: number; w: number; size: number }): Box => ({ x: pc.x, y: pc.y + BAND * pc.size, w: pc.w, h: pc.size * (1 - 2 * BAND) });
+/** A word piece's real ink box: its letters' ascenders, descenders, swashes and keyline round its font-size box. */
+export const inkBoxOf = (pc: { x: number; y: number; w: number; size: number }): Box => ({
+  x: pc.x + INK_BOX.left * pc.size,
+  y: pc.y + INK_BOX.top * pc.size,
+  w: pc.w + (INK_BOX.right - INK_BOX.left) * pc.size,
+  h: (INK_BOX.foot - INK_BOX.top) * pc.size,
+});
+const grow = (b: Box, m: number): Box => ({ x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m });
+
+/** The area of a spot's ink (its outline or disc, and its drops), at `scale`. */
+export const spotArea = (s: Pick<Spot, 'r' | 'outline' | 'drops'>, scale = 1): number =>
+  ((s.outline.length ? polygonArea(s.outline) : Math.PI * s.r * s.r) + s.drops.reduce((a, d) => a + Math.PI * d.r * d.r, 0)) * scale * scale;
 
 /**
- * The ink the stroke flings round a unit: blots (rounded lumps with 1 to 3 drops trailing to the right, the stroke's
- * way) above and below the rows and beyond their ends, and fine specks further out. None is under a word's body; a blot
- * covers at most BLOT_SHARE of a word's box, a speck stays SPECK_CLEAR clear of every word. Each lands as the brush
- * passes its place (the word nearest it, at its share across that word).
+ * A unit's ink at `size` before it is laid out, px²: its words (box times the face's fill), its stroke (as long as the
+ * words and its thickest, at most) and its spatter (at most SPOT_SHARE of the words').
  */
-const spotsOf = (u: Unit, o: Options, safe: Box, seed: number): Spot[] => {
+const inkEstimate = (texts: string[], size: number, measure: Measure, brush: string): number => {
+  const width = texts.reduce((a, t) => a + measure(t, size), 0);
+  const words = width * size * (WORD_FILL[brush] ?? 0.5);
+  return words * (1 + SPOT_SHARE) + (width + (SWASH.before + 1.3 * SWASH.after) * size) * SWASH.thick[1] * size;
+};
+
+/** The area of a unit's words' ink when whole (box times the face's fill: an upper estimate). */
+export const wordsArea = (u: Unit, brush: string): number => u.words.reduce((a, w) => a + w.pieces.reduce((b, pc) => b + pc.w * pc.size, 0), 0) * (WORD_FILL[brush] ?? 0.5);
+
+/**
+ * The stroke the brush leaves beside a unit: a ragged band under its last row, below the letters' real ink (their
+ * descenders), from a little before the words to past their end, thick at the start and tapering to a dry tail, rising
+ * a little to the right. Where the region has no room under the words it runs over them; with no room at all, none.
+ * The brush draws it from the unit's start until its words are whole.
+ */
+const swashOf = (u: Unit, safe: Box, seed: number): Swash | null => {
+  const r = rng(seed ^ 0x5a17);
+  const { size, block } = u;
+  const pcs = u.words.flatMap(w => w.pieces);
+  const th = size * lerp(SWASH.thick[0], SWASH.thick[1], r());
+  const x0 = Math.max(safe.x + 2, block.x - SWASH.before * size);
+  const x1 = Math.min(safe.x + safe.w - 2, block.x + block.w + SWASH.after * size * (0.7 + 0.6 * r()));
+  if (x1 - x0 < size) return null;
+  const rise = -(0.02 + 0.05 * r()) * (x1 - x0);
+  const n = 40;
+  const xs: number[] = [];
+  const mid: number[] = [];
+  const half: number[] = [];
+  const wob = Array.from({ length: n + 1 }, () => r() - 0.5);
+  const ph = r() * Math.PI * 2;
+  for (let k = 0; k <= n; k++) {
+    const q = k / n;
+    xs.push(lerp(x0, x1, q));
+    mid.push(rise * q + 0.18 * th * Math.sin(ph + q * Math.PI * 1.6));
+    // blunt where the brush lands, tapering to a dry tail
+    const body = q < 0.06 ? 0.55 + 0.45 * (q / 0.06) : 1 - 0.88 * ((q - 0.06) / 0.94) ** 1.5;
+    half.push((th / 2) * body * (1 + 0.22 * wob[k]));
+  }
+  const top = (dy: number) => mid.map((m, k) => m + dy - half[k] * (1 + 0.25 * Math.abs(wob[(k + 3) % (n + 1)])));
+  const foot = (dy: number) => mid.map((m, k) => m + dy + half[k] * (1 + 0.25 * Math.abs(wob[(k + 7) % (n + 1)])));
+  // under the last row, clear of its letters' real ink
+  const lastY = Math.max(...pcs.map(p => p.y));
+  const under = lastY + INK_BOX.foot * size + SWASH.gap * size - Math.min(...top(0));
+  if (Math.max(...foot(under)) <= safe.y + safe.h - 2) return { xs, top: top(under), foot: foot(under), from: u.start, to: Math.max(u.start + 1e-6, u.whole) };
+  const firstY = Math.min(...pcs.map(p => p.y));
+  const over = firstY + INK_BOX.top * size - SWASH.gap * size - Math.max(...foot(0));
+  if (Math.min(...top(over)) >= safe.y + 2) return { xs, top: top(over), foot: foot(over), from: u.start, to: Math.max(u.start + 1e-6, u.whole) };
+  return null;
+};
+
+/** The stroke's outline, cut to the stretch from x `left` to x `right`; null when nothing of it is in there. */
+export const swashPoly = (sw: Swash, left: number, right: number): Pt[] | null => {
+  const { xs, top, foot } = sw;
+  const at = (arr: number[], x: number) => {
+    const k = clamp(Math.floor(((x - xs[0]) / (xs[xs.length - 1] - xs[0])) * (xs.length - 1)), 0, xs.length - 2);
+    return lerp(arr[k], arr[k + 1], clamp((x - xs[k]) / (xs[k + 1] - xs[k])));
+  };
+  const a = Math.max(left, xs[0]);
+  const b = Math.min(right, xs[xs.length - 1]);
+  if (b - a < 0.5) return null;
+  const inner = xs.map((x, k) => k).filter(k => xs[k] > a && xs[k] < b);
+  return [
+    { x: a, y: at(top, a) },
+    ...inner.map(k => ({ x: xs[k], y: top[k] })),
+    { x: b, y: at(top, b) },
+    { x: b, y: at(foot, b) },
+    ...inner.reverse().map(k => ({ x: xs[k], y: foot[k] })),
+    { x: a, y: at(foot, a) },
+  ];
+};
+
+/**
+ * The ink the stroke flings round a unit, different on every unit (its seed): one or two large splashes with arms and
+ * drops trailing the stroke's way, a few small blots, and specks that reach out across the region (at most
+ * REACH_SHARE of its shorter side from the words), most of them to one side the unit picks. None lands on a word's real
+ * ink box (so none between its letters or in a counter); the spatter together is at most SPOT_SHARE of the words' ink
+ * and a splash at most SPLASH_SHARE of the unit's largest word, so the words stay the largest, brightest thing. Each
+ * lands as the brush passes its place (the word nearest it, at its share across that word).
+ */
+const spotsOf = (u: Unit, o: Options, safe: Box, short: number, seed: number): Spot[] => {
   const r = rng(seed);
   const { block, size } = u;
   const pieces = u.words.flatMap((w, k) => w.pieces.map(pc => ({ pc, k })));
-  const boxes = pieces.map(({ pc }) => ({ x: pc.x, y: pc.y, w: pc.w, h: pc.size }));
-  const covered = boxes.map(() => 0);
+  const inks = pieces.map(({ pc }) => inkBoxOf(pc));
+  const fill = WORD_FILL[o.brush] ?? 0.5;
+  const wordInk = pieces.map(({ pc }) => pc.w * pc.size * fill);
+  const budget = SPOT_SHARE * wordInk.reduce((a, b) => a + b, 0);
+  // a splash leaves room in the budget for the rest of the spatter
+  const splashMost = Math.min(SPLASH_SHARE * Math.max(...wordInk), 0.6 * budget);
+  const reach = REACH_SHARE * short;
+  const cx = block.x + block.w / 2;
+  const cy = block.y + block.h / 2;
+  // the side the stroke flings most of its ink to, and how wide that fan is
+  const side = r() * Math.PI * 2;
+  const fan = 0.9 + 1.4 * r();
   const spots: Spot[] = [];
+  let used = 0;
   const landOf = (x: number, y: number) => {
-    // the piece nearest the spot: it lands as the brush passes its share across that piece
     let bestK = 0;
     let bestD = Infinity;
     pieces.forEach(({ pc }, n) => {
@@ -464,62 +654,89 @@ const spotsOf = (u: Unit, o: Options, safe: Box, seed: number): Spot[] => {
     });
     const { pc, k } = pieces[bestK];
     const w = u.words[k];
-    return w.a + w.d * clamp((x - pc.x) / Math.max(1, pc.w));
+    return clamp(w.a + w.d * clamp((x - pc.x) / Math.max(1, pc.w)), u.start, Math.max(u.start, u.whole));
   };
-  const nBlots = Math.round(BLOTS.most * o.splash);
-  for (let b = 0; b < nBlots; b++)
-    for (let attempt = 0; attempt < 14; attempt++) {
-      const { pc } = pieces[Math.floor(r() * pieces.length)];
-      const rad = size * lerp(BLOTS.r[0], BLOTS.r[1], r() ** 1.5);
-      const gap = size * lerp(BLOTS.from[0], BLOTS.from[1], r() ** 1.3);
-      const side = r();
-      let x: number;
-      let y: number;
-      if (side < 0.42) {
-        x = pc.x + r() * pc.w;
-        y = pc.y - gap - rad * 0.9;
-      } else if (side < 0.84) {
-        x = pc.x + r() * pc.w;
-        y = pc.y + pc.size + gap + rad * 0.9;
-      } else {
-        x = side < 0.92 ? block.x - gap - rad : block.x + block.w + gap + rad;
-        y = block.y + r() * block.h;
+  // a point out from the words' block along `ang`, `out` past its edge (the block's half-extents taken as an ellipse)
+  const outFrom = (ang: number, out: number) => ({
+    x: cx + Math.cos(ang) * (block.w / 2 + out),
+    y: cy + Math.sin(ang) * (block.h / 2 + out * 0.85),
+  });
+  const fits = (spot: Spot, clear: number) => {
+    const box = spotBox(spot);
+    if (!insideBox(box, safe)) return false;
+    // its body and each drop on their own (the drops trail out; the box round them all is far bigger than the ink)
+    const parts = [spotBox({ ...spot, drops: [] }), ...spot.drops.map(d => ({ x: d.x - d.r, y: d.y - d.r, w: 2 * d.r, h: 2 * d.r }))];
+    if (parts.some(q => inks.some(b => meets(q, grow(b, clear))))) return false;
+    // within reach of the words: the spot's centre no further than REACH_SHARE of the region's shorter side
+    const dx = Math.max(block.x - spot.x, 0, spot.x - block.x - block.w);
+    const dy = Math.max(block.y - spot.y, 0, spot.y - block.y - block.h);
+    if (Math.hypot(dx, dy) > reach) return false;
+    if (spots.some(q => q.kind !== 'speck' && meets(spotBox(q), box))) return false;
+    return true;
+  };
+  const place = (spot: Spot, clear: number) => {
+    const area = spotArea(spot);
+    if (used + area > budget || !fits(spot, clear)) return false;
+    used += area;
+    spot.at = landOf(spot.x, spot.y);
+    spots.push(spot);
+    return true;
+  };
+  const k = o.splash;
+  // one or two large splashes
+  const splashes = k >= 0.5 && r() < 0.6 ? 2 : 1;
+  for (let b = 0; b < splashes; b++)
+    for (let attempt = 0; attempt < 32; attempt++) {
+      let rad = size * lerp(SPLASH.r[0], SPLASH.r[1], r()) * (0.55 + 0.45 * k) * (attempt > 16 ? 0.4 : attempt > 8 ? 0.7 : 1);
+      const lean = (r() - 0.5) * 0.7;
+      let outline = splashOutline(r, rad, lean);
+      const a0 = polygonArea(outline);
+      if (a0 > splashMost) {
+        const f = Math.sqrt(splashMost / a0);
+        rad *= f;
+        outline = outline.map(q => ({ x: q.x * f, y: q.y * f }));
       }
-      const outline = blotOutline(r, rad);
-      const drops = Array.from({ length: 1 + Math.floor(3 * r()) }, () => {
-        const ang = (r() - 0.5) * 1.1;
-        const dist = rad * (1.35 + 1.5 * r());
-        return { x: x + Math.cos(ang) * dist, y: y + Math.sin(ang) * dist, r: rad * (0.14 + 0.24 * r()) };
+      const ang = side + (r() - 0.5) * fan + (b ? Math.PI * (0.6 + 0.8 * r()) : 0);
+      const at = outFrom(ang, rad * 1.8 + size * (0.05 + 0.35 * r()));
+      const drops = Array.from({ length: SPLASH.drops[0] + Math.floor(r() * (SPLASH.drops[1] - SPLASH.drops[0] + 1)) }, (_, d) => {
+        const da = lean + (r() - 0.5) * 0.5;
+        const dist = rad * (1.6 + 0.55 * d + 0.3 * r());
+        return { x: at.x + Math.cos(da) * dist, y: at.y + Math.sin(da) * dist, r: rad * (0.2 - 0.03 * d) * (0.7 + 0.5 * r()) };
       });
-      const spot = { kind: 'blot' as const, x, y, r: rad, outline, drops, at: 0 };
-      const box = spotBox(spot);
-      if (!insideBox(box, safe)) continue;
-      if (pieces.some(({ pc: q }) => meets(box, bandOf(q)))) continue;
-      const adds = boxes.map(bx => overlapArea(box, bx));
-      if (adds.some((v, n) => covered[n] + v > BLOT_SHARE * boxes[n].w * boxes[n].h)) continue;
-      adds.forEach((v, n) => (covered[n] += v));
-      spot.at = landOf(x, y);
-      spots.push(spot);
-      break;
+      if (place({ kind: 'blot', x: at.x, y: at.y, r: rad, outline, drops, at: 0 }, BLOT_CLEAR * size)) break;
     }
-  const nSpecks = Math.round(SPECKS.most * o.splash);
-  const clear = SPECK_CLEAR * size;
-  for (let s = 0; s < nSpecks; s++)
+  // where none found room, a smaller one is tried round the words, every 15°, so every unit has its splash
+  for (let a = 0; a < 24 && !spots.length; a++)
+    for (const scale of [0.6, 0.4, 0.25]) {
+      const rad = size * SPLASH.r[0] * scale * 1.5;
+      const ang = side + (a * Math.PI) / 12;
+      const at = outFrom(ang, rad * 1.8 + size * 0.06);
+      const outline = splashOutline(r, rad, 0);
+      const drops = [0, 1].map(d => ({ x: at.x + rad * (1.6 + 0.6 * d), y: at.y + rad * 0.1 * d, r: rad * (0.2 - 0.05 * d) }));
+      if (place({ kind: 'blot', x: at.x, y: at.y, r: rad, outline, drops, at: 0 }, BLOT_CLEAR * size)) break;
+    }
+  // small blots
+  const blots = Math.round(k * lerp(BLOTS.count[0], BLOTS.count[1], r()));
+  for (let b = 0; b < blots; b++)
+    for (let attempt = 0; attempt < 14; attempt++) {
+      const rad = size * lerp(BLOTS.r[0], BLOTS.r[1], r() ** 1.5);
+      const ang = side + (r() - 0.5) * fan * 1.6;
+      const at = outFrom(ang, rad + size * 0.05 + (reach * 0.5) * r() ** 1.6);
+      const drops = Array.from({ length: 1 + Math.floor(3 * r()) }, () => {
+        const da = (r() - 0.5) * 1.1;
+        const dist = rad * (1.35 + 1.5 * r());
+        return { x: at.x + Math.cos(da) * dist, y: at.y + Math.sin(da) * dist, r: rad * (0.14 + 0.24 * r()) };
+      });
+      if (place({ kind: 'blot', x: at.x, y: at.y, r: rad, outline: blotOutline(r, rad), drops, at: 0 }, BLOT_CLEAR * size)) break;
+    }
+  // specks, out across the region
+  const specks = Math.round(k * lerp(SPECKS.count[0], SPECKS.count[1], r()));
+  for (let b = 0; b < specks; b++)
     for (let attempt = 0; attempt < 10; attempt++) {
-      const ang = r() * Math.PI * 2;
-      const reach = (0.15 + SPECKS.reach * r() ** 0.8) * size;
-      const cx = block.x + block.w / 2;
-      const cy = block.y + block.h / 2;
-      const x = cx + Math.cos(ang) * (block.w / 2 + reach);
-      const y = cy + Math.sin(ang) * (block.h / 2 + reach * 0.8);
       const rad = size * lerp(SPECKS.r[0], SPECKS.r[1], r() ** 2);
-      const spot: Spot = { kind: 'speck', x, y, r: rad, outline: [], drops: [], at: 0 };
-      const box = spotBox(spot);
-      if (!insideBox(box, safe)) continue;
-      if (boxes.some(bx => meets(box, { x: bx.x - clear, y: bx.y - clear, w: bx.w + 2 * clear, h: bx.h + 2 * clear }))) continue;
-      spot.at = landOf(x, y);
-      spots.push(spot);
-      break;
+      const ang = r() < 0.7 ? side + (r() - 0.5) * fan * 1.8 : r() * Math.PI * 2;
+      const at = outFrom(ang, size * 0.1 + reach * r() ** 0.9);
+      if (place({ kind: 'speck', x: at.x, y: at.y, r: rad, outline: [], drops: [], at: 0 }, SPECK_CLEAR * size)) break;
     }
   return spots;
 };
@@ -536,9 +753,10 @@ const spotsOf = (u: Unit, o: Options, safe: Box, seed: number): Spot[] => {
  * and a frame early: its wipe gives way first, then its hold. A line with no text is left out; word times are not
  * needed. An option of the wrong kind falls back to its default.
  *
- * `cut` (for tests only) plans the song cut into the given units instead of the units `unitsOf` picks.
+ * `cut` (for tests only) plans the song cut into the given units instead of the units `unitsOf` picks; `flick` (tests
+ * only) gives every word's stroke that length.
  */
-export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, cut?: [number, number][]): StylePlan => {
+export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, cut?: [number, number][], flick?: number): StylePlan => {
   const o = trusted(options);
   const frame = 1 / fps;
   const edge = edgeOf(region);
@@ -546,7 +764,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const safe: Box = { x: region.x + 1, y: region.y + 1, w: Math.max(1, region.width - 2), h: Math.max(1, region.height - 2) };
   const short = Math.min(region.width, region.height);
   const floor = FLOOR * short;
-  const base = Math.max(floor, o.size * Math.min(region.width / 960, region.height / 1080));
+  const base = Math.max(floor, SIZE_CEIL * short);
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1.5 * frame;
   // the next line of any part after a line (manifest.lyrics): when it is another part's, a unit is gone before it
   const own = new Set(lines.map(l => l.id));
@@ -566,7 +784,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       const [pi] = ranges[u - 1];
       if (stopOf(j) > S[i].start - MARGIN + 3 * frame) continue;
       // its words can still be painted (at most 0.4 s before they are sung) a frame before the bound
-      if (S[j].start - LEAD - AHEAD < stopOf(j) - frame && S[i].start - S[i - 1].start < APART) ranges.splice(u - 1, 2, [pi, j]);
+      if (!S[i - 1].last && S[j].start - LEAD - AHEAD < stopOf(j) - frame && S[i].start - S[i - 1].start < APART) ranges.splice(u - 1, 2, [pi, j]);
     }
   const startOf = (i: number) => Math.max(0, S[i].start - LEAD);
   const aim = aimOf(frame);
@@ -579,6 +797,28 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   });
   // never before the unit before has had 2 frames of its own
   for (let u = 1; u < starts.length; u++) starts[u] = Math.max(starts[u], Math.min(startOf(ranges[u][0]), starts[u - 1] + 2 * frame));
+  // a unit whose strokes would be flicks (under 3 frames) starts a little earlier where the unit before has whole time
+  // to spare past its 0.25 s, never more than 0.2 s before its first word is sung
+  const least = leastOf(frame);
+  const stopAt = (u: number) => stopOf(ranges[u][1]);
+  if (!flick)
+    for (let u = 1; u < ranges.length; u++) {
+      const [i, j] = ranges[u];
+      const limit = Math.min(starts[u + 1] ?? Infinity, stopAt(u));
+      const ok = (start: number) => {
+        const sw = sweepOf(S, i, j, start, limit, frame);
+        return sw.d.every(d => d >= least - 1e-6) && limit - sw.whole >= aim - 1e-9;
+      };
+      if (ok(starts[u])) continue;
+      const [pi, pj] = ranges[u - 1];
+      const before = sweepOf(S, pi, pj, starts[u - 1], starts[u], frame).whole;
+      const earliest = Math.max(before + aim, S[i].start - MARGIN, starts[u - 1] + 2 * frame);
+      for (let c = starts[u] - frame; c >= earliest - 1e-9; c -= frame)
+        if (ok(c)) {
+          starts[u] = c;
+          break;
+        }
+    }
 
   // 1. when each unit is painted, is whole, and goes
   const read = (n: number) => 0.3 + 0.12 * n;
@@ -592,7 +832,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       return;
     }
     const limit = Math.min(next, stop);
-    const sw = sweepOf(S, i, j, start, limit, frame);
+    const sw = sweepOf(S, i, j, start, limit, frame, flick);
     // a sweep that would run past the limit is squeezed into it (2 frames a word at least)
     let whole = sw.whole;
     if (whole > limit - frame) {
@@ -605,7 +845,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const n = j - i + 1;
     const nextInLine = ranges[u + 1] && S[ranges[u + 1][0]].line === S[j].line ? next : 0;
     const lineEnd = S[j].last && Number.isFinite(S[j].line.end) ? S[j].line.end : 0;
-    const natural = Math.max(whole + read(n), Math.min(S[j].end, whole + SUSTAIN), S[j].last ? whole + LINE_TAIL : 0, nextInLine, lineEnd) + o.hold;
+    const natural = Math.max(whole + read(n), Math.min(S[j].end, whole + SUSTAIN), S[j].last ? whole + LINE_TAIL : 0, nextInLine, lineEnd);
     let exit: number;
     let gone: number;
     let leave: Unit['leave'] = 'wipe';
@@ -652,26 +892,37 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         d: sw.d[k],
         pieces: [],
         teeth: teethOf(rw),
-        bristles: Array.from({ length: 7 }, (_, b) => ({ at: (b + 0.2 + 0.6 * rw()) / 7, thick: 0.025 + 0.05 * rw(), reach: 0.15 + (BRISTLE - 0.15) * rw() })),
+        bristles: Array.from({ length: 5 }, (_, b) => ({ at: (b + 0.15 + 0.7 * rw()) / 5, thick: 0.035 + 0.05 * rw(), reach: 0.2 + (BRISTLE - 0.2) * rw() })),
       })),
       size: 0,
       block: { x: 0, y: 0, w: 0, h: 0 },
       keyColour: false,
       spots: [],
       teeth: teethOf(rw),
+      swash: null,
     });
   });
 
   // 2. one size a line: the biggest that fits its longest unit, not over the base, never under the floor; neighbour
   // lines' sizes kept within 1.25 of each other (only ever made smaller to do it)
-  const room = { w: box.w, h: box.h };
+  const room = { w: box.w * WIDTH_SHARE, h: box.h * HEIGHT_SHARE };
+  const regionArea = region.width * region.height;
   const toksOf = (unit: Unit): Tok[] => unit.words.map((w, word) => ({ word, text: w.text }));
   const lineOf = (unit: Unit) => unit.lineIds[0];
   const lineIds = [...new Set(units.map(lineOf))];
   const sizes = new Map<string, number>();
   for (const id of lineIds) {
-    const fits = units.filter(un => lineOf(un) === id).map(un => arrange(toksOf(un), base, room, measure).fit);
-    sizes.set(id, Math.max(floor, base * Math.min(1, ...fits)));
+    const mine = units.filter(un => lineOf(un) === id);
+    const fits = mine.map(un => arrange(toksOf(un), base, room, measure).fit);
+    let size = base * Math.min(1, ...fits);
+    // a unit that comes and goes within FAST_UNIT keeps all its ink (words, stroke, spatter) under INK_MOST of the
+    // region, so its cut is not a flash: units that fast may come more than 3 times a second
+    for (const un of mine) {
+      if (un.gone - un.start >= FAST_UNIT) continue;
+      const ink = inkEstimate(un.words.map(w => w.text), size, measure, o.brush);
+      if (ink > INK_MOST * regionArea) size *= Math.sqrt((INK_MOST * regionArea) / ink);
+    }
+    sizes.set(id, Math.max(floor, size));
   }
   const order = lineIds.map(id => sizes.get(id)!);
   for (let k = 1; k < order.length; k++) order[k] = Math.min(order[k], order[k - 1] * STEP);
@@ -704,7 +955,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       }
     }
     unit.size = size;
-    let y = clamp(cy - laid.height / 2, box.y, Math.max(box.y, box.y + box.h - laid.height));
+    // a little above the middle: the stroke runs under the words
+    let y = clamp(cy - laid.height / 2 - 0.2 * size, box.y, Math.max(box.y, box.y + box.h - laid.height));
     const pieces: Piece[][] = unit.words.map(() => []);
     for (const row of laid.rows) {
       let x = cx - rowWidth(row, size, measure) / 2;
@@ -744,8 +996,12 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     }
   }
 
-  // 5. the ink each unit's stroke flings, made from its own words
-  for (const unit of units) unit.spots = spotsOf(unit, o, safe, hash(`${unit.id}|spots|${unit.words.map(w => w.text).join(' ')}`));
+  // 5. the stroke each unit's brush leaves beside its words, and the ink it flings, made from its own words
+  for (const unit of units) {
+    const seed = hash(`${unit.id}|spots|${unit.words.map(w => w.text).join(' ')}`);
+    unit.swash = swashOf(unit, safe, seed);
+    unit.spots = spotsOf(unit, o, safe, short, seed);
+  }
   return { units, o, region, frame, dropped };
 };
 
@@ -756,12 +1012,15 @@ export const revealOf = (p: StylePlan, w: UnitWord, t: number): number =>
   t < w.a - 1e-9 ? 0 : t >= w.a + w.d - 1e-9 ? 1 : clamp((t - w.a + p.frame) / (w.d + p.frame));
 
 /** The edge's x at height y over a piece whose edge base is at `baseX` (letter height h, piece top y0). */
-const edgeX = (teeth: number[], baseX: number, y: number, y0: number, h: number) => {
+const edgeX = (teeth: number[], baseX: number, y: number, y0: number, h: number, amp = ROUGH * h) => {
   const f = clamp((y - (y0 - 0.4 * h)) / (1.8 * h)) * (teeth.length - 1);
   const k = Math.min(teeth.length - 2, Math.floor(f));
   const tooth = lerp(teeth[k], teeth[k + 1], f - k);
-  return baseX + SLANT * (y - (y0 + h / 2)) + ROUGH * h * tooth;
+  return baseX + SLANT * (y - (y0 + h / 2)) + amp * tooth;
 };
+/** A word's edge base at reveal r: across the word from EDGE_RUN[0] to EDGE_RUN[1] of its width, so every frame of
+ * the sweep shows part of it painted and part not; its teeth no deeper than the word is wide. */
+const sweepEdge = (pc: Piece, r: number) => ({ baseX: pc.x + pc.w * lerp(EDGE_RUN[0], EDGE_RUN[1], r), amp: ROUGH * Math.min(pc.size, 1.2 * pc.w) });
 /** How far the edge reaches each way of its base, in letter heights. */
 const REACH = SLANT * 0.9 + ROUGH;
 /** The heights the edge is drawn at, over a piece: from 0.4 of a letter above it to 0.4 below. */
@@ -797,9 +1056,8 @@ export const piecesAt = (p: StylePlan, t: number): Drawn[] =>
           const yw = edgeYs(u.teeth, pc.y, h);
           clip = [...yw.map(y => ({ x: edgeX(u.teeth, wipe, y, pc.y, h), y })), { x: pc.x + pc.w + 0.6 * h, y: pc.y + 1.4 * h }, { x: pc.x + pc.w + 0.6 * h, y: pc.y - 0.4 * h }];
         } else if (r < 1) {
-          const m = REACH * h;
-          const baseX = pc.x - m + r * (pc.w + 2 * m);
-          clip = [{ x: pc.x - 0.6 * h, y: pc.y - 0.4 * h }, ...ys.map(y => ({ x: edgeX(w.teeth, baseX, y, pc.y, h), y })), { x: pc.x - 0.6 * h, y: pc.y + 1.4 * h }];
+          const { baseX, amp } = sweepEdge(pc, r);
+          clip = [{ x: pc.x - 0.6 * h, y: pc.y - 0.4 * h }, ...ys.map(y => ({ x: edgeX(w.teeth, baseX, y, pc.y, h, amp), y })), { x: pc.x - 0.6 * h, y: pc.y + 1.4 * h }];
         }
         return [{ unit: u.id, word: k, text: pc.text, x: pc.x, y: pc.y, w: pc.w, h: pc.size, size: pc.size, role: w.key && u.keyColour ? 'key' : 'word', reveal: r, wiping: wipe !== null, clip } as Drawn];
       });
@@ -828,6 +1086,37 @@ export const spatterAt = (p: StylePlan, t: number): DrawnSpot[] =>
     });
   });
 
+/** The stroke beside a unit as drawn at t: as far as the brush has drawn it, less what the wipe has taken. */
+export type DrawnSwash = { unit: string; pts: Pt[] };
+
+/** The strokes drawn at t: each drawn on from its unit's start until its words are whole, wiped off with them. */
+export const swashesAt = (p: StylePlan, t: number): DrawnSwash[] =>
+  unitsAt(p, t).flatMap(u => {
+    const sw = u.swash;
+    if (!sw) return [];
+    // read at the frame's end, as the words are, so its first frame shows ink
+    const q = t >= sw.to - 1e-9 ? 1 : clamp((t - sw.from + p.frame) / (sw.to - sw.from + p.frame));
+    const wipe = wipeBaseOf(p, u, t);
+    const left = wipe === null ? -Infinity : wipe;
+    const right = lerp(sw.xs[0], sw.xs[sw.xs.length - 1], q);
+    const pts = swashPoly(sw, left, right);
+    return pts ? [{ unit: u.id, pts }] : [];
+  });
+
+/**
+ * The ink of each unit drawn at t, as an area in px²: its words (each piece's box times the face's fill, times how much
+ * of it shows), its stroke and its spatter. Used to keep what appears or goes at once under a tenth of the region.
+ */
+export const inkAt = (p: StylePlan, t: number, shown: (d: Drawn) => number): Map<string, number> => {
+  const out = new Map<string, number>();
+  const add = (id: string, v: number) => out.set(id, (out.get(id) ?? 0) + v);
+  const fill = WORD_FILL[p.o.brush] ?? 0.5;
+  for (const d of piecesAt(p, t)) add(d.unit, d.w * d.h * fill * shown(d));
+  for (const sw of swashesAt(p, t)) add(sw.unit, polygonArea(sw.pts));
+  for (const s of spatterAt(p, t)) add(s.unit, spotArea(s, s.scale));
+  return out;
+};
+
 /** A bristle streak of the brush head, in frame px: a tapering sliver running ahead of the edge. */
 export type Head = { unit: string; word: number; pts: Pt[] };
 
@@ -843,13 +1132,13 @@ export const headsAt = (p: StylePlan, t: number): Head[] => {
       if (r <= 0 || r >= 1) return;
       for (const pc of w.pieces) {
         const h = pc.size;
-        const m = REACH * h;
-        const baseX = pc.x - m + r * (pc.w + 2 * m);
+        const { baseX, amp } = sweepEdge(pc, r);
         for (const b of w.bristles) {
           const y = pc.y + b.at * h;
-          const x0 = edgeX(w.teeth, baseX, y, pc.y, h) - 0.08 * h;
-          // the streak thins as the brush runs dry over the word, and never reaches past the word's end
-          const reach = Math.min(b.reach * h * (1 - 0.4 * r), pc.x + pc.w + 0.25 * h - x0);
+          const x0 = Math.max(pc.x - 0.1 * h, edgeX(w.teeth, baseX, y, pc.y, h, amp) - 0.08 * h);
+          // the streak thins as the brush runs dry over the word, and never reaches past the word's end (nor into the
+          // next word, GAP away)
+          const reach = Math.min(b.reach * h * (1 - 0.4 * r), pc.x + pc.w + 0.1 * h - x0);
           if (reach <= 0.02 * h) continue;
           const th = b.thick * h;
           const x1 = x0 + reach;
