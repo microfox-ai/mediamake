@@ -6,6 +6,7 @@ import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/balloon-letters/options.ts';
 import { midOf, paintOf, rimOf } from '../../src/typokinetics/balloon-letters/paint.ts';
 import {
+  aimOf,
   boxesAt,
   CHANGES,
   coloursOf,
@@ -307,8 +308,10 @@ test('balloon-letters: the letters bounce in one after another (staggered, overs
   for (const fps of [24, 60]) assert.ok(Math.abs(planOf([line('a', 'balloon', 2, 4, [2])], {}, REGION, manifestOf(), fps).units[0].enter - ENTER) < 1e-9, `${fps} fps`);
   const moving = Array.from({ length: 120 }, (_, i) => u.start + i / 240).filter(t => poseAt(p, t).some(d => d.letter === 0 && offRest(p, d) > REST));
   assert.ok(moving.length && moving.at(-1)! - moving[0] >= LETTER * 0.7, `the first letter moves for ${(moving.at(-1)! - moving[0]).toFixed(3)} s`);
-  const firstFrame = (k: number) => Array.from({ length: 30 }, (_, i) => u.start + i / 120).find(t => poseAt(p, t).some(d => d.letter === k))!;
-  assert.ok(firstFrame(6) > firstFrame(0) + 0.05, 'the last letter starts later than the first');
+  // the stagger is motion: every letter is drawn from the first frame, and the last one grows later than the first
+  assert.equal(poseAt(p, u.start).length, u.letters.length, 'every letter is there on the first frame');
+  const grown = (k: number) => Array.from({ length: 60 }, (_, i) => u.start + i / 240).find(t => poseAt(p, t).some(d => d.letter === k && Math.hypot(d.m[0], d.m[1]) >= 0.7))!;
+  assert.ok(grown(6) > grown(0) + 0.05, 'the last letter bounces in later than the first');
   const peak = Math.max(...Array.from({ length: 60 }, (_, i) => u.start + (i * u.enter) / 60).flatMap(t => poseAt(p, t).map(d => Math.hypot(d.m[0], d.m[1]))));
   assert.ok(peak > 1.08 && peak < 1.3, `the overshoot peaks at ${peak.toFixed(2)}`);
   for (const d of poseAt(p, u.whole)) assert.ok(offRest(p, d) <= REST, 'landed at rest');
@@ -788,9 +791,10 @@ test('balloon-letters: two units never share a frame (the old one is gone on the
   assert.ok(sharedFrames(late, 30, DEMO_END).length > 0);
 });
 
-/** The demo song split into two parts, the lines alternating every `every` lines; this style draws the even groups. */
-const splitDemo = (every: number) => {
-  const all = demoSong().map((l, i) => (Math.floor(i / every) % 2 ? { ...l, metadata: { ...l.metadata, type: 'other' } } : l)) as LyricLine[];
+/** The demo song split into two parts, the lines alternating every `every` lines; this style draws the even groups
+ * (`half` 1: the odd ones). */
+const splitDemo = (every: number, half = 0) => {
+  const all = demoSong().map((l, i) => ((Math.floor(i / every) + half) % 2 ? { ...l, metadata: { ...l.metadata, type: 'other' } } : l)) as LyricLine[];
   const parts = splitByScore(all, [], { default: 'balloon-letters' } as never, ['balloon-letters', 'other']);
   return { all, mine: parts.find(x => x.id === 'balloon-letters')!.lines };
 };
@@ -822,26 +826,146 @@ const partFigures = (p: StylePlan, all: LyricLine[], mine: LyricLine[], fps: num
   }
   const drawn = new Set(p.units.flatMap(u => u.words.map(w => w.sung)));
   const dropped = mine.flatMap(l => (l.words ?? []).filter(w => !drawn.has(w.start)).map(w => `${w.text}@${w.start}`));
-  return { over, worst, during, dropped };
+  // the time caps, on drawn frames: units first drawn over 0.2 s after their first word (or over 0.2 s before it), words
+  // first readable (their unit whole: every letter at 0.9 strength and at rest) over 0.2 s after they are sung, words
+  // drawn over 0.4 s before they are sung (so none is readable that early either); and the units whole under 0.25 s,
+  // with those of them that do not end on the last frame the bound allows (short for another reason than the bound)
+  const { stats } = sweep(p, fps);
+  const lateDrawn: string[] = [];
+  const lateRead: string[] = [];
+  const early: string[] = [];
+  const short: string[] = [];
+  const shortFree: string[] = [];
+  for (const u of p.units) {
+    const s = stats.get(u.id);
+    const name = `"${texts(u)}" sung at ${u.words[0].sung} s`;
+    if (!s) {
+      lateDrawn.push(`${name} never drawn`);
+      continue;
+    }
+    if (s.first - u.words[0].sung > 0.2 + 1e-6 || s.first - u.words[0].sung < -0.2 - 1e-6) lateDrawn.push(`${name} first drawn at ${s.first.toFixed(3)} s`);
+    for (const w of u.words) {
+      if (s.firstWhole - w.sung > 0.2 + 1e-6) lateRead.push(`"${w.text}" sung at ${w.sung} s, readable at ${s.firstWhole.toFixed(3)} s`);
+      if (w.sung - s.first > 0.4 + 1e-6) early.push(`"${w.text}" sung at ${w.sung} s, drawn at ${s.first.toFixed(3)} s`);
+    }
+    if (s.wholeFrames / fps < WHOLE - 1e-6) {
+      const other = others.find(l => l.start > Math.min(...u.words.map(w => w.sung)) + 1e-6);
+      const last = (Math.ceil(u.gone * fps - 1e-6) - 1) / fps;
+      short.push(`${name} whole ${s.wholeFrames} frames`);
+      if (!other || last + 1 / fps <= other.start - MARGIN - 1 / fps + 1e-6) shortFree.push(`${name} whole ${s.wholeFrames} frames, last drawn at ${last.toFixed(3)} s`);
+    }
+  }
+  return { over, worst, during, dropped, lateDrawn, lateRead, early, short, shortFree, most: Math.max(...p.units.map(u => u.words.length)) };
 };
 
-test('balloon-letters: under a part split (the demo, alternating every 1, 2 and 3 lines) at 24, 30 and 60 fps, no unit is drawn past the other part\'s next line less 0.2 s and a frame, none while that line is sung, and no own word is lost', () => {
+test('balloon-letters: under a part split (the demo, alternating every 1, 2 and 3 lines, either half) at 24, 30 and 60 fps, no unit is drawn past the other part\'s next line less 0.2 s and a frame, none while that line is sung, no own word is lost, and every word keeps both time caps: no unit first drawn over 0.2 s after its first word, no word first readable over 0.2 s after it is sung, none drawn over 0.4 s before it is sung; a unit is whole under 0.25 s only where the bound ends it', () => {
   const rows: string[] = [];
   const bad: number[] = [];
-  for (const every of [1, 2, 3])
-    for (const fps of [24, 30, 60]) {
-      const { all, mine } = splitDemo(every);
-      const p = planOf(mine, {}, DEMO_REGION, manifestOf(DEMO_END, all), fps);
-      const f = partFigures(p, all, mine, fps);
-      rows.push(`every ${every} at ${fps} fps: ${f.over.length} units past the bound, ${f.during} frames drawn over the other part, ${f.dropped.length} own words dropped${f.dropped.length ? ` (${f.dropped.join(', ')})` : ''}`);
-      if (f.over.length) rows.push(`  ${f.over.slice(0, 4).join('; ')}`);
-      bad.push(f.over.length + f.during + f.dropped.length);
-    }
+  for (const half of [0, 1])
+    for (const every of [1, 2, 3])
+      for (const fps of [24, 30, 60]) {
+        const { all, mine } = splitDemo(every, half);
+        const p = planOf(mine, {}, DEMO_REGION, manifestOf(DEMO_END, all), fps);
+        const f = partFigures(p, all, mine, fps);
+        rows.push(
+          `every ${every}${half ? ', the other half,' : ''} at ${fps} fps: ${f.over.length} units past the bound, ${f.during} frames drawn over the other part, ${f.dropped.length} own words dropped${f.dropped.length ? ` (${f.dropped.join(', ')})` : ''}; ` +
+            `${f.lateDrawn.length} units first drawn over 0.2 s from their first word, ${f.lateRead.length} words readable over 0.2 s late, ${f.early.length} words drawn over 0.4 s early; ` +
+            `${f.short.length} of ${p.units.length} units whole under 0.25 s (${f.shortFree.length} not ended by the bound), the largest unit ${f.most} words`,
+        );
+        for (const list of [f.over, f.lateDrawn, f.lateRead, f.early, f.shortFree]) if (list.length) rows.push(`  ${list.slice(0, 4).join('; ')}`);
+        bad.push(f.over.length + f.during + f.dropped.length + f.lateDrawn.length + f.lateRead.length + f.early.length + f.shortFree.length + (f.most > 4 ? 1 : 0));
+      }
   console.log(rows.join('\n'));
+  // (a unit of over 4 words counts too: no unit takes a fifth word)
   assert.ok(bad.every(b => b === 0), rows.join('\n'));
   // need test: a unit's gone pulled out to the next own unit's start (the fix base's stale handover) is caught
   const { all, mine } = splitDemo(1);
   const p = planOf(mine, {}, DEMO_REGION, manifestOf(DEMO_END, all), 24);
   const stale = { ...p, units: p.units.map((u, i) => (p.units[i + 1] ? { ...u, gone: Math.max(u.gone, p.units[i + 1].start) } : u)) };
   assert.ok(partFigures(stale, all, mine, 24).over.length > 0);
+  // need test: the fix base's join is caught. There a last word with no room before the bound joined the units before
+  // it, and the joined unit started 0.4 s before its last word however long before that its first word was sung
+  const k = p.units.findIndex((u, i) => i > 0 && u.lineIds[0] === p.units[i - 1].lineIds[0] && u.words.at(-1)!.sung - p.units[i - 1].words[0].sung > 0.62);
+  assert.ok(k > 0, 'a line whose first and last units span over 0.6 s');
+  const [a, b] = [p.units[k - 1], p.units[k]];
+  const start = b.words.at(-1)!.sung - 0.4;
+  const joined: Unit = { ...b, words: [...a.words, ...b.words], letters: b.letters.map(l => ({ ...l, word: l.word + a.words.length })), start, enter: 2 / 24, whole: start + 2 / 24 };
+  const f = partFigures({ ...p, units: p.units.flatMap((u, i) => (i === k - 1 ? [] : i === k ? [joined] : [u])) }, all, mine, 24);
+  assert.ok(f.lateDrawn.length > 0 && f.lateRead.length > 0, 'a joined unit that starts late is caught');
+  // need test: a unit short of its 0.25 s away from any bound is caught too
+  const cutShort = { ...p, units: p.units.map((u, i) => (i === 0 ? { ...u, exit: u.whole + 0.1, gone: u.whole + 0.1 } : u)) };
+  assert.ok(partFigures(cutShort, all, mine, 24).shortFree.length > 0);
+});
+
+// ---------------------------------------------------------------- the beat squash at any frame rate, and no bare letter (fix round 4)
+
+/** The beats a plan's units squash on (each squash starts on its beat, or under a frame after it), and the units that squash. */
+const squashBeats = (p: StylePlan) => {
+  const out: number[] = [];
+  for (const u of p.units)
+    for (const c of u.changes)
+      if (c.kind === 'squash') {
+        const k = BEATS.findIndex(b => c.t >= b.t - 1e-9 && c.t < b.t + p.frame);
+        assert.ok(k >= 0, `"${texts(u)}" squashes at ${c.t.toFixed(3)} s, off the beat`);
+        out.push(k);
+      }
+  return { beats: out.sort((x, y) => x - y), units: p.units.filter(u => u.changes.some(c => c.kind === 'squash')).length };
+};
+
+test('balloon-letters: the beat squash is the same at 24, 30 and 60 fps: on the demo the units squash on the same beats at every rate (a beat counts from 0.25 s after the unit has landed), and a squash never shows inside the first 0.25 s of whole frames', () => {
+  const lines = demoSong();
+  const plans = [24, 30, 60].map(fps => planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), fps));
+  const [a, b, c] = plans.map(squashBeats);
+  console.log(`units with at least one squash on a beat (a 'squash' change in the plan), default look, the whole demo: ${[a, b, c].map((x, i) => `${x.units} of ${plans[i].units.length} at ${[24, 30, 60][i]} fps`).join(', ')}; beats squashed on: ${[a, b, c].map(x => x.beats.length).join(' / ')}`);
+  assert.ok(a.beats.length >= 10);
+  assert.deepEqual(b.beats, a.beats, 'the same beats at 30 fps as at 24');
+  assert.deepEqual(c.beats, a.beats, 'the same beats at 60 fps as at 24');
+  assert.deepEqual([b.units, c.units], [a.units, a.units]);
+  // every unit with a beat in its window (from 0.25 s after it has landed to 0.36 s before its exit) squashes
+  for (const p of plans) assert.equal(p.units.filter(u => BEATS.some(x => x.t >= u.whole + WHOLE - 1e-9 && x.t <= u.exit - SQUASH_TIME)).length, squashBeats(p).units);
+  // (that no squash shows in a unit's first 0.25 s whole is in the reading bars, on drawn frames at each rate)
+  // need test: the fix base's window, opened a frame-rounded 0.25 s after landing (8 frames at 30 fps), drops beats at 30 fps
+  const based = plans.map(p => ({ ...p, units: p.units.map(u => ({ ...u, changes: BEATS.filter(x => x.t >= u.whole + aimOf(p.frame) - 1e-9 && x.t <= u.exit - SQUASH_TIME).map(x => ({ t: x.t, kind: 'squash' as const })) })) }));
+  const [x, y] = based.map(squashBeats);
+  assert.notDeepEqual(y.beats, x.beats, 'the fix base squashes on other beats at 30 fps than at 24');
+});
+
+/** The multi-letter units whose first drawn frame shows exactly one letter, with `pose` drawing the frames. */
+const loneFirst = (p: StylePlan, fps: number, pose: (p: StylePlan, t: number) => Drawn[] = poseAt) => {
+  const first = new Map<string, number>();
+  for (let k = 0; k / fps < DEMO_END; k++) {
+    const count = new Map<string, number>();
+    for (const d of pose(p, k / fps)) count.set(d.unit, (count.get(d.unit) ?? 0) + 1);
+    for (const [id, n] of count) if (!first.has(id)) first.set(id, n);
+  }
+  return p.units.filter(u => u.letters.length > 1 && first.get(u.id) === 1);
+};
+
+test('balloon-letters: no bare letter at a handover: a unit\'s first drawn frame shows every one of its letters (those whose turn has not come wait at the start of their bounce), at 24, 30 and 60 fps on the whole demo, in every look', () => {
+  const lines = demoSong();
+  for (const fps of [24, 30, 60])
+    for (const given of LOOKS) {
+      const p = planOf(lines, given, DEMO_REGION, manifestOf(DEMO_END, lines), fps);
+      const lone = loneFirst(p, fps);
+      assert.equal(lone.length, 0, `${fps} fps ${JSON.stringify(given)}: ${lone.length} units start as one letter: ${lone.slice(0, 4).map(texts).join(', ')}`);
+      // and every letter of it: none absent on the first frame
+      for (const u of p.units) {
+        const t = Math.ceil(u.start * fps - 1e-6) / fps;
+        if (t < u.gone - 1e-6) assert.equal(poseAt(p, t).filter(d => d.unit === u.id).length, u.letters.length, `${fps} fps: "${texts(u)}" at ${t.toFixed(3)} s`);
+      }
+    }
+  // the stagger is still there as motion: on a unit's first frame the first letter is further into its bounce than the last
+  const p = planOf([line('a', 'balloon', 2, 4, [2])], {}, REGION, manifestOf(), 60);
+  const ds = poseAt(p, p.units[0].start + 1 / 60);
+  assert.ok(Math.hypot(ds[0].m[0], ds[0].m[1]) > Math.hypot(ds.at(-1)!.m[0], ds.at(-1)!.m[1]) + 0.1, 'the first letter is bigger than the last on the second frame');
+  // need test: the fix base's stagger (a letter absent until its turn) is caught
+  const demo = planOf(lines, {}, DEMO_REGION, manifestOf(DEMO_END, lines), 30);
+  const absent = (q: StylePlan, t: number) =>
+    poseAt(q, t).filter(d => {
+      const u = q.units.find(x => x.id === d.unit)!;
+      const n = u.letters.length;
+      const stagger = n > 1 ? Math.max(u.enter - LETTER, 0.2 * u.enter) : 0;
+      return t >= u.start + (n > 1 ? (stagger * u.letters[d.letter].order) / (n - 1) : 0) - 1e-6;
+    });
+  assert.ok(loneFirst(demo, 30, absent).length > 100);
 });
