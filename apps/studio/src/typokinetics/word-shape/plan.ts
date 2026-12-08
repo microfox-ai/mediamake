@@ -44,6 +44,11 @@ const READ_MAX = 0.12;
 const READ_ROWS = 3;
 /** Rows of the block sit this many sizes apart. */
 const READ_PITCH = 1.06;
+/** The hourglass's neck (its rows beside the block) is between these parts of the inner width. */
+const NECK_MIN = 0.2;
+const NECK_MAX = 0.32;
+/** With this many rows a side or fewer, the shape breathes deeper, so a coarse silhouette still swells and pinches. */
+const FEW_ROWS = 5;
 /** Rows of repeats sit this many sizes apart. */
 export const PITCH = 1.18;
 /** Room between the block and the nearest rows of repeats, in repeat sizes. */
@@ -373,7 +378,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       rep,
       bandTop: top - BAND_GAP * rep,
       bandBottom: top + tall + BAND_GAP * rep,
-      neck: clamp(Math.max(0.16, (0.35 * widest + 2 * rep) / W)),
+      neck: clamp(Math.min(NECK_MAX, Math.max(NECK_MIN, (0.35 * widest + 2 * rep) / W))),
       segment,
     });
   }
@@ -383,20 +388,26 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 /**
  * A row's profile at a place u (-1 at the top of the inner region, 0 at the waist, 1 at the bottom) and song time t:
  * its half width and its centre's offset, both as parts of half the inner width, kept inside it. Every sway is
- * written as f(u) - f(0), so the waist never moves; the neck is the hourglass's narrowest row, at the waist.
+ * written as f(u) - f(0), so the waist never moves. The hourglass and the bulge take their widths from `v`, the row's
+ * place on its side of the block (0 beside the block, 1 at the far end; |u| when not given), so their neck sits beside
+ * the block and their ends reach the region's width or tip however big the band is; `few` (a side of FEW_ROWS rows or
+ * fewer) makes them breathe deeper. The neck is the hourglass's narrowest row.
  */
-export const profile = (shape: Shape, u: number, t: number, neck: number, speed: number): { hw: number; cx: number } => {
+export const profile = (shape: Shape, u: number, t: number, neck: number, speed: number, v = Math.abs(u), few = false): { hw: number; cx: number } => {
   const b = (2 * Math.PI * t * speed) / BREATH;
   const s = (2 * Math.PI * t * speed) / SWAY;
-  const a = Math.abs(u);
+  const a = clamp(v);
+  const swing = few ? 0.7 : 0.45;
   let hw = 1;
   let cx = 0;
   if (shape === 'hourglass') {
-    hw = neck + (1 - neck) * a ** (1.4 + 0.45 * Math.sin(b));
+    // the neck pinches in as the curve swells out, and back
+    const n = neck * (1 - (few ? 0.25 : 0.15) * Math.sin(b));
+    hw = n + (1 - n) * a ** (1.5 + swing * Math.sin(b));
     cx = 0.06 * (Math.sin(Math.PI * u + s) - Math.sin(s));
   } else if (shape === 'bulge') {
-    const tip = 0.22 + 0.05 * Math.sin(b);
-    hw = 1 - (1 - tip) * a ** (1.3 + 0.4 * Math.sin(b + 1));
+    const tip = 0.2 + (few ? 0.08 : 0.05) * Math.sin(b);
+    hw = 1 - (1 - tip) * a ** (1.3 + swing * Math.sin(b + 1));
     cx = 0.05 * (Math.sin(1.3 * Math.PI * u + s) - Math.sin(s));
   } else if (shape === 'wave') {
     hw = 0.4 + 0.06 * Math.sin(b);
@@ -446,12 +457,19 @@ export const drawAt = (p: StylePlan, t: number): Drawn | null => {
   const k = segment.grow > 0 ? clamp((t - segment.from) / segment.grow) : 1;
   const text = piece.text;
   const rows: RowDrawn[] = [];
-  slotsOf(p, piece).forEach((slot, i) => {
+  const slots = slotsOf(p, piece);
+  const ups = slots.filter(x => x.up).length;
+  const downs = slots.length - ups;
+  slots.forEach((slot, i) => {
     const u = clamp((slot.y + piece.rep / 2 - mid) / (H / 2), -1, 1);
+    // its place on its side of the block: 0 beside the block, 1 at the far end
+    const side = slot.up ? ups : downs;
+    const nth = slot.up ? ups - 1 - i : i - ups;
+    const v = side > 1 ? nth / (side - 1) : 1;
     // the shape grows out of the waist: the rows near it first, each sliding open sideways from the middle to its span
     const g = ease(clamp((k - 0.45 * Math.abs(u)) / 0.55));
     if (g <= 1e-3) return;
-    const target = profile(segment.shape, u, t, piece.neck, speed);
+    const target = profile(segment.shape, u, t, piece.neck, speed, v, side <= FEW_ROWS);
     const hw = target.hw * g;
     const cx = target.cx * g;
     const y = slot.y;

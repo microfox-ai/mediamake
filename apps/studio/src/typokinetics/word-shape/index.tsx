@@ -13,6 +13,8 @@ import { drawAt, edgeOf, plan, SEP, trusted, type RowDrawn } from './plan';
 
 /** The hero colour when the video gives none: never the words' white. */
 const HERO = '#ffd23f';
+/** A soft shadow of the block's letters only (never a box), so they hold on the picture's pale flashes. */
+const SHADOW = '0 0 0.14em rgba(0, 0, 0, 0.55), 0 0.03em 0.08em rgba(0, 0, 0, 0.5)';
 
 /** A row of repeats: one text node, cut to its span with soft ends. */
 const Row: React.FC<{ row: RowDrawn; text: string; family: string; weight: number }> = ({ row, text, family, weight }) => {
@@ -106,7 +108,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         {d.piece.read.map((r, i) => (
           <div
             key={`read-${i}`}
-            style={{ position: 'absolute', left: r.x, top: r.y, fontFamily: family, fontWeight: o.weight, fontSize: r.size, lineHeight: 1, whiteSpace: 'pre' }}
+            style={{ position: 'absolute', left: r.x, top: r.y, fontFamily: family, fontWeight: o.weight, fontSize: r.size, lineHeight: 1, whiteSpace: 'pre', textShadow: SHADOW }}
           >
             {r.words.map((w, k) => (
               <React.Fragment key={k}>

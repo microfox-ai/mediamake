@@ -104,11 +104,23 @@ const CASES: [string, LyricLine[]][] = [
   ['a slow verse', verse(4, 4, 0.45, 1.5)],
 ];
 
-/** The block's rows as drawn (the reading place). */
 /** The block's rows as drawn at t (the reading place): the first boxes boxesAt gives, one a row of the block. */
 const readBoxes = (p: StylePlan, t: number, d: Drawn): TextBox[] => boxesAt(p, t).slice(0, d.piece.read.length);
-/** Whether the block is readable now: drawn, its rows upright and at full size (the repeats around it dimmer). */
-const readable = (p: StylePlan, d: Drawn | null, q: Piece) => !!d && d.piece === q && d.rows.every(r => r.alpha < 0.95);
+/**
+ * Whether the block is whole at t, read from what is drawn: its every row is drawn, at its resting place and size (a
+ * block that moved, grew in or shrank would not be), and at least as big as the repeats around it.
+ */
+const readable = (p: StylePlan, t: number, d: Drawn | null, q: Piece) => {
+  if (!d || d.piece !== q) return false;
+  const drawn = readBoxes(p, t, d);
+  return (
+    drawn.length === q.read.length &&
+    drawn.every((b, i) => {
+      const r = q.read[i];
+      return b.text === r.text && Math.abs(b.x - r.x) < 1e-6 && Math.abs(b.y - r.y) < 1e-6 && Math.abs(b.h - r.size) < 1e-6 && b.h >= q.rep - 1e-6;
+    })
+  );
+};
 /** The drawn frames of a block: its first and the longest run it is readable. */
 const wholeRun = (p: StylePlan, q: Piece, fps: number) => {
   let run = 0;
@@ -116,7 +128,7 @@ const wholeRun = (p: StylePlan, q: Piece, fps: number) => {
   let first: number | undefined;
   for (const t of framesAt(fps, q.from - 0.3, q.to + 0.3)) {
     const d = drawAt(p, t);
-    const ok = readable(p, d, q);
+    const ok = readable(p, t, d, q);
     if (ok && first === undefined) first = t;
     run = ok ? run + 1 : 0;
     best = Math.max(best, run);
@@ -235,6 +247,51 @@ test('word-shape: while a block holds, the rows slide and the shape breathes and
   // every profile is pinned at the waist: the same at u = 0 whatever the time
   for (const shape of ['hourglass', 'bulge', 'wave', 'ribbon', 'glyph'] as const)
     for (const t of [0, 0.7, 1.9, 3.3, 10.1]) assert.ok(Math.abs(profile(shape, 0, t, 0.3, 1).cx) < 1e-9, `${shape} sways at the waist at ${t} s`);
+});
+
+/** The rows drawn on one side of the block, nearest first, as parts of the inner width. */
+const sideWidths = (p: StylePlan, d: Drawn, up: boolean) =>
+  d.rows
+    .filter(r => (up ? r.y < d.piece.bandTop : r.y >= d.piece.bandBottom))
+    .sort((a, b) => (up ? b.y - a.y : a.y - b.y))
+    .map(r => (r.x1 - r.x0) / p.W);
+
+test('word-shape: the silhouette reads as its shape: the hourglass pinches beside the block and reaches full width at its ends, the bulge the other way, and a coarse one breathes deep', () => {
+  // a held 3-word block on the demo's region, sampled over two breaths after the rows have grown
+  const lines = [sung('a', [1, 1.2, 1.4], ['cross', 'on', 'chain'], 6)];
+  const looks: [string, Record<string, unknown>][] = [
+    ['the default hourglass', { shape: 'hourglass' }],
+    ['the 62d4c68942d7 setting', VARIANTS[0]],
+    ['a bulge', { shape: 'bulge' }],
+    ['a bulge with big rows', { shape: 'bulge', rows: { size: 0.08 } }],
+  ];
+  for (const [name, look] of looks) {
+    const p = planOf(lines, look, manifestOf(12), { x: 884, y: 0, width: 1012, height: 1080 });
+    let worstNeck = 0;
+    let worstEnd = 1;
+    const second: number[] = [];
+    for (const t of frames(1.5, 6.5)) {
+      const d = drawAt(p, t)!;
+      for (const up of [true, false]) {
+        const w = sideWidths(p, d, up);
+        assert.ok(w.length >= 3, `${name}: ${w.length} rows a side`);
+        if (look.shape === 'hourglass') {
+          worstNeck = Math.max(worstNeck, w[0]);
+          worstEnd = Math.min(worstEnd, w[w.length - 1]);
+        } else {
+          worstNeck = Math.max(worstNeck, w[w.length - 1]);
+          worstEnd = Math.min(worstEnd, w[0]);
+        }
+        if (up) second.push(w[1]);
+      }
+    }
+    // narrow part at most 0.4 of the width (the hourglass's neck, the bulge's tips), wide part at least 0.95
+    assert.ok(worstNeck <= 0.4, `${name}: its narrow rows are up to ${worstNeck.toFixed(2)} of the width`);
+    assert.ok(worstEnd >= 0.95, `${name}: its wide rows are down to ${worstEnd.toFixed(2)} of the width`);
+    // the breath: a row next to the narrowest swings by at least 0.15 of the width
+    const swing = Math.max(...second) - Math.min(...second);
+    assert.ok(swing >= 0.15, `${name}: the second row swings by ${swing.toFixed(2)} of the width`);
+  }
 });
 
 test('word-shape: on an ordinary verse the shape cuts to the next at line breaks, about every 1.2 to 2.5 s, growing its rows out of the waist', () => {
