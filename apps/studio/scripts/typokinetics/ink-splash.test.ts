@@ -790,3 +790,36 @@ test(`ink-splash: the type fills its place: at most ${SIZE_CEIL} of the region's
   const p = planOf([line('a', 'thunder', 1, 3, [1])]);
   assert.ok(p.units[0].size >= 0.9 * SIZE_CEIL * 960);
 });
+
+test('ink-splash: a word is one piece on its row, never two side by side: a size that leaves it a hair too wide makes it smaller, and only a word too long at the smallest size breaks, onto the next row', () => {
+  // a browser's measure is not exact from size to size (a little wider, relatively, at a smaller size), so the size
+  // that fits a long word at the base may leave it a hair over the room
+  const uneven = (text: string, size: number) => STAND_IN_MEASURE(text, size) + 0.4;
+  const song = [
+    line('a', 'Haschwalth beside me', 87.751, 88.78, [87.751, 88.26, 88.66], '<b>Haschwalth</b> beside me'),
+    line('b', 'Thousand-Year uncompromising', 90, 92, [90, 91]),
+    line('c', 'incomprehensibilities', 93, 95, [93]),
+  ];
+  let broken = 0;
+  for (const region of REGIONS)
+    for (const measure of [STAND_IN_MEASURE, uneven]) {
+      const p = plan({ lines: song, region, options: optionsOf({}), manifest: manifestOf(), fps: 30, measure });
+      for (const u of p.units)
+        for (const w of u.words) {
+          assert.equal(w.pieces.map(pc => pc.text).join(''), w.text, `${w.text}: its pieces spell it`);
+          const rows = w.pieces.map(pc => pc.y.toFixed(1));
+          assert.equal(new Set(rows).size, rows.length, `"${w.text}" is in ${w.pieces.length} pieces (${w.pieces.map(pc => pc.text).join(' | ')}), two of them on one row, in ${region.width} × ${region.height}`);
+          if (w.pieces.length > 1) {
+            broken++;
+            // broken only because it is too long whole at the smallest size
+            assert.ok(measure(w.text, FLOOR * Math.min(region.width, region.height)) > region.width * 0.5, `"${w.text}" is broken in ${region.width} × ${region.height}`);
+          }
+        }
+    }
+  const p = plan({ lines: song, region: REGION, options: optionsOf({}), manifest: manifestOf(), fps: 30, measure: uneven });
+  const hasch = p.units.flatMap(u => u.words).find(w => w.text === 'Haschwalth')!;
+  assert.deepEqual(hasch.pieces.map(pc => pc.text), ['Haschwalth']);
+  // drawn as measured: the piece is as wide as its text measures at its size
+  assert.ok(Math.abs(hasch.pieces[0].w - uneven('Haschwalth', hasch.pieces[0].size)) < 1e-6);
+  void broken;
+});

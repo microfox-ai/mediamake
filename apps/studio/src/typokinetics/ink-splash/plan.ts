@@ -436,6 +436,20 @@ const arrange = (toks: Tok[], size: number, room: { w: number; h: number }, meas
   return best!;
 };
 
+/**
+ * Pieces of one word that are neighbours on a row, one piece again: a word is broken only where it goes on to the next
+ * row, never into two runs side by side with a word's gap between them.
+ */
+const joinRows = (rows: Tok[][]): Tok[][] =>
+  rows.map(row =>
+    row.reduce<Tok[]>((out, t) => {
+      const last = out[out.length - 1];
+      if (last && last.word === t.word) out[out.length - 1] = { ...last, text: last.text + t.text };
+      else out.push(t);
+      return out;
+    }, []),
+  );
+
 /** Long words broken into pieces of whole letters that fit `width` at `size`. */
 const breakLong = (toks: Tok[], size: number, width: number, measure: Measure): Tok[] =>
   toks.flatMap(t => {
@@ -937,7 +951,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     let toks = toksOf(unit);
     let { laid, fit } = arrange(toks, size, room, measure);
     if (fit < 1 - 1e-9) {
-      toks = breakLong(toks, size, room.w, measure);
+      // only a word too long even at the floor is broken (into pieces that fit there); any other shortfall, a measure
+      // that is a hair wider at this size among them, is taken up by the size below
+      toks = breakLong(toks, floor, room.w, measure);
       ({ laid, fit } = arrange(toks, size, room, measure));
       if (toks.length > 3) {
         const rows: Tok[][] = [];
@@ -949,6 +965,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         laid = shapeOf(rows, size, measure);
         fit = Math.min(room.w / laid.width, room.h / laid.height);
       }
+      laid = shapeOf(joinRows(laid.rows), size, measure);
+      fit = Math.min(room.w / laid.width, room.h / laid.height);
       if (fit < 1) {
         size *= fit;
         laid = shapeOf(laid.rows, size, measure);
