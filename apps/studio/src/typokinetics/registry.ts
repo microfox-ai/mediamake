@@ -6,6 +6,7 @@ import type { Typokinetic } from './types.ts';
 /** One loader a style: a style's code is fetched and run only when a score names it (loadStyles, useStyles). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic<any> }>> = {
+  'balloon-letters': () => import('./balloon-letters/index.tsx'),
   'bar-wipe': () => import('./bar-wipe/index.tsx'),
   'beat-flip': () => import('./beat-flip/index.tsx'),
   'behind-subject': () => import('./behind-subject/index.tsx'),
