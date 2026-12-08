@@ -1,20 +1,21 @@
 // glass-lens's plan: a block of plain type (a line, or two short lines where they come fast) stands centred in the
-// region, its words appearing in place as they are sung, and a piece of glass glides across it now and then, bending
-// the words under it. Pure, with no JSX, so it is tested in node with a stand-in measure; index.tsx only draws what
-// `poseAt` gives for the frame.
+// region, its words appearing in place as they are sung, and a piece of glass glides across it, bending the words under
+// it. Pure, with no JSX, so it is tested in node with a stand-in measure; index.tsx only draws what `poseAt` gives.
 //
 // How the times are worked out:
 // - A block is a line, or a piece of a long line (cut so its words keep a readable size in at most MAX_ROWS rows). Each
 //   word appears in its place as it is sung; where the block would be whole for under 0.25 s before the next one, its
 //   later words appear a little early (never more than 0.4 s), and where that is not enough the next line joins the
-//   block as more rows (a fast chant stacks two short lines). A block shows from its first word until the next block's
-//   first word (a cut), or after its line for its hold, then fades out; in a long gap nothing is left.
-// - The glass is a run of passes. A pass slides in from outside the region on a straight path, crosses the block over
-//   words that have had their reading time, and slides out the other side, at a steady speed. A word is never under
-//   the glass for its first WORD_READ after it appears, nor while its block has its first 0.25 s whole; the glass
-//   covers words at most 40 % of any 2 s, only one pass is on screen at a time, and passes come only while blocks are
-//   up (none in a long gap). Each pass is found by trying paths through a word that may be crossed, at moments a
-//   tenth of a second apart, and checking every moment of the path against every word drawn then.
+//   block as more rows. A block shows from its first word until the next block's first word (a cut), or after its line
+//   for its hold, then fades out; in a long gap nothing is left.
+// - The glass is a run of passes. A pass slides in from outside the region on a straight path, crosses words that have
+//   had their reading time (WORD_READ: the fade in, then 0.3 s plain), and slides out the other side at a steady speed.
+//   On a fast line a smaller glass trails the singing: it crosses the first words while the later ones still arrive, and
+//   is off the block in time for it to stand whole for 0.25 s before it goes; on a held block it may stay to the cut.
+//   The glass covers words at most 40 % of any 2 s, passes start at least 0.5 s apart, at most two glasses are on screen
+//   and they never touch. Each pass is found by trying paths through or beside a word that may be crossed, at moments
+//   0.05 s apart, checking every moment of the path near the words against every word drawn then. Where no path fits
+//   the glass stays away. The search's work is bounded by the song's length (STEPS_PER_SECOND).
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash } from '../random.ts';
@@ -29,8 +30,8 @@ export const EARLY = 0.4;
 export const NEVER_JOIN = 0.5;
 /** How late a unit may be against the singing, s (another part's next line may start this early). */
 export const LATENESS = 0.2;
-/** A word's reading time: the glass never crosses it this long after it appears, s (0.3 s + 0.12 s a word). */
-export const WORD_READ = 0.42;
+/** A word's reading time: the glass never crosses it this long after it appears, s (its fade in, then 0.3 s plain). */
+export const WORD_READ = 0.36;
 /** A word fades in over this, s (a few frames); a block fades out over at most FADE_GAP before a gap. */
 export const FADE_IN = 0.06;
 const FADE_GAP = 0.3;
@@ -54,19 +55,29 @@ export const COVER_SHARE = 0.4;
 const COVER_PLAN = 0.7;
 /** At most this many passes start in any second. */
 export const PASSES_PER_SECOND = 2;
-/** The glass is gone at least this long between passes, s. */
-export const PASS_GAP = 0.35;
+/** At most AT_ONCE glasses are on screen together, never closer than SPACE px between their reaches. */
+export const AT_ONCE = 2;
+export const SPACE = 24;
 /** A pass crosses words for at least MIN_COVER s, and is aimed at about TARGET_COVER. */
-const MIN_COVER = 0.15;
-const TARGET_COVER = 0.6;
-/** Where no crossing has come for DRIFT_AFTER s, the glass drifts through an empty part at DRIFT of its speed. */
-const DRIFT_AFTER = 0.8;
-export const DRIFT = 0.4;
-/** Blocks less than RUN_GAP apart make one run: passes come only inside a run. */
+export const MIN_COVER = 0.15;
+const TARGET_COVER = 0.45;
+/** The sizes a pass's glass is tried at, as parts of its full size: a smaller glass trails a fast line. Never under TRAIL_FLOOR of the type's size (radius). */
+export const TRAIL_SIZES = [1, 0.75, 0.55];
+export const TRAIL_FLOOR = 0.6;
+/** A smaller glass is taken only where the full one cannot come within FULL_WAIT s. */
+const FULL_WAIT = 0.3;
+/** Paths through a word: through its middle, or this part of the way to its side, so the glass grazes it. */
+const OFFSETS = [0, 0.55, -0.55];
+/** Blocks less than RUN_GAP apart make one run: passes come only inside a run, starting at most LEAD_IN before it. */
 const RUN_GAP = 1;
+const LEAD_IN = 0.3;
 /** Moments tried for a pass, s apart; the path checked every CHECK s. */
-const TRY_STEP = 0.1;
+const TRY_STEP = 0.05;
 const CHECK = 1 / 40;
+/** The plan's work: at most STEPS_PER_SECOND path steps a second of song, plus STEPS_BASE, plus one search's SEARCH_SLACK. */
+export const STEPS_PER_SECOND = 20000;
+export const STEPS_BASE = 60000;
+export const SEARCH_SLACK = 40000;
 /** The directions a pass may take, degrees from the region's x axis (y down). */
 const DIRS = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150, 180];
 /** The blob's outline: up to BLOB_AMP of its radius in and out, in three slow waves (turns a second, phase). */
@@ -106,6 +117,13 @@ export const settle = (options: unknown): Settled => {
 
 /** How much the middle of the glass is drawn from toward its centre: 1 is flat glass, 0.5 magnifies twice. */
 export const f0Of = (o: Settled) => 1 - 0.5 * o.strength;
+
+/** How far the red and blue copies are pushed apart, px, for a glass whose field is `rf` px round: none on flat glass. */
+export const fringeOf = (o: Settled, rf: number): number => (o.fringe && o.strength > 0 ? Math.max(1.5, 0.035 * rf) : 0);
+
+/** The words' edge (a stroke behind the fill, so half of it shows): 0.05 of the type's size, never under EDGE_FLOOR px. */
+export const EDGE_FLOOR = 3;
+export const edgeWidthOf = (size: number): number => Math.max(EDGE_FLOOR, 0.05 * size);
 
 /** The room the region's edge fade takes (RegionClip), px. */
 export const edgeOf = (region: Region): number => Math.min(EDGE * Math.min(region.width, region.height), region.width / 4, region.height / 4);
@@ -161,8 +179,8 @@ export type Glass = { shape: Shape; r: number; seed: number; letter?: { char: st
 /** A pass of the glass: from t0 to t1 its middle moves from (x0, y0) along (dx, dy) at v px a second. */
 export type Pass = {
   index: number;
-  /** A crossing over words that have been read, or a slow drift through an empty part of the region. */
-  kind: 'cross' | 'drift';
+  /** A crossing over a whole block's words that have been read, or a pass trailing the singing (later words still to come). */
+  kind: 'cross' | 'trail';
   t0: number;
   t1: number;
   x0: number;
@@ -175,7 +193,7 @@ export type Pass = {
   block: number;
   covers: [number, number][];
 };
-export type StylePlan = { blocks: Block[]; passes: Pass[]; words: W[]; o: Settled; region: Region; fps: number; floor: number; f0: number; v: number };
+export type StylePlan = { blocks: Block[]; passes: Pass[]; words: W[]; o: Settled; region: Region; fps: number; floor: number; f0: number; v: number; /** Path steps the plan took. */ cost: number };
 
 /** Cut a line's words into `k` pieces of near even counts, each cut moved to the widest pause within a word of it. */
 const splitLine = (words: number[], ws: W[], k: number): number[][] => {
@@ -415,28 +433,60 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     if (next && b.to > nextFrom) b.to = nextFrom;
     const handsOver = !!next && Math.abs(b.to - nextFrom) < 1e-9;
     b.fadeOut = handsOver ? 0 : Math.min(FADE_GAP, Math.max(0, b.to - readBy));
-    // the glass never crosses a word in its reading time, nor any word of the block while it is first whole
-    for (const w of b.words) w.guard = [[w.on - 1e-6, w.on + WORD_READ], [b.wholeFrom - 1e-6, b.wholeFrom + WHOLE + 2 * frame]];
+    // the glass never crosses a word in its reading time (the block's whole stretch is kept by the passes' search)
+    for (const w of b.words) w.guard = [[w.on - 1e-6, w.on + WORD_READ]];
   });
 
   const f0 = f0Of(o);
   const v = o.glass.speed * region.width;
-  const passes = passesOf(blocks, o, region, short, v, words, ch => measure(ch, 100));
-  return { blocks, passes, words, o, region, fps, floor, f0, v };
+  const { passes, steps } = passesOf(blocks, o, region, short, v, words, ch => measure(ch, 100), frame);
+  return { blocks, passes, words, o, region, fps, floor, f0, v, cost: steps };
 };
 
 // ---------------------------------------------------------------------------------------------------------------
 // The glass's passes
 
-/** The blocks that draw something at song time t. */
-const liveBlocks = (blocks: Block[], t: number, near = 0) => blocks.filter(b => t >= b.from - near - 1e-9 && t < b.to + near - 1e-9);
+/** The blocks that draw something at song time t (blocks are in time order and only neighbours meet, at a cut). */
+const liveFinder = (blocks: Block[]) => (t: number, near = 0): Block[] => {
+  let lo = 0;
+  let hi = blocks.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (blocks[mid].from - near - 1e-9 <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: Block[] = [];
+  for (let k = lo - 1; k >= 0 && k >= lo - 4; k--) if (t < blocks[k].to + near - 1e-9) out.unshift(blocks[k]);
+  return out;
+};
 
-/** The glass for a pass aimed at block b. */
-const glassFor = (b: Block, o: Settled, short: number, seed: number, words: W[], measure?: (text: string) => number): Glass => {
-  const r = Math.min(o.glass.size * b.size, 0.24 * short);
+/** The blocks that draw something at some moment of [a, b]. */
+const blocksIn = (blocks: Block[], a: number, b: number): Block[] => {
+  let lo = 0;
+  let hi = blocks.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (blocks[mid].to <= a) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: Block[] = [];
+  for (let k = lo; k < blocks.length && blocks[k].from < b; k++) out.push(blocks[k]);
+  return out;
+};
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** The block's first letter or digit, a whole grapheme (a leading quote or bracket is skipped, a cluster never cut). */
+export const letterOf = (texts: string[]): string => {
+  for (const text of texts) for (const { segment } of graphemes.segment(text)) if (/^[\p{L}\p{N}]/u.test(segment)) return segment;
+  return 'O';
+};
+
+/** The glass for a pass over block b, at `part` of its full size. */
+const glassFor = (b: Block, o: Settled, short: number, seed: number, words: W[], part: number, measure?: (text: string) => number): Glass => {
+  const r = part * Math.min(o.glass.size * b.size, 0.24 * short);
   const g: Glass = { shape: o.shape, r, seed };
   if (o.shape === 'letter') {
-    const first = [...(o.allCaps ? words[b.words[0].k].text.toUpperCase() : words[b.words[0].k].text)][0] ?? 'O';
+    const first = letterOf(b.words.map(w => (o.allCaps ? words[w.k].text.toUpperCase() : words[w.k].text)));
     const size = (LETTER_TALL * r) / CAP;
     const w = Math.max(0.35 * size, measure ? measure(first) * (size / 100) : 0.62 * size);
     g.letter = { char: first, size, w, h: LETTER_TALL * r };
@@ -458,8 +508,28 @@ const outAlong = (x: number, y: number, dx: number, dy: number, region: Region, 
 const coveredIn = (spans: [number, number][], from: number, to: number) =>
   spans.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
 
-const passesOf = (blocks: Block[], o: Settled, region: Region, short: number, v: number, words: W[], measureLetter: (text: string) => number): Pass[] => {
-  // runs: blocks less than RUN_GAP apart; the glass passes only inside one
+/** The moments of [t0, t1] a point moving from p0 at velocity u is within `reach` of [lo, hi], on one axis. */
+const within1 = (p0: number, u: number, t0: number, t1: number, lo: number, hi: number, reach: number): [number, number] | null => {
+  const a = lo - reach;
+  const b = hi + reach;
+  if (Math.abs(u) < 1e-9) return p0 > a && p0 < b ? [t0, t1] : null;
+  const ta = t0 + (a - p0) / u;
+  const tb = t0 + (b - p0) / u;
+  const from = Math.max(t0, Math.min(ta, tb));
+  const to = Math.min(t1, Math.max(ta, tb));
+  return to > from ? [from, to] : null;
+};
+
+/**
+ * The glass's passes. Each crosses words of the block on screen once they have been read, on a straight path from
+ * outside the region to outside it, at the glass's speed. On a fast line a smaller glass trails the singing: it crosses
+ * the first words while the later ones are still arriving, and is off the block in time for it to stand whole for
+ * WHOLE before it goes; on a held block it may stay to the cut and slide on across the change. Where no such path is
+ * found the glass stays away (there is no idle drift). The work is bounded: at most STEPS_PER_SECOND path steps a second
+ * of song, plus STEPS_BASE and one search's SEARCH_SLACK.
+ */
+const passesOf = (blocks: Block[], o: Settled, region: Region, short: number, v: number, words: W[], measureLetter: (text: string) => number, frame: number) => {
+  const live = liveFinder(blocks);
   const runs: { from: number; to: number }[] = [];
   for (const b of blocks) {
     const last = runs[runs.length - 1];
@@ -468,136 +538,190 @@ const passesOf = (blocks: Block[], o: Settled, region: Region, short: number, v:
   }
   const passes: Pass[] = [];
   const spans: [number, number][] = [];
-  const edge = edgeOf(region);
+  const blockSpans: [number, number][][] = blocks.map(() => []);
+  const need = WHOLE + 2 * frame + CHECK;
+  const start = blocks[0]?.from ?? 0;
+  let steps = 0;
+  const allowed = (t: number) => STEPS_PER_SECOND * Math.max(0, t - start) + STEPS_BASE;
+
+  /** Whether block b still stands whole for `need` between its last word coming in and its going, with these crossings. */
+  const wholeOk = (b: Block, sp: [number, number][]): boolean => {
+    const from = b.wholeFrom - CHECK;
+    const to = b.to - b.fadeOut;
+    const inside = sp.filter(([a, z]) => z > from && a < to).sort((x, y) => x[0] - y[0]);
+    if (!inside.length) return true;
+    let at = from;
+    let best = 0;
+    for (const [a, z] of inside) {
+      best = Math.max(best, a - at);
+      at = Math.max(at, z);
+    }
+    return Math.max(best, to - at) >= need - 1e-9;
+  };
 
   /**
-   * The stretches a path crosses words (each a little wide), or null when it would cross a word in its reading time or
-   * break the cover cap. Every moment of the path, CHECK s apart, against every word drawn then.
+   * The stretches a path crosses words (each a little wide), or null when it would cross a word in its reading time,
+   * leave a block no whole stretch, or break the cover cap. The path is checked every CHECK s, only while the glass is
+   * near a block that shows.
    */
   const simulate = (glass: Glass, x0: number, y0: number, dx: number, dy: number, speed: number, t0: number, t1: number): [number, number][] | null => {
     const { hx, hy } = reachOf(glass);
     const margin = (speed * CHECK) / 2 + 2;
+    const near: [number, number][] = [];
+    for (const b of blocksIn(blocks, t0 - CHECK, t1 + CHECK)) {
+      const bb = b.box;
+      const wx = within1(x0, dx * speed, t0, t1, bb.x, bb.x + bb.w, hx + margin);
+      const wy = within1(y0, dy * speed, t0, t1, bb.y, bb.y + bb.h, hy + margin);
+      if (!wx || !wy) continue;
+      const a = Math.max(wx[0], wy[0], b.from - CHECK);
+      const z = Math.min(wx[1], wy[1], b.to + CHECK);
+      if (z > a) near.push([a, z]);
+    }
+    near.sort((p, q) => p[0] - q[0]);
     const covers: [number, number][] = [];
-    const steps = Math.ceil((t1 - t0) / CHECK);
-    for (let s = 0; s <= steps; s++) {
-      const t = Math.min(t1, t0 + s * CHECK);
-      const px = x0 + dx * speed * (t - t0);
-      const py = y0 + dy * speed * (t - t0);
-      let over = false;
-      for (const lb of liveBlocks(blocks, t, CHECK)) {
-        const bb = lb.box;
-        if (px + hx + margin < bb.x || px - hx - margin > bb.x + bb.w || py + hy + margin < bb.y || py - hy - margin > bb.y + bb.h) continue;
-        for (const w of lb.words) {
-          if (t < w.on - CHECK || !touches(glass, px, py, w, margin)) continue;
-          if (w.guard.some(([a, z]) => t >= a - CHECK && t <= z + CHECK)) return null;
-          over = true;
+    const per = new Map<number, [number, number][]>();
+    const add = (list: [number, number][], t: number) => {
+      const last = list[list.length - 1];
+      if (last && t - last[1] <= CHECK * 1.5) last[1] = t + CHECK / 2;
+      else list.push([t - CHECK / 2, t + CHECK / 2]);
+    };
+    let done = -1;
+    for (const [a, z] of near) {
+      for (let s = Math.max(done + 1, Math.floor((a - t0) / CHECK)); t0 + s * CHECK <= z + CHECK; s++) {
+        done = s;
+        const t = Math.min(t1, t0 + s * CHECK);
+        steps++;
+        const px = x0 + dx * speed * (t - t0);
+        const py = y0 + dy * speed * (t - t0);
+        let over = false;
+        for (const lb of live(t, CHECK)) {
+          let mine = false;
+          for (const w of lb.words) {
+            if (t < w.on - CHECK || !touches(glass, px, py, w, margin)) continue;
+            if (w.guard.some(([ga, gz]) => t >= ga - CHECK && t <= gz + CHECK)) return null;
+            mine = true;
+          }
+          if (mine) {
+            over = true;
+            if (!per.has(lb.index)) per.set(lb.index, []);
+            add(per.get(lb.index)!, t);
+          }
         }
-      }
-      if (over) {
-        const lastSpan = covers[covers.length - 1];
-        if (lastSpan && t - lastSpan[1] <= CHECK * 1.5) lastSpan[1] = t + CHECK / 2;
-        else covers.push([t - CHECK / 2, t + CHECK / 2]);
+        if (over) add(covers, t);
       }
     }
+    for (const [bi, sp] of per) if (!wholeOk(blocks[bi], [...blockSpans[bi], ...sp])) return null;
     if (covers.length) {
       // the cover cap over every 2 s window that meets this pass's crossings
-      const all = [...spans, ...covers];
-      const starts = all.flatMap(([a, z]) => [a, z - COVER_WINDOW]).filter(w => w >= covers[0][0] - COVER_WINDOW - 1e-9 && w <= covers[covers.length - 1][1] + 1e-9);
+      const from = covers[0][0] - COVER_WINDOW;
+      let k = spans.length;
+      while (k > 0 && spans[k - 1][1] >= from) k--;
+      const all = [...spans.slice(k), ...covers];
+      const starts = all.flatMap(([a, z]) => [a, z - COVER_WINDOW]).filter(w => w >= from - 1e-9 && w <= covers[covers.length - 1][1] + 1e-9);
       if (starts.some(w => coveredIn(all, w, w + COVER_WINDOW) > COVER_PLAN + 1e-9)) return null;
     }
+    lastPer = per;
     return covers;
   };
+  let lastPer = new Map<number, [number, number][]>();
 
-  /** The best crossing through a word the glass may cross at tc, straight across the region, or null. */
-  const crossingAt = (tc: number, run: { from: number; to: number }, cursor: number, last: Pass | undefined): Pass | null => {
-    const here = liveBlocks(blocks, tc);
-    if (!here.length) return null;
-    const b = here[here.length - 1];
-    const free = b.words.filter(w => tc >= w.on && !w.guard.some(([a, z]) => tc >= a && tc <= z));
-    if (!free.length) return null;
-    const glass = glassFor(b, o, short, hash(`${b.id}|${passes.length}`), words, measureLetter);
-    const { hx, hy } = reachOf(glass);
-    let best: { pass: Pass; score: number } | null = null;
-    for (const target of [...new Set([free[0], free[Math.floor(free.length / 2)], free[free.length - 1]])]) {
-      const cx = target.x + target.w / 2;
-      const cy = target.y + target.h / 2;
-      for (const deg of DIRS) {
-        const dx = Math.cos((deg * Math.PI) / 180);
-        const dy = Math.sin((deg * Math.PI) / 180);
-        const back = outAlong(cx, cy, -dx, -dy, region, hx, hy);
-        const ahead = outAlong(cx, cy, dx, dy, region, hx, hy);
-        const t0 = tc - back / v;
-        const t1 = tc + ahead / v;
-        if (t0 < cursor - 1e-9 || t1 > run.to + 1e-9) continue;
-        const x0 = cx - dx * back;
-        const y0 = cy - dy * back;
-        const covers = simulate(glass, x0, y0, dx, dy, v, t0, t1);
-        if (!covers) continue;
-        const cover = covers.reduce((s2, [a, z]) => s2 + z - a, 0);
-        if (cover < MIN_COVER) continue;
-        // aimed at about TARGET_COVER; a turn away from the last pass's way is liked
-        const same = last ? dx * last.dx + dy * last.dy : 0;
-        const score = Math.abs(cover - TARGET_COVER) + (same > 0.8 ? 0.2 : 0);
-        if (!best || score < best.score - 1e-9) best = { pass: { index: passes.length, kind: 'cross', t0, t1, x0, y0, dx, dy, v, glass, block: b.index, covers }, score };
+  /** Whether a path would make more than AT_ONCE glasses on screen at once, or come within SPACE of another glass. */
+  const crowded = (glass: Glass, x0: number, y0: number, dx: number, dy: number, t0: number, t1: number): boolean => {
+    const others: Pass[] = [];
+    for (let k = passes.length - 1; k >= 0 && k >= passes.length - 8; k--) if (passes[k].t1 > t0 && passes[k].t0 < t1) others.push(passes[k]);
+    if (!others.length) return false;
+    const reach = (g: Glass) => Math.max(reachOf(g).hx, reachOf(g).hy);
+    const r = reach(glass);
+    for (let t = t0; t <= t1 + 1e-9; t += CHECK) {
+      const on = others.filter(q => t >= q.t0 - 1e-9 && t <= q.t1 + 1e-9);
+      if (on.length >= AT_ONCE) return true;
+      const px = x0 + dx * v * (t - t0);
+      const py = y0 + dy * v * (t - t0);
+      for (const q of on) {
+        const d = q.v * (t - q.t0);
+        if (Math.hypot(px - (q.x0 + q.dx * d), py - (q.y0 + q.dy * d)) < r + reach(q.glass) + SPACE + v * CHECK) return true;
       }
     }
-    return best?.pass ?? null;
+    return false;
   };
 
-  let cursor = -Infinity;
-  for (const run of runs) {
-    cursor = Math.max(cursor, run.from);
-    for (let tc = cursor; tc < run.to; tc += TRY_STEP) {
-      const here = liveBlocks(blocks, tc);
-      if (!here.length) continue;
-      const b = here[here.length - 1];
-      const seed = hash(`${b.id}|${passes.length}`);
-      const glass = glassFor(b, o, short, seed, words, measureLetter);
+  /** The best pass over words the glass may cross at tc, or null: the full glass first, then smaller ones. */
+  const passAt = (tc: number, run: { from: number; to: number }, last: Pass | undefined, parts: number[] = TRAIL_SIZES): { pass: Pass; per: Map<number, [number, number][]> } | null => {
+    const here = live(tc);
+    if (!here.length) return null;
+    const b = here[here.length - 1];
+    const free = b.words.filter(w => tc >= w.on + WORD_READ + CHECK);
+    if (!free.length) return null;
+    const earliest = Math.max(last ? last.t0 + 1 / PASSES_PER_SECOND + 1e-6 : -Infinity, run.from - LEAD_IN);
+    const seed = hash(`${b.id}|${passes.length}`);
+    for (const part of parts) {
+      const glass = glassFor(b, o, short, seed, words, part, measureLetter);
+      if (part < 1 && glass.r < TRAIL_FLOOR * b.size) break;
       const { hx, hy } = reachOf(glass);
-      const last = passes[passes.length - 1];
-      let best: Pass | null = crossingAt(tc, run, cursor, last);
-      // a drift: where no crossing has come for a while, the glass glides slowly through the empty part above or below
-      // the words, from one side to the other
-      if (!best && tc - cursor >= DRIFT_AFTER - 1e-9) {
-        const slow = v * DRIFT;
-        const span = region.width + 2 * hx + 2;
-        const t0 = tc;
-        const t1 = tc + span / slow;
-        // only where no crossing could start before the drift would be over
-        let soon = false;
-        for (let ta = tc + TRY_STEP; ta <= t1 + PASS_GAP && !soon; ta += TRY_STEP) soon = !!crossingAt(ta, run, cursor, last);
-        if (!soon && t1 <= run.to + 1e-9) {
-          const near = blocks.filter(lb => lb.from < t1 && lb.to > t0);
-          const top = Math.min(...near.map(lb => lb.box.y));
-          const bottom = Math.max(...near.map(lb => lb.box.y + lb.box.h));
-          const room = 0.3 * b.size;
-          const bands = [
-            { from: region.y + edge * 0.5, to: top, near: top - hy - room },
-            { from: bottom, to: region.y + region.height - edge * 0.5, near: bottom + hy + room },
-          ]
-            .filter(bd => bd.to - bd.from >= 2 * hy)
-            .sort((a, c) => c.to - c.from - (a.to - a.from));
-          const way = last && last.dx > 0 ? -1 : 1;
-          // close to the words where there is room, else in the middle of the empty part
-          const ys = bands.flatMap(bd => [bd.near, (bd.from + bd.to) / 2].filter(y => y - hy >= bd.from - 1e-6 && y + hy <= bd.to + 1e-6));
-          for (const y0 of ys) {
-            const x0 = way > 0 ? region.x - hx - 1 : region.x + region.width + hx + 1;
-            const covers = simulate(glass, x0, y0, way, 0, slow, t0, t1);
+      let best: { pass: Pass; per: Map<number, [number, number][]>; score: number } | null = null;
+      for (const target of [...new Set([free[0], free[free.length - 1]])]) {
+        for (const deg of DIRS) {
+          const dx = Math.cos((deg * Math.PI) / 180);
+          const dy = Math.sin((deg * Math.PI) / 180);
+          // through the word's middle, or to one side so the glass grazes it
+          const side = Math.abs(dy) * (hx + target.w / 2) + Math.abs(dx) * (hy + target.h / 2);
+          for (const off of OFFSETS) {
+            if (steps > allowed(tc) + SEARCH_SLACK) return best ? { pass: best.pass, per: best.per } : null;
+            const cx = target.x + target.w / 2 - dy * off * side;
+            const cy = target.y + target.h / 2 + dx * off * side;
+            const back = outAlong(cx, cy, -dx, -dy, region, hx, hy);
+            const ahead = outAlong(cx, cy, dx, dy, region, hx, hy);
+            const t0 = tc - back / v;
+            const t1 = tc + ahead / v;
+            if (t0 < earliest - 1e-9 || t1 > run.to + 1e-9) continue;
+            const x0 = cx - dx * back;
+            const y0 = cy - dy * back;
+            if (crowded(glass, x0, y0, dx, dy, t0, t1)) continue;
+            const covers = simulate(glass, x0, y0, dx, dy, v, t0, t1);
             if (!covers) continue;
-            best = { index: passes.length, kind: 'drift', t0, t1, x0, y0, dx: way, dy: 0, v: slow, glass, block: b.index, covers };
-            break;
+            const cover = covers.reduce((s2, [a, z]) => s2 + z - a, 0);
+            if (cover < MIN_COVER) continue;
+            // aimed at about TARGET_COVER, through the middle rather than a graze, short so the next can come soon, and
+            // turning from the last pass's way
+            const same = last ? dx * last.dx + dy * last.dy : 0;
+            const score = Math.abs(cover - TARGET_COVER) + 0.1 * Math.abs(off) + 0.15 * (t1 - t0) + (same > 0.8 ? 0.2 : 0);
+            const kind = tc < b.wholeFrom - 1e-9 ? 'trail' : 'cross';
+            if (!best || score < best.score - 1e-9) best = { pass: { index: passes.length, kind, t0, t1, x0, y0, dx, dy, v, glass, block: b.index, covers }, per: lastPer, score };
           }
         }
       }
-      if (best) {
-        passes.push(best);
-        spans.push(...best.covers);
-        cursor = best.t1 + PASS_GAP;
-        tc = cursor - TRY_STEP;
+      if (best) return { pass: best.pass, per: best.per };
+    }
+    return null;
+  };
+
+  for (const run of runs) {
+    for (let tc = run.from; tc < run.to; tc += TRY_STEP) {
+      const last = passes[passes.length - 1];
+      if (steps > allowed(tc) || (last && tc < last.t0 + 1 / PASSES_PER_SECOND)) continue;
+      // the full glass where it fits; a smaller one only where the full one does not fit within FULL_WAIT either
+      let found = passAt(tc, run, last, [1]);
+      if (!found) {
+        const small = passAt(tc, run, last, TRAIL_SIZES.slice(1));
+        if (!small) continue;
+        for (let k = 1; k * TRY_STEP <= FULL_WAIT + 1e-9 && !found && tc + k * TRY_STEP < run.to; k++) found = passAt(tc + k * TRY_STEP, run, last, [1]);
+        found ??= small;
       }
+      passes.push(found.pass);
+      spans.push(...found.pass.covers);
+      for (const [bi, sp] of found.per) blockSpans[bi].push(...sp);
     }
   }
-  return passes;
+  return { passes, steps };
+};
+
+/** The most path steps a plan may take: STEPS_PER_SECOND a second of its blocks' time, STEPS_BASE, one search's slack and one path. */
+export const costBound = (p: StylePlan): number => {
+  if (!p.blocks.length) return STEPS_BASE + SEARCH_SLACK;
+  const span = p.blocks[p.blocks.length - 1].to - p.blocks[0].from;
+  const short = Math.min(p.region.width, p.region.height);
+  const path = Math.ceil((p.region.width + p.region.height + 4 * short) / p.v / CHECK) + 2;
+  return Math.ceil(STEPS_PER_SECOND * span + STEPS_BASE + SEARCH_SLACK + path);
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -605,7 +729,8 @@ const passesOf = (blocks: Block[], o: Settled, region: Region, short: number, v:
 
 export type WordPose = { key: string; k: number; block: number; text: string; x: number; y: number; w: number; h: number; size: number; alpha: number };
 export type GlassPose = { pass: number; cx: number; cy: number; glass: Glass };
-export type Pose = { words: WordPose[]; glass: GlassPose | null };
+/** The words that show, and the glasses on screen (`glass` is the first of them, or null). */
+export type Pose = { words: WordPose[]; glass: GlassPose | null; glasses: GlassPose[] };
 
 /** How strongly a word of block b shows at t. */
 export const wordAlpha = (b: Block, w: Word, t: number): number => {
@@ -615,15 +740,19 @@ export const wordAlpha = (b: Block, w: Word, t: number): number => {
   return inn * out;
 };
 
-/** Where the glass is at t: the pass on screen and its middle, or null. */
-export const glassAt = (p: StylePlan, t: number): GlassPose | null => {
+/** The glasses on screen at t: each pass on screen and its middle (at most AT_ONCE). */
+export const glassesAt = (p: StylePlan, t: number): GlassPose[] => {
+  const out: GlassPose[] = [];
   for (const ps of p.passes) {
-    if (t < ps.t0 - 1e-9 || t > ps.t1 + 1e-9) continue;
+    if (ps.t0 > t + 1e-9) break;
+    if (t > ps.t1 + 1e-9) continue;
     const d = ps.v * (t - ps.t0);
-    return { pass: ps.index, cx: ps.x0 + ps.dx * d, cy: ps.y0 + ps.dy * d, glass: ps.glass };
+    out.push({ pass: ps.index, cx: ps.x0 + ps.dx * d, cy: ps.y0 + ps.dy * d, glass: ps.glass });
   }
-  return null;
+  return out;
 };
+/** The first glass on screen at t, or null. */
+export const glassAt = (p: StylePlan, t: number): GlassPose | null => glassesAt(p, t)[0] ?? null;
 
 /** Everything drawn at song time t: the words that show (their strength) and the glass. */
 export const poseAt = (p: StylePlan, t: number): Pose => {
@@ -636,14 +765,15 @@ export const poseAt = (p: StylePlan, t: number): Pose => {
       words.push({ key: `${b.id}-${w.k}`, k: w.k, block: b.index, text: w.text, x: w.x, y: w.y, w: w.w, h: w.h, size: b.size, alpha });
     }
   }
-  return { words, glass: glassAt(p, t) };
+  const glasses = glassesAt(p, t);
+  return { words, glass: glasses[0] ?? null, glasses };
 };
 
-/** The words under the glass at t (their keys). */
+/** The words under a glass at t (their keys). */
 export const coveredAt = (p: StylePlan, pose: Pose): Set<string> => {
   const out = new Set<string>();
-  if (!pose.glass) return out;
-  for (const w of pose.words) if (touches(pose.glass.glass, pose.glass.cx, pose.glass.cy, w)) out.add(w.key);
+  const glasses = pose.glasses ?? (pose.glass ? [pose.glass] : []);
+  for (const g of glasses) for (const w of pose.words) if (touches(g.glass, g.cx, g.cy, w)) out.add(w.key);
   return out;
 };
 

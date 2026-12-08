@@ -9,13 +9,19 @@ import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { fieldAt, lensMap, MAP_SIDE, pngOf, scaleOf, sourceOf } from '../../src/typokinetics/glass-lens/map.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/glass-lens/options.ts';
 import {
+  AT_ONCE,
   boxesAt,
+  costBound,
+  EDGE_FLOOR,
+  edgeWidthOf,
+  fringeOf,
+  letterOf,
   COVER_SHARE,
   COVER_WINDOW,
   coveredAt,
-  DRIFT,
   EARLY,
   FLOOR,
+  MIN_COVER,
   outlineOf,
   PASSES_PER_SECOND,
   plan,
@@ -29,14 +35,15 @@ import {
   type Pose,
   type StylePlan,
 } from '../../src/typokinetics/glass-lens/plan.ts';
-import { splitByScore } from '../../src/typokinetics/sections.ts';
+import { sectionOf, splitByScore } from '../../src/typokinetics/sections.ts';
 import type { Region } from '../../src/typokinetics/types.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
-// member → setting: be4bd8890688 (a liquid glass bubble crossing a plain logotype and bending it) and c5b678857ae9
-// (words seen through a tumbling lens with rainbow fringes) are the default lens; be4bd8890688's soft changing outline
-// is { shape: 'blob' }; e616d128be80, d554585a6eab, 0a46d9e9c9c0 and 18c88a949b29 (a glass letter over type) are
-// { shape: 'letter' }, a flat glass capital cut from the block's first letter.
+// member → setting: be4bd8890688 (a liquid glass bubble crossing a plain logotype and bending it) is the default lens,
+// and its soft changing outline is { shape: 'blob' }; e616d128be80, d554585a6eab, 0a46d9e9c9c0 and 18c88a949b29 (a glass
+// letter over type) are { shape: 'letter' }: a flat glass capital, about three times the words' height, sliding by (no
+// turning 3D letter, no glass word as the type). c5b678857ae9 (words seen only inside a tumbling lens) is not built: no
+// setting does it, as a word readable only inside the glass would break the reading bars.
 const BLOB = { shape: 'blob' };
 const LETTER = { shape: 'letter' };
 const VARIANTS = [BLOB, LETTER];
@@ -109,9 +116,9 @@ type Sweep = {
   first: Map<number, number>;
   readable: Map<number, number>;
   plain: Map<number, number>;
-  /** Per block: seconds every word of it is readable together. */
+  /** Per block: its longest unbroken stretch with every word of it readable together, s. */
   whole: Map<number, number>;
-  /** Frames where the glass is over a word in its first WORD_READ, or over a block not yet whole for WHOLE. */
+  /** Frames where the glass is over a word in its first WORD_READ. */
   early: string[];
   /** The frames with a word under the glass; the first frame of each pass. */
   covered: number[];
@@ -119,13 +126,14 @@ type Sweep = {
   /** The glass's fastest move between frames of one pass (region widths a second), and moves faster than its pass's speed. */
   fastest: number;
   jumps: string[];
+  /** The most glasses on screen at once. */
+  atOnce: number;
   /** Frames where something shows while no block should (in a long gap, on the last frame). */
   frames: number;
 };
 const sweep = (p: StylePlan, fps: number, to: number, poseOf: (t: number) => Pose = t => poseAt(p, t), from = 0): Sweep => {
-  const out: Sweep = { first: new Map(), readable: new Map(), plain: new Map(), whole: new Map(), early: [], covered: [], passStarts: [], fastest: 0, jumps: [], frames: 0 };
-  const blockOf = new Map<number, number>();
-  for (const b of p.blocks) for (const w of b.words) blockOf.set(w.k, b.index);
+  const out: Sweep = { first: new Map(), readable: new Map(), plain: new Map(), whole: new Map(), early: [], covered: [], passStarts: [], fastest: 0, jumps: [], atOnce: 0, frames: 0 };
+  const stretch = new Map<number, number>();
   let prev: Pose | null = null;
   for (const t of frames(from, to, fps)) {
     const pose = poseOf(t);
@@ -140,24 +148,35 @@ const sweep = (p: StylePlan, fps: number, to: number, poseOf: (t: number) => Pos
       }
       if (under.has(w.key) && t - out.first.get(w.k)! < WORD_READ - 1e-6) out.early.push(`${t.toFixed(3)} s: "${w.text}" under the glass ${(t - out.first.get(w.k)!).toFixed(3)} s after it appeared`);
     }
-    for (const bi of new Set(pose.words.map(w => w.block))) {
+    const shown = new Set(pose.words.map(w => w.block));
+    for (const bi of new Set([...shown, ...stretch.keys()])) {
       const mine = pose.words.filter(w => w.block === bi);
       const all = mine.length === p.blocks[bi].words.length && mine.every(w => w.alpha >= 0.9 && !under.has(w.key));
-      const sofar = out.whole.get(bi) ?? 0;
-      if (all) out.whole.set(bi, sofar + 1 / fps);
-      else if (sofar > 0 && sofar < WHOLE - 1e-6 && mine.some(w => under.has(w.key))) out.early.push(`${t.toFixed(3)} s: block ${bi} under the glass after ${sofar.toFixed(3)} s whole`);
+      const run = all ? (stretch.get(bi) ?? 0) + 1 / fps : 0;
+      if (all) stretch.set(bi, run);
+      else stretch.delete(bi);
+      out.whole.set(bi, Math.max(out.whole.get(bi) ?? 0, run));
     }
     if (under.size) out.covered.push(t);
-    const g = pose.glass;
-    if (g) {
-      if (prev?.glass && prev.glass.pass === g.pass) {
-        const d = Math.hypot(g.cx - prev.glass.cx, g.cy - prev.glass.cy);
+    const glasses = pose.glasses ?? (pose.glass ? [pose.glass] : []);
+    if (glasses.length > out.atOnce) out.atOnce = glasses.length;
+    for (const g of glasses) {
+      const before = (prev?.glasses ?? (prev?.glass ? [prev.glass] : [])).find(x => x.pass === g.pass);
+      if (before) {
+        const d = Math.hypot(g.cx - before.cx, g.cy - before.cy);
         const speed = (d * fps) / p.region.width;
         out.fastest = Math.max(out.fastest, speed);
         const v = p.passes[g.pass]?.v ?? p.v;
         if (d > v / fps + 0.5) out.jumps.push(`${t.toFixed(3)} s: the glass moved ${d.toFixed(1)} px in a frame`);
       } else out.passStarts.push(t);
     }
+    for (let i = 0; i < glasses.length; i++)
+      for (let j = i + 1; j < glasses.length; j++) {
+        const [a, b] = [glasses[i], glasses[j]];
+        const ra = Math.max(reachOf(a.glass).hx, reachOf(a.glass).hy);
+        const rb = Math.max(reachOf(b.glass).hx, reachOf(b.glass).hy);
+        if (Math.hypot(a.cx - b.cx, a.cy - b.cy) < ra + rb) out.jumps.push(`${t.toFixed(3)} s: two glasses touch`);
+      }
     prev = pose;
   }
   return out;
@@ -175,7 +194,7 @@ const checkReading = (p: StylePlan, s: Sweep, label: string) => {
   });
   for (const b of p.blocks) {
     const whole = s.whole.get(b.index) ?? 0;
-    assert.ok(whole >= WHOLE - 1e-6, `${label}: the block from ${b.from.toFixed(2)} s (${b.words.map(w => w.text).join(' ')}) is whole for ${whole.toFixed(3)} s`);
+    assert.ok(whole >= WHOLE - 1e-6, `${label}: the block from ${b.from.toFixed(2)} s (${b.words.map(w => w.text).join(' ')}) is whole for ${whole.toFixed(3)} s at a stretch`);
   }
   assert.deepEqual(s.early.slice(0, 3), [], `${label}: the glass over words being read`);
 };
@@ -184,6 +203,7 @@ const checkGlass = (p: StylePlan, s: Sweep, fps: number, label: string) => {
   assert.ok(mostIn(s.covered, COVER_WINDOW) <= cap, `${label}: words under the glass ${mostIn(s.covered, COVER_WINDOW)} frames of a 2 s window (at most ${cap})`);
   assert.ok(mostIn(s.passStarts, 1) <= PASSES_PER_SECOND, `${label}: ${mostIn(s.passStarts, 1)} passes start in a second`);
   assert.deepEqual(s.jumps.slice(0, 3), [], `${label}: the glass jumps`);
+  assert.ok(s.atOnce <= AT_ONCE, `${label}: ${s.atOnce} glasses at once`);
   assert.ok(s.fastest <= p.o.glass.speed + 0.01, `${label}: the glass moves ${s.fastest.toFixed(2)} region widths a second`);
 };
 
@@ -201,15 +221,37 @@ for (const given of LOOKS)
       }
   });
 
-test('glass-lens: the glass does cross words on the cases that leave room (a chant 2 s apart, a slow line, lines with gaps), and drifts where a verse is too fast', () => {
+/** Per block: seconds the glass is over a word of it. */
+const coverByBlock = (p: StylePlan, fps: number, to: number) => {
+  const out = new Map<number, number>();
+  for (const t of frames(0, to, fps)) {
+    const pose = poseAt(p, t);
+    const under = coveredAt(p, pose);
+    for (const bi of new Set(pose.words.filter(w => under.has(w.key)).map(w => w.block))) out.set(bi, (out.get(bi) ?? 0) + 1 / fps);
+  }
+  return out;
+};
+/** The share of blocks with the glass at least MIN_COVER over a word of them. */
+const crossedShare = (p: StylePlan, fps: number, to: number, which = (_b: number) => true) => {
+  const cover = coverByBlock(p, fps, to);
+  const blocks = p.blocks.filter(b => which(b.index));
+  return blocks.filter(b => (cover.get(b.index) ?? 0) >= MIN_COVER - 1e-6).length / Math.max(1, blocks.length);
+};
+
+test('glass-lens: the glass crosses words where there is room (a chant 2 s apart, a slow line, lines with gaps), and trails the singing on ordinary and fast verses: at least a third of their blocks have the glass over a word 0.15 s or more, at 24, 30 and 60 fps, every look', () => {
   for (const song of ['a chant of two-word lines 2 s apart', 'a slow line (words 2 s apart)', 'lines with gaps of 4 s']) {
     const p = planOf(SONGS[song]);
     const s = sweep(p, FPS, endOf(SONGS[song]));
-    assert.ok(p.passes.some(x => x.kind === 'cross'), `${song}: no crossing`);
     assert.ok(s.covered.length / FPS >= 0.4, `${song}: words under the glass only ${(s.covered.length / FPS).toFixed(2)} s`);
   }
-  const fast = planOf(SONGS['a back-to-back verse (the next line 0.03 s after the last word)']);
-  assert.ok(fast.passes.length > 0, 'the fast verse has no glass at all');
+  for (const given of LOOKS)
+    for (const fps of ALL_FPS)
+      for (const song of ['an ordinary verse (lines 0.55-1.2 s apart)', 'a fast verse (words 0.2 to 0.4 s apart)', 'a back-to-back verse (the next line 0.03 s after the last word)']) {
+        const p = planOf(SONGS[song], given, REGION, manifestOf(), fps);
+        const share = crossedShare(p, fps, endOf(SONGS[song]));
+        assert.ok(share >= 1 / 3 - 1e-9, `${fps} fps ${name(given)} ${song}: the glass over ${(100 * share).toFixed(0)} % of the blocks`);
+        assert.ok(p.passes.some(x => x.kind === 'trail'), `${fps} fps ${name(given)} ${song}: no pass trails the singing`);
+      }
 });
 
 test('glass-lens: the bars fail a plan whose glass crosses a word as it appears, one that covers words most of the time, and one that jumps', () => {
@@ -220,7 +262,8 @@ test('glass-lens: the bars fail a plan whose glass crosses a word as it appears,
   // a glass that sits on the block's first word from the moment it appears
   const sitting = (t: number): Pose => {
     const pose = poseAt(p, t);
-    return t >= w.on && t < b.to ? { ...pose, glass: { pass: 99, cx: w.x + w.w / 2, cy: w.y + w.h / 2, glass: p.passes[0].glass } } : pose;
+    const g = { pass: 99, cx: w.x + w.w / 2, cy: w.y + w.h / 2, glass: p.passes[0].glass };
+    return t >= w.on && t < b.to ? { ...pose, glass: g, glasses: [g] } : pose;
   };
   const s1 = sweep(p, FPS, endOf(lines), sitting);
   assert.throws(() => checkReading(p, s1, 'sitting'), /under the glass|whole|never readable/);
@@ -231,7 +274,8 @@ test('glass-lens: the bars fail a plan whose glass crosses a word as it appears,
     const ws = pose.words;
     if (!ws.length) return pose;
     const at = ws[Math.floor(t * 3) % ws.length];
-    return { ...pose, glass: { pass: 0, cx: at.x, cy: at.y + 400, glass: p.passes[0].glass } };
+    const g = { pass: 0, cx: at.x, cy: at.y + 400, glass: p.passes[0].glass };
+    return { ...pose, glass: g, glasses: [g] };
   };
   assert.throws(() => checkGlass(p, sweep(p, FPS, endOf(lines), hopping), FPS, 'hopping'), /jumps|moves/);
 });
@@ -239,7 +283,7 @@ test('glass-lens: the bars fail a plan whose glass crosses a word as it appears,
 // ---------------------------------------------------------------------------------------------------------------
 // Passes
 
-test('glass-lens: every pass starts and ends wholly outside the region (it slides in and out), moves in a straight line at its speed, and only one is on screen at a time', () => {
+test('glass-lens: every pass starts and ends wholly outside the region (it slides in and out), moves in a straight line at its speed, and starts at least half a second after the one before', () => {
   for (const given of LOOKS)
     for (const [song, lines] of Object.entries(SONGS)) {
       const p = planOf(lines, given);
@@ -249,9 +293,9 @@ test('glass-lens: every pass starts and ends wholly outside the region (it slide
         const end = { x: ps.x0 + ps.dx * ps.v * (ps.t1 - ps.t0), y: ps.y0 + ps.dy * ps.v * (ps.t1 - ps.t0) };
         assert.ok(!touches(ps.glass, ps.x0, ps.y0, box), `${song} ${name(given)}: pass ${i} starts inside the region`);
         assert.ok(!touches(ps.glass, end.x, end.y, box), `${song} ${name(given)}: pass ${i} ends inside the region`);
-        const want = ps.kind === 'drift' ? p.o.glass.speed * DRIFT : p.o.glass.speed;
+        const want = p.o.glass.speed;
         assert.ok(Math.abs(ps.v / region.width - want) < 1e-9, `${song}: pass ${i} at ${ps.v / region.width} region widths a second`);
-        if (i) assert.ok(ps.t0 >= p.passes[i - 1].t1 + 0.3, `${song}: pass ${i} starts before the one before has gone`);
+        if (i) assert.ok(ps.t0 >= p.passes[i - 1].t0 + 1 / PASSES_PER_SECOND - 1e-9, `${song}: pass ${i} starts ${(ps.t0 - p.passes[i - 1].t0).toFixed(3)} s after the one before`);
       });
     }
 });
@@ -295,6 +339,43 @@ test('glass-lens: on the whole demo song (24, 30 and 60 fps, every look) the rea
         console.log(`demo: ${p.passes.length} passes (${crossing} crossings), words under the glass ${(s.covered.length / fps).toFixed(1)} s of ${demo!.audio.duration} s`);
       }
     }
+});
+
+test('glass-lens: on the demo song the glass trails the singing on verse and chorus: at least a third of their blocks have it over a word 0.15 s or more, at 24, 30 and 60 fps, every look', { skip: !demo }, () => {
+  for (const given of LOOKS)
+    for (const fps of ALL_FPS) {
+      const p = plan({ lines: demo!.lyrics, region: REGION, options: optionsOf(given), manifest: demo!, fps, measure: STAND_IN_MEASURE });
+      const sectionOfBlock = (bi: number) => sectionOf(demo!.lyrics.find(l => l.id === p.blocks[bi].lineIds[0])!, demo!.sections as never);
+      for (const section of ['verse', 'chorus']) {
+        const share = crossedShare(p, fps, demo!.audio.duration, bi => sectionOfBlock(bi) === section);
+        assert.ok(share >= 1 / 3 - 1e-9, `demo ${name(given)} @${fps}: the glass over ${(100 * share).toFixed(0)} % of the ${section} blocks`);
+      }
+    }
+});
+
+/** A plan's work against its bound. */
+const checkCost = (p: StylePlan, label: string) => assert.ok(p.cost <= costBound(p), `${label}: ${p.cost} path steps, over the bound ${costBound(p)}`);
+
+test('glass-lens: the plan\'s work is bounded by the song\'s length at every corner of glass.size and glass.speed, for every shape (path steps counted against the bound, and a plan in a few seconds)', () => {
+  const long = Array.from({ length: 12 }, (_, i) => run(10, 5, 0.3, 0.33, 1 + i * 16)).flat();
+  const songs: [string, LyricLine[], Manifest][] = [['a 190 s back-to-back verse', long, manifestOf(200)]];
+  if (demo) songs.push(['the demo', demo.lyrics, demo]);
+  for (const [label, lines, manifest] of songs)
+    for (const shape of ['lens', 'blob', 'letter'])
+      for (const size of [0.5, 3])
+        for (const speed of [0.2, 1.5]) {
+          const t0 = Date.now();
+          const p = plan({ lines, region: REGION, options: optionsOf({ shape, glass: { size, speed } }), manifest, fps: FPS, measure: STAND_IN_MEASURE });
+          const ms = Date.now() - t0;
+          checkCost(p, `${label} ${shape} ${size}/${speed}`);
+          assert.ok(ms < 15000, `${label} ${shape} ${size}/${speed}: planned in ${ms} ms`);
+        }
+});
+
+test('glass-lens: the cost check is needed: a plan that took more path steps than its bound fails it', () => {
+  const p = planOf(SONGS['an ordinary verse (lines 0.55-1.2 s apart)']);
+  checkCost(p, 'as planned');
+  assert.throws(() => checkCost({ ...p, cost: costBound(p) + 1 }, 'over'), /over the bound/);
 });
 
 test('glass-lens: in a score, a part is gone (words and glass) before another part\'s next line, less 0.2 s and a frame, at 24, 30 and 60 fps', { skip: !demo }, () => {
@@ -363,6 +444,14 @@ test('glass-lens: each shape draws a different outline (a circle, a blob that sl
   assert.equal(outlines[2].at(0).length, 4, 'the letter is a box');
   const p = planOf(lines, LETTER);
   assert.equal(p.passes[0].glass.letter?.char, p.blocks[p.passes[0].block].words[0].text[0], 'the letter is its block\'s first letter');
+  // the first letter or digit, a whole grapheme: a leading quote or bracket is skipped, a cluster is never cut
+  assert.equal(letterOf(['"LET\'S', 'GO']), 'L');
+  assert.equal(letterOf(['(HOLD']), 'H');
+  assert.equal(letterOf(['...', '9LIVES']), '9');
+  assert.equal(letterOf(['కి']), 'కి');
+  assert.equal(letterOf(['「夢」']), '夢');
+  const quoted = planOf([line('q', '"let\'s go now', 1, 4, [1, 2, 3])], LETTER);
+  for (const ps of quoted.passes) assert.equal(ps.glass.letter?.char, 'L');
 });
 
 test('glass-lens: the options\' bounds: a value out of range or of the wrong kind falls back to the default; strength 0 is flat glass, more strength bends more', () => {
@@ -381,6 +470,10 @@ test('glass-lens: the options\' bounds: a value out of range or of the wrong kin
   const flat = planOf(SONGS['a chant of two-word lines 2 s apart'], { strength: 0 });
   assert.equal(flat.f0, 1);
   assert.equal(scaleOf(100, flat.f0), 0);
+  // flat glass draws no red and blue copies, even with the fringe on
+  assert.equal(fringeOf(flat.o, 100), 0);
+  assert.ok(fringeOf(settle({}), 100) > 0);
+  assert.equal(fringeOf(settle({ fringe: false }), 100), 0);
   assert.ok(planOf([], { strength: 1 }).f0 < planOf([], {}).f0);
   // a bigger glass on a bigger setting, a faster one on a faster setting
   const lines = SONGS['a chant of two-word lines 2 s apart'];
@@ -414,10 +507,12 @@ test('glass-lens: edge cases: a one-word line, a very long line, a line with no 
   for (const b of long.blocks) assert.ok(b.size >= FLOOR * 960 - 1e-6);
   const bare = planOf([line('a', 'spread over its time', 1, 5)]);
   assert.deepEqual(bare.words.map(w => w.s), [1, 2, 3, 4]);
-  // a small region: the glass is still bigger than the words' size and fits it, and the words keep the floor
+  // a small region: the glass is still bigger than the words' size and fits it, the words keep the floor, and their
+  // edge keeps EDGE_FLOOR px (half of it shows outside the letters)
   for (const given of LOOKS) {
     const small = planOf(SONGS['a chant of two-word lines 2 s apart'], given, SMALL);
     for (const b of small.blocks) assert.ok(b.size >= FLOOR * 200 - 1e-6);
+    for (const b of small.blocks) assert.ok(edgeWidthOf(b.size) / 2 >= EDGE_FLOOR / 2 - 1e-9 && edgeWidthOf(b.size) >= 0.05 * b.size);
     for (const ps of small.passes) {
       const { hx, hy } = reachOf(ps.glass);
       assert.ok(Math.max(hx, hy) >= small.blocks[ps.block].size * 0.5 && Math.min(hx, hy) <= 0.6 * 200, `${name(given)}: a glass of ${hx.toFixed(1)} × ${hy.toFixed(1)} px on ${small.blocks[ps.block].size.toFixed(1)} px words`);

@@ -1,9 +1,9 @@
-// glass-lens: a block of plain type with a piece of glass gliding across it now and then, bending the words under it.
-// Everything about what is where and when is in plan.ts; this file draws the pose of the frame in one SVG: the plain
-// words with the glass's shape cut out of them, then a second copy of the words (over a copy of the picture, when the
-// video gives one) clipped to the glass's shape and drawn through one displacement filter that magnifies its middle
-// and presses its rim, with a red and a blue copy pushed a little further and less far for the fringe; over it the
-// glass's faint inner shade, its light and its rim.
+// glass-lens: a block of plain type with a piece of glass sliding across it, bending the words under it. Everything
+// about what is where and when is in plan.ts; this file draws the pose of the frame in one SVG: the plain words with the
+// glasses' shapes cut out of them, then for each glass on screen (at most two, never touching) a second copy of the
+// words (over a copy of the picture, with the picture option on) clipped to the glass's shape and drawn through one
+// displacement filter that magnifies its middle and presses its rim, with a red and a blue copy pushed a little further
+// and less far for the fringe; over it the glass's faint inner shade, its light and its rim.
 import React, { useId, useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
@@ -14,7 +14,7 @@ import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { lensMap, scaleOf } from './map';
 import { DEFAULTS, optionsOf, type Options } from './options';
-import { BLOB_AMP, edgeOf, outlineOf, plan, poseAt, settle, type GlassPose } from './plan';
+import { BLOB_AMP, edgeOf, edgeWidthOf, fringeOf, outlineOf, plan, poseAt, settle, type GlassPose } from './plan';
 
 export const FONT = { family: 'Inter', weight: 700, letterWeight: 800 };
 /** The inner shade's strongest alpha, at the rim; the light's strongest alpha. */
@@ -103,7 +103,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         fill={ink}
         stroke={edge}
         strokeOpacity={0.85}
-        strokeWidth={Math.max(1, 0.05 * w.size)}
+        strokeWidth={edgeWidthOf(w.size)}
         strokeLinejoin="round"
         paintOrder="stroke"
         opacity={w.alpha}
@@ -112,16 +112,16 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         {w.text}
       </text>
     ));
-  const g = pose.glass;
-  let glassParts: React.ReactNode = null;
-  let defs: React.ReactNode = null;
-  if (g) {
+  // each glass on screen (at most two, never touching): its filter, clip, shade, light and rim
+  const glassOf = (g: GlassPose) => {
+    let glassParts: React.ReactNode = null;
+    let defs: React.ReactNode = null;
     const { glass, cx, cy } = g;
     const id = `${uid}-${g.pass}`;
     // the bend's field: a disc round the glass (round the letter's box for a glass letter)
     const rf = glass.shape === 'letter' && glass.letter ? Math.max(glass.letter.w, glass.letter.h) / 2 : glass.shape === 'blob' ? glass.r * (1 + BLOB_AMP) : glass.r;
     const s = scaleOf(rf, p.f0);
-    const fr = o.fringe ? Math.max(1.5, 0.035 * rf) : 0;
+    const fr = fringeOf(o, rf);
     const room = rf + fr + 0.2 * s + 4;
     const area = { x: cx - room, y: cy - room, width: 2 * room, height: 2 * room };
     const pushed = (scale: number, result: string) => (
@@ -154,10 +154,6 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         <clipPath id={`${id}c`}>
           <Outline g={g} t={t} family={font.family} />
         </clipPath>
-        <mask id={`${id}m`} maskUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
-          <rect x={0} y={0} width={width} height={height} fill="#fff" />
-          <Outline g={g} t={t} family={font.family} fill="#000" />
-        </mask>
         <radialGradient id={`${id}s`} gradientUnits="userSpaceOnUse" cx={cx} cy={cy} r={rf}>
           <stop offset={0.45} stopColor="#000" stopOpacity={0} />
           <stop offset={0.8} stopColor="#000" stopOpacity={SHADE * 0.6} />
@@ -196,13 +192,30 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         <Outline g={g} t={t} family={font.family} fill="none" stroke="#fff" strokeOpacity={0.9} strokeWidth={rim} />
       </>
     );
-  }
+      return { key: id, defs, glassParts };
+  };
+  const glasses = pose.glasses.map(glassOf);
+
   return (
     <RegionClip region={region} edge={edgeOf(region)}>
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ position: 'absolute', left: 0, top: 0 }} aria-hidden>
-        {defs && <defs>{defs}</defs>}
-        <g mask={g ? `url(#${uid}-${g.pass}m)` : undefined}>{words('p')}</g>
-        {glassParts}
+        {glasses.length > 0 && (
+          <defs>
+            {glasses.map(x => (
+              <React.Fragment key={x.key}>{x.defs}</React.Fragment>
+            ))}
+            <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
+              <rect x={0} y={0} width={width} height={height} fill="#fff" />
+              {pose.glasses.map(g => (
+                <Outline key={g.pass} g={g} t={t} family={font.family} fill="#000" />
+              ))}
+            </mask>
+          </defs>
+        )}
+        <g mask={glasses.length ? `url(#${uid}m)` : undefined}>{words('p')}</g>
+        {glasses.map(x => (
+          <React.Fragment key={x.key}>{x.glassParts}</React.Fragment>
+        ))}
       </svg>
     </RegionClip>
   );
