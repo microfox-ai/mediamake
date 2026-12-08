@@ -10,10 +10,12 @@ import {
   boxesAt,
   CAP,
   CREEP_MAX,
+  AFTER,
+  CHANGES,
   FILL,
-  FILL_EVERY,
   FLOOR,
   KEY_ARRIVALS,
+  LONE_WAIT,
   MARGIN,
   plan,
   poseAt,
@@ -123,7 +125,9 @@ const sweep = (p: StylePlan, fps: number, from = 0, to = DEMO_END, pose: (p: Sty
     const ps = pose(p, t);
     most = Math.max(most, ps.length);
     const ids = [...new Set(ps.map(d => d.unit))];
-    if (ids.length > 1) shared.push(t);
+    // a tunnel's walls stay until the next one's arrive (one change), so two units share a frame only that way: never two
+    // copies to read, nor two units' walls
+    if (new Set(reads(ps).map(d => d.unit)).size > 1 || new Set(wallsOf(ps).map(d => d.unit)).size > 1) shared.push(t);
     for (const id of ids) {
       const u = byId.get(id)!;
       const mine = ps.filter(d => d.unit === id);
@@ -219,9 +223,24 @@ test('word-tunnel: the copy to read, on the whole demo and on fast made-up songs
   assert.ok(bars(late, 30, sweep(late, 30, 0, 30)).length > 0);
   const cut = { ...p, units: p.units.map((u, i) => (i === 3 ? { ...u, gone: u.whole + 0.1 } : u)) };
   assert.ok(bars(cut, 30, sweep(cut, 30, 0, 30)).some(b => b.includes('whole')));
+  const early = { ...p, units: p.units.map((u, i) => (i === 40 ? { ...u, start: u.words.at(-1)!.sung - 0.5, whole: u.words.at(-1)!.sung - 0.45 } : u)) };
+  assert.ok(bars(early, 30, sweep(early, 30, 30, 60)).some(b => b.includes('drawn at')), 'a word drawn 0.5 s early is caught');
   const wobble = (q: StylePlan, t: number) => poseAt(q, t).map(d => (d.kind === 'read' ? { ...d, box: { ...d.box, y: d.box.y + Math.sin(t * 9) } } : d));
   assert.ok(bars(p, 30, sweep(p, 30, 0, 30, wobble)).some(b => b.includes('moves')));
 });
+
+/** Words of the copy to read drawn under the floor (read from the drawn boxes once whole) or outside their window. */
+const floorBad = (p: StylePlan, region: Region) => {
+  const floor = FLOOR * Math.min(region.width, region.height);
+  const out: string[] = [];
+  for (const u of p.units) {
+    for (const d of reads(poseAt(p, u.whole + 1e-4)).filter(d => d.unit === u.id))
+      if (d.box.h < floor - 1e-6) out.push(`"${d.text}" of "${texts(u)}" at ${d.box.h.toFixed(1)} px (floor ${floor.toFixed(1)})`);
+    for (const r of u.read)
+      if (!(r.x >= u.window.x - 0.5 && r.x + r.w <= u.window.x + u.window.w + 0.5 && r.y >= u.window.y - 0.5 && r.y + r.size <= u.window.y + u.window.h + 0.5)) out.push(`"${r.text}" outside its window`);
+  }
+  return out;
+};
 
 test('word-tunnel: the copy to read is never under 0.045 of the region\'s shorter side, in three regions, and sits inside the window', () => {
   const regions: Region[] = [REGION, { x: 810, y: 440, width: 300, height: 200 }, { x: 0, y: 0, width: 360, height: 1080 }];
@@ -229,18 +248,18 @@ test('word-tunnel: the copy to read is never under 0.045 of the region\'s shorte
     for (const given of LOOKS) {
       const lines = demoSong();
       const p = planOf(lines, given, region, manifestOf(DEMO_END, lines), 30);
-      const floor = FLOOR * Math.min(region.width, region.height);
-      for (const u of p.units) {
-        assert.ok(u.size >= floor - 1e-6, `"${texts(u)}" at ${u.size.toFixed(1)} px in ${JSON.stringify(region)} (floor ${floor.toFixed(1)})`);
-        for (const r of u.read) assert.ok(r.x >= u.window.x - 0.5 && r.x + r.w <= u.window.x + u.window.w + 0.5 && r.y >= u.window.y - 0.5 && r.y + r.size <= u.window.y + u.window.h + 0.5, `"${r.text}" outside its window`);
-      }
+      assert.deepEqual(floorBad(p, region).slice(0, 3), [], `${JSON.stringify(region)} ${JSON.stringify(given)}`);
     }
   // a long word in a small region: the window grows to hold it at the floor
   const small = { x: 0, y: 0, width: 300, height: 200 };
   const p = planOf([line('a', 'incomprehensibilities', 1, 3, [1])], {}, small);
   assert.ok(p.units[0].size >= FLOOR * 200 - 1e-6 && p.units[0].k > 1 - DEFAULTS.depth, `the window is ${p.units[0].k.toFixed(2)} of the region`);
-  // need test: the floor is caught when a unit's size is under it
-  assert.ok(p.units[0].size * 0.9 < FLOOR * 200);
+  // need tests: the same check, read from what is drawn, catches a plan whose copy to read is under the floor (the window
+  // not grown: the long word drawn at the size the default window gives it) and one whose copy leaves the window
+  const shrunk = { ...p, units: p.units.map(u => ({ ...u, read: u.read.map(r => ({ ...r, size: r.size * 0.6, w: r.w * 0.6 })) })) };
+  assert.ok(floorBad(shrunk, small).some(b => b.includes('floor')));
+  const out = { ...p, units: p.units.map(u => ({ ...u, read: u.read.map(r => ({ ...r, x: r.x - u.window.w })) })) };
+  assert.ok(floorBad(out, small).some(b => b.includes('outside')));
 });
 
 // ---------------------------------------------------------------- the walls
@@ -285,27 +304,148 @@ test('word-tunnel: a wall copy is never drawn wider than 1.6 times its own width
   assert.ok(r.share < 1 && r.stretch / r.share > STRETCH * 1.2, `${r.share} ${r.stretch}`);
 });
 
-test('word-tunnel: at most 2 full repaints of the tunnel in any 1 s of the demo, at 24, 30 and 60 fps; at most 3 changes of a unit\'s look a second (its words joining the walls); at most 3 key-colour arrivals a second and only a marked word takes the key colour', () => {
+/** The starts of changes of the wall field, read from what is drawn frame by frame: a frame where the units whose walls
+ * are drawn differ from the frame before (a tunnel's walls arriving or going), or where more than a tenth of the rows
+ * seen on both frames show another word or colour (a row group taking a later word, a colour turn). A row fading at the
+ * creep's wrap is no change. */
+const fieldChanges = (p: StylePlan, fps: number, from = 0, to = DEMO_END, pose: (p: StylePlan, t: number) => Piece[] = poseAt) => {
+  const total = p.walls.length * p.rows;
+  let prev = new Map<string, string>();
+  let prevUnits = new Set<string>();
+  const out: number[] = [];
+  for (let k = Math.ceil(from * fps); k / fps < to; k++) {
+    const t = k / fps;
+    const cur = new Map<string, string>();
+    const units = new Set<string>();
+    for (const d of wallsOf(pose(p, t))) {
+      cur.set(`${d.wall}|${d.slot}`, `${d.unit}|${d.word}|${d.key}`);
+      units.add(d.unit);
+    }
+    const unitsChanged = [...units].some(x => !prevUnits.has(x)) || [...prevUnits].some(x => !units.has(x));
+    let differ = 0;
+    for (const [key, v] of cur) if (prev.has(key) && prev.get(key) !== v) differ++;
+    if (unitsChanged || differ > 0.1 * total) out.push(t);
+    prev = cur;
+    prevUnits = units;
+  }
+  return out;
+};
+
+/** Words of the copy to read that are gone at or before they are sung, and those on screen under 0.1 s after it. */
+const afterSung = (p: StylePlan) => {
+  const gone: string[] = [];
+  const brief: string[] = [];
+  for (const u of p.units)
+    for (const w of u.words) {
+      if (u.gone - w.sung <= 1e-9) gone.push(`"${w.text}"@${w.sung}`);
+      if (u.gone - w.sung < AFTER - 1e-9) brief.push(`"${w.text}"@${w.sung}`);
+    }
+  return { gone, brief };
+};
+
+test('word-tunnel: the walls are one field: at most 3 changes of it start in any 1 s, counted across units on drawn frames, and at most 2 full repaints of the tunnel, on the whole demo at 24, 30 and 60 fps in every look; at most 3 key-colour arrivals a second', () => {
   const rows: string[] = [];
   for (const fps of FPS)
     for (const given of LOOKS) {
       const { p } = demoAt(given, fps);
       const most = repaints(p.units.map(u => u.start));
-      rows.push(`${fps} fps ${JSON.stringify(given)}: ${p.units.length} units, at most ${most} repaints in 1 s`);
+      const changes = fieldChanges(p, fps);
+      const worst = repaints(changes);
+      rows.push(`${fps} fps ${JSON.stringify(given)}: ${p.units.length} units, at most ${most} repaints and ${worst} wall changes in 1 s`);
       assert.ok(most <= 2, rows.at(-1));
-      for (const u of p.units) {
-        const fills = [...new Set(u.fills.filter(Number.isFinite))];
-        // a word joins the walls once it is sung, never before
-        u.fills.forEach((f, q) => assert.ok(!(f < u.words[q].sung - 1e-6), `"${u.words[q].text}" joins the walls at ${f} s, sung at ${u.words[q].sung} s`));
-        for (let a = 0; a + 1 < fills.length; a++) assert.ok(fills[a + 1] - fills[a] >= FILL_EVERY - 1e-6, `"${texts(u)}" changes twice within ${(fills[a + 1] - fills[a]).toFixed(3)} s`);
-      }
+      assert.ok(worst <= CHANGES, rows.at(-1));
+      // a word joins the walls once it is sung, never before
+      for (const u of p.units) u.fills.forEach((f, q) => assert.ok(!(f < u.words[q].sung - 1e-6), `"${u.words[q].text}" joins the walls at ${f} s, sung at ${u.words[q].sung} s`));
       const keyed = p.units.filter(u => u.keyColour).map(u => u.start);
       assert.ok(repaints(keyed) <= KEY_ARRIVALS);
-      for (const t of [20.5, 41.2, 95.9]) for (const d of poseAt(p, t)) if (d.key) assert.ok(p.units.find(u => u.id === d.unit)!.words[d.word].key, `"${d.text}" takes the key colour unmarked`);
     }
-  console.log(rows.filter(r => r.endsWith('{}') || r.includes('{}:')).join('\n'));
-  // need test: the counter sees three starts in a second
+  console.log(rows.join('\n'));
+  // need tests: the counter sees three starts in a second; a plan paced as at d66676a2 (each unit's later words joining as
+  // they are sung, a third of a second apart within the unit, and a cut that empties the walls before the next ones slide
+  // out) changes the field more than 3 times in a second
   assert.equal(repaints([0, 0.4, 0.8]), 3);
+  const { p } = demoAt({}, 30);
+  const paced = {
+    ...p,
+    units: p.units.map(u => {
+      const fills = u.words.map(() => Infinity);
+      let last = -Infinity;
+      for (let q = 0; q < u.words.length; q++) {
+        if (Number.isFinite(fills[q])) continue;
+        const at = Math.ceil(Math.max(u.start, u.words[q].sung, last + 1 / 3) * 30 - 1e-6) / 30;
+        if (at >= u.gone - 1e-6) break;
+        for (let r = q; r < u.words.length; r++) if (u.words[r].sung <= at + 1e-6) fills[r] = at;
+        last = at;
+      }
+      return { ...u, fills, wallsGone: u.gone };
+    }),
+  };
+  assert.ok(repaints(fieldChanges(paced, 30, 14, 64)) > CHANGES, `${repaints(fieldChanges(paced, 30, 14, 64))}`);
+});
+
+test('word-tunnel: a lone letter first ("I") never makes the walls alone when the next word is sung within 0.3 s: they arrive with both, and rows waiting for their own word hold the wider one; on the demo no unit\'s walls show only a lone letter while a later word of it is sung', () => {
+  const lonely = (p: StylePlan) => {
+    const out: string[] = [];
+    for (const u of p.units) {
+      if (u.words.length < 2 || u.words[0].text.replace(/[^\p{L}]/gu, '').length > 1 || u.words[1].sung > u.words[0].sung + LONE_WAIT) continue;
+      for (let t = u.fills[0]; t < Math.min(u.wallsGone, u.fills[0] + 0.3); t += p.frame) {
+        const ws = wallsOf(poseAt(p, t)).filter(d => d.unit === u.id && d.alpha > 0.5);
+        if (ws.length && ws.every(d => d.word === 0)) {
+          out.push(`"${texts(u)}" at ${t.toFixed(3)} s`);
+          break;
+        }
+      }
+    }
+    return out;
+  };
+  for (const fps of FPS)
+    for (const given of LOOKS) assert.deepEqual(lonely(demoAt(given, fps).p).slice(0, 3), [], `${fps} fps ${JSON.stringify(given)}`);
+  const p = planOf([line('a', 'I was shooting', 1, 3, [1, 1.12, 1.4])], {}, DEMO_REGION);
+  const u = p.units[0];
+  assert.ok(u.fills[1] === u.fills[0] && u.base === 1, `fills ${u.fills}, base ${u.base}`);
+  // need test: walls that arrive with the letter alone, every row holding it, are caught
+  const alone = { ...p, units: p.units.map(v => ({ ...v, fills: v.fills.map((f, q) => (q ? Infinity : f)), base: 0 })) };
+  assert.ok(lonely(alone).length > 0);
+});
+
+test('word-tunnel: only a marked word takes the key colour, on every unit of the demo (on the walls and in the copy to read), at 24, 30 and 60 fps in every look', () => {
+  const keyBad = (p: StylePlan, pose: (p: StylePlan, t: number) => Piece[] = poseAt) => {
+    const out: string[] = [];
+    for (const u of p.units) {
+      const ts = [u.whole, ...u.fills.filter(Number.isFinite).map(f => f + FILL), (u.whole + u.gone) / 2];
+      for (const t of ts)
+        for (const d of pose(p, t))
+          if (d.unit === u.id && d.key && !u.words[d.word].key) out.push(`"${d.text}" of "${texts(u)}" at ${t.toFixed(3)} s`);
+    }
+    return out;
+  };
+  let keyed = 0;
+  for (const fps of FPS)
+    for (const given of LOOKS) {
+      const { p } = demoAt(given, fps);
+      assert.deepEqual(keyBad(p).slice(0, 3), [], `${fps} fps ${JSON.stringify(given)}`);
+      keyed += p.units.filter(u => u.keyColour).length;
+    }
+  assert.ok(keyed > 0, 'some units take the key colour');
+  // need test: an unmarked word given the key colour is caught
+  const { p } = demoAt({}, 30);
+  assert.ok(keyBad(p, (q, t) => poseAt(q, t).map(d => ({ ...d, key: true }))).length > 0);
+});
+
+test('word-tunnel: a unit\'s words stay on screen at least 0.1 s after they are sung (none gone at or before it), on the demo at 24, 30 and 60 fps in every look', () => {
+  const rows: string[] = [];
+  for (const fps of FPS)
+    for (const given of LOOKS) {
+      const { p } = demoAt(given, fps);
+      const { gone, brief } = afterSung(p);
+      rows.push(`${fps} fps ${JSON.stringify(given)}: ${gone.length} words gone at or before they are sung, ${brief.length} on screen under 0.1 s after`);
+      assert.deepEqual([...gone, ...brief].slice(0, 3), [], rows.at(-1));
+    }
+  console.log(rows.filter(r => r.includes('{}')).join('\n'));
+  // need test: a unit cut as its last word is sung is caught
+  const { p } = demoAt({}, 30);
+  const cut = { ...p, units: p.units.map((u, i) => (i === 50 ? { ...u, gone: u.words.at(-1)!.sung } : u)) };
+  assert.ok(afterSung(cut).gone.length > 0);
 });
 
 test('word-tunnel: with creep the rows drift toward the viewer no faster than 1 row a second and loop without a jump: between neighbouring frames a row seen in both moves at most one creep step, the wrap included', () => {
@@ -342,6 +482,9 @@ test('word-tunnel: the same frame gives the same picture whatever frame came bef
   assert.deepEqual(shuffled, forward);
   for (const fps of FPS) for (const given of [...LOOKS, { rows: 10, depth: 0.3 }]) assert.ok(demoAt(given, fps).s.most <= CAP, `${demoAt(given, fps).s.most} elements at ${fps} fps ${JSON.stringify(given)}`);
   console.log(`the most text elements drawn at once on the demo: ${LOOKS.map(g => `${demoAt(g, 30).s.most} (${JSON.stringify(g)})`).join(', ')}; rows 10, depth 0.3: ${demoAt({ rows: 10, depth: 0.3 }, 30).s.most}; cap ${CAP}`);
+  // need test: a plan with more copies to a row than the cap allows is caught drawing over it
+  const crowded = { ...p, units: p.units.map(u => ({ ...u, rowWords: Object.fromEntries(Object.entries(u.rowWords).map(([k, v]) => [k, v.map(r => ({ ...r, copies: 8 }))])) as Unit['rowWords'] })) };
+  assert.ok(sweep(crowded, 30, 14, 24).most > CAP);
   // need test: a pose that remembers the frame before gives another picture out of order
   let last = 0;
   const stateful = (t: number) => {
@@ -412,7 +555,7 @@ const partFigures = (p: StylePlan, all: LyricLine[], mine: LyricLine[], fps: num
     const other = others.find(l => l.start > lastLine + 1e-6);
     if (!other) continue;
     const bound = other.start - MARGIN - 1 / fps;
-    const last = (Math.ceil(u.gone * fps - 1e-6) - 1) / fps;
+    const last = (Math.ceil(Math.max(u.gone, u.wallsGone) * fps - 1e-6) - 1) / fps;
     if (last > bound + 1e-6) over.push(`"${texts(u)}" to ${last.toFixed(3)} s, bound ${bound.toFixed(3)} s`);
   }
   const drawn = new Set(p.units.flatMap(u => u.words.map(w => w.sung)));
@@ -420,10 +563,11 @@ const partFigures = (p: StylePlan, all: LyricLine[], mine: LyricLine[], fps: num
   return { over, dropped };
 };
 
-test("word-tunnel: under a part split (the demo alternating every 1, 2 and 3 lines, either half, and a section score) at 24, 30 and 60 fps nothing of a part's unit is drawn past the other part's next line less 0.2 s and a frame, the time caps hold, and the own words dropped are counted", () => {
+test("word-tunnel: under a part split (the demo alternating every 1, 2 and 3 lines, either half, and a section score) at 24, 30 and 60 fps nothing of a part's unit is drawn past the other part's next line less 0.2 s and a frame, the time caps hold, and no own word is dropped", () => {
   const rows: string[] = [];
   let over = 0;
   let caps = 0;
+  let dropped = 0;
   const splits: [string, () => { all: LyricLine[]; mine: LyricLine[] }][] = [
     ...[1, 2, 3].flatMap(every => [0, 1].map(half => [`every ${every}${half ? ' (the other half)' : ''}`, () => splitDemo(every, half)] as [string, () => { all: LyricLine[]; mine: LyricLine[] }])),
     ['a section score (the choruses another style\'s)', sectionDemo('chorus')],
@@ -448,6 +592,7 @@ test("word-tunnel: under a part split (the demo alternating every 1, 2 and 3 lin
         if (!(st.last + 1 / fps > bound + 1e-6)) capsBad.push(`"${texts(u)}" whole ${st.wholeFrames} frames, last drawn at ${st.last.toFixed(3)} s, not at its bound ${bound.toFixed(3)} s`);
       }
       over += f.over.length;
+      dropped += f.dropped.length;
       caps += capsBad.length + s.shared.length;
       rows.push(`${name} at ${fps} fps: ${f.over.length} units past the bound, ${f.dropped.length} own words dropped of ${mine.reduce((a, l) => a + (l.words?.length ?? 0), 0)}, ${capsBad.length} time caps broken, ${p.units.filter(u => s.stats.get(u.id)!.wholeFrames / fps < WHOLE - 1e-6).length} units whole under 0.25 s`);
       if (f.over.length || capsBad.length) rows.push(`  ${[...f.over, ...capsBad].slice(0, 3).join('; ')}`);
@@ -455,6 +600,13 @@ test("word-tunnel: under a part split (the demo alternating every 1, 2 and 3 lin
   console.log(rows.join('\n'));
   assert.equal(over, 0, rows.join('\n'));
   assert.equal(caps, 0, rows.join('\n'));
+  // no own word is dropped under any split, nor under the plain score
+  assert.equal(dropped, 0, rows.join('\n'));
+  for (const fps of FPS) assert.deepEqual(partFigures(demoAt({}, fps).p, demoSong(), demoSong(), fps).dropped, []);
+  // need test: a unit left out of the plan is counted as dropped words
+  const one = splitDemo(1);
+  const q = planOf(one.mine, {}, DEMO_REGION, manifestOf(DEMO_END, one.all), 30);
+  assert.ok(partFigures({ ...q, units: q.units.slice(1) }, one.all, one.mine, 30).dropped.length > 0);
   // need test: a unit's gone pulled out to the next own unit's start is caught
   const { all, mine } = splitDemo(1);
   const p = planOf(mine, {}, DEMO_REGION, manifestOf(DEMO_END, all), 24);
@@ -504,7 +656,7 @@ test("word-tunnel: nothing is drawn on the demo's last frame nor before 0 s, and
     const lines = demoSong();
     for (const u of p.units) {
       const end = Math.max(...u.lineIds.map(id => lines.find(l => l.id === id)!.end));
-      assert.ok(u.gone <= end + 1.5 + 1e-6, `"${texts(u)}" stays to ${u.gone.toFixed(2)} s, its line ends at ${end} s`);
+      assert.ok(Math.max(u.gone, u.wallsGone) <= end + 1.5 + 1e-6, `"${texts(u)}" stays to ${u.gone.toFixed(2)} s, its line ends at ${end} s`);
     }
   }
 });

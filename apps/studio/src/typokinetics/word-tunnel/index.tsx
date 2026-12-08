@@ -47,7 +47,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
       {pieces.map(d =>
         d.kind === 'wall' ? (
           <div
-            key={`${d.unit}-${d.wall}-${d.slot}-${d.copy}`}
+            key={`${d.unit}-${d.wall}-${d.slot}-${d.word}-${d.copy}`}
             style={{
               position: 'absolute',
               left: 0,

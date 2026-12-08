@@ -45,10 +45,15 @@ const CLEAR = 1.5;
 export const MARGIN = 0.2;
 /** The walls' rows slide out from the window over at most this long. */
 export const SLIDE = 0.3;
-/** A row fades in its own word over this long once that is sung (after the first word). */
+/** A row fades in its own word over this long once that is sung (after the first word), over the word it held. */
 export const FILL = 0.12;
-/** A unit's look (a word's rows joining the walls) changes at most this often: 3 times a second. */
-export const FILL_EVERY = 1 / 3;
+/** The walls are one field: at most this many changes of it start in any second, across units (a new tunnel's walls
+ * arriving as the old ones go, a row group taking a later word, the walls going). */
+export const CHANGES = 3;
+/** A unit's last word stays on screen at least this long after it is sung, where the next unit can wait for it. */
+export const AFTER = 0.1;
+/** A lone letter first ("I") makes no wall: the walls wait for the next word when that is sung within this long. */
+export const LONE_WAIT = 0.3;
 /** At most this many key-colour arrivals in any second. */
 export const KEY_ARRIVALS = 3;
 
@@ -281,6 +286,12 @@ export type Unit = {
   gone: number;
   /** When each word's rows join the walls (Infinity: never, the unit is gone first). */
   fills: number[];
+  /** The walls stay until this: the next tunnel's walls arriving, when that one cuts this one (else `gone`). */
+  wallsGone: number;
+  /** A row group takes a later word by fading it in over the word it held (else at once, where both would pass the cap). */
+  cross: boolean;
+  /** The word a row holds until its own joins: the widest of those the walls arrive with. */
+  base: number;
   /** How long the walls' rows take to slide out from the window. */
   slide: number;
   /** The window's share of the region, its box in frame px. */
@@ -343,10 +354,12 @@ const mostCopies = (rho: number, walls: number, rows: number) =>
  * The style's plan. The song's words are cut into units (`unitsOf`); each unit is one tunnel. The copy to read is the
  * unit's words, flat and upright, in one to three rows as big as the window holds them (at most 0.16 of the region's
  * shorter side, never under 0.045 of it: a window too small for them is made bigger, and its walls shorter). It arrives
- * as a quick pop (at most 0.12 s, whole within 0.2 s of its first word) and is cut when the next unit starts. The walls'
- * rows carry the words already sung: as the first word is sung every row slides out from the window carrying it, and
- * as each later word is sung its own rows change to it, fading in at their places (at most 3 such changes a second;
- * words sung close together change in one). Before another part's line
+ * as a quick pop (at most 0.12 s, whole within 0.2 s of its first word) and is cut when the next unit starts, a moment
+ * after its last word is sung where the next can wait. The walls' rows carry the words already sung: as the first word
+ * is sung every row slides out from the window carrying it (the tunnel before keeps its walls until then, so the cut
+ * and the arrival are one change), and as each later word is sung its own rows fade it in over the first word. The
+ * walls are one field: at most 3 of these changes start in any second, across units, so a later word may join late or
+ * not at all (words sung by then join together). Before another part's line
  * (manifest.lyrics) a unit is gone 0.2 s and a frame early.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
@@ -403,6 +416,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       if (prev) {
         // the one before keeps its 0.25 s whole where this one can still be whole on time; never two on one frame
         start = Math.max(start, Math.min(up(prev.whole + aim), lastWhole - 2 * frame), up(prev.start + 2 * frame));
+        // the one before keeps its last word a moment after it is sung, where this one is still whole on time and before
+        // its bound
+        const hold = up(S[prev.range[1]].start + AFTER);
+        if (hold > start && hold <= lastWhole - 2 * frame + EPS && hold + 2 * frame + aim <= limitOf(S[j]) + EPS) start = hold;
         // at most 2 repaints in any second: where a start was pushed later than the cut assumed, the third start within
         // 1 s of the one two before waits, where it can still be whole on time and stand its 0.25 s before the next
         const before = out.at(-2);
@@ -489,17 +506,21 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         return { text, w, copies, share, stretch: (share * ideal) / (copies * one) };
       });
     }
-    // each word's rows join the walls once it is sung, at most 3 changes a second: words sung close together join in
-    // one change
+    // the first word's rows join the walls (sliding out from the window) once it is sung; the later words' rows are paced
+    // below, across units
     const fills: number[] = ws.map(() => Infinity);
-    let last = -Infinity;
-    for (let q = 0; q < ws.length; q++) {
-      if (Number.isFinite(fills[q])) continue;
-      const at = up(Math.max(start, ws[q].start, last + FILL_EVERY));
-      if (at >= gone - EPS) break;
-      for (let r = q; r < ws.length; r++) if (ws[r].start <= at + EPS) fills[r] = at;
-      last = at;
-    }
+    let first = up(Math.max(start, ws[0].start));
+    if (bare(ws[0].text).length <= 1 && ws.length > 1 && ws[1].start <= ws[0].start + LONE_WAIT + EPS) first = up(Math.max(first, ws[1].start));
+    if (first < gone - EPS) for (let q = 0; q < ws.length; q++) if (ws[q].start <= first + EPS) fills[q] = first;
+    const arrived = ws.map((_, q) => q).filter(q => fills[q] <= first + EPS);
+    const base = arrived.length ? arrived.reduce((a, q) => (measure(texts[q], LOCAL) > measure(texts[a], LOCAL) ? q : a), arrived[0]) : 0;
+    // fading a later word in over the word it held draws both: only where that stays within the cap
+    let most = MOST_WORDS;
+    for (const wall of walls)
+      for (let slot = 0; slot < rows; slot++) {
+        const own = (rows - 1 - slot) % ws.length;
+        most += rowWords[wall.name][own].copies + (own !== base ? rowWords[wall.name][base].copies : 0);
+      }
     const slide = clamp(0.35 * (gone - fills[0]), 2 * frame, SLIDE);
     return {
       id: `${ws[0].line.id}:${i}`,
@@ -509,6 +530,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       whole,
       gone,
       fills,
+      wallsGone: gone,
+      cross: most <= CAP,
+      base,
       slide: Number.isFinite(slide) ? slide : SLIDE,
       k,
       window: { x: cx - hw * k, y: cy - hh * k, w: 2 * hw * k, h: 2 * hh * k },
@@ -519,7 +543,45 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     };
   });
 
-  // 3. the key colour is an emphasis, not a rhythm: a unit's marked words keep it only while at most 3 key-coloured
+  // 3. the walls are one field that changes at most 3 times in any second. A tunnel that cuts the one before keeps that
+  // one's walls until its own arrive, so the cut and the arrival are one change; then each later word's rows join the
+  // walls once it is sung, at the first moment that keeps every second to 3 changes (words sung by then join together),
+  // or not at all
+  const lastOf = new Map(units.map((u, n) => [u, timed[n].range[1]]));
+  const events: number[] = [];
+  units.forEach((u, n) => {
+    const next = units[n + 1];
+    if (next && Number.isFinite(u.fills[0]) && Math.abs(next.start - u.gone) < EPS && Number.isFinite(next.fills[0]))
+      u.wallsGone = Math.min(next.fills[0], limitOf(S[lastOf.get(u)!]));
+    if (Number.isFinite(u.fills[0])) events.push(u.fills[0]);
+  });
+  units.forEach((u, n) => {
+    const next = units[n + 1];
+    if (Number.isFinite(u.fills[0]) && !(next && Math.abs(u.wallsGone - next.fills[0]) < EPS)) events.push(u.wallsGone);
+  });
+  events.sort((a, b) => a - b);
+  const fits = (t: number) => {
+    for (const a of [t, ...events.filter(e => e > t - 1 + EPS && e <= t + EPS)]) {
+      if (events.filter(e => e >= a - EPS && e < a + 1 - EPS).length + 1 > CHANGES) return false;
+    }
+    return true;
+  };
+  for (const u of units) {
+    if (!Number.isFinite(u.fills[0])) continue;
+    let q = 1;
+    while (q < u.words.length && Number.isFinite(u.fills[q])) q++;
+    while (q < u.words.length) {
+      let at = up(Math.max(u.fills[0] + frame, u.words[q].sung));
+      while (at < u.wallsGone - FILL - EPS && !fits(at)) at = up(at + frame);
+      if (at >= u.wallsGone - FILL - EPS) break;
+      for (let r = q; r < u.words.length; r++) if (!Number.isFinite(u.fills[r]) && u.words[r].sung <= at + EPS) u.fills[r] = at;
+      events.push(at);
+      events.sort((a, b) => a - b);
+      while (q < u.words.length && Number.isFinite(u.fills[q])) q++;
+    }
+  }
+
+  // 4. the key colour is an emphasis, not a rhythm: a unit's marked words keep it only while at most 3 key-coloured
   // units arrive in any second
   const arrivals: number[] = [];
   for (const u of units) {
@@ -601,38 +663,48 @@ export const poseAt = (p: StylePlan, t: number): Piece[] => {
   const out: Piece[] = [];
   const { frame } = p;
   for (const u of p.units) {
-    if (t < u.start - EPS || t >= u.gone - EPS) continue;
+    if (t < u.start - EPS || t >= Math.max(u.gone, u.wallsGone) - EPS) continue;
     const m = u.words.length;
     const z1 = 1 / u.k;
     const rho = rhoOf(u.k, p.rows);
     // the walls: only words already sung, the first word's rows sliding out from the window
-    if (t >= u.fills[0] - EPS) {
+    if (t >= u.fills[0] - EPS && t < u.wallsGone - EPS) {
       const e = easeOut((t - u.fills[0] + frame) / u.slide);
       for (const wall of p.walls) {
         for (let slot = 0; slot < p.rows; slot++) {
-          // a row holds its own word once that is sung, the first word until then (so the walls are full from the start)
+          // a row holds its own word once that is sung, the base word until then (so the walls are full from the start);
+          // the own word fades in over the base, which stays at strength until it is gone (no dip)
           const own = (p.rows - 1 - slot) % m;
-          const word = t >= u.fills[own] - EPS ? own : 0;
           const { at, alpha: wrap } = rowAt(p, u, slot, t);
-          const fade = word === 0 ? clamp(3 * e) : clamp((t - u.fills[word] + frame) / FILL);
-          const alpha = wrap * fade;
-          if (alpha <= 1e-3) continue;
           const zFar = z1 * rho ** (e * (at + ROW_GAP));
           const zNear = z1 * rho ** (e * (at + 1 - ROW_GAP));
           const inset = p.o.walls === 'four' ? zNear / zFar : 1;
-          const rw = u.rowWords[wall.name][word];
-          const span = (2 * inset) / rw.copies;
-          const pad = rw.share < 1 ? ((1 - rw.share) * span) / 2 : rw.copies > 1 ? 0.04 * span : 0;
-          for (let c = 0; c < rw.copies; c++) {
-            const s0 = -inset + c * span + pad;
-            const s1 = -inset + (c + 1) * span - pad;
-            const h = rowMap(p, wall, s0, s1, zFar, zNear, rw.w);
-            out.push({ kind: 'wall', unit: u.id, wall: wall.name, slot, copy: c, word, text: rw.text, w: rw.w, h, at, alpha, key: u.keyColour && u.words[word].key, box: boxOf(h, rw.w, LOCAL) });
+          const layers: [number, number][] = [];
+          if (u.fills[own] <= u.fills[0] + EPS) layers.push([own, clamp(3 * e)]);
+          else {
+            const filled = t >= u.fills[own] - EPS;
+            const coming = filled ? clamp((t - u.fills[own] + frame) / FILL) : 0;
+            if (!filled || (u.cross && coming < 1)) layers.push([u.base, clamp(3 * e)]);
+            if (filled) layers.push([own, u.cross ? coming : 1]);
+          }
+          for (const [word, fade] of layers) {
+            const alpha = wrap * fade;
+            if (alpha <= 1e-3) continue;
+            const rw = u.rowWords[wall.name][word];
+            const span = (2 * inset) / rw.copies;
+            const pad = rw.share < 1 ? ((1 - rw.share) * span) / 2 : rw.copies > 1 ? 0.04 * span : 0;
+            for (let c = 0; c < rw.copies; c++) {
+              const s0 = -inset + c * span + pad;
+              const s1 = -inset + (c + 1) * span - pad;
+              const h = rowMap(p, wall, s0, s1, zFar, zNear, rw.w);
+              out.push({ kind: 'wall', unit: u.id, wall: wall.name, slot, copy: c, word, text: rw.text, w: rw.w, h, at, alpha, key: u.keyColour && u.words[word].key, box: boxOf(h, rw.w, LOCAL) });
+            }
           }
         }
       }
     }
     // the copy to read: a quick pop, then still
+    if (t >= u.gone - EPS) continue;
     const k = t >= u.whole - EPS ? 1 : clamp((t - u.start + frame) / (u.whole - u.start + frame));
     const scale = 0.84 + 0.16 * easeOut(k);
     const opacity = k >= 1 ? 1 : 0.85 * k ** 0.8;
