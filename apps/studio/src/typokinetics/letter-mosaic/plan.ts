@@ -19,6 +19,8 @@ export const WHOLE = 0.25;
 export const NEVER_JOIN = 0.5;
 /** A word never shows more than this long before it is sung (it starts the next unit instead). */
 export const EARLY = 0.4;
+/** The latest a unit's copy is first drawn whole after its first word is sung. */
+export const LATE = 0.2;
 /** The most words a unit takes. */
 export const MAX_WORDS = 4;
 /** A unit shorter than this is avoided a little; three units in a row span a second, so the copy changes at most 3 times a second. */
@@ -319,6 +321,17 @@ export const timingOf = (lines: LyricLine[], options: unknown, manifest: Pick<Ma
       continue;
     }
     raw.push({ ws, from, to });
+  }
+  // a unit cut by its own part's next unit before it has been whole for WHOLE takes the time it lacks from the start of
+  // that next one, as far as the next may come late (LATE less a frame after its first word) and still be whole itself;
+  // the part bound is never moved
+  const whole = wholeTime(frame);
+  for (let k = 0; k + 1 < raw.length; k++) {
+    const r = raw[k];
+    const nx = raw[k + 1];
+    if (Math.abs(r.to - nx.from) > 1e-9 || r.to - r.from >= whole - 1e-9) continue;
+    const at = Math.min(r.from + whole, nx.ws[0].start + LATE - frame, nx.to - whole);
+    if (at > r.to + 1e-9) r.to = nx.from = at;
   }
   // a unit cut by the part bound to less than a frame is drawn on the frame it is sung in (under a frame early), the one
   // before it giving up that frame, so no word goes unread
@@ -735,9 +748,22 @@ export const glyphOrigin = (d: DrawnCell, size: number, advance: number, capHeig
 /**
  * The grid's letters at a moment as the scene draws them: one row of cells is one SVG <text>, in any script. Each
  * letter is placed and turned by its own values: as lists on the <text> when every letter of the row is one UTF-16
- * character, else as one <tspan> a letter (a cluster of a few characters, in Telugu say, stays whole and turns as one).
+ * character, else as <tspan>s: a run of one-character letters one span, and a cluster of a few characters (in Telugu,
+ * say) a span of its own, so it stays whole and turns as one.
  */
 export type GlyphRow = { r: number; text: string; x: string; y: string; rotate: string; spans: { text: string; x: string; y: string; rotate: string }[] | null };
+/** A row's <tspan>s: a run of one-character letters as one span (lists of places and turns), a longer cluster its own. */
+const spansOf = (row: DrawnCell[], xs: string[], ys: string[], rs: string[]) => {
+  const spans: { text: string; x: string; y: string; rotate: string }[] = [];
+  let i = 0;
+  while (i < row.length) {
+    let j = i + 1;
+    if (row[i].ch.length === 1) while (j < row.length && row[j].ch.length === 1) j++;
+    spans.push({ text: row.slice(i, j).map(c => c.ch).join(''), x: xs.slice(i, j).join(' '), y: ys.slice(i, j).join(' '), rotate: rs.slice(i, j).join(' ') });
+    i = j;
+  }
+  return spans;
+};
 export const glyphRows = (p: StylePlan, cells: DrawnCell[], capHeight: number): GlyphRow[] => {
   const byRow = new Map<number, DrawnCell[]>();
   for (const c of cells) {
@@ -759,11 +785,32 @@ export const glyphRows = (p: StylePlan, cells: DrawnCell[], capHeight: number): 
       x: simple ? xs.join(' ') : '',
       y: simple ? ys.join(' ') : '',
       rotate: simple ? rs.join(' ') : '',
-      spans: simple ? null : placed.map((g, i) => ({ text: g.c.ch, x: xs[i], y: ys[i], rotate: rs[i] })),
+      spans: simple ? null : spansOf(row, xs, ys, rs),
     });
   }
   return out;
 };
+
+/**
+ * The tone curve each layer of the artwork gets inside the letters, applied by the browser (an SVG
+ * feComponentTransfer on each channel, in sRGB): nothing is measured from the picture. One layer (a still with no
+ * cut-out subject): a gamma of GAMMA, which raises the shadows and keeps white at white. Two (the plate and the
+ * cut-out subject over it): the plate held down by PLATE_SLOPE, so the ground stays near the floor tint, and the subject
+ * through the stronger SUBJECT_GAMMA, so the figure stands out of its ground. Every curve maps 0..1 into 0..1 and rises,
+ * so the top never clips to a flat white.
+ */
+export type Tone = { type: 'gamma'; exponent: number } | { type: 'linear'; slope: number };
+export const GAMMA = 0.6;
+export const SUBJECT_GAMMA = 0.5;
+export const PLATE_SLOPE = 0.6;
+export const tonesOf = (layers: number): Tone[] =>
+  layers >= 2
+    ? [{ type: 'linear', slope: PLATE_SLOPE }, ...Array.from({ length: layers - 1 }, () => ({ type: 'gamma', exponent: SUBJECT_GAMMA }) as Tone)]
+    : layers === 1
+      ? [{ type: 'gamma', exponent: GAMMA }]
+      : [];
+/** A tone curve's value for a channel value v (0..1). */
+export const toneAt = (tone: Tone, v: number): number => clamp(tone.type === 'gamma' ? Math.pow(clamp(v), tone.exponent) : tone.slope * clamp(v));
 
 /** Where the picture lies inside the letters: the frame-aligned picture scaled by `scale` from the frame's origin, then moved. */
 export type Copy = { scale: number; tx: number; ty: number };

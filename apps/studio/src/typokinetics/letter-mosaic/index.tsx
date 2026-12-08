@@ -12,7 +12,7 @@ import { artworkLayers } from '../artwork';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, type Options } from './options';
-import { drawAt, edgeOf, glyphRows, pictureFit, pictureOf, plan, trusted } from './plan';
+import { drawAt, edgeOf, glyphRows, pictureFit, pictureOf, plan, tonesOf, trusted, type Tone } from './plan';
 
 /** The one face: an even-width heavy face makes an even grid, and a plain copy. */
 const FONT = 'JetBrains Mono';
@@ -25,12 +25,8 @@ const KEY = '#ff4b3a';
 const PAPER = '#ffffff';
 /** The copy's outline: dark, a sixth of its size wide, under the fill. */
 const OUTLINE = 'rgba(8,8,10,0.92)';
-/**
- * The picture inside the letters is lifted by a tone curve the browser applies (a gamma on each channel, in sRGB): it
- * raises the shadows a lot and the lights a little, and keeps white at white, so a dark picture shows in the letters and
- * a bright one never clips to a flat white. Then it is blended 'screen' over the floor tint.
- */
-const GAMMA = 0.6;
+// The picture inside the letters is lifted by a tone curve a layer (plan.ts tonesOf), then blended 'screen' over the
+// floor tint: the plate and the cut-out subject apart, so the figure stands out of its ground.
 
 /** A colour's hue and saturation from #rgb or #rrggbb; undefined for another form. */
 const hueOf = (colour: string | undefined): { h: number; s: number } | undefined => {
@@ -53,6 +49,10 @@ const floorOf = (key: string) => {
   const c = hueOf(key) ?? { h: 18, s: 0.3 };
   return `hsl(${c.h.toFixed(0)} ${Math.round(Math.min(0.35, c.s) * 100)}% 20%)`;
 };
+
+/** A tone curve as an SVG transfer function's attributes. */
+const funcOf = (tone: Tone) =>
+  tone.type === 'gamma' ? { type: 'gamma', amplitude: 1, exponent: tone.exponent, offset: 0 } : { type: 'linear', slope: tone.slope, intercept: 0 };
 
 const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, options, manifest, artwork }) => {
   const optionsKey = JSON.stringify(options);
@@ -96,6 +96,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   );
   const fit = pictureFit(p, { width, height });
   const layers = artworkLayers(artwork);
+  const tones = tonesOf(layers.length);
   const inner = { x: p.picture.x, y: p.picture.y, width: p.picture.w, height: p.picture.h };
   const angle = (p.phases[0] * 180) / Math.PI;
   const u = d.unit;
@@ -107,13 +108,15 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             {glyphs}
           </mask>
           {/* with no picture: two tones of the palette along the field */}
-          <filter id={`${id}-lift`} colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse" {...inner}>
-            <feComponentTransfer>
-              <feFuncR type="gamma" amplitude={1} exponent={GAMMA} offset={0} />
-              <feFuncG type="gamma" amplitude={1} exponent={GAMMA} offset={0} />
-              <feFuncB type="gamma" amplitude={1} exponent={GAMMA} offset={0} />
-            </feComponentTransfer>
-          </filter>
+{tones.map((tone, k) => (
+            <filter key={k} id={`${id}-tone${k}`} colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse" {...inner}>
+              <feComponentTransfer>
+                <feFuncR {...funcOf(tone)} />
+                <feFuncG {...funcOf(tone)} />
+                <feFuncB {...funcOf(tone)} />
+              </feComponentTransfer>
+            </filter>
+          ))}
           <linearGradient id={`${id}-two`} gradientUnits="objectBoundingBox" gradientTransform={`rotate(${angle.toFixed(0)} 0.5 0.5)`}>
             <stop offset="0" stopColor={paper} />
             <stop offset="1" stopColor={key} />
@@ -124,15 +127,14 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             <g style={{ isolation: 'isolate' }}>
               <rect {...inner} fill={floorOf(key)} />
               {layers.length > 0 ? (
-                // the plate and the cut-out subject over it, in the same box, fitted over the grid and lifted as one picture
+                // the plate and the cut-out subject over it, in the same box, fitted over the grid
                 <g style={{ mixBlendMode: 'screen' }}>
-                  <g filter={`url(#${id}-lift)`}>
-                    <g transform={`translate(${fit.tx} ${fit.ty}) scale(${fit.scale})`}>
-                      {layers.map(href => (
-                        <image key={href} href={href} x={0} y={0} width={width} height={height} preserveAspectRatio="xMidYMid slice" />
-                      ))}
+                  {layers.map((href, k) => (
+                    // each layer through its own tone (the plate held down, the subject lifted), in the same box
+                    <g key={href} filter={`url(#${id}-tone${k})`}>
+                      <image href={href} x={0} y={0} width={width} height={height} preserveAspectRatio="xMidYMid slice" transform={`translate(${fit.tx} ${fit.ty}) scale(${fit.scale})`} />
                     </g>
-                  </g>
+                  ))}
                 </g>
               ) : (
                 <rect {...inner} fill={`url(#${id}-two)`} />

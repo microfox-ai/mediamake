@@ -30,6 +30,8 @@ import {
   strideOf,
   glyphRows,
   pictureFit,
+  tonesOf,
+  toneAt,
   SWIRL_MAX,
   trusted,
   WHOLE,
@@ -565,7 +567,9 @@ test('letter-mosaic: a row of cells is one element in any script (Latin, Telugu,
         assert.ok(new Set(rows.map(r => r.r)).size === rows.length, `${name}: a row drawn twice`);
         // every cell of the row is in it, a cluster whole
         const cells = drawAt(p, t).cells.length;
-        assert.equal(rows.reduce((n, r) => n + (r.spans ? r.spans.length : [...r.text].length), 0) >= cells, true);
+        // every cell of the row has its own place in it (one x a letter), a cluster whole
+        assert.equal(rows.reduce((n, r) => n + (r.spans ? r.spans.reduce((m, x) => m + x.x.split(' ').length, 0) : r.x.split(' ').length), 0), cells);
+        for (const r of rows) for (const x of r.spans ?? []) if (x.x.split(' ').length === 1) assert.equal(clusters(x.text).length, 1);
         most = Math.max(most, rows.length);
       }
       return most;
@@ -576,7 +580,7 @@ test('letter-mosaic: a row of cells is one element in any script (Latin, Telugu,
   // need: drawn one element a cell (as a multi-character letter was before), the Telugu count is caught
   const p = planOf(scripts[1][1], {}, manifestOf(12), DEMO_REGION);
   const latin = rowElements(planOf(scripts[0][1], {}, manifestOf(12), DEMO_REGION), 2.5).length;
-  const perCell = rowElements(p, 2.5).reduce((n, r) => n + (r.spans ? r.spans.length : 1), 0);
+  const perCell = drawAt(p, 2.5).cells.length;
   assert.ok(perCell > latin + 2, `one element a cell gives ${perCell}`);
 });
 
@@ -627,13 +631,14 @@ const alternate = (lines: LyricLine[], every: number) => lines.map((l, i) => ({ 
  * words that are in no unit (dropped), the words of units never drawn (never readable), and the units whole for under
  * WHOLE (the bound's, with the smallest whole time).
  */
-type Bound = { problems: string[]; dropped: number; never: number; short: number; least: number };
+type Bound = { problems: string[]; dropped: number; never: number; short: number; least: number; ownShort: string[] };
 const boundProblems = (parts: { lines: LyricLine[]; p: StylePlan }[], fps: number): Bound => {
   const problems: string[] = [];
   let dropped = 0;
   let never = 0;
   let short = 0;
   let least = Infinity;
+  const ownShort: string[] = [];
   const frame = 1 / fps;
   const starts = parts.map(q => [...new Set(q.lines.filter(l => l.text.trim()).map(l => l.start))].sort((a, b) => a - b));
   const end = Math.max(...parts.flatMap(q => q.lines.map(l => l.end))) + 2;
@@ -665,16 +670,20 @@ const boundProblems = (parts: { lines: LyricLine[]; p: StylePlan }[], fps: numbe
         short++;
         least = Math.min(least, n / fps);
       }
+      // under WHOLE by more than a frame and not ended by the part bound (a forbidden span's start) or the song's end:
+      // cut by its own part's next unit
+      const byBound = p.timing.forbid.some(([a]) => Math.abs(a - u.to) < 1e-6) || u.to >= p.timing.songEnd - 1e-6;
+      if (n && n < Math.ceil(WHOLE * fps - 1e-9) - 1 && !byBound) ownShort.push(`"${u.words.map(w => w.text).join(' ')}" at ${u.from.toFixed(3)} s is whole for ${n} frames, cut by its part's next unit`);
     });
   });
-  return { problems, dropped, never, short, least };
+  return { problems, dropped, never, short, least, ownShort };
 };
 
 /** Every line of `lines` in two halves, the first half one section, the second another. */
 const halves = (lines: LyricLine[]) => lines.map((l, i) => ({ ...l, metadata: { ...(l.metadata ?? {}), section: i < lines.length / 2 ? 'a' : 'b' } }));
 
 /** What the bound costs per split and fps (for the report). */
-export const BOUND_COUNTS: Record<string, Omit<Bound, 'problems'>> = {};
+export const BOUND_COUNTS: Record<string, Omit<Bound, 'problems' | 'ownShort'>> = {};
 
 test('letter-mosaic: in a score nothing of a part (copy or grid) is drawn past the part bound and no two parts share the reading place, alternating every 1, 2 and 3 lines, by halves and by section, at 24, 30 and 60 fps; no own word dropped or never readable; the check fails on a unit kept on', () => {
   const songs: [string, LyricLine[], Manifest][] = [['a two-part song', SCORED, manifestOf(40, SCORED)]];
@@ -693,9 +702,10 @@ test('letter-mosaic: in a score nothing of a part (copy or grid) is drawn past t
         const parts = splitByScore(scored, manifest.sections ?? [], score, ['letter-mosaic']);
         if (parts.length < 2) continue;
         const planned = parts.map(part => ({ lines: part.lines, p: planOf(part.lines, part.options, { ...manifest, lyrics: scored } as Manifest, REGION, fps) }));
-        const { problems, ...counts } = boundProblems(planned, fps);
+        const { problems, ownShort, ...counts } = boundProblems(planned, fps);
         BOUND_COUNTS[`${song} ${how} @${fps}`] = counts;
         assert.deepEqual(problems.slice(0, 3), [], `${song} ${how} at ${fps} fps`);
+        assert.deepEqual(ownShort.slice(0, 3), [], `${song} ${how} at ${fps} fps`);
         assert.equal(counts.dropped, 0, `${song} ${how} at ${fps} fps: ${counts.dropped} words dropped`);
         assert.equal(counts.never, 0, `${song} ${how} at ${fps} fps: ${counts.never} words never readable`);
       }
@@ -705,6 +715,61 @@ test('letter-mosaic: in a score nothing of a part (copy or grid) is drawn past t
   const planned = two.map(ls => ({ lines: ls, p: planOf(ls, {}, manifestOf(40, SCORED)) }));
   for (const u of planned[0].p.units) u.to += 1.5;
   assert.ok(boundProblems(planned, FPS).problems.length > 0);
+  // need: a one-frame loosening of the bound on the two-part song is caught (no demo file needed)
+  for (const fps of [24, 30, 60]) {
+    const fresh = two.map(ls => ({ lines: ls, p: planOf(ls, {}, manifestOf(40, SCORED), REGION, fps) }));
+    assert.deepEqual(boundProblems(fresh, fps).problems, [], `the two-part song at ${fps} fps`);
+    let loosened = 0;
+    for (const q of fresh)
+      for (const u of q.p.units)
+        if (q.p.timing.forbid.some(([a]) => Math.abs(a - u.to) < 1e-6)) {
+          u.to += 1 / fps;
+          loosened++;
+        }
+    assert.ok(loosened > 0, 'units end on the bound');
+    assert.ok(boundProblems(fresh, fps).problems.length > 0, `a one-frame loosening at ${fps} fps`);
+  }
+  // need: a unit cut by its own next unit to under WHOLE is told apart from the bound's
+  const own = two.map(ls => ({ lines: ls, p: planOf(ls, {}, manifestOf(40, SCORED)) }));
+  const k = own[0].p.units.findIndex((u, i) => i + 1 < own[0].p.units.length && Math.abs(u.to - own[0].p.units[i + 1].from) < 1e-6);
+  assert.ok(k >= 0, 'a direct handover');
+  own[0].p.units[k].to = own[0].p.units[k + 1].from = own[0].p.units[k].from + 0.1;
+  assert.ok(boundProblems(own, FPS).ownShort.length > 0);
+});
+
+test('letter-mosaic: no single-part unit cut by its own next unit is whole for under 0.25 s (a frame of tolerance) on the cases and the demo', () => {
+  const songs: [string, LyricLine[], Manifest][] = CASES.map(([n, l]) => [n, l, manifestOf(60)]);
+  if (demo) songs.push(['the demo', demo.lyrics, demo]);
+  for (const fps of [24, 30, 60])
+    for (const [name, lines, manifest] of songs) {
+      const p = planOf(lines, {}, manifest, REGION, fps);
+      const { ownShort } = boundProblems([{ lines, p }], fps);
+      assert.deepEqual(ownShort.slice(0, 3), [], `${name} at ${fps} fps`);
+    }
+});
+
+test('letter-mosaic: the plate and the subject are toned apart (plate held down, subject lifted), one layer gets the one lift, and no curve clips or falls', () => {
+  assert.deepEqual(tonesOf(0), []);
+  const [one] = tonesOf(1);
+  const [plateT, subjectT] = tonesOf(2);
+  for (const v of [0.05, 0.1, 0.2, 0.4, 0.6]) {
+    assert.ok(toneAt(subjectT, v) > toneAt(one, v) - 1e-9 && toneAt(one, v) > v, `the lift raises ${v}`);
+    assert.ok(toneAt(plateT, v) < v, `the plate is held down at ${v}`);
+    assert.ok(toneAt(subjectT, v) > 1.5 * toneAt(plateT, v), `the subject stands out of the plate at ${v}`);
+  }
+  for (const t of [one, plateT, subjectT]) {
+    let prev = -1;
+    for (let i = 0; i <= 100; i++) {
+      const v = toneAt(t, i / 100);
+      assert.ok(v >= prev - 1e-12 && v <= 1 + 1e-12, 'rising, within 0..1');
+      prev = v;
+    }
+    // the top stays a gradient: 0.9 and 1 give different values (no flat white)
+    assert.ok(toneAt(t, 1) - toneAt(t, 0.9) > 0.01);
+  }
+  // need: a curve that clips the top to white is caught by the same check
+  const clip = (v: number) => Math.min(1, 1.6 * v);
+  assert.ok(!(clip(1) - clip(0.9) > 0.01));
 });
 
 test('letter-mosaic: the picture is dimmed only while the grid is up, eased (never a jump), and back by the last line', () => {

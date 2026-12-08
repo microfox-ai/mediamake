@@ -17,7 +17,7 @@ export type Options = {
 
 export const DEFAULTS: Options = {
   glyph: 'lyric',
-  cell: 0.028,
+  cell: 0.02,
   swirl: 20,
   inside: { from: { x0: 0, y0: 0, x1: 1, y1: 1 } },
 };
