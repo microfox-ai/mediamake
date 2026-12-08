@@ -19,6 +19,7 @@ export const TYPOKINETIC_IDS = [
   'glitch-cut',
   'glow-on',
   'glyph-morph',
+  'grunge-hit',
   'hero-lockup',
   'jigsaw-cluster',
   'kinetic',

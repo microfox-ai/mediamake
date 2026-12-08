@@ -23,6 +23,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'glitch-cut': () => import('./glitch-cut/index.tsx'),
   'glow-on': () => import('./glow-on/index.tsx'),
   'glyph-morph': () => import('./glyph-morph/index.tsx'),
+  'grunge-hit': () => import('./grunge-hit/index.tsx'),
   'hero-lockup': () => import('./hero-lockup/index.tsx'),
   'jigsaw-cluster': () => import('./jigsaw-cluster/index.tsx'),
   'kinetic': () => import('./kinetic/index.tsx'),
