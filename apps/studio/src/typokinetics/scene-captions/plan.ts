@@ -8,6 +8,7 @@
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
+import { PART_LEAD } from '../sections.ts';
 import type { Measure, PictureState, PlanInput, Region, TextBox } from '../types.ts';
 import { CASES, DEFAULTS, DEFAULT_PLACES, ENTERS, type Options } from './options.ts';
 
@@ -767,8 +768,13 @@ export const cutOf = (v: Window): PictureState['cut'] | null =>
 const smooth = (p: number) => p * p * (3 - 2 * p);
 const mix = (a: Window, b: Window, k: number): Window => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k });
 
-/** A stretch of the song the video asks this style for its picture: a run of its own lines in a row (score.ts, scorePicture). */
+/**
+ * A stretch of the song the video asks this style for its picture: a run of its own lines in a row, which ends where
+ * the part's window closes before another part's line (score.ts, scorePicture; sections.ts, partWindows).
+ */
 export type Run = { from: number; to: number };
+/** A frame of the slowest video the camera is worked out for: the picture is given no frame rate, and a window closes a frame early. */
+const SLOWEST_FRAME = 1 / 24;
 /** A run shorter than this keeps the whole picture (no room to move in and back out gently). */
 const MIN_RUN = 1.2;
 /** The camera is back on the whole picture this long before the song's end. */
@@ -819,7 +825,11 @@ export const cameraOf = (screens: Screen[], region: Region, o: Options, runs?: R
   return valueAt;
 };
 
-/** The runs of `lines` among the song's lines (manifest.lyrics) as the video's picture asks for them, each ending before the song's end. */
+/**
+ * The runs of `lines` among the song's lines (manifest.lyrics) as the video's picture asks for them, each ending before
+ * the song's end, and 0.2 s and a frame before the next line of another part when that comes first (the part bound: the
+ * video stops asking there, so the camera is home by then).
+ */
 export const runsOf = (lines: LyricLine[], manifest: Manifest): Run[] => {
   const own = new Set(lines.map(l => l.id));
   const all = [...(manifest.lyrics ?? [])].sort((a, b) => a.start - b.start);
@@ -828,6 +838,7 @@ export const runsOf = (lines: LyricLine[], manifest: Manifest): Run[] => {
     let open = false;
     for (const l of all) {
       if (!own.has(l.id)) {
+        if (open) runs[runs.length - 1].to = Math.min(runs[runs.length - 1].to, l.start - PART_LEAD - SLOWEST_FRAME);
         open = false;
         continue;
       }
