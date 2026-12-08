@@ -444,7 +444,7 @@ const marksOf_ = (u: Unit, o: Options, safe: Box, seed: number) => {
   const stripes: Pt[][] = [];
   if (o.hit === 'splatter')
     for (let k = 0; k < 3; k++) {
-      const h = size * (0.08 + 0.16 * r());
+      const h = size * (0.2 + 0.22 * r());
       const y = clamp(cy + (r() - 0.5) * (block.h + 0.4 * size) - h / 2, safe.y, safe.y + safe.h - h);
       const band = { x: safe.x + 0.02 * safe.w, y, w: safe.w * (0.7 + 0.28 * r()), h };
       stripes.push(roughRect(band, h * 0.18, r).map(p => inside(p, safe)));
@@ -913,7 +913,7 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
           const right = Math.max(...s.map(pt => pt.x));
           const cutAt = lerp(left, right, k);
           const shown = s.map(pt => ({ x: Math.min(pt.x, cutAt), y: pt.y }));
-          marks.push({ kind: 'shape', unit: u.id, pts: shown, opacity: 0.85 * fade, colour: 'next', behind: true, burst: true });
+          marks.push({ kind: 'shape', unit: u.id, pts: shown, opacity: 0.6 * fade, colour: 'next', behind: true, burst: true });
         }
       }
       if (o.hit === 'starburst') {
@@ -930,7 +930,7 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
     if (u.burst || o.hit === 'splatter') {
       const c = { x: u.block.x + u.block.w / 2, y: u.block.y + u.block.h / 2 };
       const fly = easeOut(clamp((since + p.frame) / (0.4 * BURST + p.frame)));
-      const dry = o.hit === 'splatter' ? (u.burst ? lerp(1, 0.4, clamp((b - 0.4) / 0.6)) : 0.4) : 1;
+      const dry = o.hit === 'splatter' ? (u.burst ? lerp(1.5, 0.4, clamp((b - 0.4) / 0.6)) : 0.4) : 1;
       const alive = o.hit === 'splatter' ? 1 : 1 - clamp((b - 0.5) / 0.5);
       const flying = u.burst && b < 1;
       if (alive > 1e-3 && (o.hit === 'splatter' || b < 1))
