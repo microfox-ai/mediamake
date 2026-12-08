@@ -33,6 +33,7 @@ export const TYPOKINETIC_IDS = [
   'kinetic',
   'label-strips',
   'lens',
+  'letter-fall',
   'letter-scatter',
   'line-assembly',
   'line-build',
