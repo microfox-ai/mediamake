@@ -565,7 +565,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         // (its first word then whole up to GIVE after it is sung, inside LATE)
         const want = m === 'blast' ? BLAST_MIN + BLAST_STAGGER : SPREAD_MIN + TONE;
         // (not by a unit that came GIVE late itself, so the lateness never builds up along a run)
-        if (next - least < want && F <= target(i) + 1e-6) {
+        // (nor where the next unit is itself short of time before a bound)
+        const nextRoom = nextI >= 0 ? Math.min(songEnd, foreignAfter(s(nextI)) - LATE - frame) - s(groups[u + 1][1]) : 0;
+        if (next - least < want && F <= target(i) + 1e-6 && nextRoom > 1) {
           next = Math.max(next, Math.min(nMax, s(nextI) + GIVE - spanOf(nextI), least + want));
           ex = Math.max(ex, Math.min(full, next - least));
         }
