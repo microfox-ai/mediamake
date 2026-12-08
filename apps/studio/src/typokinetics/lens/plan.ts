@@ -9,7 +9,11 @@
 // - A field is one line (a long line splits into screens). When lines come so fast that the next line's first word
 //   cannot get a stop in time, the next line joins the field as more rows (a few short lines stacked).
 // - A field shows from a little before its first stop until its line is sung and read, then hands over to the next
-//   field as the lens glides there. Words keep a middle brightness once sung, so the line reads as it goes.
+//   field. Each field brings its own lens: it comes in with the field, already on the first stop, and leaves with it;
+//   it never travels from one field's line across the next. Words keep a middle brightness once sung.
+// - The glow belongs to the lens: a word rises to it only as the lens reaches it and falls to the sung level as soon as
+//   the lens leaves. The lens glides quickly (at most GLIDE, less for a short way) and rests on each stop the rest of
+//   the time, leaving a stop only once its last word is sung where the pace allows.
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
@@ -33,13 +37,28 @@ const PULL = 0.1;
 const STACK_MAX = 8;
 /** The most words a screen of a long line holds. */
 const SCREEN_MAX = 9;
-/** Seconds the lens takes to glide to the next word, at most; and the glow's rise as it arrives. */
-const GLIDE = 0.32;
-const RISE = 0.12;
+/** Seconds the lens takes to glide to the next stop of its field: GLIDE_BASE plus GLIDE_PER a region's shorter side
+ * of the way, at most GLIDE. */
+const GLIDE = 0.18;
+const GLIDE_BASE = 0.07;
+const GLIDE_PER = 0.22;
+/** A glide sets off once its stop's last word is sung, unless that leaves it less than GLIDE_MIN. */
+const GLIDE_MIN = 0.12;
+/** The glow's rise as the lens arrives and its fall as the lens leaves, s: quick, so a word is at glow only while the
+ * lens is on it; the same for every stop, so the glow's arrivals keep the stops' spacing on the drawn frames. */
+const RISE = 0.04;
+const FALL = 0.04;
+/** The lens shows only beside a word drawn brighter than LENS_SEEN: in full from LENS_SEEN + LENS_RAMP. */
+const LENS_SEEN = 0.35;
+const LENS_RAMP = 0.3;
+/** A field's lens is at most half strength until LATENESS before its first word is sung, in over LENS_IN. */
+const LENS_IN = 0.1;
 /** A field shows this long before its first stop, when nothing comes before it. */
 const FIELD_LEAD = 0.35;
 /** At a handover the next field shows this long before its first stop. */
 const SWITCH_LEAD = 0.18;
+/** At a handover a field stays at least this long after its last word is sung, where the next field allows, s. */
+const SEEN = 0.1;
 /** A field's fades at a handover, s, at most (kept short: one field at a time); and before a gap. */
 const FADE = 0.08;
 const GAP_FADE = 0.3;
@@ -276,14 +295,16 @@ export type Stop = {
   arrive: number;
   /** When its first word is sung. */
   sung: number;
-  /** Seconds the lens takes to glide here from the stop before (0 for the first stop of a run). */
+  /** Seconds the lens takes to glide here from the stop before (0 for the first stop of a field). */
   glide: number;
   /** The song time the lens starts to leave (Infinity when it stays until its field is gone). */
   depart: number;
   /** Seconds the glow takes to rise as the lens arrives. */
   rise: number;
-  /** The glow's fall to the sung level as the lens leaves (the next stop's glide). */
+  /** The glow's fall to the sung level as the lens leaves, s. */
   fall: number;
+  /** When its last word is sung. */
+  end: number;
   cx: number;
   cy: number;
   tw: number;
@@ -304,8 +325,6 @@ export type Field = {
   fadeOut: number;
   /** The field's stops, indices into the plan's stops. */
   stops: number[];
-  /** Runs of fields handed over one to the next: the lens stays on screen through a run. */
-  run: number;
   first: boolean;
   last: boolean;
 };
@@ -341,7 +360,8 @@ type Cut = { stops: { w: number[]; a: number }[]; late: number };
  * SEP). Each stop arrives as its first word is sung, or SEP after the stop before when that is later. A stop never takes
  * a word sung 0.5 s or more after the word before it, nor one sung more than 0.4 s after the stop arrives. Of the cuts
  * the rules allow, the best is, in order: the least lateness past 0.05 s; the most room for the next screen's first word
- * (sung at `next`); the fewest stops over 3 words; the most stops (the lens moves word by word where the pace allows);
+ * (sung at `next`); the fewest stops over 3 words; the fewest stops whose last word is sung too close to the next stop
+ * for the lens to rest on it; the most stops (the lens moves word by word where the pace allows);
  * the most even. A screen has at most 9 words, so every cut is tried.
  */
 const partition = (words: W[], from: number, next: number | undefined, frame: number): Cut => {
@@ -366,8 +386,10 @@ const partition = (words: W[], from: number, next: number | undefined, frame: nu
     if (!ok) continue;
     const room = next === undefined ? 0 : Math.max(0, stops[stops.length - 1].a + SEP - next - LATE_OK);
     const big = stops.reduce((k, st) => k + Math.max(0, st.w.length - 3), 0);
+    // a stop whose last word is sung too close to the next stop for the lens to rest on it before it glides on
+    const squeezed = stops.reduce((k, st, j) => k + (j + 1 < stops.length && stops[j + 1].a - words[st.w.at(-1)!].s - frame < GLIDE_MIN - 1e-9 ? 1 : 0), 0);
     const even = stops.reduce((k, st) => k + st.w.length * st.w.length, 0);
-    const cost = [Math.round(Math.max(0, late - LATE_OK) * 1000), Math.round(room * 1000), big, -stops.length, even];
+    const cost = [Math.round(Math.max(0, late - LATE_OK) * 1000), Math.round(room * 1000), big, squeezed, -stops.length, even];
     const k = best ? cost.findIndex((c, i) => c !== best!.cost[i]) : -1;
     if (!best || (k >= 0 && cost[k] < best.cost[k])) best = { cut: { stops, late }, cost };
   }
@@ -491,7 +513,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       const pl = placed[k];
       const index = stops.length;
       ids.push(index);
-      stops.push({ field: fi, arrive: st.a, sung: st.s, glide: 0, depart: Infinity, rise: 0, fall: 0, cx: pl.cx, cy: pl.cy, tw: pl.tw, th: pl.th, size, words: [] });
+      stops.push({ field: fi, arrive: st.a, sung: st.s, end: d.words[st.w.at(-1)!].s, glide: 0, depart: Infinity, rise: 0, fall: 0, cx: pl.cx, cy: pl.cy, tw: pl.tw, th: pl.th, size, words: [] });
       st.w.forEach((wi, j) => {
         stops[index].words.push(words.length);
         words.push({ text: d.words[wi].text, x: pl.words[j].x, y: pl.words[j].y, w: pl.words[j].w, h: size * LH, stop: index, key: false, lineId: d.words[wi].lineId });
@@ -520,7 +542,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       });
     }
     const lineIds = d.lineIds;
-    return { id: lineIds.join('+'), lineIds, words, built, builtSize: o.line ? builtSize : 0, size, from: 0, to: 0, fadeIn: 0, fadeOut: 0, stops: ids, run: 0, first: true, last: true };
+    return { id: lineIds.join('+'), lineIds, words, built, builtSize: o.line ? builtSize : 0, size, from: 0, to: 0, fadeIn: 0, fadeOut: 0, stops: ids, first: true, last: true };
   });
 
   // the key colour: a marked word glows in it, at most 3 key arrivals in any second
@@ -534,7 +556,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     for (const i of marked) f.words[i].key = true;
   }
 
-  // when each field shows: handed over to the next as the lens glides there, or held after its line and faded
+  // when each field shows: handed over to the next a little before its first stop, or held after its line and faded
   const lyrics = [...(manifest.lyrics ?? [])].sort((a, b) => a.start - b.start);
   const mine = new Set(shown.map(l => l.id));
   const lineEnd = new Map(shown.map(l => [l.id, l.end]));
@@ -558,9 +580,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     // its last word readable for WHOLE on the drawn frames, whatever the frame rate
     const readBy = lastStop.arrive + WHOLE + frame;
     if (handsOver) {
-      // the next field shows as the lens sets off for it, so the lens glides over the new line, not back over the old
-      const glide = Math.min(GLIDE, Math.max(2 * frame, 0.6 * (nextFirst.arrive - lastStop.arrive)));
-      const x = clamp(nextFirst.arrive - Math.max(SWITCH_LEAD, glide), readBy, nextFirst.arrive - frame);
+      // the next field shows SWITCH_LEAD before its first stop, its lens on that stop (seen as its first word lights)
+      // and never before the last word has been sung under the lens a moment (SEEN), where the next field allows
+      const seen = Math.min(lastStop.end + SEEN + frame, nextFirst.arrive - frame);
+      const x = Math.max(seen, clamp(nextFirst.arrive - SWITCH_LEAD, readBy, nextFirst.arrive - frame));
       f.to = Math.max(readBy, Math.min(x, bound, songEnd));
       f.last = false;
       next.first = false;
@@ -573,22 +596,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     f.from = !f.first && prev ? prev.to : Math.min(first.arrive, Math.max(0, floorFrom, prev ? prev.to : -Infinity, first.arrive - FIELD_LEAD));
     f.fadeIn = Math.min(f.first ? 0.25 : FADE, Math.max(0, first.arrive - f.from));
   });
-  // runs of handed-over fields
-  let run = 0;
-  fields.forEach((f, fi) => {
-    if (fi > 0 && f.first) run++;
-    f.run = run;
-  });
-  // the lens's glide between stops of a run, and the glow's rise and fall
+  // the lens's glide between stops of a field, scaled to the way; it sets off once the stop's last word is sung where
+  // the pace allows. The glow rises as the lens reaches the stop and falls as it leaves
   stops.forEach((st, k) => {
     const prev = stops[k - 1];
-    const sameRun = prev && fields[prev.field].run === fields[st.field].run;
-    st.glide = sameRun ? Math.min(GLIDE, Math.max(2 * frame, 0.6 * (st.arrive - prev.arrive))) : 0;
-    st.rise = sameRun ? Math.min(RISE, st.glide) : Math.min(RISE, Math.max(0, st.arrive - fields[st.field].from));
-    if (sameRun) {
-      prev.depart = st.arrive - st.glide;
-      prev.fall = st.glide;
+    if (!prev || prev.field !== st.field) {
+      st.rise = Math.min(RISE, Math.max(0, st.arrive - fields[st.field].from));
+      return;
     }
+    const way = Math.hypot(st.cx - prev.cx, st.cy - prev.cy) / short;
+    const g = clamp(GLIDE_BASE + GLIDE_PER * way, 2 * frame, GLIDE);
+    st.glide = Math.min(g, Math.max(GLIDE_MIN, st.arrive - prev.end - frame));
+    st.rise = RISE;
+    prev.depart = st.arrive - st.glide;
+    prev.fall = FALL;
   });
   return { fields, stops, o, region, fps, floor };
 };
@@ -625,19 +646,26 @@ export type Pose = { field: Field | null; words: WordPose[]; built: BuiltPose[];
 /** The field that shows at t: one at a time. */
 const fieldAt = (p: StylePlan, t: number): Field | null => p.fields.find(f => t >= f.from && t < f.to && fieldOpacity(f, t) > 0) ?? null;
 
-/** The lens at t: where it sits, gliding from stop to stop through a run; null when no field shows. */
+/**
+ * The lens at t: on its field's stop, gliding from stop to stop within the field; null when no field shows. It shows
+ * with its field and only beside a word drawn brighter than LENS_SEEN, and is at most half strength until LATENESS
+ * before the field's first word is sung.
+ */
 export const lensAt = (p: StylePlan, t: number): LensPose | null => {
   const f = fieldAt(p, t);
   if (!f) return null;
-  const inRun = p.stops.map((st, k) => ({ st, k })).filter(({ st }) => p.fields[st.field].run === f.run);
-  let k = inRun[0].k;
-  for (const { st, k: j } of inRun) if (st.arrive - st.glide <= t) k = j;
+  let k = f.stops[0];
+  for (const j of f.stops) if (p.stops[j].arrive - p.stops[j].glide <= t) k = j;
   const st = p.stops[k];
-  const opacity = Math.min(f.first && t < f.from + f.fadeIn ? fieldOpacity(f, t) : 1, f.last && t > f.to - f.fadeOut ? fieldOpacity(f, t) : 1);
+  const fo = fieldOpacity(f, t);
+  let brightest = 0;
+  for (const w of f.words) brightest = Math.max(brightest, levelOf(p, p.stops[w.stop], t).level * fo);
+  const first = p.stops[f.stops[0]];
+  const opacity = Math.min(fo, clamp((brightest - LENS_SEEN) / LENS_RAMP), clamp(0.5 + (t - (first.sung - LATENESS)) / LENS_IN));
   const at = (s: Stop) => ({ cx: s.cx, cy: s.cy, tw: s.tw, th: s.th, size: s.size });
   let pos = at(st);
   let moving = false;
-  if (t < st.arrive && st.glide > 0 && k > inRun[0].k) {
+  if (t < st.arrive && st.glide > 0 && k !== f.stops[0]) {
     const u = ease((t - (st.arrive - st.glide)) / st.glide);
     const a = at(p.stops[k - 1]);
     const mix = (x: number, y: number) => x + (y - x) * u;
