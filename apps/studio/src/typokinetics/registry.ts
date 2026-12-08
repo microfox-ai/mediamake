@@ -56,6 +56,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'tile-repeat': () => import('./tile-repeat/index.tsx'),
   'torn-paper': () => import('./torn-paper/index.tsx'),
   'tracking-squeeze': () => import('./tracking-squeeze/index.tsx'),
+  'typewriter': () => import('./typewriter/index.tsx'),
   'weight-wave': () => import('./weight-wave/index.tsx'),
   'word-conveyor': () => import('./word-conveyor/index.tsx'),
   'word-pop': () => import('./word-pop/index.tsx'),
