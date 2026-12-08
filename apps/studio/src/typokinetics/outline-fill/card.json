@@ -1,0 +1,34 @@
+{
+  "id": "outline-fill",
+  "name": "Outline Fill",
+  "about": "One to three words at a time, centred, in heavy italic capitals. Just before a word is sung its letters flick in as thin outlines that thicken to full width (the outline is not traced stroke by stroke), so the hollow word can already be read; then, as the word is sung, its letters fill to solid in a sweep from left to right that runs with the singing (a held word fills over its sung length, at most 1.2 s), and the next words replace it with a cut. Words come one a screen where the singing leaves room; on fast lines two or three words of the same line share a screen so each screen can be read. With fill off the words stay hollow and only the marked word fills. A marked word takes the key colour (the video's hero colour, or lime), at most 3 a second; the rest fill in the type's own colour. A soft shadow under the outline keeps hollow letters legible; there is no box behind the type.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["one word centred", "centred"],
+    "enter": ["drawn on", "flicker", "wipe"],
+    "sustain": ["hold", "static"],
+    "exit": ["cut", "replaced by the next"],
+    "handover": ["hard cut", "swap"],
+    "letterforms": ["bold sans", "italic", "uppercase", "outline"],
+    "material": ["outline", "flat"],
+    "emphasis": ["outline versus solid", "colour", "hero word"],
+    "drivenBy": "words"
+  },
+  "tags": ["outline", "hollow text", "fill", "stroke", "italic", "sports", "one word"],
+  "suits": ["verse", "chorus", "hook", "intro"],
+  "needs": ["word times (without them a line's words share its time evenly)"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "font", "type": "choice", "default": "Barlow", "choices": ["Barlow", "Archivo"], "about": "Barlow in its black italic (the default), or Archivo in its black upright" },
+    { "name": "fill", "type": "boolean", "default": true, "about": "On: every word fills to solid as it is sung. Off: words stay hollow outlines and only the marked word fills" },
+    { "name": "stroke", "type": "number", "default": 0.045, "min": 0.02, "max": 0.1, "about": "Width of the outline, as a part of the letters' size (never under 2 px)" },
+    { "name": "size", "type": "number", "default": 0.17, "min": 0.04, "max": 0.4, "about": "Size of the words, as a part of the region's shorter side; a long word or a small region makes them smaller" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Words in capitals" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The marked word's colour; empty for the video's hero colour (or lime)" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 10, "about": "Seconds added to the time the last words of a line stay when the song leaves room" }
+  ],
+  "references": { "pins": ["112502629b4b", "3417cfe7dee2"] }
+}
