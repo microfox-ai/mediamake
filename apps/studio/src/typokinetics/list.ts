@@ -21,6 +21,7 @@ export const TYPOKINETIC_IDS = [
   'glyph-morph',
   'grunge-hit',
   'hero-lockup',
+  'icon-words',
   'jigsaw-cluster',
   'kinetic',
   'label-strips',
