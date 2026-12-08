@@ -1,0 +1,36 @@
+{
+  "id": "icon-words",
+  "name": "Icon Words",
+  "about": "A small line, centred in one place, builds word by word as it is sung, and some words are drawn as icons. Just before such a word is sung (at most 0.4 s before), a plain line doodle of it (a flame for fire, a heart for love, a sun, a crown, an arrow: 33 everyday things) draws on stroke by stroke in the word's own slot, moves a little in place, and shrinks away as the word pops into the slot when it is sung. Where the song leaves no room for that before the word, the doodle sits beside the word, in a slot of its own, until the line clears. Nothing moves when a doodle comes or goes. One icon a line by default, the marked word first; a line with no icon word builds in plain words. The doodle is the emphasis: it takes the video's hero colour (or a warm amber), and so does a marked word. An option puts plain circles, triangles and squares in some letter slots of a marked word just before it is sung. The pictorial word looks of one reference clip (voxel, chrome, rubber) are not rebuilt: a setting gives every icon word of a line its doodle instead.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "graphics",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["pop", "drawn on"],
+    "sustain": ["hold", "wobble", "pulse"],
+    "exit": ["swap", "fade", "replaced by the next"],
+    "handover": ["clear and rebuild", "swap"],
+    "letterforms": ["bold sans"],
+    "material": ["flat"],
+    "graphics": ["doodle", "shape"],
+    "emphasis": ["hero word", "colour"],
+    "drivenBy": "words"
+  },
+  "tags": ["icon", "doodle", "word by word", "build", "picture words", "hand drawn"],
+  "suits": ["verse", "chorus", "bridge"],
+  "needs": ["word times (a line with none shows whole, its icon beside the word)", "lyrics with everyday picture words (fire, love, sun, rain, crown...) or an icon map; a line with none builds plain"],
+  "options": [
+    { "name": "size", "type": "number", "default": 0.1, "min": 0.04, "max": 0.25, "about": "Size of the words, as a part of the region's shorter side; a long line or a small region makes them smaller" },
+    { "name": "font", "type": "font", "default": "Nunito", "about": "A Google font, by its family name (a rounded heavy face suits the doodles; Fredoka is another)" },
+    { "name": "weight", "type": "number", "default": 800, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "icons", "type": "text", "default": "", "about": "Your own icons over the built-in set, as \"word=icon, word=icon\" (or { word: icon } in a score); icon none takes a word's icon away. Icons: flame, heart, star, sun, moon, cloud, rain, bolt, eye, crown, arrow, bow, sword, glasses, chain, cross, wave, clock, key, door, road, hand, bird, tear, bone, skull, money, music, wind, sprout, snow, trophy, bulb" },
+    { "name": "most", "type": "number", "default": 1, "min": 1, "max": 3, "about": "The most icons a line gets (the look never changes more than 3 times a second: an icon that would break that is left out)" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The icons' colour; empty for the video's hero colour (or a warm amber)" },
+    { "name": "place", "type": "choice", "default": "swap", "choices": ["swap", "beside"], "about": "Swap: the icon draws on in its word's slot just before the word is sung, then gives way to it (beside the word when there is no room). Beside: always in its own slot after the word, staying with the line" },
+    { "name": "symbols", "type": "boolean", "default": false, "about": "Plain circles, triangles and squares stand in some letters of a marked word just before it is sung, then the letters take their places (on lines with no icon)" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 10, "about": "Seconds added to the time a built line stays to be read" }
+  ],
+  "references": { "pins": ["3940ca0ff69f", "1fffb6c80f82", "8758787f0317"] }
+}
