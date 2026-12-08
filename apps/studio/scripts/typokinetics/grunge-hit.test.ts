@@ -10,7 +10,9 @@ import {
   BURST,
   BURSTS_PER_SECOND,
   coloursOf,
+  contrast,
   COVER,
+  COVER_SHARE,
   coverOf,
   EARLY,
   FLOOR,
@@ -26,9 +28,14 @@ import {
   plan,
   posesAt,
   STEP,
+  STROKE_LIMIT,
   trusted,
+  unitColours,
   unitPose,
   WHOLE,
+  type ColourRole,
+  type Drawn,
+  type Mark,
   type StylePlan,
   type Unit,
 } from '../../src/typokinetics/grunge-hit/plan.ts';
@@ -620,4 +627,132 @@ test('grunge-hit: need tests: the checks above catch a late screen, a screen who
     prev = now;
   }
   assert.ok(changes.some(a => changes.filter(x => x >= a && x < a + 1 - 1e-9).length > KEY_CHANGES));
+});
+
+// ---------------------------------------------------------------- fix round 1: the hero's weight, the burst's contrast and cover
+
+/** Points spread over a piece's box (where its letters are). */
+const pointsIn = (d: { x: number; y: number; w: number; h: number }) =>
+  Array.from({ length: 9 * 5 }, (_, i) => ({ x: d.x + ((i % 9) + 0.5) * (d.w / 9), y: d.y + (Math.floor(i / 9) + 0.5) * (d.h / 5) }));
+const inPolygon = (pt: { x: number; y: number }, pts: { x: number; y: number }[]) => {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i];
+    const b = pts[j];
+    if (a.y > pt.y !== b.y > pt.y && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
+/** Whether a mark drawn behind the words lies under some of a piece's letters. */
+const under = (m: Mark, d: Drawn) => {
+  if (m.kind === 'dot') {
+    const nx = Math.max(d.x, Math.min(m.x, d.x + d.w));
+    const ny = Math.max(d.y, Math.min(m.y, d.y + d.h));
+    return Math.hypot(m.x - nx, m.y - ny) < m.r;
+  }
+  if (m.kind === 'shape') return pointsIn(d).some(pt => inPolygon(pt, m.pts));
+  return false;
+};
+type Colouring = (p: StylePlan, u: Unit, role: ColourRole) => string;
+const asDrawn: Colouring = (p, u, role) => unitColours(coloursOf(p.o), p.o, u)[role];
+/** On every frame a screen is whole: the contrast of each word against the darkest-to-it burst mark under it (the lowest found), and where. */
+const contrastLows = (p: StylePlan, to: number, colouring: Colouring, fps = FPS) => {
+  const lows: { t: number; text: string; ratio: number }[] = [];
+  const byId = new Map(p.units.map(u => [u.id, u]));
+  for (const t of drawnFrames(0, to, 0, fps)) {
+    const whole = p.units.filter(u => isWhole(p, u, t));
+    if (!whole.length) continue;
+    const marks = graphicsAt(p, t).filter(m => m.behind && m.kind !== 'line' && m.opacity > 0.02);
+    for (const u of whole)
+      for (const d of piecesAt(p, t).filter(x => x.unit === u.id)) {
+        const own = d.role === 'key' ? coloursOf(p.o).key : asDrawn(p, u, 'word');
+        for (const m of marks)
+          if (under(m, d)) {
+            const ratio = contrast(own, colouring(p, byId.get(m.unit)!, m.colour as ColourRole));
+            if (ratio < 3) lows.push({ t, text: d.text, ratio });
+          }
+      }
+  }
+  return lows;
+};
+/** The most of any 2 s (on the drawn frames) in which a stripe or a starburst lies under some word, at any strength. */
+const worstCover = (p: StylePlan, to: number, fps = FPS) => {
+  const frames = drawnFrames(0, to, 0, fps);
+  const hit = frames.map(t => {
+    const shapes = graphicsAt(p, t).filter(m => m.kind === 'shape' && m.burst && m.opacity > 0);
+    if (!shapes.length) return 0;
+    const pieces = piecesAt(p, t);
+    return shapes.some(m => pieces.some(d => under(m, d))) ? 1 : 0;
+  });
+  const n = Math.round(2 * fps);
+  let most = 0;
+  let sum = 0;
+  for (let i = 0; i < hit.length; i++) {
+    sum += hit[i] - (i >= n ? hit[i - n] : 0);
+    most = Math.max(most, sum);
+  }
+  return most / n;
+};
+const strokeTooWide = (pieces: Drawn[]) => pieces.filter(d => d.stroke > STROKE_LIMIT * d.size + 1e-9);
+
+test('grunge-hit: a hero word carries no outline (it fills a stencil face\'s bridges and closes the S); its weight is its size and the key colour; a need test catches the old outline', () => {
+  for (const given of LOOKS) {
+    const p = planOf(verse(), given);
+    let heroes = 0;
+    for (const t of drawnFrames(15, 48)) {
+      const pieces = piecesAt(p, t);
+      heroes += pieces.filter(d => d.hero).length;
+      assert.deepEqual(strokeTooWide(pieces), [], `${JSON.stringify(given)} at ${t.toFixed(2)} s: a word drawn with an outline`);
+    }
+    assert.ok(heroes > 0, 'the verse draws hero words');
+  }
+  // the size is the weight: a hero word is HERO_SCALE times its neighbours, and nothing is added to its width
+  const q = planOf([line('a', 'cross on', 1, 2, [1, 1.4], '<b>cross</b> on')]);
+  const u = q.units.find(x => x.words.some(w => w.text === 'CROSS'))!;
+  const cross = u.words.find(w => w.text === 'CROSS')!;
+  assert.ok(cross.hero && cross.key);
+  assert.ok(Math.abs(cross.pieces[0].w - STAND_IN_MEASURE('CROSS', cross.pieces[0].size)) < 1e-6, 'the hero is as wide as its letters, nothing more');
+  // need test: the old outline (0.035 of the size) on a hero is caught
+  const old = piecesAt(q, 1.2).map(d => (d.hero ? { ...d, stroke: 0.035 * d.size } : d));
+  assert.ok(strokeTooWide(old).length > 0);
+});
+
+test('grunge-hit: a word on a whole frame never sits on a burst mark of near-equal brightness (contrast 3 or more against the stripes, starburst and drops under it, default and starburst); a need test catches the palette-coloured burst', () => {
+  for (const given of [{}, VARIANTS[0]])
+    for (const fps of [24, 30, 60])
+      for (const [name, lines] of Object.entries(SONGS)) {
+        if (fps !== FPS && name !== 'the demo verse' && !name.startsWith('a fast verse')) continue;
+        const p = planOf(lines, given, REGION, manifestOf(), fps);
+        const lows = contrastLows(p, lines[lines.length - 1].end + 2, asDrawn, fps);
+        assert.deepEqual(lows.slice(0, 3), [], `${JSON.stringify(given)} ${name} at ${fps} fps`);
+      }
+  // the inks hold against a key-coloured word too, and behind a dark word they turn light
+  const dark = planOf(verse(), { colourPerWord: false, colour: { word: '#1a1a1a' } });
+  assert.deepEqual(contrastLows(dark, 48, asDrawn).slice(0, 3), []);
+  // need test: the burst in the palette's colours (as it was) sits on the words at near-equal brightness
+  const old: Colouring = (p, u, role) => {
+    const c = unitColours(coloursOf(p.o), p.o, u);
+    return role === 'ink' ? (p.o.hit === 'starburst' ? c.next : c.word) : role === 'ink2' ? c.other : c[role];
+  };
+  for (const given of [{}, VARIANTS[0]]) {
+    const p = planOf(verse(), given);
+    assert.ok(contrastLows(p, 48, old).length > 0, `${JSON.stringify(given)}: the need case finds no low contrast`);
+  }
+});
+
+test('grunge-hit: a stripe or a starburst lies under the words on at most 40 % of any 2 s of drawn frames, counted at any strength (default and starburst, 24, 30 and 60 fps); a need test breaks it', () => {
+  for (const given of [{}, VARIANTS[0]])
+    for (const fps of [24, 30, 60])
+      for (const [name, lines] of Object.entries(SONGS)) {
+        if (fps !== FPS && name !== 'the demo verse' && !name.startsWith('one-word lines 0.3')) continue;
+        const p = planOf(lines, given, REGION, manifestOf(), fps);
+        const share = worstCover(p, lines[lines.length - 1].end + 2, fps);
+        assert.ok(share <= COVER_SHARE + 1e-9, `${JSON.stringify(given)} ${name} at ${fps} fps: covered ${(share * 100).toFixed(0)} % of the worst 2 s`);
+      }
+  // need test: every screen of a fast chant given its burst covers more than 40 %
+  for (const given of [{}, VARIANTS[0]]) {
+    const p = planOf(run(20, 1, 0.35, 0.35), given);
+    for (const u of p.units) u.burst = true;
+    assert.ok(worstCover(p, 10) > COVER_SHARE, `${JSON.stringify(given)}: the need case stays under the cap`);
+  }
 });

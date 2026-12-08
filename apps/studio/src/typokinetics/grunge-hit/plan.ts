@@ -55,8 +55,19 @@ export const STEP = 1.25;
 export const KEY_CHANGES = 3;
 /** A hero word's size against its screen's other words (or a lone hero word's against its line's size). */
 export const HERO_SCALE = 1.2;
-/** A hero word's extra weight: an outline in its own colour, in sizes. */
-export const HERO_STROKE = 0.035;
+/**
+ * A hero word's outline, in sizes: none. An outline fills a stencil face's bridges and closes the S's openings (an S
+ * reads as an 8) and runs letters together; a hero word's weight is its size (HERO_SCALE) and, marked, the key colour.
+ */
+export const HERO_STROKE = 0;
+/** The most outline a drawn word may carry, in sizes (no outline at all). */
+export const STROKE_LIMIT = 0;
+/** A stripe or a starburst covers the words for at most this share of any 2 s of the video, counted at any strength. */
+export const COVER_SHARE = 0.4;
+/** The burst's shapes and drops are ink: a deep shade of a palette colour, at least this contrast against every word of the screen. */
+export const INK_CONTRAST = 4;
+/** The plain ink, where a colour can't be read. */
+export const INK = '#141414';
 /** Rows of a screen sit this many times the size apart. */
 const PITCH = 1.04;
 /** The room between words of a row, in sizes. */
@@ -108,6 +119,77 @@ export const coloursOf = (o: Options, colours?: { word?: string; hero?: string }
   const palette = o.colourPerWord ? OWN.palette.filter(c => !same(c, key)) : [word];
   return { palette, word, key };
 };
+
+/** A word's outline in px at a size (a hero's: HERO_STROKE, which is none). */
+export const strokeOf = (hero: boolean, size: number) => (hero ? HERO_STROKE * size : 0);
+
+/** A colour's red, green and blue (0 to 1), or null when it isn't a hex or rgb() colour. */
+const rgbOf = (s: string): [number, number, number] | null => {
+  const v = s.trim().toLowerCase();
+  let m = /^#([0-9a-f]{3,8})$/.exec(v);
+  if (m) {
+    const h = m[1];
+    if (h.length === 3 || h.length === 4) return [0, 1, 2].map(i => parseInt(h[i] + h[i], 16) / 255) as [number, number, number];
+    if (h.length === 6 || h.length === 8) return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
+    return null;
+  }
+  m = /^rgba?\(([^)]*)\)$/.exec(v);
+  if (m) {
+    const n = m[1].split(/[ ,/]+/).filter(Boolean).slice(0, 3).map(Number);
+    return n.length === 3 && n.every(Number.isFinite) ? (n.map(x => clamp(x / 255)) as [number, number, number]) : null;
+  }
+  return null;
+};
+const hexOf = (c: [number, number, number]) => `#${c.map(x => Math.round(clamp(x) * 255).toString(16).padStart(2, '0')).join('')}`;
+/** A colour's relative luminance (WCAG), or null when it can't be read. */
+export const luminance = (s: string): number | null => {
+  const c = rgbOf(s);
+  if (!c) return null;
+  const lin = c.map(x => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+};
+/** Two colours' contrast ratio (WCAG, 1 to 21); 1 when either can't be read. */
+export const contrast = (a: string, b: string): number => {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === null || lb === null) return 1;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
+/** A colour taken toward black (or toward white, behind dark words) until it has `min` contrast against every one of `against`. */
+export const inkOf = (base: string, against: string[], min = INK_CONTRAST): string => {
+  const c = rgbOf(base) ?? (rgbOf(INK) as [number, number, number]);
+  const lums = against.map(luminance).filter((l): l is number => l !== null);
+  if (!lums.length) return INK;
+  // light words take a dark ink; dark words a light one (whichever way leaves more room)
+  const lo = Math.min(...lums);
+  const hi = Math.max(...lums);
+  const dark = (lo + 0.05) / 0.05 >= 1.05 / (hi + 0.05);
+  for (let k = 0; k <= 40; k++) {
+    const f = k / 40;
+    const mixed = hexOf(c.map(x => (dark ? x * (1 - f) : x + (1 - x) * f)) as [number, number, number]);
+    if (against.every(a => contrast(mixed, a) >= min)) return mixed;
+  }
+  return dark ? '#000000' : '#ffffff';
+};
+
+/** The colours a screen is drawn in: its words' colour, its key colour when it shows, and its two inks for the burst. */
+export const unitColours = (c: { palette: string[]; key: string }, o: Options, u: Pick<Unit, 'colour' | 'keyColour' | 'words'>) => {
+  const n = c.palette.length;
+  const at = (k: number) => c.palette[(((u.colour + k) % n) + n) % n];
+  const word = at(0);
+  const keyShows = o.key === 'colour' && u.keyColour && u.words.some(w => w.key);
+  const against = keyShows ? [word, c.key] : [word];
+  const mono = !o.colourPerWord;
+  return {
+    word,
+    key: c.key,
+    next: mono ? INK : at(2),
+    other: mono ? INK : at(3),
+    ink: inkOf(mono ? INK : at(2), against),
+    ink2: inkOf(mono ? INK : at(3), against),
+  };
+};
+export type ColourRole = 'word' | 'next' | 'other' | 'ink' | 'ink2';
 
 /** The room kept free inside each edge of the region, where RegionClip fades. */
 export const edgeOf = (region: Region): number => Math.max(2, Math.min(region.width, region.height) * 0.04);
@@ -309,7 +391,7 @@ const clusters = (s: string): string[] => (segmenter ? [...segmenter.segment(s)]
 type Tok = { word: number; text: string; scale: number };
 type Laid = { rows: Tok[][]; width: number; height: number };
 
-const tokW = (t: Tok, size: number, measure: Measure) => measure(t.text, size * t.scale) + (t.scale > 1 ? 2 * HERO_STROKE * size * t.scale : 0);
+const tokW = (t: Tok, size: number, measure: Measure) => measure(t.text, size * t.scale) + (t.scale > 1 ? 2 * strokeOf(true, size * t.scale) : 0);
 const rowWidth = (row: Tok[], size: number, measure: Measure) => row.reduce((s, t) => s + tokW(t, size, measure), 0) + size * GAP * (row.length - 1);
 const rowHeight = (row: Tok[], size: number) => Math.max(...row.map(t => t.scale)) * size;
 const shapeOf = (rows: Tok[][], size: number, measure: Measure): Laid => ({
@@ -704,17 +786,22 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     unit.peak = Math.max(1, Math.min(PEAK[o.hit], roomX, roomY));
   }
 
-  // 4. the bursts: at most 2 start in any second, the screens with a marked word first, then in order
+  // 4. the bursts: at most 2 start in any second, the screens with a marked word first, then in order. Where the burst
+  // lays a shape over the words (the splatter's stripes, the starburst), it covers them for at most COVER_SHARE of any
+  // 2 s: a burst shows on at most ceil(BURST / frame) frames, so only so many may start in any 2 s + BURST
   const bursts: number[] = [];
-  // two passes, each keeping the count inside every one-second window
-  const fitsWindow = (t: number) => {
+  const atMost = (t: number, n: number, span: number) => {
     const all_ = [...bursts, t].sort((a, b) => a - b);
     for (let a = 0, b = 0; a < all_.length; a++) {
-      while (b < all_.length && all_[b] < all_[a] + 1 - 1e-9) b++;
-      if (b - a > BURSTS_PER_SECOND) return false;
+      while (b < all_.length && all_[b] < all_[a] + span - 1e-9) b++;
+      if (b - a > n) return false;
     }
     return true;
   };
+  const shaped = o.hit === 'splatter' || o.hit === 'starburst';
+  const perBurst = Math.ceil(BURST / frame - 1e-9);
+  const covering = Math.max(1, Math.floor((COVER_SHARE * Math.round(2 / frame)) / perBurst + 1e-9));
+  const fitsWindow = (t: number) => atMost(t, BURSTS_PER_SECOND, 1) && (!shaped || atMost(t, covering, 2 + BURST));
   for (const pass of [true, false])
     for (const unit of units) {
       if (unit.burst || unit.words.some(w => w.key) !== pass) continue;
@@ -853,7 +940,7 @@ const bboxOf = (pts: Pt[]): Box => {
 const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** A piece of text drawn at a moment, in frame px (the pose applied), with how it is coloured. */
-export type Drawn = { unit: string; word: number; text: string; x: number; y: number; w: number; h: number; opacity: number; role: 'word' | 'key'; hero: boolean };
+export type Drawn = { unit: string; word: number; text: string; x: number; y: number; w: number; h: number; opacity: number; role: 'word' | 'key'; hero: boolean; size: number; stroke: number };
 
 /** Every piece of every word drawn at song time t. */
 export const piecesAt = (p: StylePlan, t: number): Drawn[] =>
@@ -873,7 +960,7 @@ export const piecesAt = (p: StylePlan, t: number): Drawn[] =>
           const a = placed(pose, { x: pc.x, y: pc.y });
           b = { x: a.x - pose.fringe, y: a.y, w: pc.w * pose.scale + 2 * pose.fringe, h: pc.size * pose.scale };
         }
-        return { unit: u.id, word: k, text: pc.text, ...b, opacity: pose.opacity, role: w.key && u.keyColour && p.o.key === 'colour' ? 'key' : 'word', hero: w.hero } as Drawn;
+        return { unit: u.id, word: k, text: pc.text, ...b, opacity: pose.opacity, role: w.key && u.keyColour && p.o.key === 'colour' ? 'key' : 'word', hero: w.hero, size: pc.size, stroke: strokeOf(w.hero, pc.size) } as Drawn;
       }),
     );
   });
@@ -886,8 +973,8 @@ export const boxesAt = (p: StylePlan, t: number): TextBox[] => piecesAt(p, t).ma
 
 /** A mark drawn at a moment, in frame px: a filled outline, a dot or a stroke, with its strength and colour role. */
 export type Mark =
-  | { kind: 'shape'; unit: string; pts: Pt[]; opacity: number; colour: 'word' | 'next' | 'other'; behind: boolean; burst: boolean }
-  | { kind: 'dot'; unit: string; x: number; y: number; r: number; opacity: number; colour: 'word' | 'next' | 'other'; behind: boolean; burst: boolean }
+  | { kind: 'shape'; unit: string; pts: Pt[]; opacity: number; colour: ColourRole; behind: boolean; burst: boolean }
+  | { kind: 'dot'; unit: string; x: number; y: number; r: number; opacity: number; colour: ColourRole; behind: boolean; burst: boolean }
   | { kind: 'line'; unit: string; pts: Pt[]; width: number; opacity: number; colour: 'word'; behind: boolean; burst: boolean };
 
 /**
@@ -913,7 +1000,7 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
           const right = Math.max(...s.map(pt => pt.x));
           const cutAt = lerp(left, right, k);
           const shown = s.map(pt => ({ x: Math.min(pt.x, cutAt), y: pt.y }));
-          marks.push({ kind: 'shape', unit: u.id, pts: shown, opacity: 0.6 * fade, colour: 'next', behind: true, burst: true });
+          marks.push({ kind: 'shape', unit: u.id, pts: shown, opacity: 0.6 * fade, colour: 'ink', behind: true, burst: true });
         }
       }
       if (o.hit === 'starburst') {
@@ -922,7 +1009,7 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
         // grown about the words' centre, but never past where it rests (which is inside the region)
         const g = Math.min(grow, 1);
         const pts = u.star.map(pt => ({ x: c.x + (pt.x - c.x) * g, y: c.y + (pt.y - c.y) * g }));
-        marks.push({ kind: 'shape', unit: u.id, pts, opacity: 1 - clamp((b - 0.6) / 0.4), colour: 'other', behind: true, burst: true });
+        marks.push({ kind: 'shape', unit: u.id, pts, opacity: 1 - clamp((b - 0.6) / 0.4), colour: 'ink2', behind: true, burst: true });
       }
     }
     // the drops: thrown out over the first 40 % of the burst; the splatter's dry to specks that stay with the words,
@@ -938,7 +1025,8 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
           const x = lerp(c.x, d.x, u.burst ? fly : 1);
           const y = lerp(c.y, d.y, u.burst ? fly : 1);
           const r = d.r * dry * (u.burst ? 1 : 0.8);
-          const colour = o.hit === 'starburst' ? 'next' : 'word';
+          // ink, never the words' own colour: a drop that lands under a letter must not eat into it
+          const colour = 'ink';
           const keep = (pt: Pt, rad: number): Pt => ({ x: clamp(pt.x, p.region.x + rad + 0.5, p.region.x + p.region.width - rad - 0.5), y: clamp(pt.y, p.region.y + rad + 0.5, p.region.y + p.region.height - rad - 0.5) });
           const at = keep({ x, y }, r);
           marks.push({ kind: 'dot', unit: u.id, x: at.x, y: at.y, r, opacity: alive * fadeOut * (o.hit === 'splatter' ? 0.9 : 1), colour, behind: true, burst: flying });

@@ -10,10 +10,8 @@ import { hash } from '../random';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, FONTS, optionsOf, type Options } from './options';
-import { coloursOf, edgeOf, graphicsAt, HERO_STROKE, holesAt, hitsOf, plan, posesAt, shardAt, trusted, type Mark, type Pt, type Unit, type UnitPose } from './plan';
+import { coloursOf, edgeOf, graphicsAt, holesAt, hitsOf, plan, posesAt, shardAt, strokeOf, trusted, unitColours, type ColourRole, type Mark, type Pt, type Unit, type UnitPose } from './plan';
 
-/** The dark of the ink where the palette is off (the starburst and stripes behind a light word). */
-const INK = '#141414';
 const path = (pts: Pt[]) => `M${pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('L')}Z`;
 
 const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, options, manifest }) => {
@@ -35,11 +33,11 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const poses = posesAt(p, t);
   if (!poses.length) return null;
   const c = coloursOf(o, colours);
-  const n = c.palette.length;
-  const mono = !o.colourPerWord;
-  const wordColour = (u: Unit) => c.palette[((u.colour % n) + n) % n];
-  const roleColour = (u: Unit, role: 'word' | 'next' | 'other') =>
-    role === 'word' ? wordColour(u) : mono ? INK : c.palette[(((u.colour + (role === 'next' ? 2 : 3)) % n) + n) % n];
+  // a screen's colours, the burst's inks among them (deep enough to read every word of it against), worked out in plan.ts
+  const cache = new Map<string, ReturnType<typeof unitColours>>();
+  const coloursOfUnit = (u: Unit) => cache.get(u.id) ?? cache.set(u.id, unitColours(c, o, u)).get(u.id)!;
+  const wordColour = (u: Unit) => coloursOfUnit(u).word;
+  const roleColour = (u: Unit, role: ColourRole) => coloursOfUnit(u)[role];
   const marks = graphicsAt(p, t);
   const byUnit = new Map(poses.map(pose => [pose.unit.id, pose.unit]));
   const drawMark = (m: Mark, i: number) => {
@@ -63,7 +61,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         {u.words.flatMap((w, k) =>
           w.pieces.flatMap((pc, j) => {
             const fill = w.key && u.keyColour && o.key === 'colour' ? c.key : own;
-            const stroke = w.hero ? HERO_STROKE * pc.size : 0;
+            const stroke = strokeOf(w.hero, pc.size);
             const text = (dx: number, dy: number, colour: string, opacity: number, key: string) => (
               <text
                 key={key}
