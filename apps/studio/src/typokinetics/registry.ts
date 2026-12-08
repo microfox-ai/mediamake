@@ -33,6 +33,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'grunge-hit': () => import('./grunge-hit/index.tsx'),
   'hero-lockup': () => import('./hero-lockup/index.tsx'),
   'icon-words': () => import('./icon-words/index.tsx'),
+  'ink-splash': () => import('./ink-splash/index.tsx'),
   'jigsaw-cluster': () => import('./jigsaw-cluster/index.tsx'),
   'kinetic': () => import('./kinetic/index.tsx'),
   'label-strips': () => import('./label-strips/index.tsx'),

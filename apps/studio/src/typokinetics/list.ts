@@ -29,6 +29,7 @@ export const TYPOKINETIC_IDS = [
   'grunge-hit',
   'hero-lockup',
   'icon-words',
+  'ink-splash',
   'jigsaw-cluster',
   'kinetic',
   'label-strips',
