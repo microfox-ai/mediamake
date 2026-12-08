@@ -17,6 +17,7 @@ export const TYPOKINETIC_IDS = [
   'decode',
   'doodle-punch',
   'echo-stack',
+  'fire-streak',
   'font-flicker',
   'giant-crop',
   'glitch-cut',
