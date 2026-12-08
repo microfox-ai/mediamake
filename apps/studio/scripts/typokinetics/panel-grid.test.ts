@@ -11,6 +11,9 @@ import {
   boxesAt,
   contrast,
   CONTRAST,
+  CROP_IOU,
+  CROP_LEAST,
+  CROP_MOST,
   cropOf,
   drawAt,
   EARLY,
@@ -18,9 +21,14 @@ import {
   FLOOR,
   gridOf,
   inkContrast,
+  iouOf,
   KEY_CAP,
   keyCapped,
+  liftOf,
+  liftTable,
+  LIFT_STEPS,
   luminance,
+  neighboursOf,
   onSwatch,
   PALETTE,
   paletteOf,
@@ -37,6 +45,7 @@ import {
   wordsOf,
   type Panel,
   type PanelPose,
+  type Rect,
   type StylePlan,
 } from '../../src/typokinetics/panel-grid/plan.ts';
 import { rng } from '../../src/typokinetics/random.ts';
@@ -206,6 +215,11 @@ const problems = (p: StylePlan, lines: LyricLine[], fps: number): string[] => {
       }
     });
   }
+  // panels standing side by side: two colours, two pieces of the picture
+  for (const { t, a: x, b: y } of restingPairs(p, fps)) {
+    if (x.swatch === y.swatch) bad.push(`cells ${x.cell} and ${y.cell} stand in one colour at ${t.toFixed(3)}`);
+    if (iouOf(x.crop, y.crop) > CROP_IOU + 1e-9) bad.push(`cells ${x.cell} and ${y.cell} show one piece at ${t.toFixed(3)} (IoU ${iouOf(x.crop, y.crop).toFixed(2)})`);
+  }
   return bad;
 };
 
@@ -213,7 +227,7 @@ for (const fps of [24, 30, 60])
   for (const given of fps === 30 ? LOOKS : [{}])
     for (const beats of [false, true])
       for (const [name, lines] of Object.entries(SONGS))
-        test(`panel-grid (${JSON.stringify(given)}, ${fps} fps${beats ? ', beats' : ''}): ${name}: first drawn within 0.2 s, every word readable at rest by 0.2 s after it is sung and drawn no more than 0.4 s before, whole 0.25 s, a title on its cell from its first frame, at most 3 arrivals, 2 passes and 3 key titles a second, one block's words at a time, no word covered`, () => {
+        test(`panel-grid (${JSON.stringify(given)}, ${fps} fps${beats ? ', beats' : ''}): ${name}: first drawn within 0.2 s, every word readable at rest by 0.2 s after it is sung and drawn no more than 0.4 s before, whole 0.25 s, a title on its cell from its first frame, at most 3 arrivals, 2 passes and 3 key titles a second, one block's words at a time, no word covered, edge-sharing cells at rest in two colours and two pieces of the picture`, () => {
           const p = planOf(lines, given, fps, REGION, manifestOf(200, [], beats ? BEATS : []));
           assert.deepEqual(problems(p, lines, fps), []);
         });
@@ -312,22 +326,136 @@ test('panel-grid: every swatch keeps its ink at 4.5 or more on both ends of its 
       }
 });
 
-test('panel-grid: a panel shows a crop of the picture re-framed for its cell: the cell\'s shape, inside the frame, pulled toward the middle (needs: a window in place shows only what is behind it)', () => {
-  const p = planOf(verse());
-  let pulled = 0;
-  let count = 0;
-  for (const { panel } of panelsOf(p)) {
-    const c = cropOf(panel, panel.framing, FRAME);
-    assert.ok(c.x >= -1e-6 && c.y >= -1e-6 && c.x + c.w <= FRAME.width + 1e-6 && c.y + c.h <= FRAME.height + 1e-6);
-    assert.ok(Math.abs(c.w / c.h - panel.w / panel.h) < 1e-6);
-    const d = (x: number, y: number) => Math.hypot(x - FRAME.width / 2, y - FRAME.height / 2);
-    if (d(c.x + c.w / 2, c.y + c.h / 2) < d(panel.x + panel.w / 2, panel.y + panel.h / 2)) pulled++;
-    count++;
-    assert.ok(c.w > panel.w, 'zoomed out from the cell');
+/** CIE L* of a colour (from its WCAG luminance), 0 to 100. */
+const lightness = (c: string) => {
+  const y = luminance(c)!;
+  return 116 * (y > 0.008856 ? Math.cbrt(y) : 7.787 * y + 16 / 116) - 16;
+};
+/** Pairs of panels standing at rest in edge-sharing cells, read on the drawn frames of a plan, with the frame time. */
+const restingPairs = (p: StylePlan, fps: number) => {
+  const out: { t: number; a: Panel; b: Panel }[] = [];
+  const short = Math.min(p.region.width, p.region.height);
+  const near = new Map(p.runs.map(r => [r, neighboursOf(r.cells, p.o.gap * short)]));
+  for (const t of frames(0, endOf(p), fps)) {
+    const still = drawAt(p, t).filter(atRest);
+    for (let i = 0; i < still.length; i++)
+      for (let j = i + 1; j < still.length; j++) {
+        const [a, b] = [still[i], still[j]];
+        if (a.run === b.run && near.get(a.run)![a.panel.cell].includes(b.panel.cell)) out.push({ t, a: a.panel, b: b.panel });
+      }
   }
-  assert.ok(pulled >= count * 0.9, `${pulled} of ${count} pulled toward the middle`);
-  // in the demo's region (the right half) the panels reach into the frame's left half, where the archer is lit
-  assert.ok(panelsOf(p).filter(({ panel }) => cropOf(panel, panel.framing, FRAME).x < FRAME.width / 2).length > panelsOf(p).length / 2);
+  return out;
+};
+/** The round-1 crop: the cell's own place pulled toward the middle (zoom 2 to 3.4, capped at 0.9 of the frame). */
+const roundOneCrop = (cell: Rect, k: number): Rect => {
+  const zoom = 2 + 1.4 * ((k * 0.618) % 1);
+  const pull = 0.6 + 0.35 * ((k * 0.414) % 1);
+  let w = cell.w * zoom;
+  let h = w / (cell.w / cell.h);
+  const most = Math.min((FRAME.width * 0.9) / w, (FRAME.height * 0.9) / h, 1);
+  w *= most;
+  h *= most;
+  const cx = cell.x + cell.w / 2 + (FRAME.width / 2 - cell.x - cell.w / 2) * pull;
+  const cy = cell.y + cell.h / 2 + (FRAME.height / 2 - cell.y - cell.h / 2) * pull;
+  return { x: Math.max(0, Math.min(FRAME.width - w, cx - w / 2)), y: Math.max(0, Math.min(FRAME.height - h, cy - h / 2)), w, h };
+};
+const inMiddle = (c: Rect) => {
+  const cx = c.x + c.w / 2;
+  const cy = c.y + c.h / 2;
+  return cx >= FRAME.width / 3 - 1e-6 && cx <= (2 * FRAME.width) / 3 + 1e-6 && cy >= FRAME.height / 3 - 1e-6 && cy <= (2 * FRAME.height) / 3 + 1e-6;
+};
+
+test('panel-grid: a panel shows a piece of the picture\'s middle: the cell\'s shape, inside the frame, its centre in the middle third both ways wherever its cell sits, its height CROP_LEAST to CROP_MOST of the frame (needs: a window in place, the cell\'s own piece of the picture, is off the middle third for most cells)', t => {
+  let outside = 0;
+  let count = 0;
+  for (const given of LOOKS)
+    for (const region of [REGION, ...SMALL])
+      for (const { panel } of panelsOf(planOf(verse(), given, 30, region))) {
+        const c = panel.crop;
+        assert.deepEqual(c, cropOf(panel, panel.framing, FRAME));
+        assert.ok(c.x >= -1e-6 && c.y >= -1e-6 && c.x + c.w <= FRAME.width + 1e-6 && c.y + c.h <= FRAME.height + 1e-6);
+        assert.ok(Math.abs(c.w / c.h - panel.w / panel.h) < 1e-6);
+        assert.ok(inMiddle(c), `${JSON.stringify(given)}: crop centred at ${(c.x + c.w / 2).toFixed(0)}, ${(c.y + c.h / 2).toFixed(0)}`);
+        assert.ok(panel.framing.h >= CROP_LEAST - 1e-9 && panel.framing.h <= CROP_MOST + 1e-9);
+        assert.ok(c.h <= FRAME.height * CROP_MOST + 1e-6);
+        // needs: a window in place (the cell itself) leaves the middle third wherever the cell sits off it
+        if (!inMiddle(panel)) outside++;
+        count++;
+      }
+  t.diagnostic(`windows in place centred outside the middle third: ${outside} of ${count}`);
+  assert.ok(outside > count * 0.2, `needs: ${outside} of ${count}`);
+  // the centre and the size vary from panel to panel
+  const fr = panelsOf(planOf(verse())).map(({ panel }) => panel.framing);
+  const sorted = fr.map(f => f.h).sort((x, y) => x - y);
+  const hSpread = sorted[Math.floor(sorted.length * 0.95)] - sorted[Math.floor(sorted.length * 0.05)];
+  t.diagnostic(`crop heights, 5th to 95th percentile: ${hSpread.toFixed(2)} of the frame`);
+  assert.ok(new Set(fr.map(f => `${f.cx.toFixed(3)},${f.cy.toFixed(3)}`)).size > fr.length * 0.9 && hSpread >= 0.15);
+  // a different frame size: still the middle third of that frame
+  const tall = plan({ lines: verse(), region: { x: 40, y: 900, width: 1000, height: 800 }, options: optionsOf({}), manifest: manifestOf(200), fps: 30, measure: STAND_IN_MEASURE, frameSize: { width: 1080, height: 1920 } });
+  for (const { panel } of panelsOf(tall)) {
+    const c = panel.crop;
+    assert.ok(c.x + c.w / 2 >= 360 - 1e-6 && c.x + c.w / 2 <= 720 + 1e-6 && c.y + c.h / 2 >= 640 - 1e-6 && c.y + c.h / 2 <= 1280 + 1e-6 && c.x + c.w <= 1080 + 1e-6 && c.y + c.h <= 1920 + 1e-6);
+  }
+});
+
+test('panel-grid: neighbouring panels show different pieces: the crops of panels standing at rest in edge-sharing cells overlap at most CROP_IOU (intersection over union), on the drawn frames of the demo verse in every look and region (worst logged; needs: the round-1 crops overlapped past it, and a pair given one crop fails)', t => {
+  let worst = 0;
+  let worstOld = 0;
+  for (const given of LOOKS)
+    for (const region of [REGION, ...SMALL]) {
+      const p = planOf(verse(), given, 30, region);
+      const ids = new Map(panelsOf(p).map(({ panel }, k) => [panel, k]));
+      for (const { t: tt, a, b } of restingPairs(p, 30)) {
+        const v = iouOf(a.crop, b.crop);
+        worst = Math.max(worst, v);
+        assert.ok(v <= CROP_IOU + 1e-9, `${JSON.stringify(given)} ${region.width}×${region.height} at ${tt.toFixed(2)}: cells ${a.cell} and ${b.cell} overlap ${v.toFixed(2)}`);
+        if (region === REGION && !Object.keys(given).length) worstOld = Math.max(worstOld, iouOf(roundOneCrop(a, ids.get(a)!), roundOneCrop(b, ids.get(b)!)));
+      }
+    }
+  t.diagnostic(`worst neighbour IoU: ${worst.toFixed(2)} (round-1 crops on the same plan: ${worstOld.toFixed(2)})`);
+  assert.ok(worstOld > CROP_IOU, 'needs: the round-1 crops overlap past the bar');
+  // needs: two neighbours given the same crop are caught
+  const p = planOf(verse());
+  const pair = restingPairs(p, 30)[0];
+  assert.ok(pair);
+  assert.ok(iouOf(pair.a.crop, { ...pair.a.crop }) > CROP_IOU);
+});
+
+test('panel-grid: the shadow lift opens a dark picture and keeps its range: over a grey ramp, at the default lift the output across grey 0.02 to 0.2 changes by far more L* than with lift 0 in every swatch, from 0.1 to 0.9 it still changes by 20 L* or more in every swatch that carries words (at every lift), the curve rises and keeps 0 and 1, and the table index.tsx draws is the curve (amounts logged; needs: lift 0 is the straight map)', t => {
+  const notes: string[] = [];
+  const lift = DEFAULTS.lift;
+  assert.ok(lift > 0 && lift < 1);
+  for (const name of PALETTES)
+    for (const s of PALETTE[name].colours) {
+      const step = (a: number, b: number, k: number) => lightness(washAt(s, liftOf(b, k))) - lightness(washAt(s, liftOf(a, k)));
+      const shadows = step(0.02, 0.2, lift);
+      const straight = step(0.02, 0.2, 0);
+      const range = step(0.1, 0.9, lift);
+      notes.push(`${name} ${s.dark}→${s.light}: 0.02→0.2 ${shadows.toFixed(1)} L* (lift 0: ${straight.toFixed(1)}), 0.1→0.9 ${range.toFixed(1)} L*`);
+      assert.ok(shadows >= 1.6 * straight, `${name} ${s.light}: shadows ${shadows.toFixed(1)} against ${straight.toFixed(1)}`);
+      for (const k of [0, 0.25, lift, 1]) assert.ok(step(0.1, 0.9, k) >= 20, `${name} ${s.dark}-${s.light}: 0.1→0.9 ${step(0.1, 0.9, k).toFixed(1)} L* at lift ${k}`);
+    }
+  t.diagnostic(notes.join('; '));
+  for (const k of [0, 0.3, lift, 1]) {
+    assert.equal(liftOf(0, k), 0);
+    assert.ok(Math.abs(liftOf(1, k) - 1) < 1e-12);
+    for (let i = 1; i <= 100; i++) assert.ok(liftOf(i / 100, k) > liftOf((i - 1) / 100, k));
+    const table = liftTable(k).split(' ').map(Number);
+    assert.equal(table.length, LIFT_STEPS);
+    table.forEach((v, i) => assert.ok(Math.abs(v - liftOf(i / (LIFT_STEPS - 1), k)) < 1e-4));
+    // straight between the table's points: within 0.01 of the curve at the default
+    if (k === lift)
+      for (let g = 0; g <= 1; g += 0.005) {
+        const x = g * (LIFT_STEPS - 1);
+        const i = Math.min(LIFT_STEPS - 2, Math.floor(x));
+        const v = table[i] + (table[i + 1] - table[i]) * (x - i);
+        assert.ok(Math.abs(v - liftOf(g, k)) < 0.01, `table off the curve at ${g.toFixed(3)}`);
+      }
+  }
+  // needs: lift 0 is the straight map, flat in the shadows of a dark cover
+  for (let g = 0; g <= 1; g += 0.05) assert.ok(Math.abs(liftOf(g, 0) - g) < 1e-12);
+  assert.equal(trusted(optionsOf({ lift: 4 })).lift, 1);
+  assert.equal(trusted(optionsOf({ lift: 'x' })).lift, DEFAULTS.lift);
 });
 
 test('panel-grid: the region is a grid of `panels` cells that stays tiled: cells never overlap and lie in the region; a block takes at most that many; cells the block has not taken keep the earlier panels; 4 and 6 give different layouts on most blocks; the share of title-plus-one-panel blocks and the panels standing at rest', t => {
@@ -532,4 +660,32 @@ test('panel-grid: the demo song split by a score (the chorus another style) at 2
     }
   }
   t.diagnostic(`part-bound overrun, worst: ${worst.toFixed(3)} s`);
+});
+
+test('panel-grid: no two edge-sharing cells stand at rest in the same colour, on the drawn frames of the demo verse in every look and region (needs: a neighbour given the same swatch is caught)', () => {
+  for (const given of LOOKS)
+    for (const region of [REGION, ...SMALL]) {
+      const p = planOf(verse(), given, 30, region);
+      for (const { t: tt, a, b } of restingPairs(p, 30)) assert.notEqual(a.swatch, b.swatch, `${JSON.stringify(given)} ${region.width}×${region.height} at ${tt.toFixed(2)}: cells ${a.cell} and ${b.cell}`);
+    }
+  // needs: a pair standing side by side given one swatch fails
+  const q = structuredClone(planOf(verse()));
+  const pair = restingPairs(q, 30)[0];
+  pair.b.swatch = pair.a.swatch;
+  assert.ok(restingPairs(q, 30).some(x => x.a.swatch === x.b.swatch));
+});
+
+test('panel-grid: over the whole demo song at 24, 30 and 60 fps, at 4 panels, 6 panels and signal with 6 cells: no two edge-sharing cells at rest in one colour, and no two of their crops over CROP_IOU (pairs logged)', { skip: !demo }, t => {
+  const notes: string[] = [];
+  for (const fps of [24, 30, 60])
+    for (const given of [{}, { panels: 6 }, { palette: 'signal', panels: 6, tag: { font: 'Archivo Narrow' } }]) {
+      const p = plan({ lines: demo!.lyrics, region: REGION, options: optionsOf(given), manifest: { ...demo!, lyrics: [] } as Manifest, fps, measure: STAND_IN_MEASURE });
+      const pairs = restingPairs(p, fps);
+      const same = pairs.filter(x => x.a.swatch === x.b.swatch);
+      const over = pairs.filter(x => iouOf(x.a.crop, x.b.crop) > CROP_IOU + 1e-9);
+      notes.push(`${fps} fps ${JSON.stringify(given)}: ${pairs.length} pair-frames, ${same.length} alike, ${over.length} over`);
+      assert.equal(same.length, 0, `${fps} fps ${JSON.stringify(given)}: alike at ${same.slice(0, 3).map(x => x.t.toFixed(2))}`);
+      assert.equal(over.length, 0, `${fps} fps ${JSON.stringify(given)}: overlapping at ${over.slice(0, 3).map(x => x.t.toFixed(2))}`);
+    }
+  t.diagnostic(notes.join('; '));
 });

@@ -3,8 +3,9 @@
 // tested in node with a stand-in measure. index.tsx only draws `drawAt(plan, t)`.
 //
 // The region is a grid of `panels` cells, kept for a run of singing (it is laid out again after a gap). Each panel is a
-// coloured crop of the picture: the artwork re-framed for that cell (a seeded zoom and a pull toward the picture's
-// middle, `cropOf`), in grey, its tones mapped straight into one palette colour's range (`washAt`). A panel slides over
+// coloured crop of the picture: a piece of the artwork from the picture's middle, of the cell's shape (`cropOf`; its
+// centre in the middle third of the frame both ways, not tied to where the cell sits), in grey, its shadows opened by a
+// tone curve (`liftOf`) and its tones mapped into one palette colour's range (`washAt`). A panel slides over
 // one cell as its words are sung, its tag (one to three of the line's words) riding on it; a line's marked word is the
 // title, big on a panel of its own in the biggest free cell. Cells the current block has not taken keep the earlier
 // panels with their words gone, so the region stays tiled; in a gap the whole grid slides out and the picture is clear.
@@ -95,10 +96,10 @@ export const PALETTE: Record<(typeof PALETTES)[number], Palette> = {
   signal: {
     colours: [
       { dark: '#2a0000', light: '#d81208', ink: INK_LIGHT }, // red
-      { dark: '#c4bfb6', light: '#faf7f0', ink: INK_DARK }, // off-white (title)
+      { dark: '#a8a39a', light: '#fffdf8', ink: INK_DARK }, // off-white (title)
       { dark: '#060607', light: '#6a6a70', ink: INK_LIGHT }, // grey
     ],
-    key: '#900a04',
+    key: '#740802',
   },
 };
 
@@ -139,6 +140,22 @@ export const mix = (a: string, b: string, t: number): string => {
  * tone of the picture stays a different tone of the colour.
  */
 export const washAt = (s: Swatch, g: number): string => mix(s.dark, s.light, Math.max(0, Math.min(1, g)));
+/** The steepest the lift's curve gets (`liftOf` at lift 1): it keeps every swatch's 0.1 to 0.9 change at 20 L* or more. */
+export const LIFT_MOST = 7;
+/**
+ * The shadow lift: the tone curve on the wash's input, `log(1 + k·g) / log(1 + k)` with k = LIFT_MOST × lift, so 0 and 1
+ * stay where they are and the dark tones open up (at the default 0.7, grey 0.02 to 0.2 spreads over 0.05 to 0.40 instead
+ * of 0.02 to 0.2); lift 0 is the straight map. index.tsx draws it as a table of LIFT_STEPS points (`liftTable`).
+ */
+export const liftOf = (g: number, lift: number): number => {
+  const x = Math.max(0, Math.min(1, g));
+  const k = LIFT_MOST * Math.max(0, Math.min(1, lift));
+  return k < 1e-6 ? x : Math.log1p(k * x) / Math.log1p(k);
+};
+export const LIFT_STEPS = 33;
+/** The curve as feComponentTransfer's `tableValues` (straight between its points). */
+export const liftTable = (lift: number): string =>
+  Array.from({ length: LIFT_STEPS }, (_, i) => liftOf(i / (LIFT_STEPS - 1), lift).toFixed(4)).join(' ');
 /** The colour the wash multiplies by: `light − dark` in each channel. */
 export const spanOf = (s: Swatch): string => {
   const d = hex(s.dark) ?? [0, 0, 0];
@@ -191,6 +208,7 @@ export const trusted = (given: unknown): Options => {
     tag: { font: inList(TAG_FONTS, o.tag.font, d.tag.font), size: within(o.tag.size, FLOOR, 0.12, d.tag.size) },
     title: { scale: within(o.title.scale, 1.5, 1 / QUARTER, d.title.scale) },
     gap: within(o.gap, 0, 0.08, d.gap),
+    lift: within(o.lift, 0, 1, d.lift),
     videoColours: o.videoColours,
     hold: within(o.hold, 0, 5, d.hold),
   };
@@ -408,8 +426,11 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 /** A row of a tag or a title, placed at rest in frame pixels (its top-left; its box is `size` high). */
 export type TextRow = { text: string; x: number; y: number; w: number };
-/** How a panel re-frames the picture (`cropOf`): its zoom out from the cell's own size and its pull toward the middle. */
-export type Framing = { zoom: number; pull: number; jx: number; jy: number };
+/**
+ * Where a panel's piece of the picture is (`cropOf`): its centre `cx`, `cy` as shares of the frame (each in the middle
+ * third, 1/3 to 2/3) and its height `h` as a share of the frame's (CROP_LEAST to CROP_MOST).
+ */
+export type Framing = { cx: number; cy: number; h: number };
 export type Panel = {
   id: string;
   unit: Timed;
@@ -422,6 +443,8 @@ export type Panel = {
   swatch: Swatch;
   side: Side;
   framing: Framing;
+  /** Its piece of the picture, frame pixels (`cropOf`). */
+  crop: Rect;
   tagSize: number;
   tags: TextRow[];
   /** The title: its rows, size and whether it takes the key colour (else its swatch's ink). */
@@ -467,22 +490,60 @@ export const gridOf = (box: Rect, count: number, gap: number, r: () => number): 
   return cells;
 };
 
+/** A crop's least and most height, as a share of the frame's: big pieces, so each holds some of the picture's middle. */
+export const CROP_LEAST = 0.65;
+export const CROP_MOST = 1;
+/** The most two edge-sharing cells' crops overlap at rest (intersection over union). */
+export const CROP_IOU = 0.6;
+/** The seeded tries a crop takes the one nearest the picture's middle from (more while none is within CROP_IOU). */
+export const CROP_TRIES = 48;
+/** The frame a plan assumes when it is not given one. */
+export const FRAME = { width: 1920, height: 1080 };
+
 /**
- * The piece of the picture a panel shows, in frame pixels: a rect of the cell's shape, `zoom` times the cell's size
- * (capped at 0.9 of the frame), its middle pulled from the cell's own middle toward the frame's by `pull` and nudged by
- * the jitter, kept inside the frame. A cover that is dark under the type region still shows its lit middle.
+ * The piece of the picture a panel shows, in frame pixels: a rect of the cell's shape, `f.h` of the frame high (smaller
+ * where it would be wider than the frame), centred on (`f.cx`, `f.cy`) of the frame, which lie in its middle third (a
+ * crop over two thirds of the frame is kept inside it, its centre still in the middle third). Where the
+ * cell sits in the region plays no part: every panel is a piece of the picture's middle, so a cover that is dark at its
+ * edges (and under the type region) still shows its lit part in every panel. The picture's pixels are never read.
  */
 export const cropOf = (cell: Rect, f: Framing, frame: { width: number; height: number }): Rect => {
   const aspect = cell.w / Math.max(1e-6, cell.h);
-  let w = cell.w * f.zoom;
-  let h = w / aspect;
-  const most = Math.min((frame.width * 0.9) / w, (frame.height * 0.9) / h, 1);
+  let h = frame.height * f.h;
+  let w = h * aspect;
+  const most = Math.min(1, frame.width / w, frame.height / h);
   w *= most;
   h *= most;
-  const cx = cell.x + cell.w / 2 + (frame.width / 2 - cell.x - cell.w / 2) * f.pull + f.jx * frame.width * 0.1;
-  const cy = cell.y + cell.h / 2 + (frame.height / 2 - cell.y - cell.h / 2) * f.pull + f.jy * frame.height * 0.1;
+  const cx = frame.width * clamp(f.cx, 1 / 3, 2 / 3);
+  const cy = frame.height * clamp(f.cy, 1 / 3, 2 / 3);
   return { x: clamp(cx - w / 2, 0, frame.width - w), y: clamp(cy - h / 2, 0, frame.height - h), w, h };
 };
+
+/** Intersection over union of two rects, 0 to 1. */
+export const iouOf = (a: Rect, b: Rect): number => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (w <= 0 || h <= 0) return 0;
+  const i = w * h;
+  return i / (a.w * a.h + b.w * b.h - i);
+};
+
+/** The cells that share an edge with each cell (across a gutter of `gap`, with a pixel's room), by index. */
+export const neighboursOf = (cells: Rect[], gap: number): number[][] =>
+  cells.map((a, i) =>
+    cells
+      .map((b, j) => ({ b, j }))
+      .filter(({ b, j }) => {
+        if (j === i) return false;
+        const room = gap + 1;
+        const xOver = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1;
+        const yOver = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+        const xTouch = Math.abs(a.x + a.w - b.x) <= room || Math.abs(b.x + b.w - a.x) <= room;
+        const yTouch = Math.abs(a.y + a.h - b.y) <= room || Math.abs(b.y + b.h - a.y) <= room;
+        return (xTouch && yOver) || (yTouch && xOver);
+      })
+      .map(({ j }) => j),
+  );
 
 /** A row's words: rows never mix two lines, and a word wider than the row is broken by letters. */
 const wrap = (words: Word[], width: number, size: number, measure: Measure): string[] => {
@@ -511,7 +572,9 @@ const wrap = (words: Word[], width: number, size: number, measure: Measure): str
  * block (a long line splits into blocks of up to `panels` panels, as even as they can be), unless a third pass over
  * standing words would start within a second (then its panels join the block before while it has a free cell). Blocks
  * that follow each other with no gap share a run: one grid of `panels` cells. A block's panels each take a cell (a
- * title the biggest free one, washed in a colour that holds the key; a tag one it fits at its size), sliding over it
+ * title the biggest free one, washed in a colour that holds the key; a tag one it fits at its size; a cell with a colour
+ * no panel beside it stands in first), in a colour no edge-sharing cell stands in, showing a piece of the picture's
+ * middle that overlaps the pieces beside it by at most CROP_IOU, sliding over it
  * from a side; the earlier block's words go as the new block's first panel lands, its panels staying as plain coloured
  * panels of the picture until a new panel lands over them. In a gap the grid slides out after its reading time (1 s
  * after its last word is whole, at least to its line's end, the hold added; at most 1.5 s after); in a score it has gone
@@ -529,7 +592,9 @@ export const plan = ({
   measure,
   measureTitle,
   colours,
-}: PlanInput<Options> & { measureTitle?: Measure; colours?: Partial<TypeColours> }): StylePlan => {
+  frameSize,
+}: PlanInput<Options> & { measureTitle?: Measure; colours?: Partial<TypeColours>; frameSize?: { width: number; height: number } }): StylePlan => {
+  const FR = frameSize && frameSize.width > 0 && frameSize.height > 0 ? frameSize : FRAME;
   const o = trusted(options);
   const titleMeasure = measureTitle ?? measure;
   const { frame, wholeF } = stepsOf(fps);
@@ -609,6 +674,9 @@ export const plan = ({
     const cells = gridOf(box, P, gap, rr);
     const area = (c: Rect) => c.w * c.h;
     const occupant: (Panel | null)[] = cells.map(() => null);
+    // what stands in each cell at rest as panels are placed in order (a panel's neighbours when it lands)
+    const resting: (Panel | null)[] = cells.map(() => null);
+    const near = neighboursOf(cells, gap);
     const blocks: Block[] = groups.map((g, gi) => {
       const r = rng(hash(`${g.units[0].id}|${g.units.map(u => u.words.map(w => w.text).join(' ')).join('|')}`));
       const vertical: 'top' | 'bottom' = r() < 0.5 ? 'top' : 'bottom';
@@ -630,28 +698,58 @@ export const plan = ({
           }
         };
         const free = cells.map((_, k) => k).filter(k => !used.has(k));
-        const biggest = free.reduce((a, k) => (area(cells[k]) > area(cells[a]) ? k : a), free[0]);
+        // a cell where some colour is not standing in a cell beside it (with three colours a cell can have them all round it)
+        const colourFree = (k: number) => palette.colours.some(s => !near[k].some(n => resting[n]?.swatch === s));
+        const biggestOf = (ks: number[]) => ks.reduce((a, k) => (area(cells[k]) > area(cells[a]) ? k : a), ks[0]);
+        const biggest = biggestOf(free);
         let cell: number;
-        if (u.title) cell = biggest;
+        if (u.title) cell = colourFree(biggest) || !free.some(colourFree) ? biggest : biggestOf(free.filter(colourFree));
         else {
           const pool = titleLater(i) && free.length > 1 ? free.filter(k => k !== biggest) : free;
           const scored = pool.map(k => {
             const s = sizeIn(cells[k]);
             const occ = occupant[k];
-            return { k, s, score: (s === null ? 0 : s >= o.tag.size * short - 1e-6 ? 2 : 1) * 10 + (occ ? 0 : 3) - (occ ? occ.unit.from / 1000 : 0) + r() };
+            return { k, s, score: (colourFree(k) ? 100 : 0) + (s === null ? 0 : s >= o.tag.size * short - 1e-6 ? 2 : 1) * 10 + (occ ? 0 : 3) - (occ ? occ.unit.from / 1000 : 0) + r() };
           });
           scored.sort((a, b) => b.score - a.score);
           cell = scored[0].k;
         }
         used.add(cell);
         const rect = cells[cell];
-        // colour: a title stands on a swatch that holds the key; tags on any other, never two alike in a row
-        const choices = (u.title && titleSwatches.length ? titleSwatches : tagSwatches).filter(s => s !== lastSwatch);
-        const swatch = (choices.length ? choices : tagSwatches)[Math.floor(r() * (choices.length || tagSwatches.length))];
+        // colour: never the colour of a panel standing in a cell that shares an edge with this one; a title on a swatch
+        // that holds the key where one is free (else on a free one, in its ink), tags on any, not two alike in a row
+        const taken = new Set(near[cell].map(k => resting[k]?.swatch).filter((s): s is Swatch => !!s));
+        const freeOf = (list: Swatch[]) => list.filter(s => !taken.has(s));
+        const firstOf = (...lists: Swatch[][]) => lists.find(l => l.length) ?? tagSwatches;
+        const choices = u.title
+          ? firstOf(freeOf(titleSwatches).filter(s => s !== lastSwatch), freeOf(titleSwatches), freeOf(tagSwatches).filter(s => s !== lastSwatch), freeOf(tagSwatches))
+          : firstOf(freeOf(tagSwatches).filter(s => s !== lastSwatch), freeOf(tagSwatches));
+        const swatch = choices[Math.floor(r() * choices.length)];
         lastSwatch = swatch;
         const sides: Side[] = ['left', 'right', 'top', 'bottom'];
         const side = sides[Math.floor(r() * 4)];
-        const framing: Framing = { zoom: 2 + 1.4 * r(), pull: 0.6 + 0.35 * r(), jx: r() * 2 - 1, jy: r() * 2 - 1 };
+        // the piece of the picture: from its middle, the centre and size seeded, the try that overlaps the crops
+        // standing in edge-sharing cells least (at most CROP_IOU)
+        const cr = rng(hash(`${u.id}|${r()}|${r()}|${r()}|${r()}`));
+        const others = near[cell].map(k => resting[k]?.crop).filter((c): c is Rect => !!c);
+        let framing: Framing = { cx: 0.5, cy: 0.5, h: CROP_MOST };
+        let crop = cropOf(rect, framing, FR);
+        let best = Infinity;
+        // the seeded tries, then (while none is within the bar) the corners and middles of the middle third at three sizes
+        const steps = [0, 0.5, 1];
+        const corners = steps.flatMap(a => steps.flatMap(b => steps.map(c => ({ cx: (1 + a) / 3, cy: (1 + b) / 3, h: CROP_LEAST + (CROP_MOST - CROP_LEAST) * c }))));
+        for (let n = 0; n < CROP_TRIES + corners.length && (n < CROP_TRIES || best >= 10); n++) {
+          const f: Framing = n < CROP_TRIES ? { cx: 1 / 3 + cr() / 3, cy: 1 / 3 + cr() / 3, h: CROP_LEAST + (CROP_MOST - CROP_LEAST) * cr() } : corners[n - CROP_TRIES];
+          const c = cropOf(rect, f, FR);
+          const over = Math.max(0, ...others.map(o => iouOf(c, o)));
+          // within the overlap bar, the try nearest the picture's middle; past it, the one that overlaps least
+          const score = over <= CROP_IOU ? Math.hypot(f.cx - 0.5, f.cy - 0.5) : 10 + over;
+          if (score < best - 1e-9) {
+            best = score;
+            framing = f;
+            crop = c;
+          }
+        }
         const tagSize = sizeIn(rect) ?? floor;
         const pad = 0.55 * tagSize;
         const place = (ws: Word[], where: 'top' | 'bottom', align: 'left' | 'right'): TextRow[] => {
@@ -663,8 +761,9 @@ export const plan = ({
             return { text, x: align === 'left' ? rect.x + pad : rect.x + rect.w - pad - w, y: top + k * tagSize * PITCH, w };
           });
         };
-        const base = { id: u.id, unit: u, cell, ...rect, swatch, side, framing, tagSize, hidden: Infinity, wordsEnd: Infinity };
-        if (!u.title) return { ...base, tags: place(u.words, vertical, horizontal), title: null };
+        const base = { id: u.id, unit: u, cell, ...rect, swatch, side, framing, crop, tagSize, hidden: Infinity, wordsEnd: Infinity };
+        const stand = (x: Panel): Panel => (resting[cell] = x);
+        if (!u.title) return stand({ ...base, tags: place(u.words, vertical, horizontal), title: null });
         // a title panel: the title big from the top left, the words after it small at the bottom right
         const after = place(tagWords, 'bottom', 'right');
         const afterH = after.length ? after.length * tagSize * PITCH + 0.35 * tagSize : 0;
@@ -694,7 +793,7 @@ export const plan = ({
           );
         }
         const titleRows = rows.map((text, k) => ({ text, x: rect.x + pad, y: rect.y + pad + k * size * 1.04, w: titleMeasure(text, size) }));
-        return { ...base, tags: after, title: { rows: titleRows, size, key: true } };
+        return stand({ ...base, tags: after, title: { rows: titleRows, size, key: true } });
       });
       // the quarter rule: no title over 1/QUARTER times the smallest tag beside it
       const least = Math.min(...panels.filter(x => x.tags.length || !x.title).map(x => x.tagSize), ...panels.map(x => x.tagSize));

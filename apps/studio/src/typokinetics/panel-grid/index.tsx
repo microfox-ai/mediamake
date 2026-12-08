@@ -10,19 +10,41 @@ import { artworkImage, type Artwork } from '../artwork';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, TITLE_FONT, optionsOf, type Options } from './options';
-import { cropOf, drawAt, edgeOf, flatOf, plan, spanOf, TRACK, trusted, type PanelPose, type StylePlan } from './plan';
+import { drawAt, edgeOf, flatOf, liftTable, plan, spanOf, TRACK, trusted, type PanelPose, type StylePlan } from './plan';
 
 const fill: React.CSSProperties = { position: 'absolute', inset: 0 };
 
+/** The id of the shadow lift's filter for a lift (one per value, drawn once in the scene). */
+const liftId = (lift: number) => `panel-grid-lift-${Math.round(lift * 1000)}`;
+
 /**
- * A panel's picture: the artwork (both layers) re-framed for the cell (`cropOf`: the crop is scaled onto the cell), in
- * grey (`grayscale(1)`), then the wash: multiplied by `light − dark` and added to `dark` (`plus-lighter`). Each point is
- * `dark + grey × (light − dark)`, plan.ts's `washAt`: the picture's whole tone range inside the swatch's range. Three
- * layers; no pixel is read.
+ * The shadow lift: an SVG filter that maps each channel through plan.ts's tone curve (`liftOf`, as a table of its points),
+ * in sRGB like the CSS filters before it. Not a picture layer: its definition only, drawn once.
  */
-const Picture: React.FC<{ pose: PanelPose; artwork: Artwork; frame: { width: number; height: number } }> = ({ pose, artwork, frame }) => {
+const LiftFilter: React.FC<{ lift: number }> = ({ lift }) => {
+  const table = liftTable(lift);
+  return (
+    <svg width={0} height={0} style={{ position: 'absolute' }} aria-hidden>
+      <filter id={liftId(lift)} colorInterpolationFilters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="table" tableValues={table} />
+          <feFuncG type="table" tableValues={table} />
+          <feFuncB type="table" tableValues={table} />
+        </feComponentTransfer>
+      </filter>
+    </svg>
+  );
+};
+
+/**
+ * A panel's picture: the artwork (both layers), its piece of the picture's middle (`panel.crop`, from plan.ts's `cropOf`)
+ * scaled onto the cell, in grey (`grayscale(1)`), its shadows opened by the lift (`liftOf`; none at lift 0), then the
+ * wash: multiplied by `light − dark` and added to `dark` (`plus-lighter`). Each point is `dark + lift(grey) × (light −
+ * dark)`, plan.ts's `washAt` of `liftOf`: the picture's tones inside the swatch's range. Three layers; no pixel is read.
+ */
+const Picture: React.FC<{ pose: PanelPose; artwork: Artwork; frame: { width: number; height: number }; lift: number }> = ({ pose, artwork, frame, lift }) => {
   const { panel } = pose;
-  const crop = cropOf(panel, panel.framing, frame);
+  const crop = panel.crop;
   const k = panel.w / crop.w;
   return (
     <>
@@ -37,7 +59,7 @@ const Picture: React.FC<{ pose: PanelPose; artwork: Artwork; frame: { width: num
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
-          filter: 'grayscale(1)',
+          filter: lift > 0 ? `grayscale(1) url(#${liftId(lift)})` : 'grayscale(1)',
         }}
       />
       <div style={{ ...fill, background: spanOf(panel.swatch), mixBlendMode: 'multiply' }} />
@@ -62,7 +84,7 @@ const PanelView: React.FC<{
     // the cell clips the panel as it slides over it
     <div style={{ position: 'absolute', left: panel.x, top: panel.y, width: panel.w, height: panel.h, overflow: 'hidden' }}>
       <div style={{ ...fill, transform: `translate(${dx}px, ${dy}px)`, overflow: 'hidden', isolation: 'isolate', background: artwork ? '#000' : flatOf(sw) }}>
-        {artwork && <Picture pose={pose} artwork={artwork} frame={frame} />}
+        {artwork && <Picture pose={pose} artwork={artwork} frame={frame} lift={p.o.lift} />}
         {words &&
           panel.tags.map((r, i) => (
             <div
@@ -131,18 +153,20 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             manifest,
             fps,
             colours,
+            frameSize: { width, height },
             measure: (text, size) => measure(text, tagFont.family, size, TRACK, false, tagWeight),
             measureTitle: (text, size) => measure(text, titleFont.family, size, 0, false, 400),
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ok, lines, region.x, region.y, region.width, region.height, o, manifest, fps, coloursKey, tagFont.family, titleFont.family],
+    [ok, lines, region.x, region.y, region.width, region.height, o, manifest, fps, width, height, coloursKey, tagFont.family, titleFont.family],
   );
   if (!p) return null;
   const poses = drawAt(p, t);
   if (!poses.length) return null;
   return (
     <RegionClip region={region} edge={edgeOf(region)}>
+      {artwork && p.o.lift > 0 && <LiftFilter lift={p.o.lift} />}
       {poses.map(pose => (
         <PanelView
           key={pose.panel.id + pose.run.id}

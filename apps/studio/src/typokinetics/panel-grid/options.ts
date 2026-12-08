@@ -17,6 +17,11 @@ export type Options = {
   title: { scale: number };
   /** The gutter between the grid's cells, as a share of the region's shorter side; the picture shows plain in it. */
   gap: number;
+  /**
+   * The shadow lift (0 to 1): a tone curve on the picture before its colour, opening its dark tones so a dark cover still
+   * reads as a picture in every panel; 0 is the straight map, for a cover that is already bright.
+   */
+  lift: number;
   /** Take the video's colours: its accent for the first panel colour, its hero colour for the title. */
   videoColours: boolean;
   /** Seconds the grid stays after its last block is read, unless the next block comes first. */
@@ -29,6 +34,7 @@ export const DEFAULTS: Options = {
   tag: { font: 'Space Mono', size: 0.05 },
   title: { scale: 3.6 },
   gap: 0.018,
+  lift: 0.7,
   videoColours: true,
   hold: 0.3,
 };
