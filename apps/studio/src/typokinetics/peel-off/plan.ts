@@ -1,21 +1,26 @@
 // peel-off's plan: a phrase at a time (a line, or a piece of one), its letters stickers lying on the picture, the block
-// lying back a little. Each letter lays down as its word is sung (a fold sweeps across it from the right, its back
-// folding over and pressing flat); while the phrase holds, a peel front runs through it, lifting one letter's corner at a
-// time to show the sticker's back and laying it down again; when the phrase's time is up its letters peel off in reading
-// order. Pure, with no JSX, so it is tested in node with a stand-in measure; index.tsx only draws `letterAt` for each
-// letter of the frame.
+// lying back (28 degrees by default). Each letter lays down as its word is sung (a fold sweeps across it from the right,
+// its back folding over and pressing flat); while the phrase holds, a peel front runs through it, lifting one letter's
+// corner at a time to show the sticker's back and laying it down again; when the phrase's time is up it leaves: by a cut
+// of its last word where the next phrase follows straight on (the words before it peeling off in reading order first
+// when there is room), else every letter peeling off in reading order. Pure, with no JSX, so it is tested in node with a
+// stand-in measure; index.tsx only draws `letterAt` for each letter of the frame.
 //
 // How the times are worked out:
 // - A phrase is a line, or a piece of a long line (about 3 words, cut at the widest pauses); a piece joins the one before
 //   it only where that one would otherwise be whole (every letter flat) for under WHOLE, never across words NEVER_JOIN
 //   or more apart.
-// - A phrase starts LEAD before its first word, later only to give the phrase before it its WHOLE, never more than 0.2 s
-//   late or early. Its words lay down as they are sung, each flat about NATURAL after it; where the phrase would
+// - A phrase starts LEAD before its first word, later to give the phrase before it its WHOLE and then to keep that one
+//   until its words are sung (its last word to its sung end, each at least STAY), never more than LATE late. Where the
+//   phrase before is still there (a direct handover) it starts on a frame and its first word lays down within FIRST_LAY,
+//   its letters together, while the old phrase's last word goes in CUT: a line change leaves no readable word for only a
+//   few frames. Its other words lay down as they are sung, each flat about NATURAL after it; where the phrase would
 //   otherwise be whole for under WHOLE before the next one, its later words lay down earlier (none drawn more than EARLY
 //   before it is sung).
 // - It stays until the next phrase comes (whose first letter lays down only once the last letter of this one is off), or
 //   after its line for its hold and reading time, then peels off; never past AFTER_LINE after its line, never into
 //   another part's next line (less 0.2 s and a frame), never on the song's last frame.
+// Where these meet: the part bound, then the 0.2 s / 0.4 s caps, then WHOLE, then staying while sung, then keeping every word.
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
@@ -42,6 +47,18 @@ export const STAGGER = 0.035;
 export const WORD_LAY = 0.3;
 /** A phrase peels off within EXIT, s (at speed 1); shortened to fit, never under two frames. */
 export const EXIT = 0.24;
+/**
+ * At a direct handover (the next phrase lays down as this one goes) the last word peels off within CUT and the next
+ * phrase's first word lays down within FIRST_LAY, its letters together (each at least two frames, at every speed), so
+ * a line change leaves no word readable for only a few frames. The slow letter-by-letter lay-down is for the words after
+ * the first and for a phrase after a gap.
+ */
+export const CUT = 0.06;
+export const FIRST_LAY = 0.06;
+/** A word stays readable this long after it is sung (or to its sung end, if sooner), and a phrase stays until its last word's sung end, where the caps allow, s. */
+export const STAY = 0.25;
+/** A letter shows from the first frame of its lay-down: the fold starts this far across it. */
+export const LAY_IN = 0.85;
 /** Where a phrase's words are laid down early, they leave room for an exit of about this, s. */
 const EXIT_SOFT = 0.08;
 /**
@@ -139,8 +156,8 @@ export const liftProfile = (u: number, speed: number): number => {
 // ---------------------------------------------------------------------------------------------------------------
 // Words
 
-/** A sung word: its text, when it is sung (never before the word before it), its line, and whether it is marked. */
-export type W = { text: string; s: number; lineId: string; line: number; first: boolean; hero: boolean };
+/** A sung word: its text, when it is sung (never before the word before it) and its sung end, its line, and whether it is marked. */
+export type W = { text: string; s: number; e: number; lineId: string; line: number; first: boolean; hero: boolean };
 
 const shownLines = (lines: LyricLine[]) => [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
 
@@ -179,7 +196,8 @@ export const wordsOf = (lines: LyricLine[]): W[] => {
     texts.forEach((text, i) => {
       const s0 = timed.length ? timed[i].start : line.start + i * step;
       last = Math.max(last, Math.max(0, s0));
-      out.push({ text, s: last, lineId: line.id, line: li, first: i === 0, hero: marks[i] });
+      const e0 = timed.length ? (Number.isFinite(timed[i].end) ? timed[i].end : (timed[i + 1]?.start ?? line.end)) : line.start + (i + 1) * step;
+      out.push({ text, s: last, e: Math.max(last, e0), lineId: line.id, line: li, first: i === 0, hero: marks[i] });
     });
   });
   return out;
@@ -456,12 +474,45 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     for (let k = i; k < j; k++) w = Math.max(w, lowestFlat(i, k));
     return w;
   };
+  // at a direct handover: the old phrase's cut and the new one's first word, each at least two frames
+  const onFrame = (x: number) => Math.round(x * fps) / fps;
+  const cut = Math.max(minimum, onFrame(CUT));
+  const firstLay = Math.max(minimum, onFrame(FIRST_LAY));
+  /** The earliest every word of [i, j) can be flat when the phrase starts at S (its first word fast when it follows directly). */
+  const wholeFrom = (i: number, j: number, S: number, direct: boolean) => {
+    let w = S + (direct ? firstLay : Math.min(winOf(i), minimum));
+    for (let k = i + 1; k < j; k++) w = Math.max(w, words[k].s - EARLY + Math.min(winOf(k), minimum), S + minimum);
+    return w;
+  };
+  /** Until when words [i, j) want to stay: the last to its sung end, each at least STAY after it is sung (or to its end). */
+  const stayOf = (i: number, j: number) => {
+    let x = words[j - 1].e;
+    for (let k = i; k < j; k++) x = Math.max(x, Math.min(words[k].s + STAY, words[k].e));
+    return x;
+  };
+  /** Where the phrase of words [i, j) must be gone by itself: its line's end and AFTER_LINE, another part's next line. */
+  const reachOf = (i: number, j: number) => {
+    const ids = new Set(Array.from({ length: j - i }, (_, q) => words[i + q].lineId));
+    return Math.min(Math.max(...[...ids].map(id => lineById.get(id)!.end)) + AFTER_LINE, boundAfter(words[j - 1].lineId), songEnd);
+  };
+  // a phrase starts as sung (LEAD before), later to give the phrase before its WHOLE and to keep it until its words are
+  // sung (in that order), never more than LATE late; it follows directly when the phrase before is still there
   const starts = ranges.map(([i]) => Math.max(0, words[i].s - LEAD));
+  const direct = ranges.map(() => false);
   for (let k = 1; k < ranges.length; k++) {
     const [i] = ranges[k];
-    const need = lowestWhole(ranges[k - 1][0], ranges[k - 1][1]) + WHOLE + minimum;
-    const latest = words[i].s + LATE - Math.min(winOf(i), minimum);
-    starts[k] = clamp(Math.max(starts[k], need), Math.max(0, words[i].s - LATE), Math.max(Math.max(0, words[i].s - LATE), latest));
+    const [pi, pj] = ranges[k - 1];
+    const lo = Math.max(0, words[i].s - LATE);
+    const hi = Math.max(lo, words[i].s + LATE - firstLay);
+    const need = wholeFrom(pi, pj, starts[k - 1], direct[k - 1]) + WHOLE + cut;
+    const want = stayOf(pi, pj) + cut;
+    // on a frame, so the cut and the first word's lay-down each take whole frames
+    const at = clamp(Math.max(starts[k], Math.min(need, hi), Math.min(want, hi)), lo, hi);
+    const up = Math.ceil(at * fps - 1e-9) / fps;
+    const S = up > hi + 1e-9 ? Math.floor(at * fps + 1e-9) / fps : up;
+    const reach = reachOf(pi, pj);
+    if (S <= reach + 1e-9) starts[k] = S;
+    direct[k] = starts[k] <= reach + 1e-9;
   }
 
   // ---- hero arrivals: at most HERO_PER_SECOND a second take the key colour
@@ -488,11 +539,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       dropped += j - i;
       return;
     }
+    // the next phrase lays down as this one goes: this one leaves by a cut
+    const handover = index + 1 < ranges.length && direct[index + 1] && Math.abs(E - nextS) < 1e-9;
     // each word flat as sung, or earlier where the phrase would otherwise not stand whole for WHOLE
-    const pull = E - WHOLE - EXIT_SOFT / sp;
+    const pull = E - WHOLE - (handover ? cut : EXIT_SOFT / sp);
     const flats: number[] = [];
     const wins: number[] = [];
     for (let k = i; k < j; k++) {
+      if (k === i && direct[index]) {
+        // after a direct handover the first word lays down fast, its letters together
+        const flat = Math.max(S + 1e-3, Math.min(S + firstLay, E - minimum));
+        flats.push(flat);
+        wins.push(flat - S);
+        continue;
+      }
       if (k === i) {
         // the first word lays down from the phrase's start, its window shortened (to two frames) where the phrase needs
         const quickest = S + Math.min(minimum, E - S);
@@ -512,7 +572,14 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       wins.push(Math.max(1e-3, flat - start));
     }
     const W = Math.max(...flats);
-    const exitLen = Math.min(exitMost, Math.max(minimum, E - W - WHOLE), Math.max(1e-3, E - S - minimum));
+    // the exit: after the phrase's WHOLE and, where it can, after its words are sung; at a handover the last word goes
+    // by a cut (the words before it peeling in reading order first when there is room), else every letter in reading order
+    const stay = stayOf(i, j);
+    const lastCut = handover ? Math.max(minimum, Math.min(cut, E - W - WHOLE)) : 0;
+    const exitLen = Math.min(
+      handover ? Math.max(lastCut, Math.min(exitMost, E - Math.max(W + WHOLE, stay))) : Math.min(exitMost, Math.max(minimum, E - W - WHOLE)),
+      Math.max(1e-3, E - S - minimum),
+    );
     const exit = E - exitLen;
 
     // letters laid out in rows, centred in the box
@@ -557,13 +624,22 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         if (m < r.length - 1) x += measure(`${wt} `, size);
       });
     });
-    // the exit: the letters peel off in reading order within exitLen
-    const pd = Math.min(LETTER_PEEL / sp, exitLen);
-    const pstep = letters.length > 1 ? (exitLen - pd) / (letters.length - 1) : 0;
-    letters.forEach((l, m) => {
+    // the exit: the letters peel off in reading order within exitLen; at a handover the last word's letters together in
+    // the last cut, the others in reading order before it
+    const lastWord = j - 1 - i;
+    const cutting = handover ? letters.filter(l => l.word === lastWord || exitLen - lastCut < minimum - 1e-9) : [];
+    const ordered = letters.filter(l => !cutting.includes(l));
+    const span = handover ? Math.max(0, exitLen - lastCut) : exitLen;
+    const pd = Math.min(LETTER_PEEL / sp, span);
+    const pstep = ordered.length > 1 ? (span - pd) / (ordered.length - 1) : 0;
+    ordered.forEach((l, m) => {
       l.peel0 = exit + m * pstep;
       l.peel1 = l.peel0 + pd;
     });
+    for (const l of cutting) {
+      l.peel0 = E - Math.min(lastCut, exitLen);
+      l.peel1 = E;
+    }
     // the most each letter may lift, kept off its neighbours in its row
     letters.forEach((l, m) => {
       if (o.peel === 'none' || !lifts(l.ch)) return;
@@ -644,7 +720,7 @@ export type LetterPose = { fold: Fold | null; flap: number; kind: 'flat' | 'lay'
 export const letterAt = (p: StylePlan, u: Unit, m: number, t: number): LetterPose | null => {
   const l = u.letters[m];
   if (t < l.lay0 - 1e-9 || t >= u.to - 1e-9 || t >= l.peel1 - 1e-9) return null;
-  const layP = t < l.lay1 ? 1 - ease((t - l.lay0) / Math.max(1e-6, l.lay1 - l.lay0)) : 0;
+  const layP = t < l.lay1 ? LAY_IN * (1 - ease((t - l.lay0) / Math.max(1e-6, l.lay1 - l.lay0))) : 0;
   const peelP = t >= l.peel0 ? ease((t - l.peel0) / Math.max(1e-6, l.peel1 - l.peel0)) : 0;
   const sweep = Math.max(layP, peelP);
   if (sweep >= 1 - 1e-9) return null;

@@ -1,7 +1,8 @@
-// peel-off: letters as stickers lying on the picture, a phrase at a time, the block lying back a little. Everything
-// about what is where and when is in plan.ts (and the fold's geometry in fold.ts); this file draws each letter of the
-// frame in one SVG a phrase: its shadow and face, and where a fold lifts part of it, the face cut along the fold and
-// the flap (that part mirrored over the fold, in the sticker's back colour, lighter near the bend) over its own shadow.
+// peel-off: letters as stickers lying on the picture, a phrase at a time, the block lying back. Everything about what is
+// where and when is in plan.ts (the fold's geometry in fold.ts, the colours in paint.ts); this file draws each letter of
+// the frame in one SVG a phrase: its shadow, keyline, rim and face, and where a fold lifts part of it, the face cut along
+// the fold and the flap (that part mirrored over the fold, in the sticker's back colour, lighter near the bend) over its
+// own shadow.
 import React, { useId, useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
@@ -11,18 +12,11 @@ import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { clipHalf, cornersOf, mirrorMatrix, pieces, type Pt } from './fold';
 import { DEFAULTS, optionsOf, type Options, type Underside } from './options';
+import { backFor, INNER_WIDTH, innerFor, KEY, KEYLINE_WIDTH, keylineFor, mix, rimFor, STICKER } from './paint';
 import { edgeOf, letterAt, plan, RIM, settle, unitsAt, type Letter, type LetterPose, type StylePlan, type Unit } from './plan';
 
-/** The sticker's own colour when the video gives none, and the key colour of a marked word. */
-export const STICKER = '#ef3e36';
-export const KEY = '#ffc531';
-/** The rim: light round a coloured or dark sticker, dark round a near-white one. */
-export const RIM_LIGHT = '#fbf7ee';
-export const RIM_DARK = '#1c1b20';
-/** The back colours: a shade of the sticker's colour, near black, or brown paper. */
-export const BACKS: Record<Exclude<Underside, 'shade'>, string> = { black: '#17171a', kraft: '#b89a6a' };
-/** How dark the shade is (its share of black), and how much lighter the back is along the bend. */
-export const SHADE = 0.55;
+export { BACKS, KEY, RIM_DARK, RIM_LIGHT, STICKER, backFor, luminance, mix, rimFor } from './paint';
+/** How much lighter the back is along the bend. */
 const BEND_LIGHT = 0.3;
 /** The flap's edge: its back colour this far toward the rim, so the fold reads on a dark picture. */
 const EDGE = 0.45;
@@ -30,35 +24,6 @@ const EDGE = 0.45;
 const SHADOW = 0.32;
 const SHADOW_OFFSET: Pt = [0.025, 0.045];
 const FLAP_SHADOW = 0.3;
-
-const hexOf = (c: string): [number, number, number] | null => {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
-  if (!m) return null;
-  const h = m[1].length === 3 ? [...m[1]].map(x => x + x).join('') : m[1];
-  return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
-};
-const toHex = (rgb: number[]) => `#${rgb.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`;
-/** A colour mixed toward another by k (0 to 1). */
-export const mix = (a: string, b: string, k: number): string => {
-  const x = hexOf(a);
-  const y = hexOf(b);
-  if (!x || !y) return k > 0.5 ? b : a;
-  return toHex(x.map((v, i) => v + (y[i] - v) * k));
-};
-/** A colour's relative luminance (WCAG), 0 to 1; 0.5 for a colour it cannot read. */
-export const luminance = (c: string): number => {
-  const x = hexOf(c);
-  if (!x) return 0.5;
-  const [r, g, b] = x.map(v => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-/** The rim for a sticker colour. */
-export const rimFor = (fill: string) => (luminance(fill) > 0.75 ? RIM_DARK : RIM_LIGHT);
-/** The back colour for a sticker colour and the underside option. */
-export const backFor = (fill: string, underside: Underside) => (underside === 'shade' ? mix(hexOf(fill) ? fill : '#808080', '#000000', SHADE) : BACKS[underside]);
 
 const points = (poly: Pt[]) => poly.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(' ');
 
@@ -88,7 +53,17 @@ const Sticker: React.FC<{ l: Letter; pose: LetterPose; size: number; id: string;
       {text({ fill: '#000', stroke: '#000', strokeWidth: RIM * size * 1.5, clipPath: clip })}
     </g>
   );
-  if (!pose.fold) return <g>{shadow()}{text({ fill, stroke: rim, strokeWidth: RIM * size })}</g>;
+  const keyline = keylineFor(rim);
+  const inner = innerFor(fill, rim);
+  // from the outside in: the dark keyline, the rim, the thin line a light face needs, the face
+  const sticker = (clip?: string) => (
+    <>
+      {keyline && text({ fill: keyline, stroke: keyline, strokeWidth: (RIM + 2 * KEYLINE_WIDTH) * size, clipPath: clip })}
+      {text({ fill, stroke: rim, strokeWidth: RIM * size, clipPath: clip })}
+      {inner && text({ fill, stroke: inner, strokeWidth: 2 * INNER_WIDTH * size, clipPath: clip })}
+    </>
+  );
+  if (!pose.fold) return <g>{shadow()}{sticker()}</g>;
   const f = pose.fold;
   const { hidden } = pieces(l.sticker, f);
   // the face is everything on the far side of the fold, reaching past the sticker's box so no stroke of ink is lost
@@ -112,13 +87,16 @@ const Sticker: React.FC<{ l: Letter; pose: LetterPose; size: number; id: string;
         </linearGradient>
       </defs>
       {face.length > 2 && shadow(`url(#${id}f)`)}
-      {face.length > 2 && text({ fill, stroke: rim, strokeWidth: RIM * size, clipPath: `url(#${id}f)` })}
+      {face.length > 2 && sticker(`url(#${id}f)`)}
       {hidden.length > 2 && pose.flap > 0 && (
         <g opacity={pose.flap}>
           <g transform={`translate(${reach * 0.55} ${reach})`} opacity={FLAP_SHADOW}>
             <g transform={`matrix(${m.join(' ')})`}>{text({ fill: '#000', stroke: '#000', strokeWidth: RIM * size * 1.5, clipPath: `url(#${id}h)` })}</g>
           </g>
-          <g transform={`matrix(${m.join(' ')})`}>{text({ fill: `url(#${id}g)`, stroke: mix(back, rim, EDGE), strokeWidth: RIM * size, clipPath: `url(#${id}h)` })}</g>
+          <g transform={`matrix(${m.join(' ')})`}>
+            {keyline && text({ fill: keyline, stroke: keyline, strokeWidth: (RIM + 2 * KEYLINE_WIDTH) * size, clipPath: `url(#${id}h)` })}
+            {text({ fill: `url(#${id}g)`, stroke: mix(back, rim, EDGE), strokeWidth: RIM * size, clipPath: `url(#${id}h)` })}
+          </g>
         </g>
       )}
     </g>

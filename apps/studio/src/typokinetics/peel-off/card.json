@@ -1,7 +1,7 @@
 {
   "id": "peel-off",
   "name": "Peel Off",
-  "about": "Letters are stickers lying on the picture: heavy capitals in a flat colour with a light rim and a soft shadow, a phrase at a time (a line or a piece of one, in one or two rows), the block lying back a little. Each letter lays down as its word is sung: a fold sweeps across it and its back, folded over, presses flat. Where a phrase holds long enough (chants, hooks, titles, slow lines), a peel front runs through it in reading order: one letter at a time lifts its top corner along a straight fold, showing the sticker's darker back over a widening shadow, and lays it down again, never hiding more than a third of the letter. When the next phrase comes, the letters peel off in reading order and are all gone before the new ones lay down. On ordinary verse lines there is no time for a lift, so the stickers only lay down and peel off. It is drawn flat: the face cut along the fold and the flap mirrored over it, with no curled surface and no 3D camera. A marked word takes the key colour (the video's hero colour, else yellow); with no colours from the video the stickers are red.",
+  "about": "Letters are stickers lying on the picture: heavy capitals in a flat colour with a light rim, a thin dark keyline outside it and a soft shadow, so they hold on a dark or a light picture; a phrase at a time (a line or a piece of one, in one or two rows), the block lying back 28 degrees. Each letter lays down as its word is sung: a fold sweeps across it and its back, folded over, presses flat. Where the next phrase follows straight on, its first word lays down fast (its letters together, in two to four frames) and the old phrase is cut away in two or three frames, so a line change leaves no word readable for at most about 0.13 s; a phrase stays until its last word is sung where the next line leaves time. Where a phrase stands whole about 0.6 s or more, a peel front runs through it in reading order: one letter at a time lifts its top corner along a straight fold, showing the sticker's darker back over a widening shadow, and lays it down again, hiding about a third of the letter's sticker (a little more of the ink on a few letters such as 7, J and T). On the demo song that is every chant phrase (24 of 24) and every intro phrase (8 of 8), but only one phrase in five to thirty on verse, chorus and bridge, which mostly only lay down and are cut away. Where the song leaves time before the next phrase (about one phrase in seven on the demo song), the letters peel off in reading order. It is drawn flat: the face cut along the fold and the flap mirrored over it, with no curled surface and no 3D camera. A marked word takes the key colour (the video's hero colour, else yellow, with a thin dark line inside its rim); with no colours from the video the stickers are red.",
   "from": "2026-12",
   "traits": {
     "unit": "phrase",
@@ -42,9 +42,7 @@
   },
   "suits": [
     "chant",
-    "hook",
-    "intro",
-    "outro"
+    "intro"
   ],
   "needs": [],
   "options": [

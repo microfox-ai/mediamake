@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { areaOf, clipBox, cornerFold, hiddenShare, mirrorMatrix, pieces, reflect, sweepFold, type Box, type Fold, type Pt } from '../../src/typokinetics/peel-off/fold.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/peel-off/options.ts';
+import { backFor, contrast, innerFor, KEY, keylineFor, RIM_DARK, rimFor, STICKER } from '../../src/typokinetics/peel-off/paint.ts';
 import {
   boxesAt,
   EARLY,
@@ -22,6 +23,7 @@ import {
   PEAK,
   plan,
   settle,
+  STAY,
   TILT_MAX,
   unitsAt,
   WHOLE,
@@ -295,8 +297,113 @@ for (const look of LOOKS)
         const sw = sweep(p, fps, endOf(lines));
         const late = p.units.map(u => sw.first.get(u.index)! - words(p)[u.first].s);
         for (const l of late) assert.ok(l <= LATE + 1 / fps + 1e-6, `a phrase is ${l.toFixed(3)} s late`);
-        if (late.length >= 3) assert.ok(late[late.length - 1] <= late[2] + 1 / fps + 1e-6, `the last phrase is later (${late.at(-1)!.toFixed(3)}) than the third (${late[2].toFixed(3)})`);
+        // a phrase after a direct handover starts on a frame: lateness moves by up to two frames, it does not grow
+        if (late.length >= 3) assert.ok(late[late.length - 1] <= late[2] + 2 / fps + 1e-6, `the last phrase is later (${late.at(-1)!.toFixed(3)}) than the third (${late[2].toFixed(3)})`);
       }
+  });
+
+// ---------------------------------------------------------------------------------------------------------------
+// The reading bars on the whole demo song, on drawn frames
+
+/** A word is readable on a frame when every letter of it is drawn flat or lifted. */
+const reading = (p: StylePlan, fps: number, to: number) => {
+  const W = p.words;
+  const F = Math.round(to * fps);
+  const readable = W.map(() => new Uint8Array(F + 1));
+  const any = new Uint8Array(F + 1);
+  const unitFrames = new Map<number, number[]>();
+  let twoAtOnce = 0;
+  for (let f = 0; f <= F; f++) {
+    const t = f / fps;
+    let drawing = 0;
+    for (const u of unitsAt(p, t)) {
+      const poses = u.letters.map((_, m) => letterAt(p, u, m, t));
+      if (poses.some(Boolean)) drawing++;
+      for (let k = u.first; k <= u.last; k++) {
+        const own = poses.filter((_, m) => u.letters[m].word === k - u.first);
+        if (!own.every(q => q && (q.kind === 'flat' || q.kind === 'lift'))) continue;
+        readable[k][f] = 1;
+        any[f] = 1;
+        const list = unitFrames.get(u.index) ?? [];
+        if (list.at(-1) !== f) list.push(f);
+        unitFrames.set(u.index, list);
+      }
+    }
+    if (drawing > 1) twoAtOnce++;
+  }
+  // at each direct handover, the frames between the old phrase's last readable word and the new one's first
+  const runs: number[] = [];
+  for (let k = 1; k < p.units.length; k++) {
+    const [a, b] = [p.units[k - 1], p.units[k]];
+    const ra = unitFrames.get(a.index);
+    const rb = unitFrames.get(b.index);
+    if (b.from - a.to > 1e-6 || !ra || !rb) continue;
+    runs.push((rb[0] - ra[ra.length - 1] - 1) / fps);
+  }
+  runs.sort((x, y) => x - y);
+  // each word: first readable, and readable until (its last readable frame's end)
+  const first: number[] = [];
+  const until: number[] = [];
+  W.forEach((_, k) => {
+    const r = readable[k];
+    first[k] = r.indexOf(1) / fps;
+    until[k] = (r.lastIndexOf(1) + 1) / fps;
+  });
+  // sung frames (a word from its start to its end, at most 1 s) with no readable word
+  let sung = 0;
+  let none = 0;
+  for (let f = 0; f <= F; f++) {
+    const t = f / fps;
+    if (!W.some(w => t >= w.s && t < Math.min(w.e, w.s + 1))) continue;
+    sung++;
+    if (!any[f]) none++;
+  }
+  /** Words readable for less than STAY after they are sung (or to their sung end, if sooner). */
+  const short = W.filter((w, k) => until[k] < w.s + Math.min(STAY, w.e - w.s) - 1e-6).length;
+  /** Phrases peeling off over a frame before their last word's sung end. */
+  const leaving = p.units.filter(u => u.exit < W[u.last].e - 1 / fps - 1e-6).length;
+  return { runs, median: runs[Math.floor(runs.length / 2)] ?? 0, worst: runs.at(-1) ?? 0, first, until, short, leaving, none: none / Math.max(1, sung), twoAtOnce };
+};
+
+test('peel-off: on the whole demo song every word is readable within 0.2 s and drawn at most 0.4 s early, every phrase whole 0.25 s, one at a time', { skip: !demo && 'no demo song on this computer' }, () => {
+  for (const fps of ALL_FPS) {
+    const p = planOf(demo!.lyrics, {}, REGION, manifestOf(demo!.audio.duration), fps);
+    const sw = sweep(p, fps, demo!.audio.duration);
+    const r = reading(p, fps, demo!.audio.duration);
+    assert.equal(p.dropped, 0);
+    assert.equal(r.twoAtOnce, 0, `@${fps}: two phrases in one frame`);
+    p.words.forEach((w, k) => {
+      // one frame of tolerance: a word flat between two frames is readable on the next one
+      assert.ok(r.first[k] >= 0 && r.first[k] <= w.s + LATE + 1 / fps + 1e-6, `@${fps}: "${w.text}" (sung ${w.s.toFixed(2)}) readable at ${r.first[k].toFixed(3)}`);
+      assert.ok(sw.drawn.get(k)! >= w.s - EARLY - 1e-6, `@${fps}: "${w.text}" drawn over 0.4 s early`);
+    });
+    for (const u of p.units) assert.ok(sw.whole.get(u.index)! >= WHOLE - 1 / fps - 1e-6, `@${fps}: "${u.id}" whole ${sw.whole.get(u.index)!.toFixed(3)} s`);
+  }
+});
+
+test('peel-off: on the whole demo song a line change keeps a word on screen (no readable word for at most 0.2 s, median 0.13 s), and words stay while they are sung', { skip: !demo && 'no demo song on this computer' }, () => {
+  for (const fps of ALL_FPS) {
+    const p = planOf(demo!.lyrics, {}, REGION, manifestOf(demo!.audio.duration), fps);
+    const r = reading(p, fps, demo!.audio.duration);
+    assert.ok(r.runs.length > 100, `@${fps}: ${r.runs.length} direct handovers`);
+    assert.ok(r.worst <= 0.2 + 1e-6, `@${fps}: a line change with no readable word for ${r.worst.toFixed(3)} s`);
+    assert.ok(r.median <= 0.13 + 1e-6, `@${fps}: median line change with no readable word ${r.median.toFixed(3)} s`);
+    assert.ok(r.short <= 0.1 * p.words.length, `@${fps}: ${r.short} of ${p.words.length} words readable under 0.25 s (or to their end) after they are sung`);
+    assert.ok(r.leaving <= 0.05 * p.units.length, `@${fps}: ${r.leaving} of ${p.units.length} phrases peel off over a frame before their last word's sung end`);
+    assert.ok(r.none <= 0.2, `@${fps}: ${(r.none * 100).toFixed(1)} % of sung frames with no readable word`);
+  }
+});
+
+/** Kept for the report: the reading measures on the demo song (`PEEL_OFF_REPORT=1`). */
+if (process.env.PEEL_OFF_REPORT && demo)
+  test('peel-off: report the reading measures', () => {
+    for (const fps of ALL_FPS) {
+      const p = planOf(demo!.lyrics, {}, REGION, manifestOf(demo!.audio.duration), fps);
+      const r = reading(p, fps, demo!.audio.duration);
+      const late = Math.max(...p.words.map((w, k) => r.first[k] - w.s));
+      const early = Math.min(...p.words.map((w, k) => r.first[k] - w.s));
+      console.log(fps, `handovers ${r.runs.length} median ${r.median.toFixed(3)} worst ${r.worst.toFixed(3)}; short ${r.short}/${p.words.length}; leaving ${r.leaving}/${p.units.length}; none ${(r.none * 100).toFixed(1)} %; first readable ${early.toFixed(3)}..+${late.toFixed(3)}`);
+    }
   });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -439,9 +546,34 @@ test('peel-off: a marked word takes the key colour, only it, at most 3 arrivals 
     for (const w of heroWords) if (!arrivals.some(a => Math.abs(a - u.flats[w]) < 0.02)) arrivals.push(u.flats[w]);
   }
   arrivals.sort((a, b) => a - b);
-  for (const a of arrivals) assert.ok(arrivals.filter(x => x >= a && x < a + 1).length <= 3, 'more than 3 key-colour arrivals in a second');
+  for (const a of arrivals) assert.ok(arrivals.filter(x => x >= a && x < a + 1 - 1e-9).length <= 3, 'more than 3 key-colour arrivals in a second');
   const slow = planOf([marked('s', 1)]);
   assert.ok(slow.units[0].letters.some(l => l.hero), 'a marked word takes the key colour');
+});
+
+test('peel-off: a sticker reads on any picture: its outer edge 3:1 on white and light grey, its light rim 3:1 on black and a dark picture, its face 3:1 against the line next to it', () => {
+  const out: string[] = [];
+  for (const fill of [STICKER, KEY, '#ffffff', '#2a6df4', '#111111', '#8a8a8a']) {
+    const rim = rimFor(fill);
+    const keyline = keylineFor(rim);
+    const inner = innerFor(fill, rim);
+    // the outermost edge: the keyline, or a dark rim
+    const outer = keyline ?? rim;
+    for (const picture of ['#ffffff', '#e6e6e6']) assert.ok(contrast(outer, picture) >= 3, `${fill}: its edge ${outer} on ${picture} ${contrast(outer, picture).toFixed(2)}:1`);
+    // a light rim on black and a dark picture; a dark rim round a near-white face, whose face holds there itself
+    const onDark = rim === RIM_DARK ? fill : rim;
+    for (const picture of ['#000000', '#1e1e24']) assert.ok(contrast(onDark, picture) >= 3, `${fill}: ${onDark} on ${picture} ${contrast(onDark, picture).toFixed(2)}:1`);
+    // the face against what is next to it
+    assert.ok(contrast(fill, inner ?? rim) >= 3, `${fill}: face against ${inner ?? rim} ${contrast(fill, inner ?? rim).toFixed(2)}:1`);
+    out.push(`${fill}: edge ${contrast(outer, '#ffffff').toFixed(1)}/${contrast(outer, '#e6e6e6').toFixed(1)}, rim on black ${contrast(rim, '#000000').toFixed(1)}, face ${contrast(fill, inner ?? rim).toFixed(1)}${inner ? ' (inner line)' : ''}`);
+  }
+  // the default red: its light rim takes the face (no inner line); the yellow key colour gets the inner line
+  assert.equal(innerFor(STICKER, rimFor(STICKER)), null);
+  assert.notEqual(innerFor(KEY, rimFor(KEY)), null);
+  if (process.env.PEEL_OFF_REPORT) {
+    console.log(out.join('\n'));
+    for (const u of ['shade', 'black', 'kraft'] as const) console.log(u, 'back against the red face', contrast(backFor(STICKER, u), STICKER).toFixed(2), 'against the yellow', contrast(backFor(KEY, u), KEY).toFixed(2));
+  }
 });
 
 test('peel-off: options out of range or of the wrong kind fall back to the default; each option changes the plan', () => {
