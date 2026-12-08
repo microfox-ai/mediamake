@@ -11,38 +11,50 @@ import {
   boxesAt,
   contrast,
   CONTRAST,
+  cropOf,
   drawAt,
   EARLY,
   flatOf,
   FLOOR,
+  gridOf,
   inkContrast,
   KEY_CAP,
   keyCapped,
+  luminance,
+  onSwatch,
   PALETTE,
   paletteOf,
+  panelsOf,
   PART_MARGIN,
   plan,
   QUARTER,
+  spanOf,
+  stepsOf,
+  timeline,
   trusted,
+  washAt,
   WHOLE,
-  type Block,
+  wordsOf,
   type Panel,
+  type PanelPose,
   type StylePlan,
 } from '../../src/typokinetics/panel-grid/plan.ts';
+import { rng } from '../../src/typokinetics/random.ts';
 import { splitByScore } from '../../src/typokinetics/sections.ts';
 import type { Region } from '../../src/typokinetics/types.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
-// member → setting: 7fdf541d5c7e (colour-block split panels, small tags, a big wordmark) is the default; 9f71d21bf87a
-// (rectangles of different sizes across black) is a wide gutter { gap: 0.05 }; c2cf4f7db785 (red bars, a grid of clips)
-// is { palette: 'signal', panels: 6, tag: { font: 'Archivo Narrow' } }; debd42b6eae8 (square beat-cut tiles, chunky red and
-// white) is { palette: 'signal', panels: 2 }.
+// member → setting (the report's table says what each builds and what it does not): 7fdf541d5c7e (colour-block split
+// panels, small tags, a big wordmark) is the default; 9f71d21bf87a (rectangles of different sizes across black) is a
+// wide gutter { gap: 0.05 }; c2cf4f7db785 (red bars, a grid of clips) is { palette: 'signal', panels: 6, tag: { font:
+// 'Archivo Narrow' } }; debd42b6eae8 (chunky red and white words) is { palette: 'signal', panels: 2 }.
 const VARIANTS = [{ gap: 0.05 }, { palette: 'signal', panels: 6, tag: { font: 'Archivo Narrow' } }, { palette: 'signal', panels: 2 }];
 conform('panel-grid', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
 
 const LOOKS: Record<string, unknown>[] = [{}, ...VARIANTS];
 /** The demo's type region (the right of a 1920 × 1080 frame). */
 const REGION: Region = { x: 884, y: 0, width: 1012, height: 1080 };
+const FRAME = { width: 1920, height: 1080 };
 const SMALL: Region[] = [
   { x: 810, y: 440, width: 300, height: 200 },
   { x: 100, y: 50, width: 500, height: 300 },
@@ -57,57 +69,51 @@ const line = (id: string, text: string, start: number, end: number, times?: numb
   const words = times ? texts.map((w, i) => ({ text: w, start: times[i], end: ends?.[i] ?? times[i + 1] ?? end })) : [];
   return { id, text, start, end, words, ...(html && { metadata: { htmlText: html } }) } as unknown as LyricLine;
 };
-const planOf = (lines: LyricLine[], options: unknown = {}, fps = 30, region = REGION, manifest = manifestOf()) =>
+const planOf = (lines: LyricLine[], options: unknown = {}, fps = 30, region = REGION, manifest = manifestOf(200)) =>
   plan({ lines, region, options: optionsOf(options), manifest, fps, measure: STAND_IN_MEASURE });
 /** The drawn frames from `from` to `to` at fps. */
 const frames = (from: number, to: number, fps: number) => {
   const first = Math.ceil(from * fps - 1e-6);
   return Array.from({ length: Math.max(0, Math.ceil(to * fps - 1e-6) - first) }, (_, i) => (first + i) / fps);
 };
-const panelsOf = (p: StylePlan) => p.blocks.flatMap(b => b.panels.map(panel => ({ b, panel })));
 const textOf = (x: Panel) => x.unit.words.map(w => w.text).join(' ');
-const poseOf = (p: StylePlan, panel: Panel, t: number) => drawAt(p, t).find(x => x.panel === panel);
-/** Whole at t: at rest (no move, no wipe) with every word of it shown in full. */
-const wholeAt = (p: StylePlan, panel: Panel, t: number) => {
-  const pose = poseOf(p, panel, t);
-  if (!pose || pose.dx !== 0 || pose.dy !== 0 || pose.open < 1) return false;
-  if (panel.tags.length && pose.opacity < 1) return false;
-  if (panel.title && (!pose.title || pose.title.opacity < 1)) return false;
-  return true;
-};
-/** From the drawn frames: when a panel is first drawn, when each of its words is first readable, and how long it stands whole. */
-const measured = (p: StylePlan, b: Block, panel: Panel, fps: number) => {
+const endOf = (p: StylePlan) => Math.max(0, ...p.runs.map(r => r.gone));
+const atRest = (x: PanelPose) => x.dx === 0 && x.dy === 0;
+/** From the drawn frames: when a panel is first drawn, when its words first read (at rest), and how long they stand whole. */
+const measured = (p: StylePlan, panel: Panel, fps: number) => {
   let first = Infinity;
+  let readable = Infinity;
   let wholeFor = 0;
-  const readable = panel.unit.words.map(() => Infinity);
-  const t0 = panel.unit.title?.[0] ?? -1;
-  const t1 = panel.unit.title?.[1] ?? -1;
-  for (const t of frames(Math.max(0, panel.unit.from - 0.3), Math.min(b.gone + 0.1, panel.unit.from + 30), fps)) {
-    const pose = poseOf(p, panel, t);
-    if (!pose) continue;
+  let titleWait = 0;
+  for (const t of frames(Math.max(0, panel.unit.from - 0.1), panel.unit.from + 30, fps)) {
+    const pose = drawAt(p, t).find(x => x.panel === panel);
+    if (!pose) {
+      if (first < Infinity) break;
+      continue;
+    }
     first = Math.min(first, t);
-    panel.unit.words.forEach((_, k) => {
-      const shown = k >= t0 && k <= t1 ? !!pose.title && pose.title.opacity > 0 : pose.opacity > 0;
-      if (shown) readable[k] = Math.min(readable[k], t);
-    });
-    if (wholeAt(p, panel, t)) wholeFor += 1 / fps;
+    if (pose.words && atRest(pose)) {
+      readable = Math.min(readable, t);
+      wholeFor += 1 / fps;
+    }
+    if (panel.title && !pose.words && wholeFor === 0) titleWait += 1;
   }
-  return { first, readable, wholeFor };
+  return { first, readable, wholeFor, titleWait };
 };
-/** At most `cap` of the frames in any second. */
+/** The most of the given frames in any second. */
 const worstSecond = (fs: number[], fps: number) => {
   const s = [...fs].sort((a, b) => a - b);
   let worst = 0;
   for (const a of s) worst = Math.max(worst, s.filter(f => f >= a && f < a + fps).length);
   return worst;
 };
-/** The first drawn frame of each panel, of each push, and of each title in the key colour. */
+/** The first drawn frame of each panel, of each pass over standing words (a block's first panel, not a run's), and of each title in the key colour. */
 const arrivals = (p: StylePlan, fps: number) => ({
   panels: panelsOf(p).map(({ panel }) => Math.floor(panel.unit.from * fps + 1e-6) + 1),
-  passes: p.blocks.filter(b => b.exit === 'push' && Number.isFinite(b.exitAt)).map(b => Math.floor(b.exitAt * fps + 1e-6) + 1),
+  passes: p.runs.flatMap(r => r.blocks.slice(1).map(b => Math.floor(b.panels[0].unit.from * fps + 1e-6) + 1)),
   keys: panelsOf(p)
     .filter(({ panel }) => panel.title?.key)
-    .map(({ panel }) => Math.ceil(panel.unit.titleAt * fps - 1e-6)),
+    .map(({ panel }) => Math.floor(panel.unit.from * fps + 1e-6) + 1),
 });
 const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
   a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
@@ -160,42 +166,43 @@ const SONGS: Record<string, LyricLine[]> = {
 /** Every bar on one plan, read on its drawn frames; the problems found. */
 const problems = (p: StylePlan, lines: LyricLine[], fps: number): string[] => {
   const bad: string[] = [];
+  const frame = 1 / fps;
   // every sung word is drawn, once
   const drawn = panelsOf(p).flatMap(({ panel }) => panel.unit.words.map(w => `${w.lineId}@${w.start}`));
   const sung = lines.flatMap(l => (l.words ?? []).map(w => `${l.id}@${Math.max(0, w.start)}`));
   if (drawn.length !== new Set(drawn).size) bad.push('a word is drawn twice');
   for (const s of sung) if (!drawn.includes(s)) bad.push(`the word ${s} is never drawn`);
-  for (const { b, panel } of panelsOf(p)) {
-    const m = measured(p, b, panel, fps);
+  for (const { panel } of panelsOf(p)) {
+    const m = measured(p, panel, fps);
     const ws = panel.unit.words;
     if (Math.abs(m.first - ws[0].start) > 0.2 + 1e-6) bad.push(`"${textOf(panel)}" first drawn ${(m.first - ws[0].start).toFixed(3)} s from its first word`);
-    ws.forEach((w, k) => {
-      if (m.readable[k] > w.start + 0.2 + 1e-6) bad.push(`"${w.text}" at ${w.start} readable only at ${m.readable[k].toFixed(3)}`);
-      if (m.readable[k] < w.start - EARLY - 1e-6) bad.push(`"${w.text}" at ${w.start} shown ${(w.start - m.readable[k]).toFixed(2)} s early`);
-    });
+    for (const w of ws) {
+      if (m.readable > w.start + 0.2 + 1e-6) bad.push(`"${w.text}" at ${w.start} readable only at ${m.readable.toFixed(3)}`);
+      if (m.first < w.start - EARLY - 1e-6) bad.push(`"${w.text}" at ${w.start} drawn ${(w.start - m.first).toFixed(2)} s early`);
+    }
     if (m.wholeFor < WHOLE - 1e-6) bad.push(`"${textOf(panel)}" at ${ws[0].start} whole ${m.wholeFor.toFixed(3)} s`);
-    // a panel can carry the end of one line and the start of the next on a fast chant, but its rows never mix lines
-    const tagLines = new Set(ws.filter((_, k) => !panel.unit.title || k < panel.unit.title[0] || k > panel.unit.title[1]).map(w => w.lineId)).size;
+    if (m.titleWait > 2) bad.push(`"${textOf(panel)}": its title's cell stands ${m.titleWait} frames without it`);
+    const tagLines = new Set(ws.filter((_, k) => !panel.unit.title || k > panel.unit.title[1]).map(w => w.lineId)).size;
     if (panel.tags.length < tagLines) bad.push(`"${textOf(panel)}": ${tagLines} lines in ${panel.tags.length} rows`);
     if (ws.length > 6) bad.push(`"${textOf(panel)}" has ${ws.length} words`);
   }
   const a = arrivals(p, fps);
   if (worstSecond(a.panels, fps) > 3) bad.push(`${worstSecond(a.panels, fps)} panels arrive in a second`);
-  if (worstSecond(a.passes, fps) > 2) bad.push(`${worstSecond(a.passes, fps)} pushes start in a second`);
+  if (worstSecond(a.passes, fps) > 2) bad.push(`${worstSecond(a.passes, fps)} passes start in a second`);
   if (worstSecond(a.keys, fps) > KEY_CAP) bad.push(`${worstSecond(a.keys, fps)} key-colour titles land in a second`);
-  // a shown tag or title is never covered by a panel drawn over it before it has stood whole 0.25 s
-  const end = Math.max(...p.blocks.map(b => b.gone).filter(Number.isFinite), 0);
-  for (const t of frames(0, end, fps)) {
+  for (const t of frames(0, endOf(p), fps)) {
     const poses = drawAt(p, t);
-    const blocks = new Set(poses.map(x => x.block));
-    if (blocks.size > 2) bad.push(`${blocks.size} blocks at ${t.toFixed(3)}`);
-    if (blocks.size === 2 && ![...blocks].some(b => b.exit === 'push' && t > b.exitAt)) bad.push(`two blocks at ${t.toFixed(3)} with no push`);
+    // one block's words readable at a time
+    const reading = new Set(poses.filter(x => x.words && atRest(x)).map(x => x.run.blocks.find(b => b.panels.includes(x.panel))));
+    if (reading.size > 1) bad.push(`${reading.size} blocks' words readable at ${t.toFixed(3)}`);
+    if (new Set(poses.map(x => x.run)).size > 1) bad.push(`two grids at ${t.toFixed(3)}`);
+    // a shown word is never covered by a panel sliding over its cell before it has stood whole 0.25 s
     poses.forEach((under, i) => {
-      if (t - under.panel.unit.land >= WHOLE - 1e-6 || under.opacity <= 0) return;
-      const texts = under.panel.tags.map(r => ({ x: r.x + under.dx, y: r.y + under.dy, w: r.w, h: under.block.tagSize }));
+      if (!under.words || t - under.panel.unit.land >= WHOLE - frame / 2 || t < under.panel.unit.land) return;
       for (const over of poses.slice(i + 1)) {
-        const rect = { x: over.panel.x + over.dx, y: over.panel.y + over.dy, w: over.panel.w * over.open, h: over.panel.h };
-        if (texts.some(x => overlaps(x, rect))) bad.push(`"${textOf(under.panel)}" covered at ${t.toFixed(3)} by "${textOf(over.panel)}"`);
+        if (over.panel.cell !== under.panel.cell) continue;
+        const rect = { x: over.panel.x + over.dx, y: over.panel.y + over.dy, w: over.panel.w, h: over.panel.h };
+        if (under.panel.tags.some(r => overlaps({ x: r.x, y: r.y, w: r.w, h: under.panel.tagSize }, rect))) bad.push(`"${textOf(under.panel)}" covered at ${t.toFixed(3)} by "${textOf(over.panel)}"`);
       }
     });
   }
@@ -206,7 +213,7 @@ for (const fps of [24, 30, 60])
   for (const given of fps === 30 ? LOOKS : [{}])
     for (const beats of [false, true])
       for (const [name, lines] of Object.entries(SONGS))
-        test(`panel-grid (${JSON.stringify(given)}, ${fps} fps${beats ? ', beats' : ''}): ${name}: first drawn within 0.2 s, every word readable by 0.2 s after it is sung and not 0.4 s before, whole 0.25 s, at most 3 arrivals, 2 pushes and 3 key titles a second, no tag covered`, () => {
+        test(`panel-grid (${JSON.stringify(given)}, ${fps} fps${beats ? ', beats' : ''}): ${name}: first drawn within 0.2 s, every word readable at rest by 0.2 s after it is sung and drawn no more than 0.4 s before, whole 0.25 s, a title on its cell from its first frame, at most 3 arrivals, 2 passes and 3 key titles a second, one block's words at a time, no word covered`, () => {
           const p = planOf(lines, given, fps, REGION, manifestOf(200, [], beats ? BEATS : []));
           assert.deepEqual(problems(p, lines, fps), []);
         });
@@ -216,205 +223,271 @@ test('panel-grid: the bars catch what they guard (needs: a plan broken each way 
   const p = planOf(lines);
   assert.deepEqual(problems(p, lines, 30), []);
   const clone = (): StylePlan => structuredClone(p);
-  // a panel whose tag shows late
+  // a panel that lands late
   let q = clone();
-  const u = q.blocks[3].panels[0].unit;
+  const u = panelsOf(q)[5].panel.unit;
   u.land += 0.3;
-  u.titleAt = Math.max(u.titleAt, u.land);
-  u.titleWhole = Math.max(u.titleWhole, u.land);
   assert.ok(problems(q, lines, 30).some(x => /readable only/.test(x)));
-  // every panel arriving at once
+  // panels arriving at once
   q = clone();
-  for (const b of q.blocks.slice(0, 6)) for (const x of b.panels) x.unit.from = 16;
+  for (const { panel } of panelsOf(q).slice(0, 6)) panel.unit.from = 16;
   assert.ok(problems(q, lines, 30).some(x => /panels arrive in a second/.test(x)));
-  // five titles landing in one second, all in the key colour: the cap holds three back
-  const all = planOf(verse());
-  const titled = panelsOf(all).filter(x => x.panel.title).slice(0, 5);
-  assert.equal(titled.length, 5);
-  titled.forEach((x, k) => (x.panel.unit.titleAt = 20 + 0.15 * k));
-  const keyed: StylePlan = { ...all, blocks: all.blocks.map(b => ({ ...b, panels: b.panels.map(x => (x.title ? { ...x, title: { ...x.title, key: true } } : x)) })) };
-  assert.ok(worstSecond(arrivals(keyed, 30).keys, 30) > KEY_CAP);
-  assert.ok(worstSecond(arrivals(keyCapped(keyed), 30).keys, 30) <= KEY_CAP);
-  // a block that stays while the next one comes in (no push): two blocks over each other
+  // the old block's words kept after the new block lands: two blocks read as one
   q = clone();
-  for (const b of q.blocks) if (b.exit === 'push') b.exit = 'leave';
-  for (const b of q.blocks) b.exitAt = b.gone = b.from + 3;
-  assert.ok(problems(q, lines, 30).some(x => /blocks at|no push|covered/.test(x)));
+  for (const r of q.runs) for (const b of r.blocks) for (const x of b.panels) x.wordsEnd = r.gone;
+  assert.ok(problems(q, lines, 30).some(x => /blocks' words readable/.test(x)));
+  // a title's cell that stands without its title (the round-0 band waited for its word): the bar counts the frames
+  q = clone();
+  const tp = panelsOf(q).find(x => x.panel.title)!.panel;
+  tp.wordsEnd = tp.unit.from + 1e-3;
+  assert.ok(measured(q, tp, 30).titleWait > 2);
+  assert.ok(problems(q, lines, 30).some(x => /stands \d+ frames without it/.test(x)));
+  // five titles in one second, all in the key colour: the cap holds them back
+  const all = planOf(verse());
+  const five = panelsOf(all).filter(x => x.panel.title).slice(0, 5);
+  assert.equal(five.length, 5);
+  five.forEach((x, k) => (x.panel.unit.from = 20 + 0.15 * k));
+  for (const x of five) x.panel.title = { ...x.panel.title!, key: true };
+  assert.ok(worstSecond(arrivals(all, 30).keys, 30) > KEY_CAP);
+  assert.ok(worstSecond(arrivals(keyCapped(all), 30).keys, 30) <= KEY_CAP);
+  // a panel sliding over a cell whose words are still young
+  q = clone();
+  const firsts = q.runs.flatMap(r => r.blocks.slice(1).map(b => b.panels[0]));
+  const target = firsts.find(f => panelsOf(q).some(x => x.panel.cell === f.cell && x.panel.wordsEnd === f.unit.land && x.panel !== f))!;
+  const victim = panelsOf(q).find(x => x.panel.cell === target.cell && x.panel.wordsEnd === target.unit.land && x.panel !== target)!.panel;
+  victim.unit.land = target.unit.from - 0.05;
+  victim.unit.from = victim.unit.land - 0.1;
+  assert.ok(problems(q, lines, 30).some(x => /covered|whole/.test(x)));
 });
 
-test('panel-grid: every swatch keeps its ink at 4.5 or more on both ends of its wash, dark at or under light in each channel (so on every point between), its flat colour too, and each title on its band', () => {
+test('panel-grid: the wash keeps the picture: over a grey ramp its maths (washAt, the blends index.tsx draws) rises with the grey, and from grey 0.1 to 0.9 every swatch changes by 40/255 or more in a channel and 0.04 or more in luminance (needs: the old levels and negative were flat over most of the ramp)', t => {
   const rgb = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-  const swatches = (pal: (typeof PALETTE)[keyof typeof PALETTE]) => [...pal.colours, pal.band];
+  const ranges: string[] = [];
+  for (const name of PALETTES)
+    for (const s of PALETTE[name].colours) {
+      const ramp = Array.from({ length: 11 }, (_, i) => washAt(s, i / 10));
+      for (let i = 1; i < ramp.length; i++) assert.ok(luminance(ramp[i])! >= luminance(ramp[i - 1])! - 1e-9, `${name} ${s.light}: not rising at ${i / 10}`);
+      const lo = rgb(washAt(s, 0.1));
+      const hi = rgb(washAt(s, 0.9));
+      const ch = Math.max(...hi.map((v, i) => v - lo[i]));
+      const dl = luminance(washAt(s, 0.9))! - luminance(washAt(s, 0.1))!;
+      ranges.push(`${name} ${s.dark}→${s.light}: Δ${ch}/255, ΔL ${dl.toFixed(3)}`);
+      assert.ok(ch >= 40 && dl >= 0.04, `${name} ${s.dark}-${s.light}: ${ch} / ${dl.toFixed(3)}`);
+      // the blends: dark + (light − dark) is light, and grey 1 gives light, grey 0 dark
+      assert.equal(washAt(s, 0), s.dark.toLowerCase());
+      assert.equal(washAt(s, 1), s.light.toLowerCase());
+      const sum = rgb(spanOf(s)).map((v, i) => v + rgb(s.dark)[i]);
+      assert.deepEqual(sum, rgb(s.light));
+    }
+  t.diagnostic(`ramp 0.1→0.9: ${ranges.join('; ')}`);
+  // needs: the round-0 map (grayscale, brightness 2.4, contrast 1.35, turned over) is flat from grey 0.36 up
+  const old = (g: number) => 1 - Math.max(0, Math.min(1, (Math.min(1, g * 2.4) - 0.5) * 1.35 + 0.5));
+  assert.equal(old(0.4), old(0.9));
+});
+
+test('panel-grid: every swatch keeps its ink at 4.5 or more on both ends of its wash, dark at or under light in each channel (so on every point between), its flat colour too; a title stands on a swatch that holds the key', () => {
+  const rgb = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
   const check = (pal: (typeof PALETTE)[keyof typeof PALETTE], what: string) => {
-    for (const s of swatches(pal)) {
+    for (const s of pal.colours) {
       assert.ok(inkContrast(s) >= CONTRAST, `${what}: ${JSON.stringify(s)} ink ${inkContrast(s).toFixed(2)}`);
       const [d, l] = [rgb(s.dark), rgb(s.light)];
       assert.ok(d.every((v, i) => v <= l[i]), `${what}: ${s.dark} over ${s.light}`);
-      for (const wash of ['negative', 'positive'] as const) assert.ok(contrast(s.ink, flatOf(s, wash)) >= CONTRAST);
+      assert.ok(contrast(s.ink, flatOf(s)) >= CONTRAST);
     }
-    assert.ok(Math.min(contrast(pal.key, pal.band.dark), contrast(pal.key, pal.band.light)) >= CONTRAST, `${what}: key on band`);
+    assert.ok(pal.colours.some(s => onSwatch(pal.key, s) >= CONTRAST), `${what}: no swatch holds the key`);
   };
   for (const name of PALETTES) check(PALETTE[name], name);
-  // the video's colours: kept only where they hold the contrast
   for (const name of PALETTES)
     for (const accent of ['#ff2d55', '#00ff88', '#222244', '#ffffff', '#777777', '#123', 'not a colour'])
       for (const hero of ['#ffd23f', '#333333', '#ff0000', '#ffffff'])
         check(paletteOf(trusted({ palette: name }), { accent, hero }), `${name} with ${accent} / ${hero}`);
-  // needs: a raw video colour as a swatch would not hold (a mid grey under white ink)
+  // needs: a raw video colour would not hold
   assert.ok(contrast('#ffffff', '#777777') < CONTRAST);
-  assert.notEqual(paletteOf(trusted({}), { hero: '#333333' }).key, '#333333');
-  // only titles take the key colour; a title's words are marked words
-  for (const lines of Object.values(SONGS))
-    for (const { panel } of panelsOf(planOf(lines))) {
-      if (!panel.title) continue;
-      const [a, b] = panel.unit.title!;
-      assert.ok(panel.unit.words.slice(a, b + 1).every(w => w.marked));
-    }
-});
-
-test('panel-grid: the tags keep the floor (0.045 of the shorter side) at the demo size, and a quarter of the title beside them; at 300 × 200 and 500 × 300 they shrink only to fit (median and least logged)', t => {
-  const sizes = (region: Region) => {
-    const out: number[] = [];
-    for (const lines of [verse(), run(4, 8, 0.12, 0.3), SONGS['a chant of two-word lines 0.5 s apart']])
-      for (const given of LOOKS) {
-        const p = planOf(lines, given, 30, region);
-        for (const b of p.blocks) {
-          out.push(b.tagSize / Math.min(region.width, region.height));
-          for (const x of b.panels) if (x.title) assert.ok(b.tagSize >= QUARTER * x.title.size * x.title.grow - 1e-6 || b.tagSize >= QUARTER * x.title.size - 1e-6, `tag ${b.tagSize} beside title ${x.title.size}`);
-        }
+  // every title in the key colour stands on a swatch that holds it; only titles take the key colour; a title is a marked run
+  for (const given of LOOKS)
+    for (const lines of Object.values(SONGS))
+      for (const { panel } of panelsOf(planOf(lines, given))) {
+        if (panel.title?.key) assert.ok(onSwatch(planOf(lines, given).palette.key, panel.swatch) >= CONTRAST);
+        if (panel.title) assert.ok(panel.unit.words.slice(0, panel.unit.title![1] + 1).every(w => w.marked));
       }
-    out.sort((a, b) => a - b);
-    return { median: out[Math.floor(out.length / 2)], least: out[0] };
-  };
-  const demo = sizes(REGION);
-  t.diagnostic(`demo region: median ${demo.median.toFixed(4)}, least ${demo.least.toFixed(4)} of the shorter side`);
-  assert.ok(demo.least >= FLOOR - 1e-9);
-  for (const region of SMALL) {
-    const s = sizes(region);
-    t.diagnostic(`${region.width} × ${region.height}: median ${s.median.toFixed(4)}, least ${s.least.toFixed(4)}`);
-    assert.ok(s.median >= FLOOR - 1e-9, `${region.width} × ${region.height}: median ${s.median}`);
-    assert.ok(s.least >= 0.6 * FLOOR, `${region.width} × ${region.height}: least ${s.least}`);
-  }
 });
 
-test('panel-grid: no word it draws leaves the region at any frame (the demo region, 300 × 200 and 500 × 300), arriving, resting, pushed or leaving', () => {
+test('panel-grid: a panel shows a crop of the picture re-framed for its cell: the cell\'s shape, inside the frame, pulled toward the middle (needs: a window in place shows only what is behind it)', () => {
+  const p = planOf(verse());
+  let pulled = 0;
+  let count = 0;
+  for (const { panel } of panelsOf(p)) {
+    const c = cropOf(panel, panel.framing, FRAME);
+    assert.ok(c.x >= -1e-6 && c.y >= -1e-6 && c.x + c.w <= FRAME.width + 1e-6 && c.y + c.h <= FRAME.height + 1e-6);
+    assert.ok(Math.abs(c.w / c.h - panel.w / panel.h) < 1e-6);
+    const d = (x: number, y: number) => Math.hypot(x - FRAME.width / 2, y - FRAME.height / 2);
+    if (d(c.x + c.w / 2, c.y + c.h / 2) < d(panel.x + panel.w / 2, panel.y + panel.h / 2)) pulled++;
+    count++;
+    assert.ok(c.w > panel.w, 'zoomed out from the cell');
+  }
+  assert.ok(pulled >= count * 0.9, `${pulled} of ${count} pulled toward the middle`);
+  // in the demo's region (the right half) the panels reach into the frame's left half, where the archer is lit
+  assert.ok(panelsOf(p).filter(({ panel }) => cropOf(panel, panel.framing, FRAME).x < FRAME.width / 2).length > panelsOf(p).length / 2);
+});
+
+test('panel-grid: the region is a grid of `panels` cells that stays tiled: cells never overlap and lie in the region; a block takes at most that many; cells the block has not taken keep the earlier panels; 4 and 6 give different layouts on most blocks; the share of title-plus-one-panel blocks and the panels standing at rest', t => {
+  for (const given of LOOKS) {
+    const o = trusted(optionsOf(given));
+    const p = planOf(verse(), given);
+    for (const r of p.runs) {
+      assert.equal(r.cells.length, o.panels);
+      for (let i = 0; i < r.cells.length; i++) for (let j = i + 1; j < r.cells.length; j++) assert.ok(!overlaps(r.cells[i], r.cells[j]));
+      for (const b of r.blocks) {
+        assert.ok(b.panels.length <= o.panels);
+        assert.equal(new Set(b.panels.map(x => x.cell)).size, b.panels.length);
+      }
+    }
+  }
+  // standing panels: once the grid has filled, frames show more panels than the current block holds
+  const stand = (given: unknown) => {
+    const p = planOf(verse(), given);
+    const counts = frames(16, 48, 30).map(tt => drawAt(p, tt).filter(atRest).length).filter(n => n > 0).sort((a, b) => a - b);
+    return counts[Math.floor(counts.length / 2)];
+  };
+  const solo = (given: unknown) => {
+    const p = planOf(verse(), given);
+    const blocks = p.runs.flatMap(r => r.blocks);
+    return blocks.filter(b => b.panels.length === 2 && b.panels.some(x => x.title)).length / blocks.length;
+  };
+  t.diagnostic(`demo verse: panels standing at rest (median) ${stand({})} (default), ${stand({ panels: 6 })} (6 panels); blocks that are a title plus one panel: ${(100 * solo({})).toFixed(0)}%`);
+  assert.ok(stand({}) >= 3, `median standing ${stand({})}`);
+  assert.ok(stand({ panels: 6 }) > stand({}));
+  // 4 and 6 cells differ on most blocks
+  const a = planOf(verse(), { panels: 4 }).runs.flatMap(r => r.blocks.map(b => b.panels.map(x => `${Math.round(x.x)},${Math.round(x.y)},${Math.round(x.w)}`).join('|')));
+  const b = planOf(verse(), { panels: 6 }).runs.flatMap(r => r.blocks.map(b => b.panels.map(x => `${Math.round(x.x)},${Math.round(x.y)},${Math.round(x.w)}`).join('|')));
+  const same = a.filter((x, i) => x === b[i]).length;
+  assert.ok(same < a.length * 0.2, `${same} of ${a.length} blocks alike`);
+  // needs: a grid of one size for every option would be alike everywhere
+  const r = rng(1);
+  const g = gridOf({ x: 0, y: 0, w: 1000, h: 1000 }, 4, 10, r);
+  assert.equal(g.length, 4);
+});
+
+test('panel-grid: no tag under 0.045 of the shorter side in any variant (the demo region, 300 × 200, 500 × 300; least logged), and a quarter of the title beside it', t => {
+  const notes: string[] = [];
+  for (const given of LOOKS)
+    for (const region of [REGION, ...SMALL]) {
+      let least = Infinity;
+      for (const lines of [verse(), run(4, 8, 0.12, 0.3), SONGS['a chant of two-word lines 0.5 s apart'], [line('w', "grandfather's unbelievably wonderful", 1, 3, [1, 1.5, 2.2], "<b>grandfather's</b> unbelievably wonderful")]]) {
+        const p = planOf(lines, given, 30, region);
+        const short = Math.min(region.width, region.height);
+        for (const r of p.runs)
+          for (const b of r.blocks) {
+            for (const x of b.panels) {
+              least = Math.min(least, x.tagSize / short);
+              assert.ok(x.tagSize >= FLOOR * short - 1e-6, `${JSON.stringify(given)} ${region.width}×${region.height}: tag ${(x.tagSize / short).toFixed(4)}`);
+              if (x.title) assert.ok(x.title.size >= FLOOR * short - 1e-6);
+            }
+            const tags = Math.min(...b.panels.map(x => x.tagSize));
+            for (const x of b.panels) if (x.title) assert.ok(tags >= QUARTER * x.title.size - 1e-6, `title ${x.title.size} beside tag ${tags}`);
+          }
+      }
+      notes.push(`${JSON.stringify(given)} ${region.width}×${region.height}: least ${least.toFixed(4)}`);
+    }
+  t.diagnostic(notes.join('; '));
+});
+
+test('panel-grid: no word it draws leaves its cell or the region at any frame (the demo region, 300 × 200 and 500 × 300), arriving, at rest or leaving', () => {
   const songs = [verse(), run(4, 8, 0.12, 0.3), [line('w', "grandfather's unbelievably wonderful", 1, 3, [1, 1.5, 2.2], "grandfather's <b>unbelievably</b> wonderful")], [line('t', 'మనసు 心 love', 1, 3, [1, 1.6, 2.2])]];
   for (const given of LOOKS)
     for (const region of [REGION, ...SMALL])
       for (const lines of songs) {
         const p = planOf(lines, given, 30, region);
-        const end = Math.max(...p.blocks.map(b => b.gone));
-        for (const t of frames(0, end, 30))
+        for (const t of frames(0, endOf(p), 30))
           for (const b of boxesAt(p, t))
             assert.ok(
               b.x >= region.x - 0.5 && b.y >= region.y - 0.5 && b.x + b.w <= region.x + region.width + 0.5 && b.y + b.h <= region.y + region.height + 0.5,
-              `${JSON.stringify(given)} "${b.text}" at ${t.toFixed(2)}: ${b.x.toFixed(1)},${b.y.toFixed(1)} ${b.w.toFixed(1)}×${b.h.toFixed(1)} leaves ${JSON.stringify(region)}`,
+              `${JSON.stringify(given)} "${b.text}" at ${t.toFixed(2)} leaves ${JSON.stringify(region)}`,
             );
-        // at rest the panels lie inside the region too
-        for (const b of p.blocks) for (const x of b.panels) assert.ok(x.x >= region.x - 0.5 && x.y >= region.y - 0.5 && x.x + x.w <= region.x + region.width + 0.5 && x.y + x.h <= region.y + region.height + 0.5);
+        // at rest every row lies inside its cell
+        for (const { panel } of panelsOf(p))
+          for (const r of [...panel.tags.map(x => ({ ...x, h: panel.tagSize })), ...(panel.title?.rows.map(x => ({ ...x, h: panel.title!.size })) ?? [])])
+            assert.ok(r.x >= panel.x - 0.5 && r.y >= panel.y - 0.5 && r.x + r.w <= panel.x + panel.w + 0.5 && r.y + r.h <= panel.y + panel.h + 0.5, `${JSON.stringify(given)} "${r.text}" outside its cell in ${region.width}×${region.height}`);
       }
-  // needs: a pushed block's tags would cross the edge if they did not fade on the way out
-  const p = planOf(verse());
-  const crosses = p.blocks
-    .filter(b => b.exit === 'push')
-    .some(b =>
-      frames(b.exitAt, b.gone, 60).some(t =>
-        drawAt(p, t)
-          .filter(x => x.block === b)
-          .some(x => x.panel.tags.some(r => r.x + x.dx < REGION.x || r.x + r.w + x.dx > REGION.x + REGION.width || r.y + x.dy < 0 || r.y + x.dy + b.tagSize > REGION.height)),
-      ),
-    );
-  assert.ok(crosses);
 });
 
-test("panel-grid: a part's last block is gone before the next line of another part (manifest.lyrics), less 0.2 s and a frame, at three room sizes; with an empty manifest.lyrics it is not bound", () => {
-  for (const room of [0.8, 0.5, 0.3])
-    for (const given of LOOKS) {
-      const sung = 2;
-      const chorus = sung + room + PART_MARGIN;
-      const lines = [
-        { ...line('v1', 'we run the thunder', 1, sung + 0.3, [1, 1.45, 1.6, sung], 'we run the <b>thunder</b>'), metadata: { section: 'verse', htmlText: 'we run the <b>thunder</b>' } },
-        { ...line('c1', 'light it up', chorus, chorus + 1.2, [chorus, chorus + 0.4, chorus + 0.8]), metadata: { section: 'chorus' } },
-        { ...line('v2', 'and the night is ours', chorus + 2, chorus + 4, [chorus + 2, chorus + 2.4, chorus + 2.8, chorus + 3.2, chorus + 3.6]), metadata: { section: 'verse' } },
-      ] as LyricLine[];
-      const parts = splitByScore(lines, [], { default: 'panel-grid', chorus: 'other' } as never, ['panel-grid', 'other']);
-      const mine = parts.find(x => x.id === 'panel-grid')!;
-      const p = plan({ lines: mine.lines, region: REGION, options: optionsOf(given), manifest: manifestOf(20, lines), fps: 30, measure: STAND_IN_MEASURE });
-      const last = p.blocks.filter(b => b.panels.some(x => x.unit.words[0].lineId === 'v1')).at(-1)!;
-      const bound = chorus - PART_MARGIN - 1 / 30;
-      for (const x of last.panels) assert.ok(measured(p, last, x, 30).wholeFor >= WHOLE - 1e-6, `room ${room}: "${textOf(x)}" whole too short`);
-      for (const t of frames(chorus - PART_MARGIN + 1e-3, chorus + 1.2, 30)) assert.deepEqual(drawAt(p, t), [], `room ${room} ${JSON.stringify(given)}: drawn at ${t.toFixed(2)} s, over the other part's line`);
-      if (room >= 0.5) assert.ok(last.gone <= bound + 1e-6, `room ${room}: gone at ${last.gone}`);
-      const free = planOf(mine.lines, given, 30, REGION, manifestOf(20));
-      assert.ok(free.blocks.filter(b => b.panels.some(x => x.unit.words[0].lineId === 'v1')).at(-1)!.gone > bound, 'unbound with an empty manifest.lyrics');
-    }
-});
+for (const fps of [24, 30, 60])
+  test(`panel-grid (${fps} fps): before the next line of another part (manifest.lyrics) the grid has gone 0.2 s and a frame early, at three room sizes, and its last words still stand whole 0.25 s by landing earlier; the bound wins where both cannot hold; with an empty manifest.lyrics it is not bound (needs: without the deadline the last panel overruns)`, () => {
+    for (const room of [0.8, 0.5, 0.3, 0.1])
+      for (const given of LOOKS) {
+        const sung = 2;
+        const chorus = sung + room + PART_MARGIN;
+        const lines = [
+          { ...line('v1', 'we run the thunder', 1, sung + 0.3, [1, 1.45, 1.6, sung]), metadata: { section: 'verse', htmlText: 'we run the <b>thunder</b>' } },
+          { ...line('c1', 'light it up', chorus, chorus + 1.2, [chorus, chorus + 0.4, chorus + 0.8]), metadata: { section: 'chorus' } },
+          { ...line('v2', 'and the night is ours', chorus + 2, chorus + 4, [chorus + 2, chorus + 2.4, chorus + 2.8, chorus + 3.2, chorus + 3.6]), metadata: { section: 'verse' } },
+        ] as LyricLine[];
+        const parts = splitByScore(lines, [], { default: 'panel-grid', chorus: 'other' } as never, ['panel-grid', 'other']);
+        const mine = parts.find(x => x.id === 'panel-grid')!;
+        const p = plan({ lines: mine.lines, region: REGION, options: optionsOf(given), manifest: manifestOf(20, lines), fps, measure: STAND_IN_MEASURE });
+        const bound = chorus - PART_MARGIN - 1 / fps;
+        for (const tt of frames(bound + 1e-6, chorus + 1.2, fps)) assert.deepEqual(drawAt(p, tt), [], `room ${room} ${JSON.stringify(given)}: drawn at ${tt.toFixed(3)} s, past ${bound.toFixed(3)}`);
+        if (room >= 0.3) for (const { panel } of panelsOf(p).filter(x => x.panel.unit.words[0].lineId === 'v1')) assert.ok(measured(p, panel, fps).wholeFor >= WHOLE - 1e-6, `room ${room}: "${textOf(panel)}" whole ${measured(p, panel, fps).wholeFor.toFixed(3)}`);
+        const free = plan({ lines: mine.lines, region: REGION, options: optionsOf(given), manifest: manifestOf(20), fps, measure: STAND_IN_MEASURE });
+        assert.ok(free.runs[0].gone > bound, 'unbound with an empty manifest.lyrics');
+        if (room === 0.3) {
+          // needs: the panels dealt with no deadline land too late to stand whole and leave in time
+          const naive = timeline(wordsOf(mine.lines), fps, []);
+          const { frame, wholeF } = stepsOf(fps);
+          assert.ok(naive.at(-1)!.land + (wholeF - 1) * frame + 2 * frame > bound + 1e-6 || naive.length !== panelsOf(p).filter(x => x.panel.unit.words[0].lineId === 'v1').length);
+        }
+      }
+  });
 
-test('panel-grid: edge cases: a one-word line, a one-letter word, a held word, an empty line, a 20-word line, no word times, no beats, Telugu and Japanese, overlapping lines, a long gap', () => {
-  // a one-word line and a one-letter word: a panel each, its tag the word
+test('panel-grid: edge cases: a one-word line, a one-letter word, a held word, an empty line, a 20-word line, no word times, beats, Telugu and Japanese, overlapping lines, a long gap', () => {
   let p = planOf([line('a', 'go', 1, 1.6, [1]), line('b', 'I', 3, 3.3, [3])]);
   assert.deepEqual(panelsOf(p).map(x => textOf(x.panel)), ['GO', 'I']);
   assert.deepEqual(panelsOf(p).map(x => x.panel.tags.map(r => r.text)), [['GO'], ['I']]);
-  assert.ok(measured(p, p.blocks[1], p.blocks[1].panels[0], 30).wholeFor >= 0.9, 'a lone short line stays its reading time');
+  assert.ok(measured(p, panelsOf(p)[1].panel, 30).wholeFor >= 0.9, 'a lone short line stays its reading time');
   // a word held 2 s: drawn the whole time it is sung
   p = planOf([line('h', 'standing', 2, 4.2, [2], '<b>standing</b> tall', [4])]);
   for (const t of frames(2.05, 4.1, 30)) assert.ok(boxesAt(p, t).length, `the held word gone at ${t.toFixed(2)}`);
   // an empty line is left out
   p = planOf([line('a', 'one', 1, 2, [1]), line('e', '', 2.5, 3), line('b', 'two', 4, 5, [4])]);
   assert.deepEqual(panelsOf(p).map(x => x.panel.unit.words[0].lineId), ['a', 'b']);
-  // a 20-word line: every word drawn, its blocks of about `panels` panels
+  // a 20-word line: every word drawn, its blocks of up to `panels` panels, as even as can be
   const twenty = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty';
   const long = [line('l', twenty, 1, 7, Array.from({ length: 20 }, (_, k) => 1 + 0.3 * k))];
   p = planOf(long);
   assert.equal(panelsOf(p).flatMap(x => x.panel.unit.words).length, 20);
-  assert.ok(p.blocks.length >= 3 && p.blocks.every(b => b.panels.length <= DEFAULTS.panels + 3), `blocks of ${p.blocks.map(b => b.panels.length)}`);
+  const counts = p.runs.flatMap(r => r.blocks.map(b => b.panels.length));
+  assert.ok(counts.length >= 2 && Math.max(...counts) <= DEFAULTS.panels, `blocks of ${counts}`);
   assert.deepEqual(problems(p, long, 30), []);
-  // no word times: the line's time is shared evenly, and something of it shows to its end
+  // no word times
   p = planOf([line('n', 'every window holds a spark', 2, 4)]);
   assert.equal(panelsOf(p).flatMap(x => x.panel.unit.words).length, 5);
   for (const t of frames(2.1, 4, 30)) assert.ok(boxesAt(p, t).length, `nothing at ${t.toFixed(2)}`);
-  // beats: a panel lands on a beat where the words allow; without beats it still lands in time
+  // beats move landings onto them
   const lines = run(10, 4, 0.3, 0.9);
   const onBeat = (q: StylePlan) => panelsOf(q).filter(({ panel }) => BEATS.some(b => Math.abs(panel.unit.land - b.t) < 1 / 30 + 1e-6)).length;
-  assert.ok(onBeat(planOf(lines, {}, 30, REGION, manifestOf(60, [], BEATS))) > onBeat(planOf(lines)), 'beats move landings onto them');
+  assert.ok(onBeat(planOf(lines, {}, 30, REGION, manifestOf(60, [], BEATS))) > onBeat(planOf(lines)));
   // Telugu and Japanese: whole words in the tags
   p = planOf([line('t', 'మనసు 心 love', 1, 3, [1, 1.6, 2.2])]);
   assert.deepEqual(panelsOf(p).flatMap(x => x.panel.tags.map(r => r.text)).join(' ').split(' '), ['మనసు', '心', 'LOVE']);
-  // overlapping lines: one block at a time (two only while one pushes the other out), every word drawn
+  // overlapping lines
   const over = [line('a', 'the first of two', 1, 4, [1, 1.6, 2.2, 2.8]), line('b', 'the second one', 2.5, 5, [2.5, 3.2, 4])];
-  p = planOf(over);
-  assert.deepEqual(problems(p, over, 30), []);
-  // a long gap: the panels leave and the picture is clear until the next line
+  assert.deepEqual(problems(planOf(over), over, 30), []);
+  // a long gap: the grid leaves and nothing is left until the next line
   p = planOf([line('a', 'slow words here', 1, 7, [1, 3, 5], undefined, [2.9, 4.9, 7]), line('c', 'after', 30, 31, [30])], {}, 30, REGION, manifestOf(40));
   for (const t of frames(1.1, 7, 30)) assert.ok(boxesAt(p, t).length, `the slow line shows nothing at ${t.toFixed(2)}`);
   for (const t of frames(7 + 1.6 + 0.2, 29.8, 30)) assert.deepEqual(drawAt(p, t), [], `a panel left over at ${t.toFixed(2)}`);
+  assert.equal(p.runs.length, 2, 'a new grid after the gap');
 });
 
-test('panel-grid: the grid is rebuilt for each block: tiles of a block never overlap, at most `panels` + 3 a block, a long line split evenly, and a title band runs the width', () => {
-  for (const given of LOOKS) {
-    const p = planOf(verse(), given);
-    const o = trusted(optionsOf(given));
-    for (const b of p.blocks) {
-      assert.ok(b.panels.length <= o.panels + 3);
-      for (let i = 0; i < b.panels.length; i++) for (let j = i + 1; j < b.panels.length; j++) assert.ok(!overlaps(b.panels[i], b.panels[j]), `${b.id}: panels ${i} and ${j} overlap`);
-    }
-    // the layouts change from block to block
-    const shapes = new Set(p.blocks.map(b => b.panels.map(x => `${Math.round(x.x)},${Math.round(x.y)},${Math.round(x.w)},${Math.round(x.h)}`).join('|')));
-    assert.ok(shapes.size > p.blocks.length * 0.6, `${shapes.size} layouts for ${p.blocks.length} blocks`);
-  }
-  const long = planOf([line('l', 'a b c d e f g h i j k l m n', 1, 9, Array.from({ length: 14 }, (_, k) => 1 + 0.55 * k))], { panels: 4 });
-  const counts = long.blocks.map(b => b.panels.length);
-  assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, `split ${counts}`);
-});
-
-test('panel-grid: each look gives its own plan; an option of the wrong kind draws the default; hold lengthens a block before a gap', () => {
-  const base = JSON.stringify(planOf(verse()).blocks);
-  for (const given of VARIANTS) assert.notEqual(JSON.stringify(planOf(verse(), given).blocks), base, JSON.stringify(given));
-  assert.equal(JSON.stringify(planOf(verse(), { panels: 'x', palette: 'neon', wash: 3, tag: { font: 'Comic', size: 'big' }, title: { scale: null }, gap: -1, hold: 'long' }).blocks), JSON.stringify(planOf(verse(), { gap: 0 }).blocks));
+test('panel-grid: each look gives its own plan; an option of the wrong kind draws the default; hold lengthens the grid before a gap', () => {
+  const key = (p: StylePlan) => JSON.stringify(panelsOf(p).map(({ panel }) => [panel.x, panel.y, panel.w, panel.swatch, panel.tagSize]));
+  const base = key(planOf(verse()));
+  for (const given of VARIANTS) assert.notEqual(key(planOf(verse(), given)), base, JSON.stringify(given));
+  assert.equal(key(planOf(verse(), { panels: 'x', palette: 'neon', tag: { font: 'Comic', size: 'big' }, title: { scale: null }, gap: -1, hold: 'long' })), key(planOf(verse(), { gap: 0 })));
   assert.equal(trusted(optionsOf({ panels: 40 })).panels, 6);
   assert.equal(trusted(optionsOf({ panels: 1 })).panels, 2);
   const lines = [line('a', 'go now', 1, 1.6, [1, 1.3]), line('b', 'later', 8, 9, [8])];
-  const gone = (o: unknown) => planOf(lines, o).blocks[0].gone;
+  const gone = (o: unknown) => planOf(lines, o).runs[0].gone;
   assert.ok(gone({ hold: 2 }) > gone({}) + 1.5);
 });
 
@@ -428,13 +501,35 @@ test('panel-grid: over the whole demo song (its beats) at 24, 30 and 60 fps, eve
     for (const given of fps === 30 ? LOOKS : [{}]) {
       const p = plan({ lines, region: REGION, options: optionsOf(given), manifest: { ...demo!, lyrics: [] } as Manifest, fps, measure: STAND_IN_MEASURE });
       assert.deepEqual(problems(p, lines, fps), [], `${fps} fps ${JSON.stringify(given)}`);
-      // the elements a frame draws: a panel's box, the picture and its 4 wash layers, a div a tag row and a title row
+      // the elements a frame draws: the cell, the panel, its picture and 2 wash layers, a div a row
       for (const tt of frames(0, demo!.audio.duration, fps))
         busiest = Math.max(
           busiest,
-          drawAt(p, tt).reduce((s, x) => s + 6 + x.panel.tags.length + (x.panel.title?.rows.length ?? 0), 0),
+          drawAt(p, tt).reduce((s, x) => s + 5 + (x.words ? x.panel.tags.length + (x.panel.title?.rows.length ?? 0) : 0), 0),
         );
     }
   t.diagnostic(`busiest frame: ${busiest} elements`);
   assert.ok(busiest <= 120, `${busiest} elements`);
+});
+
+test('panel-grid: the demo song split by a score (the chorus another style) at 24, 30 and 60 fps: every part ends 0.2 s and a frame before the next line of another part (the part-bound overrun logged)', { skip: !demo }, t => {
+  const lines = demo!.lyrics;
+  const parts = splitByScore(lines, [], { default: 'panel-grid', chorus: 'other' } as never, ['panel-grid', 'other']);
+  const mine = parts.find(x => x.id === 'panel-grid')!;
+  const sorted = [...lines].sort((a, b) => a.start - b.start);
+  const others = new Set(parts.filter(x => x.id !== 'panel-grid').flatMap(x => x.lines.map(l => l.id)));
+  let worst = -Infinity;
+  for (const fps of [24, 30, 60]) {
+    const p = plan({ lines: mine.lines, region: REGION, options: optionsOf({}), manifest: demo!, fps, measure: STAND_IN_MEASURE });
+    for (const r of p.runs) {
+      const ids = new Set(r.blocks.flatMap(b => b.panels.flatMap(x => x.unit.words.map(w => w.lineId))));
+      const lastStart = Math.max(...sorted.filter(l => ids.has(l.id)).map(l => l.start));
+      const next = sorted.find(l => l.start > lastStart + 1e-6 && !ids.has(l.id));
+      if (!next || !others.has(next.id)) continue;
+      const over = r.gone - (next.start - PART_MARGIN - 1 / fps);
+      worst = Math.max(worst, over);
+      assert.ok(over <= 1e-6, `${fps} fps: the grid ending ${r.gone.toFixed(3)} is ${over.toFixed(3)} s past the bound before "${next.text}"`);
+    }
+  }
+  t.diagnostic(`part-bound overrun, worst: ${worst.toFixed(3)} s`);
 });

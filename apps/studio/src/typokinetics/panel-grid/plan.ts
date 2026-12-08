@@ -1,26 +1,28 @@
-// panel-grid's plan: which sung words ride which panel, how the region splits into panels for each block of words, when
-// each panel slides in and when the block leaves. Worked out once from the lines; pure, with no JSX, so it is tested in
-// node with a stand-in measure. index.tsx only draws `drawAt(plan, t)`.
+// panel-grid's plan: the grid of cells the region splits into, which sung words ride which panel, which cell each
+// panel slides over and when, and when the grid leaves. Worked out once from the lines; pure, with no JSX, so it is
+// tested in node with a stand-in measure. index.tsx only draws `drawAt(plan, t)`.
 //
-// A panel is a coloured window of the picture: the artwork in place under a two-colour wash (a duotone between a dark and
-// a light shade of one palette colour), or the flat colour when there is no artwork. Its tag (one to three words of the
-// line, in sung order) sits small in a corner of it. A line's marked word is the title: it gets a full-width band of its
-// own and lands big in the key colour as it is sung.
+// The region is a grid of `panels` cells, kept for a run of singing (it is laid out again after a gap). Each panel is a
+// coloured crop of the picture: the artwork re-framed for that cell (a seeded zoom and a pull toward the picture's
+// middle, `cropOf`), in grey, its tones mapped straight into one palette colour's range (`washAt`). A panel slides over
+// one cell as its words are sung, its tag (one to three of the line's words) riding on it; a line's marked word is the
+// title, big on a panel of its own in the biggest free cell. Cells the current block has not taken keep the earlier
+// panels with their words gone, so the region stays tiled; in a gap the whole grid slides out and the picture is clear.
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
 import type { Measure, PlanInput, Region, TextBox, TypeColours } from '../types.ts';
-import { DEFAULTS, PALETTES, TAG_FONTS, WASHES, type Options } from './options.ts';
+import { DEFAULTS, PALETTES, TAG_FONTS, type Options } from './options.ts';
 
 // ---------------------------------------------------------------- the numbers
 
-/** A panel starts to slide in this long before its first word is sung, s. */
+/** A panel starts to slide over its cell this long before its first word is sung, s. */
 export const LEAD = 0.08;
-/** A panel's slide in takes this long (whole frames, at least 2), s; its tag shows from the frame it lands. */
+/** A panel's slide over its cell takes this long (whole frames, at least 2), s; its words ride on it and read from when it lands. */
 export const ENTER = 0.1;
-/** A block's panels slide out over this long (into a gap, or pushed out by the next block), s. */
+/** The grid's panels slide out of their cells over this long when it leaves (into a gap, before another part), s. */
 export const EXIT = 0.16;
-/** Every word stands whole (its panel at rest, its tag shown) at least this long on the drawn frames, s. */
+/** Every word stands whole (its panel at rest, its words shown) at least this long on the drawn frames, s. */
 export const WHOLE = 0.25;
 /** A word is readable within this long of being sung: its panel has landed by then, s. */
 export const LATE = 0.2;
@@ -32,82 +34,76 @@ export const BEAT_EARLY = 0.15;
 export const EARLY = 0.4;
 /** A panel never takes a word sung this long or more after the word before it, s. */
 export const APART = 0.5;
-/** A tag takes at most this many words (more only where the panel cap leaves no other way). */
+/** A tag takes at most this many words (more only where the arrival cap leaves no other way). */
 export const MOST_WORDS = 3;
 export const HARD_WORDS = 6;
 /** At most this many panels arrive in any one second (on the drawn frames). */
 export const ARRIVAL_CAP = 3;
-/** At most this many handovers (the next block's panel pushing the old block out) start in any one second. */
+/** At most this many passes over standing words (a new block's first panel, whose landing takes the old block's words away) start in any one second. */
 export const PASS_CAP = 2;
 /** At most this many titles arrive in the key colour in any one second. */
 export const KEY_CAP = 3;
-/** A block stays at least this long after its last word is whole when no block comes, s (the hold option adds to it). */
+/** The grid stays at least this long after its last word is whole when nothing comes, s (the hold option adds to it). */
 export const LAST_READ = 1;
 /** Nothing stays longer than this after its block is sung, s (the hold option adds to it). */
 export const CLEAR = 1.5;
-/** A gap shorter than this between a block's end and the next block is bridged: the next block pushes it out, s. */
+/** A gap shorter than this between the grid's end and the next block is bridged: the grid stays, s. */
 export const BRIDGE = 0.6;
-/** In a score: a block has gone this long (and a frame) before the next line of another part starts, s. */
+/** In a score: the grid has gone this long (and a frame) before the next line of another part starts, s. */
 export const PART_MARGIN = 0.2;
-/** A title that lands after its panel settles from this scale over SETTLE frames (only where it is still readable in time). */
-export const SETTLE_SCALE = 1.12;
-export const SETTLE_FRAMES = 2;
-/** A title lands this long before it is sung, s. */
-export const TITLE_LEAD = 0.06;
-/** No word is drawn smaller than this share of the region's shorter side (unless a word cannot fit its panel otherwise). */
+/** No word is drawn smaller than this share of the region's shorter side. */
 export const FLOOR = 0.045;
 /** Nor under this share of the biggest word beside it: the title is at most 1/0.26 times the tags. */
 export const QUARTER = 0.26;
 /** A tag's rows sit this many sizes apart; its letters are spaced this many ems. */
 export const PITCH = 1.18;
 export const TRACK = 0.06;
-/** Rows: a block takes at least this many row heights of the region (a short block leaves the picture free beside it). */
-export const MIN_ROWS = 2.6;
-/** A title band is this many tag rows high. */
-export const TITLE_ROW = 1;
-/** Contrast every tag keeps against its panel (both ends of the wash) and the title against its band. */
+/** Contrast every word keeps against its panel: both ends of the wash, so every point between them. */
 export const CONTRAST = 4.5;
 
 // ---------------------------------------------------------------- colours
 
-/** One panel colour: the wash runs from `dark` (where the picture is dark) to `light` (where it is light); `ink` is its tags' colour. */
+/**
+ * One panel colour: the wash maps the picture's grey straight onto the line from `dark` (black) to `light` (white), each
+ * channel on its own (`washAt`); `ink` is its words' colour, 4.5 or more against both ends.
+ */
 export type Swatch = { dark: string; light: string; ink: string };
-export type Palette = { colours: Swatch[]; band: Swatch; key: string };
+/** The panel colours, and the title's key colour. */
+export type Palette = { colours: Swatch[]; key: string };
 
 const INK_DARK = '#0b0b0f';
 const INK_LIGHT = '#ffffff';
 
 /**
- * The named palettes. Every swatch's ink keeps a contrast of 4.5 or more against both ends of its wash (so against any
- * colour of it: `dark` is at or under `light` in every channel, and the wash keeps between them). The band is the title's,
- * near black, so the key colour stands on it.
+ * The named palettes. Every swatch is a range: white ink keeps both ends at or under a luminance of 0.18, dark ink keeps
+ * them at or over 0.19, and `dark` is at or under `light` in every channel, so the ink holds 4.5 on every point of the
+ * wash. The swatches whose both ends also hold the key colour at 4.5 are the title's cells: bebop's blue and purple
+ * under a yellow key, signal's off-white under a deep red one.
  */
 export const PALETTE: Record<(typeof PALETTES)[number], Palette> = {
   bebop: {
     colours: [
-      { dark: '#06143c', light: '#2a5ad8', ink: INK_LIGHT }, // blue
-      { dark: '#3c0404', light: '#d2201a', ink: INK_LIGHT }, // red
-      { dark: '#a07e00', light: '#ffd84a', ink: INK_DARK }, // yellow
-      { dark: '#1e0638', light: '#8a34dc', ink: INK_LIGHT }, // purple
-      { dark: '#c86a00', light: '#ffae48', ink: INK_DARK }, // orange
-      { dark: '#138c94', light: '#6ef2ee', ink: INK_DARK }, // teal
+      { dark: '#020a26', light: '#2856d0', ink: INK_LIGHT }, // blue (title)
+      { dark: '#260303', light: '#d8261c', ink: INK_LIGHT }, // red
+      { dark: '#a88400', light: '#ffe27a', ink: INK_DARK }, // yellow
+      { dark: '#140326', light: '#8636d8', ink: INK_LIGHT }, // purple (title)
+      { dark: '#c06a00', light: '#ffc27a', ink: INK_DARK }, // orange
+      { dark: '#118a92', light: '#9af6f2', ink: INK_DARK }, // teal
     ],
-    band: { dark: '#060608', light: '#26262c', ink: INK_LIGHT },
-    key: '#ffd23f',
+    key: '#ffe14a',
   },
   signal: {
     colours: [
-      { dark: '#420000', light: '#d81208', ink: INK_LIGHT }, // red
-      { dark: '#8e8a84', light: '#f4f1ea', ink: INK_DARK }, // off-white
-      { dark: '#101012', light: '#3a3a40', ink: INK_LIGHT }, // grey
+      { dark: '#2a0000', light: '#d81208', ink: INK_LIGHT }, // red
+      { dark: '#c4bfb6', light: '#faf7f0', ink: INK_DARK }, // off-white (title)
+      { dark: '#060607', light: '#6a6a70', ink: INK_LIGHT }, // grey
     ],
-    band: { dark: '#050506', light: '#141418', ink: INK_LIGHT },
-    key: '#ff3b30',
+    key: '#900a04',
   },
 };
 
 const hex = (c: string): [number, number, number] | null => {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(typeof c === 'string' ? c.trim() : '');
   if (!m) return null;
   const h = m[1].length === 3 ? [...m[1]].map(x => x + x).join('') : m[1];
   return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
@@ -136,15 +132,30 @@ export const mix = (a: string, b: string, t: number): string => {
   const y = hex(b) ?? [0, 0, 0];
   return toHex(x.map((v, i) => v + (y[i] - v) * t));
 };
-/** The flat colour of a panel with no artwork: most of the way to the colour a dark picture takes in the wash. */
-export const flatOf = (s: Swatch, wash: Options['wash'] = 'negative') => mix(s.dark, s.light, wash === 'negative' ? 0.8 : 0.35);
+/**
+ * The wash's maths: the colour a point of the picture whose grey is `g` (0 black to 1 white, CSS `grayscale(1)`) takes
+ * in a swatch, `dark + g × (light − dark)` in each channel. index.tsx draws exactly this with fixed blends: the grey
+ * picture, multiplied by the colour `light − dark`, then added to `dark` (`plus-lighter`). Straight and rising, so every
+ * tone of the picture stays a different tone of the colour.
+ */
+export const washAt = (s: Swatch, g: number): string => mix(s.dark, s.light, Math.max(0, Math.min(1, g)));
+/** The colour the wash multiplies by: `light − dark` in each channel. */
+export const spanOf = (s: Swatch): string => {
+  const d = hex(s.dark) ?? [0, 0, 0];
+  const l = hex(s.light) ?? [0, 0, 0];
+  return toHex(l.map((v, i) => v - d[i]));
+};
+/** The flat colour of a panel with no artwork: the middle of its wash. */
+export const flatOf = (s: Swatch) => washAt(s, 0.5);
+/** A colour's least contrast against both ends of a swatch's wash. */
+export const onSwatch = (c: string, s: Swatch) => Math.min(contrast(c, s.dark), contrast(c, s.light));
 /** The ink's least contrast against the swatch's wash. */
-export const inkContrast = (s: Swatch) => Math.min(contrast(s.ink, s.dark), contrast(s.ink, s.light));
+export const inkContrast = (s: Swatch) => onSwatch(s.ink, s);
 
 /**
- * A swatch made from a video's colour: a light colour keeps a dark ink and a darker shade under it (still light enough for
- * the dark ink); a dark one keeps a white ink, made darker where it must be, with a deep shade under it. Null for a colour
- * that is not hex.
+ * A swatch made from a video's colour, a range under it: a light colour keeps a dark ink, its range from a darker shade
+ * still light enough for the ink up to the colour; a dark one keeps a white ink, made dark enough for it, from black.
+ * Null for a colour that is not hex.
  */
 export const swatchOf = (given: string): Swatch | null => {
   const rgb = hex(given);
@@ -161,7 +172,7 @@ export const swatchOf = (given: string): Swatch | null => {
   }
   let light = c;
   for (let t = 0; t <= 1 && (luminance(light) ?? 0) > 0.17; t += 0.05) light = mix(c, '#000000', t);
-  return { dark: mix(light, '#000000', 0.7), light, ink: INK_LIGHT };
+  return { dark: mix(light, '#000000', 0.85), light, ink: INK_LIGHT };
 };
 
 // ---------------------------------------------------------------- options
@@ -177,7 +188,6 @@ export const trusted = (given: unknown): Options => {
   return {
     panels: Math.round(within(o.panels, 2, 6, d.panels)),
     palette: inList(PALETTES, o.palette, d.palette),
-    wash: inList(WASHES, o.wash, d.wash),
     tag: { font: inList(TAG_FONTS, o.tag.font, d.tag.font), size: within(o.tag.size, FLOOR, 0.12, d.tag.size) },
     title: { scale: within(o.title.scale, 1.5, 1 / QUARTER, d.title.scale) },
     gap: within(o.gap, 0, 0.08, d.gap),
@@ -186,14 +196,20 @@ export const trusted = (given: unknown): Options => {
   };
 };
 
-/** The palette drawn: the named one, its first colour from the video's accent and its key from the video's hero colour when asked and readable. */
+/**
+ * The palette drawn: the named one; with `videoColours`, its first colour from the video's accent and its key from the
+ * video's hero colour, each only where it holds 4.5 (the hero only when a swatch of the palette holds it at both ends).
+ */
 export const paletteOf = (o: Options, colours?: Partial<TypeColours>): Palette => {
   const base = PALETTE[o.palette];
   if (!o.videoColours || !colours) return base;
   const accent = colours.accent ? swatchOf(colours.accent) : null;
   const usable = accent && inkContrast(accent) >= CONTRAST ? accent : null;
-  const hero = colours.hero && luminance(colours.hero) !== null && Math.min(contrast(colours.hero, base.band.dark), contrast(colours.hero, base.band.light)) >= CONTRAST ? colours.hero : null;
-  return { colours: usable ? [usable, ...base.colours.slice(1)] : base.colours, band: base.band, key: hero ?? base.key };
+  const swatches = usable ? [usable, ...base.colours.slice(1)] : base.colours;
+  const hero = colours.hero && hex(colours.hero) && swatches.some(s => onSwatch(colours.hero!, s) >= CONTRAST) ? toHex(hex(colours.hero)!) : null;
+  const key = hero ?? base.key;
+  // the key must still have a swatch to stand on
+  return { colours: swatches.some(s => onSwatch(key, s) >= CONTRAST) ? swatches : base.colours, key: swatches.some(s => onSwatch(key, s) >= CONTRAST) ? key : base.key };
 };
 
 // ---------------------------------------------------------------- words
@@ -238,7 +254,7 @@ export const marksOf = (line: LyricLine, words: string[]): boolean[] => {
   return out.every(Boolean) ? none : out;
 };
 
-/** A sung word in the song's order, with its line. */
+/** A sung word in the song's order, with its line. `marked` is set on a line's first run of marked words only (its title). */
 export type Word = { text: string; start: number; end: number; lineId: string; lineIx: number; first: boolean; last: boolean; lineEnd: number; marked: boolean };
 
 /** The song's words in sung order (a line with no text is left out), each in capitals. */
@@ -252,7 +268,6 @@ export const wordsOf = (lines: LyricLine[]): Word[] => {
   shown.forEach((line, lineIx) => {
     const timed = timedWords(line);
     if (!timed.length) return;
-    // one title a line: its first run of marked words (a later mark is set as a tag)
     const marks = marksOf(
       line,
       timed.map(w => w.text),
@@ -275,33 +290,28 @@ export const wordsOf = (lines: LyricLine[]): Word[] => {
       }),
     );
   });
-  // overlapping lines: every word keeps its place in the order it is sung
   return out.sort((a, b) => a.start - b.start || a.order - b.order);
 };
 
 // ---------------------------------------------------------------- panels and their times
 
-/** A panel's words and times: drawn after `from`, at rest with its tag from `land`; its title lands at `titleAt` and is whole from `titleWhole`. */
+/** A panel's words and times: drawn after `from` (its words riding on it), at rest and readable from `land`. */
 export type Timed = {
   id: string;
   words: Word[];
   from: number;
   land: number;
-  /** The title's words (first and last index in `words`), or null for a tag panel. */
+  /** The title's words (first and last index in `words`: it starts the panel), or null for a tag panel. */
   title: [number, number] | null;
-  titleAt: number;
-  titleWhole: number;
-  /** Every word of it is whole from here. */
-  ready: number;
 };
 
-/** The frame steps the plan works in at a frame rate: the slide in, the least time between arrivals, and the least whole time. */
+/** The frame steps the plan works in at a frame rate: the slide, the least time between arrivals, the least whole time. */
 export const stepsOf = (fps: number) => {
   const frame = 1 / fps;
   const enterF = Math.max(2, Math.ceil(ENTER * fps - 1e-6));
   const wholeF = Math.ceil(WHOLE * fps - 1e-6);
   // arrivals at least a third of a second apart (so never 4 in a second), and far enough for a panel to stand whole 0.25 s
-  // before the next comes: the old one is still at rest on the frame the next one starts
+  // before the next comes
   const gapF = Math.max(Math.ceil(fps / ARRIVAL_CAP - 1e-6), enterF + wholeF - 1);
   return { frame, enterF, enter: enterF * frame, wholeF, gap: gapF * frame, gapF };
 };
@@ -314,33 +324,32 @@ const beatsOf = (list: unknown): number[] =>
     .sort((a, b) => a - b);
 
 /**
- * The panels and their times, from the words alone. A panel slides in from LEAD before its first word, lands (its tag
- * shows) ENTER later, and arrives at least a third of a second after the panel before it (so at most 3 arrive in any
- * second). Words are dealt to panels in sung order: a word starts a new panel when that panel would land no more than
- * 0.12 s after the word is sung; else it joins the panel before (at most 3 words), and it must join where a new panel
- * would land over 0.2 s late. A word sung 0.5 s or more after the one before, or one that would be drawn over 0.4 s
- * before it is sung, never joins. The first word of a line starts a new panel unless that panel would be over 0.2 s
- * late. With beats, a new panel lands on the nearest beat from 0.15 s before its word to 0.12 s after it. A panel's marked
- * words are its title (a line's first run of marked words): they land as the first of them is sung.
+ * The panels and their times, from the words alone. A panel slides in from LEAD before its first word, lands ENTER
+ * later, and arrives at least a third of a second after the panel before it (so at most 3 arrive in any second). Words
+ * are dealt to panels in sung order: a word starts a new panel when that panel would land no more than 0.12 s after the
+ * word is sung; else it joins the panel before (at most 3 words), and it must join where a new panel would land over
+ * 0.2 s late. A word sung 0.5 s or more after the one before, or one that would be drawn over 0.4 s before it is sung,
+ * never joins. The first word of a line, and a title's first word, start a panel unless that panel would be over 0.2 s
+ * late. With beats, a new panel lands on the nearest beat from 0.15 s before its word to 0.12 s after it.
+ *
+ * `deadline(w)`: the latest a panel holding w may land (before another part's line, it must still stand whole and the
+ * grid leave). A panel that would land later comes earlier where the 0.4 s early bound allows, or its word joins the
+ * panel before.
  */
-export const timeline = (words: Word[], fps: number, beats: number[]): Timed[] => {
+export const timeline = (words: Word[], fps: number, beats: number[], deadline: (w: Word) => number = () => Infinity): Timed[] => {
   const { frame, enter, gap } = stepsOf(fps);
   const up = (t: number) => Math.ceil(t * fps - 1e-6) / fps;
+  const down = (t: number) => Math.floor(t * fps + 1e-6) / fps;
   const out: Timed[] = [];
   let cur: { words: Word[]; from: number } | null = null;
-  const down = (t: number) => Math.floor(t * fps + 1e-6) / fps;
   const fromFor = (w: Word, prevFrom: number) => Math.max(0, up(Math.max(w.start - LEAD, prevFrom + gap)));
-  /**
-   * When a panel for word w comes in after one that came at prevFrom: LEAD before w, or as soon as the gap allows. When
-   * the next word starts a line, the panel comes earlier where it can (its first frame never over 0.2 s before w), so
-   * the line can still start a panel of its own in time. With beats it lands on the nearest beat from 0.15 s before w to
-   * 0.12 s after it, within the same bound.
-   */
   const fromOf = (w: Word, prevFrom: number, next?: Word) => {
     let from = fromFor(w, prevFrom);
-    const limit = next?.first ? down(next.start + LATE - enter - gap) : Infinity;
-    if (from > limit + 1e-9) from = Math.max(limit, up(Math.max(prevFrom + gap, w.start - LATE - frame, 0)));
-    const lo = Math.max(prevFrom + gap, w.start - BEAT_EARLY - enter, w.start - LATE - frame, 0);
+    const lowest = Math.max(prevFrom + gap, w.start - LATE - frame, 0);
+    const limit = Math.min(next?.first ? down(next.start + LATE - enter - gap) : Infinity, down(deadline(w) - enter));
+    if (from > limit + 1e-9) from = Math.max(limit, up(Math.max(lowest, w.start - EARLY - frame)));
+    if (from > limit + 1e-9) from = fromFor(w, prevFrom);
+    const lo = Math.max(lowest, w.start - BEAT_EARLY - enter);
     const hi = Math.min(w.start + SOFT_LATE - enter, limit);
     let best = Infinity;
     for (const b of beats) {
@@ -351,21 +360,13 @@ export const timeline = (words: Word[], fps: number, beats: number[]): Timed[] =
     return Number.isFinite(best) ? best : from;
   };
   const close = (c: { words: Word[]; from: number }) => {
-    const land = c.from + enter;
-    const a = c.words.findIndex(w => w.marked);
     let title: [number, number] | null = null;
-    let titleAt = land;
-    let titleWhole = land;
-    if (a >= 0) {
-      let b = a;
-      for (let k = a; k < c.words.length; k++) if (c.words[k].marked) b = k;
-      title = [a, b];
-      const sung = c.words[a].start;
-      titleAt = Math.max(land, up(sung - TITLE_LEAD));
-      const settle = titleAt > land + 1e-9 && titleAt + SETTLE_FRAMES * frame <= sung + LATE + 1e-9 ? SETTLE_FRAMES * frame : 0;
-      titleWhole = titleAt + settle;
+    if (c.words[0].marked) {
+      let b = 0;
+      while (b + 1 < c.words.length && c.words[b + 1].marked) b++;
+      title = [0, b];
     }
-    out.push({ id: `${c.words[0].lineId}:${out.length}`, words: c.words, from: c.from, land, title, titleAt, titleWhole, ready: Math.max(land, titleWhole) });
+    out.push({ id: `${c.words[0].lineId}:${out.length}`, words: c.words, from: c.from, land: c.from + enter, title });
   };
   words.forEach((w, j) => {
     const next = words[j + 1];
@@ -379,143 +380,143 @@ export const timeline = (words: Word[], fps: number, beats: number[]): Timed[] =
     const joinable = (most: number) => w.start - before.start < APART - 1e-9 && w.start <= c.from + frame + EARLY + 1e-9 && k < most;
     const own = fromOf(w, c.from, next);
     const late = own + enter - w.start;
-    let join = w.first ? late > LATE + 1e-9 && joinable(HARD_WORDS) : (late > SOFT_LATE + 1e-9 && joinable(MOST_WORDS)) || (late > LATE + 1e-9 && joinable(HARD_WORDS));
+    const starts = w.first || (w.marked && !before.marked);
+    let join = starts ? late > LATE + 1e-9 && joinable(HARD_WORDS) : (late > SOFT_LATE + 1e-9 && joinable(MOST_WORDS)) || (late > LATE + 1e-9 && joinable(HARD_WORDS));
+    // a marked word after a marked word stays with its title
+    if (w.marked && before.marked && c.words[0].marked && joinable(HARD_WORDS)) join = true;
     // look one step ahead: a line's last word joins the panel before it when a panel of its own would leave the next
     // line's first word no panel of its own in time
-    if (!join && !w.first && next?.first && joinable(MOST_WORDS)) {
+    if (!join && !starts && next?.first && joinable(MOST_WORDS)) {
       const lateNext = (from: number) => fromFor(next, from) + enter - next.start;
       if (lateNext(own) > LATE + 1e-9 && lateNext(c.from) <= LATE + 1e-9) join = true;
     }
+    // before another part's line: a panel that cannot land in time to stand whole joins the panel before
+    if (!join && own + enter > deadline(w) + 1e-9 && joinable(HARD_WORDS)) join = true;
     if (join) c.words.push(w);
     else {
       close(c);
-      cur = { words: [w], from: fromOf(w, c.from, next) };
+      cur = { words: [w], from: own };
     }
   });
   if (cur) close(cur);
   return out;
 };
 
-// ---------------------------------------------------------------- blocks
+// ---------------------------------------------------------------- the grid
 
-export type Side = 'left' | 'right' | 'top' | 'bottom' | 'wipe';
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Side = 'left' | 'right' | 'top' | 'bottom';
 /** A row of a tag or a title, placed at rest in frame pixels (its top-left; its box is `size` high). */
 export type TextRow = { text: string; x: number; y: number; w: number };
+/** How a panel re-frames the picture (`cropOf`): its zoom out from the cell's own size and its pull toward the middle. */
+export type Framing = { zoom: number; pull: number; jx: number; jy: number };
 export type Panel = {
   id: string;
   unit: Timed;
-  /** At rest, frame pixels. */
+  /** The cell it slides over (its index in the run's grid and its rect, frame pixels). */
+  cell: number;
   x: number;
   y: number;
   w: number;
   h: number;
   swatch: Swatch;
-  /** The side it slides in from (and out to, into a gap); a panel with no free side opens like a wipe from its left. */
   side: Side;
-  tags: TextRow[];
-  /** The title: its rows, size, whether it takes the key colour, and the scale it settles from (kept inside its band). */
-  title: { rows: TextRow[]; size: number; key: boolean; grow: number } | null;
-};
-export type Block = {
-  id: string;
-  panels: Panel[];
+  framing: Framing;
   tagSize: number;
-  from: number;
-  /** It starts to leave at `exitAt`, over `exitFor` seconds, and has gone at `gone`. */
-  exitAt: number;
-  exitFor: number;
-  gone: number;
-  /** pushed out by the next block (all its panels together, the way the next block's first panel travels), or leaving into a gap. */
-  exit: 'push' | 'leave';
-  push: { x: number; y: number };
+  tags: TextRow[];
+  /** The title: its rows, size and whether it takes the key colour (else its swatch's ink). */
+  title: { rows: TextRow[]; size: number; key: boolean } | null;
+  /** When the next panel over the same cell has landed (this one is under it from then), or Infinity. */
+  hidden: number;
+  /** Its words show until here: the next block's first landing, or the grid's end. */
+  wordsEnd: number;
 };
-export type StylePlan = { blocks: Block[]; o: Options; region: Region; frame: number; palette: Palette };
+export type Block = { id: string; panels: Panel[]; from: number };
+/** A run of singing with one grid: its cells, its blocks, and when it slides out. */
+export type Run = { id: string; cells: Rect[]; blocks: Block[]; from: number; exitAt: number; exitFor: number; gone: number };
+export type StylePlan = { runs: Run[]; o: Options; region: Region; frame: number; palette: Palette };
 
 /** The room kept free inside each edge of the region, where RegionClip fades. */
 export const edgeOf = (region: Region): number => clamp(Math.min(region.width, region.height) * 0.02, 2, 24);
 
-/** A tag's words in rows no wider than `width` (a row never mixes two lines). */
-const wrap = (words: Word[], width: number, size: number, measure: Measure): string[][] => {
-  const rows: Word[][] = [];
-  for (const w of words) {
-    const row = rows[rows.length - 1];
-    if (row && row[row.length - 1].lineIx === w.lineIx && measure([...row, w].map(x => x.text).join(' '), size) <= width) row.push(w);
-    else rows.push([w]);
+/**
+ * The grid: the box split into `count` cells, each cut taking the biggest cell across its longer side at a seeded
+ * share (0.38 to 0.62), the gutter between. The first cut keeps one cell bigger, for the title.
+ */
+export const gridOf = (box: Rect, count: number, gap: number, r: () => number): Rect[] => {
+  let cells: Rect[] = [box];
+  while (cells.length < count) {
+    let i = 0;
+    for (let k = 1; k < cells.length; k++) if (cells[k].w * cells[k].h > cells[i].w * cells[i].h) i = k;
+    const c = cells[i];
+    const big = cells.length === 1 ? 0.56 + 0.08 * r() : 0.38 + 0.24 * r();
+    const share = r() < 0.5 ? big : 1 - big;
+    let a: Rect;
+    let b: Rect;
+    if (c.w >= c.h) {
+      const w = (c.w - gap) * share;
+      a = { x: c.x, y: c.y, w, h: c.h };
+      b = { x: c.x + w + gap, y: c.y, w: c.w - w - gap, h: c.h };
+    } else {
+      const h = (c.h - gap) * share;
+      a = { x: c.x, y: c.y, w: c.w, h };
+      b = { x: c.x, y: c.y + h + gap, w: c.w, h: c.h - h - gap };
+    }
+    cells = [...cells.slice(0, i), a, b, ...cells.slice(i + 1)];
   }
-  return rows.map(r => r.map(x => x.text));
+  return cells;
 };
 
-type Rect = { x: number; y: number; w: number; h: number };
-
 /**
- * The grid of one block: its panels in sung order, top to bottom and left to right. A title panel is a band across the
- * whole width; tag panels share rows, two to a row (three when `panels` is 5 or more), a lone one a seeded width from
- * half to the whole row against the left or the right. The rows take their share of the region (a short block leaves the
- * picture free above or below it), at a seeded height.
+ * The piece of the picture a panel shows, in frame pixels: a rect of the cell's shape, `zoom` times the cell's size
+ * (capped at 0.9 of the frame), its middle pulled from the cell's own middle toward the frame's by `pull` and nudged by
+ * the jitter, kept inside the frame. A cover that is dark under the type region still shows its lit middle.
  */
-const gridOf = (units: Timed[], box: Rect, gap: number, perRow: number, r: () => number): Rect[] => {
-  const rows: number[][] = [];
-  let run: number[] = [];
-  const flush = () => {
-    if (!run.length) return;
-    const count = Math.ceil(run.length / perRow);
-    const sizes = Array.from({ length: count }, (_, i) => Math.floor(run.length / count) + (i < run.length % count ? 1 : 0));
-    // the larger rows first or last, by the seed
-    if (r() < 0.5) sizes.reverse();
-    let at = 0;
-    for (const s of sizes) {
-      rows.push(run.slice(at, at + s));
-      at += s;
+export const cropOf = (cell: Rect, f: Framing, frame: { width: number; height: number }): Rect => {
+  const aspect = cell.w / Math.max(1e-6, cell.h);
+  let w = cell.w * f.zoom;
+  let h = w / aspect;
+  const most = Math.min((frame.width * 0.9) / w, (frame.height * 0.9) / h, 1);
+  w *= most;
+  h *= most;
+  const cx = cell.x + cell.w / 2 + (frame.width / 2 - cell.x - cell.w / 2) * f.pull + f.jx * frame.width * 0.1;
+  const cy = cell.y + cell.h / 2 + (frame.height / 2 - cell.y - cell.h / 2) * f.pull + f.jy * frame.height * 0.1;
+  return { x: clamp(cx - w / 2, 0, frame.width - w), y: clamp(cy - h / 2, 0, frame.height - h), w, h };
+};
+
+/** A row's words: rows never mix two lines, and a word wider than the row is broken by letters. */
+const wrap = (words: Word[], width: number, size: number, measure: Measure): string[] => {
+  const rows: { line: number; text: string }[] = [];
+  for (const w of words) {
+    const row = rows[rows.length - 1];
+    if (row && row.line === w.lineIx && measure(`${row.text} ${w.text}`, size) <= width) row.text = `${row.text} ${w.text}`;
+    else if (measure(w.text, size) <= width) rows.push({ line: w.lineIx, text: w.text });
+    else {
+      let piece = '';
+      for (const ch of [...w.text]) {
+        if (piece && measure(piece + ch, size) > width) {
+          rows.push({ line: w.lineIx, text: piece });
+          piece = '';
+        }
+        piece += ch;
+      }
+      if (piece) rows.push({ line: w.lineIx, text: piece });
     }
-    run = [];
-  };
-  units.forEach((u, i) => {
-    if (u.title) {
-      flush();
-      rows.push([i]);
-    } else run.push(i);
-  });
-  flush();
-  const weights = rows.map(row => (units[row[0]].title ? TITLE_ROW : 0.85 + 0.3 * r()));
-  const sum = weights.reduce((a, b) => a + b, 0);
-  const free = box.h - gap * (rows.length - 1);
-  const unit = free / Math.max(sum, MIN_ROWS);
-  const height = unit * sum + gap * (rows.length - 1);
-  const align = r();
-  let y = box.y + (align < 0.34 ? 0 : align < 0.67 ? (box.h - height) / 2 : box.h - height);
-  const out: Rect[] = new Array(units.length);
-  rows.forEach((row, ri) => {
-    const h = unit * weights[ri];
-    if (row.length === 1) {
-      const full = units[row[0]].title || rows.length === 1 ? 1 : 0.55 + 0.45 * r();
-      const w = box.w * Math.min(1, full > 0.93 ? 1 : full);
-      out[row[0]] = { x: r() < 0.5 ? box.x : box.x + box.w - w, y, w, h };
-    } else {
-      const shares = row.map(() => 0.75 + 0.5 * r());
-      const total = shares.reduce((a, b) => a + b, 0);
-      const free = box.w - gap * (row.length - 1);
-      let x = box.x;
-      row.forEach((i, k) => {
-        const w = (free * shares[k]) / total;
-        out[i] = { x, y, w, h };
-        x += w + gap;
-      });
-    }
-    y += h + gap;
-  });
-  return out;
+  }
+  return rows.map(r => r.text);
 };
 
 /**
  * The plan. The song's words are dealt to panels (`timeline`); the panels are grouped into blocks: a line starts a new
- * block (a long line splits into blocks of about `panels` panels, as even as they can be), unless the block before could
- * not then stand whole 0.25 s, or a third handover would start within a second: then the line's panels join the block
- * before. Each block's grid is laid out from its panels (`gridOf`); each panel slides in from a side it has free (never
- * across a panel of its block) and its tag shows as it lands. The next block pushes the old one out (every panel of it
- * together, the way the new panel travels); in a gap a block leaves after its reading time (1 s after its last word is
- * whole, at least to its line's end, the hold added; at most 1.5 s after), each panel back out the way it came. In a
- * score it has gone 0.2 s and a frame before the next line of another part. A line with no text is left out; word times
- * are not needed. An option of the wrong kind falls back to its default.
+ * block (a long line splits into blocks of up to `panels` panels, as even as they can be), unless a third pass over
+ * standing words would start within a second (then its panels join the block before while it has a free cell). Blocks
+ * that follow each other with no gap share a run: one grid of `panels` cells. A block's panels each take a cell (a
+ * title the biggest free one, washed in a colour that holds the key; a tag one it fits at its size), sliding over it
+ * from a side; the earlier block's words go as the new block's first panel lands, its panels staying as plain coloured
+ * panels of the picture until a new panel lands over them. In a gap the grid slides out after its reading time (1 s
+ * after its last word is whole, at least to its line's end, the hold added; at most 1.5 s after); in a score it has gone
+ * 0.2 s and a frame before the next line of another part, which wins over the 0.25 s whole time where both cannot hold.
+ * A line with no text is left out; word times are not needed. An option of the wrong kind falls back to its default.
  *
  * `measureTitle` measures the title's face (the scene's real one; the tests use the stand-in for both).
  */
@@ -532,15 +533,13 @@ export const plan = ({
   const o = trusted(options);
   const titleMeasure = measureTitle ?? measure;
   const { frame, wholeF } = stepsOf(fps);
+  const minWhole = (wholeF - 1) * frame;
   const palette = paletteOf(o, colours);
   const songEnd = (manifest.audio?.duration ?? Infinity) - frame;
-  const words = wordsOf(lines);
-  const units = timeline(words, fps, beatsOf(manifest.beats?.list));
-  const P = o.panels;
-  const hardMax = P + 3;
-  const minWhole = (wholeF - 1) * frame;
+  const up = (t: number) => Math.ceil(t * fps - 1e-6) / fps;
+  const minExit = 2 * frame;
 
-  // the next line of any part after a line (manifest.lyrics): when it is another part's, a block has gone before it
+  // the next line of any part after a line (manifest.lyrics): when it is another part's, the grid has gone before it
   const own = new Set(lines.map(l => l.id));
   const all = [...(manifest.lyrics ?? [])].filter(l => typeof l.text === 'string' && l.text.trim() && Number.isFinite(l.start)).sort((a, b) => a.start - b.start);
   const lineStart = new Map(lines.map(l => [l.id, l.start]));
@@ -549,21 +548,24 @@ export const plan = ({
     const next = all.find(l => l.start > start + 1e-6 && l.id !== lineId);
     return next && !own.has(next.id) ? next.start - PART_MARGIN - frame : Infinity;
   };
+  const words = wordsOf(lines);
+  const units = timeline(words, fps, beatsOf(manifest.beats?.list), w => boundOf(w.lineId) - WHOLE - minExit);
+  const P = o.panels;
 
-  /** When a group of panels leaves when nothing comes: its reading time after its last word is whole, at least to its line's end, the hold added; at most CLEAR after. */
+  /** When panels leave when nothing comes: reading time after the last word is whole, at least to its line's end, the hold added; at most CLEAR after. */
   const naturalEnd = (us: Timed[]) => {
     const ws = us.flatMap(u => u.words);
     const lastWord = ws[ws.length - 1];
     const sung = Math.max(...ws.map(w => w.end), lastWord.last ? lastWord.lineEnd : 0);
-    const ready = Math.max(...us.map(u => u.ready));
-    const up = (t: number) => Math.ceil(t * fps - 1e-6) / fps;
+    const ready = Math.max(...us.map(u => u.land));
     return up(Math.min(Math.max(sung, ready + LAST_READ) + o.hold, Math.max(sung, ready + WHOLE) + CLEAR + o.hold));
   };
+  const boundOfUnits = (us: Timed[]) => Math.min(...us.flatMap(u => u.words.map(w => boundOf(w.lineId))));
 
-  // ---- blocks: a line a block where the singing allows
-  const groups: { units: Timed[]; cap: number }[] = [];
+  // ---- blocks and runs
+  type Group = { units: Timed[]; cap: number };
+  const runs: Group[][] = [];
   const passes: number[] = [];
-  /** A line's panels split into blocks as even as they can be: the sizes, larger first. */
   const sizesFor = (q: number) => {
     let n = 0;
     while (q + n < units.length && units[q + n].words[0].lineIx === units[q].words[0].lineIx) n++;
@@ -573,177 +575,193 @@ export const plan = ({
   };
   let sizes: number[] = [];
   units.forEach((u, q) => {
-    const cur = groups[groups.length - 1];
-    if (!cur) {
-      sizes = sizesFor(q);
-      groups.push({ units: [u], cap: sizes.shift()! });
+    const run = runs[runs.length - 1];
+    const cur = run?.[run.length - 1];
+    const newLine = q > 0 && u.words[0].lineIx !== units[q - 1].words[0].lineIx;
+    if (!cur || newLine) sizes = sizesFor(q);
+    const runUnits = run?.flatMap(g => g.units) ?? [];
+    const away = !cur || u.from >= naturalEnd(cur.units) + EXIT + BRIDGE - 1e-9 || u.from + EXIT > boundOfUnits(runUnits) + 1e-9;
+    if (away) {
+      runs.push([{ units: [u], cap: sizes.shift() ?? P }]);
       return;
     }
-    const newLine = u.words[0].lineIx !== units[q - 1].words[0].lineIx;
-    if (newLine) sizes = sizesFor(q);
     let start = newLine || cur.units.length >= cur.cap;
-    const away = u.from >= naturalEnd(cur.units) + EXIT + BRIDGE - 1e-9;
-    if (start && !away && cur.units.length < hardMax) {
-      const ready = Math.max(...cur.units.map(x => x.ready));
-      const fu = Math.round(u.from * fps);
-      if (u.from - ready < minWhole - 1e-9 || passes.filter(p => p > fu - fps).length >= PASS_CAP) start = false;
-    }
+    const fu = Math.round(u.from * fps);
+    if (start && cur.units.length < P && passes.filter(p => p > fu - fps).length >= PASS_CAP) start = false;
     if (start) {
-      if (!away) passes.push(Math.round(u.from * fps));
-      groups.push({ units: [u], cap: sizes.shift() ?? P });
+      passes.push(fu);
+      run.push({ units: [u], cap: sizes.shift() ?? P });
     } else cur.units.push(u);
   });
 
-  // ---- each block laid out
+  // ---- each run laid out
   const short = Math.min(region.width, region.height);
   const edge = edgeOf(region);
   const box: Rect = { x: region.x + edge, y: region.y + edge, w: Math.max(1, region.width - 2 * edge), h: Math.max(1, region.height - 2 * edge) };
   const gap = o.gap * short;
-  const perRow = P >= 5 ? 3 : 2;
-  const blocks: Block[] = groups.map((g, gi) => {
-    const seedText = g.units.map(u => u.words.map(w => w.text).join(' ')).join('|');
-    const r = rng(hash(`${g.units[0].id}|${seedText}`));
-    const rects = gridOf(g.units, box, gap, perRow, r);
-    // the tags' size: one for the block, the option's, smaller only where a tag cannot fit its panel (under the floor only then)
-    const tagBase = Math.max(FLOOR * short, o.tag.size * short);
-    const fitsAt = (size: number) =>
-      g.units.every((u, i) => {
-        const pad = 0.55 * size;
-        const rect = rects[i];
-        const parts = u.title ? [u.words.slice(0, u.title[0]), u.words.slice(u.title[1] + 1)] : [u.words];
-        const rowsOf = parts.map(p => (p.length ? wrap(p, rect.w - 2 * pad, size, measure) : []));
-        const widest = Math.max(0, ...rowsOf.flat().map(row => measure(row.join(' '), size)));
-        const height = rowsOf.reduce((a, rows) => a + rows.length * size * PITCH, 0) + (u.title ? size : 0);
-        return widest <= rect.w - 2 * pad + 1e-6 && height <= rect.h - 2 * pad + 1e-6;
-      });
-    let tagSize = tagBase;
-    for (let i = 0; i < 200 && !fitsAt(tagSize) && tagSize > 2; i++) tagSize *= 0.94;
-    const pad = 0.55 * tagSize;
-    const vertical: 'top' | 'bottom' = r() < 0.5 ? 'top' : 'bottom';
-    const horizontal: 'left' | 'right' = r() < 0.7 ? 'left' : 'right';
-    // colours: the palette in a seeded order, no two panels in a row alike; titles on the band
-    const order = palette.colours.map((_, i) => i);
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(r() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    let next = 0;
-    const rowsTop = Math.min(...rects.map(x => x.y));
-    const rowsBottom = Math.max(...rects.map(x => x.y + x.h));
-    const panels: Panel[] = g.units.map((u, i) => {
-      const rect = rects[i];
-      const swatch = u.title ? palette.band : palette.colours[order[next++ % order.length]];
-      // a side it has free: the box's left or right edge, or the top of the first row or the bottom of the last
-      const free: Side[] = [];
-      if (rect.x <= box.x + 0.5) free.push('left');
-      if (rect.x + rect.w >= box.x + box.w - 0.5) free.push('right');
-      if (!free.length) {
-        if (rect.y <= rowsTop + 0.5) free.push('top');
-        if (rect.y + rect.h >= rowsBottom - 0.5) free.push('bottom');
-      }
-      const side: Side = free.length ? free[Math.floor(r() * free.length)] : 'wipe';
-      const place = (ws: Word[], where: 'top' | 'bottom', align: 'left' | 'right'): TextRow[] => {
-        if (!ws.length) return [];
-        const rows = wrap(ws, rect.w - 2 * pad, tagSize, measure);
-        const top = where === 'top' ? rect.y + pad : rect.y + rect.h - pad - rows.length * tagSize * PITCH + (PITCH - 1) * tagSize;
-        return rows.map((row, k) => {
-          const text = row.join(' ');
-          const w = measure(text, tagSize);
-          return { text, x: align === 'left' ? rect.x + pad : rect.x + rect.w - pad - w, y: top + k * tagSize * PITCH, w };
-        });
-      };
-      if (!u.title) return { id: u.id, unit: u, ...rect, swatch, side, tags: place(u.words, vertical, horizontal), title: null };
-      // a title band: the words before the title top left, the words after it bottom right, the title big between them
-      const before = place(u.words.slice(0, u.title[0]), 'top', 'left');
-      const after = place(u.words.slice(u.title[1] + 1), 'bottom', 'right');
-      const tagsH = (rows: TextRow[]) => (rows.length ? rows.length * tagSize * PITCH + 0.35 * tagSize : 0);
-      const roomTop = rect.y + pad + tagsH(before);
-      const roomH = rect.h - 2 * pad - tagsH(before) - tagsH(after);
-      const roomW = rect.w - 2 * pad;
-      const texts = u.words.slice(u.title[0], u.title[1] + 1).map(w => w.text);
-      const cap = o.title.scale * tagSize;
-      // one row, or two when that is plainly bigger
-      const sizeFor = (rows: string[]) => Math.min(cap, roomH / (rows.length + (rows.length - 1) * 0.04), ...rows.map(row => roomW / Math.max(1e-6, titleMeasure(row, 1))));
-      let rows = [texts.join(' ')];
-      let size = sizeFor(rows);
-      if (texts.length > 1) {
-        const half = Math.ceil(texts.length / 2);
-        const two = [texts.slice(0, half).join(' '), texts.slice(half).join(' ')];
-        if (sizeFor(two) > size * 1.2) {
-          rows = two;
-          size = sizeFor(two);
-        }
-      }
-      size = Math.max(size, 1);
-      const height = size * (rows.length + (rows.length - 1) * 0.04);
-      const y0 = roomTop + Math.max(0, (roomH - height) / 2);
-      const titleRows = rows.map((text, k) => ({ text, x: rect.x + pad, y: y0 + k * size * 1.04, w: titleMeasure(text, size) }));
-      const widest = Math.max(...titleRows.map(x => x.w));
-      const grow = Math.min(SETTLE_SCALE, 1 + (1.8 * pad) / Math.max(1, widest), 1 + (1.8 * pad) / Math.max(1, height));
-      return { id: u.id, unit: u, ...rect, swatch, side, tags: [...before, ...after], title: { rows: titleRows, size, key: true, grow } };
-    });
-    return { id: `b${gi}:${g.units[0].id}`, panels, tagSize, from: g.units[0].from, exitAt: Infinity, exitFor: EXIT, gone: Infinity, exit: 'leave', push: { x: 0, y: 0 } };
-  });
+  const floor = FLOOR * short;
+  const titleSwatches = palette.colours.filter(s => onSwatch(palette.key, s) >= CONTRAST);
+  const tagSwatches = palette.colours;
 
-  // ---- when each block leaves
-  const up = (t: number) => Math.ceil(t * fps - 1e-6) / fps;
-  blocks.forEach((b, i) => {
-    const us = b.panels.map(p => p.unit);
-    const natural = naturalEnd(us);
-    const ready = Math.max(...us.map(u => u.ready));
-    const lastWord = us[us.length - 1].words[us[us.length - 1].words.length - 1];
-    const bound = boundOf(lastWord.lineId);
-    const next = blocks[i + 1];
-    let exitAt: number;
-    let exitFor = EXIT;
-    if (next && next.from <= natural + EXIT + BRIDGE + 1e-9 && next.from + EXIT <= bound + 1e-9) {
-      exitAt = next.from;
-      b.exit = 'push';
-      // the old block travels the way the new block's first panel does, far enough for all of it to leave the region
-      const lead = next.panels[0];
-      const dir = lead.side === 'left' ? { x: 1, y: 0 } : lead.side === 'right' ? { x: -1, y: 0 } : lead.side === 'top' ? { x: 0, y: 1 } : lead.side === 'bottom' ? { x: 0, y: -1 } : { x: -1, y: 0 };
-      const reach = Math.max(
-        ...b.panels.map(p =>
-          dir.x > 0 ? region.x + region.width - p.x : dir.x < 0 ? p.x + p.w - region.x : dir.y > 0 ? region.y + region.height - p.y : p.y + p.h - region.y,
-        ),
-      );
-      b.push = { x: dir.x * reach, y: dir.y * reach };
-    } else {
-      exitAt = Math.min(natural, next ? next.from - exitFor : Infinity);
-      b.exit = 'leave';
-    }
-    // before another part's line, and before the song's end: shorter, never before its last word has stood whole 0.25 s
-    const limit = Math.min(bound, songEnd);
-    if (exitAt + exitFor > limit + 1e-9) {
-      b.exit = 'leave';
-      exitAt = Math.max(up(limit - exitFor), bound < songEnd ? ready + minWhole : -Infinity);
-      if (exitAt + exitFor > limit + 1e-9) exitFor = Math.max(2 * frame, limit - exitAt);
-      if (exitAt + exitFor > songEnd + 1e-9) {
-        exitAt = Math.max(b.from + frame, songEnd - exitFor);
-        exitFor = Math.max(frame, songEnd - exitAt);
+  const out: Run[] = runs.map((groups, ri) => {
+    const runUnits = groups.flatMap(g => g.units);
+    const rr = rng(hash(`${runUnits[0].id}|${runUnits[0].words.map(w => w.text).join(' ')}|${P}`));
+    const cells = gridOf(box, P, gap, rr);
+    const area = (c: Rect) => c.w * c.h;
+    const occupant: (Panel | null)[] = cells.map(() => null);
+    const blocks: Block[] = groups.map((g, gi) => {
+      const r = rng(hash(`${g.units[0].id}|${g.units.map(u => u.words.map(w => w.text).join(' ')).join('|')}`));
+      const vertical: 'top' | 'bottom' = r() < 0.5 ? 'top' : 'bottom';
+      const horizontal: 'left' | 'right' = r() < 0.7 ? 'left' : 'right';
+      const used = new Set<number>();
+      const titleLater = (i: number) => g.units.slice(i + 1).some(u => u.title);
+      let lastSwatch: Swatch | null = null;
+      const panels = g.units.map((u, i): Panel => {
+        const tagWords = u.title ? u.words.slice(u.title[1] + 1) : u.words;
+        /** The tag size a cell gives: the option's, smaller only to fit, never under the floor; null where it does not fit at the floor. */
+        const sizeIn = (c: Rect): number | null => {
+          for (let size = Math.max(floor, o.tag.size * short); ; size = Math.max(floor, size * 0.94)) {
+            const pad = 0.55 * size;
+            const rows = wrap(tagWords, c.w - 2 * pad, size, measure);
+            const titleH = u.title ? Math.max(size, Math.min(o.title.scale * size, c.h * 0.3)) : 0;
+            const fits = rows.every(t => measure(t, size) <= c.w - 2 * pad + 1e-6) && rows.length * size * PITCH + titleH <= c.h - 2 * pad + 1e-6;
+            if (fits) return size;
+            if (size <= floor + 1e-9) return null;
+          }
+        };
+        const free = cells.map((_, k) => k).filter(k => !used.has(k));
+        const biggest = free.reduce((a, k) => (area(cells[k]) > area(cells[a]) ? k : a), free[0]);
+        let cell: number;
+        if (u.title) cell = biggest;
+        else {
+          const pool = titleLater(i) && free.length > 1 ? free.filter(k => k !== biggest) : free;
+          const scored = pool.map(k => {
+            const s = sizeIn(cells[k]);
+            const occ = occupant[k];
+            return { k, s, score: (s === null ? 0 : s >= o.tag.size * short - 1e-6 ? 2 : 1) * 10 + (occ ? 0 : 3) - (occ ? occ.unit.from / 1000 : 0) + r() };
+          });
+          scored.sort((a, b) => b.score - a.score);
+          cell = scored[0].k;
+        }
+        used.add(cell);
+        const rect = cells[cell];
+        // colour: a title stands on a swatch that holds the key; tags on any other, never two alike in a row
+        const choices = (u.title && titleSwatches.length ? titleSwatches : tagSwatches).filter(s => s !== lastSwatch);
+        const swatch = (choices.length ? choices : tagSwatches)[Math.floor(r() * (choices.length || tagSwatches.length))];
+        lastSwatch = swatch;
+        const sides: Side[] = ['left', 'right', 'top', 'bottom'];
+        const side = sides[Math.floor(r() * 4)];
+        const framing: Framing = { zoom: 2 + 1.4 * r(), pull: 0.6 + 0.35 * r(), jx: r() * 2 - 1, jy: r() * 2 - 1 };
+        const tagSize = sizeIn(rect) ?? floor;
+        const pad = 0.55 * tagSize;
+        const place = (ws: Word[], where: 'top' | 'bottom', align: 'left' | 'right'): TextRow[] => {
+          if (!ws.length) return [];
+          const rows = wrap(ws, rect.w - 2 * pad, tagSize, measure);
+          const top = where === 'top' ? rect.y + pad : rect.y + rect.h - pad - rows.length * tagSize * PITCH + (PITCH - 1) * tagSize;
+          return rows.map((text, k) => {
+            const w = measure(text, tagSize);
+            return { text, x: align === 'left' ? rect.x + pad : rect.x + rect.w - pad - w, y: top + k * tagSize * PITCH, w };
+          });
+        };
+        const base = { id: u.id, unit: u, cell, ...rect, swatch, side, framing, tagSize, hidden: Infinity, wordsEnd: Infinity };
+        if (!u.title) return { ...base, tags: place(u.words, vertical, horizontal), title: null };
+        // a title panel: the title big from the top left, the words after it small at the bottom right
+        const after = place(tagWords, 'bottom', 'right');
+        const afterH = after.length ? after.length * tagSize * PITCH + 0.35 * tagSize : 0;
+        const roomW = rect.w - 2 * pad;
+        const roomH = rect.h - 2 * pad - afterH;
+        const texts = u.words.slice(0, u.title[1] + 1).map(w => w.text);
+        const cap = o.title.scale * tagSize;
+        const sizeFor = (rows: string[]) => Math.min(cap, roomH / (rows.length + (rows.length - 1) * 0.04), ...rows.map(row => roomW / Math.max(1e-6, titleMeasure(row, 1))));
+        let rows = [texts.join(' ')];
+        let size = sizeFor(rows);
+        if (texts.length > 1) {
+          const half = Math.ceil(texts.length / 2);
+          const two = [texts.slice(0, half).join(' '), texts.slice(half).join(' ')];
+          if (sizeFor(two) > size * 1.2) {
+            rows = two;
+            size = sizeFor(two);
+          }
+        }
+        if (size < floor) {
+          // too long for its cell at the floor: broken by letters into rows at the floor
+          size = floor;
+          rows = wrap(
+            u.words.slice(0, u.title[1] + 1),
+            roomW,
+            size,
+            titleMeasure,
+          );
+        }
+        const titleRows = rows.map((text, k) => ({ text, x: rect.x + pad, y: rect.y + pad + k * size * 1.04, w: titleMeasure(text, size) }));
+        return { ...base, tags: after, title: { rows: titleRows, size, key: true } };
+      });
+      // the quarter rule: no title over 1/QUARTER times the smallest tag beside it
+      const least = Math.min(...panels.filter(x => x.tags.length || !x.title).map(x => x.tagSize), ...panels.map(x => x.tagSize));
+      for (const x of panels)
+        if (x.title && x.title.size > least / QUARTER) {
+          const size = Math.max(floor, least / QUARTER);
+          const pad = 0.55 * x.tagSize;
+          x.title = { ...x.title, size, rows: x.title.rows.map((row, k) => ({ ...row, y: x.y + pad + k * size * 1.04, w: titleMeasure(row.text, size) })) };
+        }
+      // the cells' panels: the one before is under this one from its landing
+      for (const x of panels) {
+        const prev = occupant[x.cell];
+        if (prev) prev.hidden = x.unit.land;
+        occupant[x.cell] = x;
       }
+      return { id: `r${ri}b${gi}:${g.units[0].id}`, panels, from: g.units[0].from };
+    });
+    // words: a block's go as the next block's first panel lands
+    blocks.forEach((b, i) => {
+      const next = blocks[i + 1];
+      if (next) for (const x of b.panels) x.wordsEnd = next.panels[0].unit.land;
+    });
+    // when the grid leaves: after its reading time, before another part's line and the song's end (the bound wins)
+    const lastBlock = blocks[blocks.length - 1];
+    const lastUnits = lastBlock.panels.map(x => x.unit);
+    const natural = naturalEnd(lastUnits);
+    const nextRun = runs[ri + 1]?.[0]?.units[0];
+    const limit = Math.min(boundOfUnits(runUnits), songEnd, nextRun ? nextRun.from : Infinity);
+    let exitFor = EXIT;
+    let exitAt = natural;
+    if (exitAt + exitFor > limit + 1e-9) {
+      // the bound wins: the grid leaves in time, faster where the last words still need their whole time
+      exitAt = limit - exitFor;
+      const ready = Math.max(...lastUnits.map(u => u.land));
+      if (exitAt < ready + minWhole - 1e-9) {
+        exitFor = Math.max(minExit, limit - (ready + minWhole));
+        exitAt = limit - exitFor;
+      }
+      exitAt = Math.max(exitAt, runUnits[0].from + frame);
+      exitFor = Math.max(frame / 2, Math.min(exitFor, limit - exitAt));
     }
-    b.exitAt = exitAt;
-    b.exitFor = exitFor;
-    b.gone = exitAt + exitFor;
+    const gone = exitAt + exitFor;
+    for (const x of lastBlock.panels) x.wordsEnd = gone;
+    return { id: `r${ri}`, cells, blocks, from: runUnits[0].from, exitAt, exitFor, gone };
   });
-  const kept = blocks.filter(b => b.gone > b.from + frame / 2);
-  return keyCapped({ blocks: kept, o, region, frame, palette });
+  const kept = out.filter(r => r.gone > r.from + frame / 2);
+  return keyCapped({ runs: kept, o, region, frame, palette });
 };
 
+/** Every panel of a plan, with its block and run. */
+export const panelsOf = (p: StylePlan) => p.runs.flatMap(run => run.blocks.flatMap(b => b.panels.map(panel => ({ run, b, panel }))));
+
 /**
- * The key colour kept to KEY_CAP titles arriving in any second, read on the drawn frames: titles in the order they land,
- * each keeping the key colour only while fewer than KEY_CAP kept ones landed in the second before it; the rest are drawn
- * in their band's ink (still big).
+ * The key colour kept to KEY_CAP titles arriving in any second, on the drawn frames (a title is first drawn as its
+ * panel comes in), and only on a swatch that holds it; the rest take their swatch's ink (still big).
  */
 export const keyCapped = (p: StylePlan): StylePlan => {
   const fps = Math.round(1 / p.frame);
-  const titles = p.blocks.flatMap(b => b.panels.filter(x => x.title)).sort((a, b) => a.unit.titleAt - b.unit.titleAt);
+  const titles = panelsOf(p)
+    .map(x => x.panel)
+    .filter(x => x.title)
+    .sort((a, b) => a.unit.from - b.unit.from);
   const kept: number[] = [];
   for (const panel of titles) {
-    const f = Math.round(panel.unit.titleAt * fps);
+    const f = Math.floor(panel.unit.from * fps + 1e-6) + 1;
     while (kept.length && kept[0] <= f - fps) kept.shift();
-    const key = kept.length < KEY_CAP;
+    const key = kept.length < KEY_CAP && onSwatch(p.palette.key, panel.swatch) >= CONTRAST;
     if (key) kept.push(f);
     panel.title = { ...panel.title!, key };
   }
@@ -754,103 +772,60 @@ export const keyCapped = (p: StylePlan): StylePlan => {
 
 const easeOut = (k: number) => 1 - (1 - clamp(k)) ** 3;
 const easeIn = (k: number) => clamp(k) ** 2;
+const sideVector = (s: Side) => (s === 'left' ? { x: -1, y: 0 } : s === 'right' ? { x: 1, y: 0 } : s === 'top' ? { x: 0, y: -1 } : { x: 0, y: 1 });
 
-/** How far a panel must travel from its rest to have left the region by a side, px. */
-const travelOf = (p: Rect, side: Side, region: Region): { x: number; y: number } =>
-  side === 'left'
-    ? { x: -(p.x + p.w - region.x), y: 0 }
-    : side === 'right'
-      ? { x: region.x + region.width - p.x, y: 0 }
-      : side === 'top'
-        ? { x: 0, y: -(p.y + p.h - region.y) }
-        : side === 'bottom'
-          ? { x: 0, y: region.y + region.height - p.y }
-          : { x: 0, y: 0 };
+/** A panel at a moment: its offset inside its cell (it is clipped to the cell) and whether its words show. */
+export type PanelPose = { panel: Panel; run: Run; dx: number; dy: number; words: boolean };
 
-/** A panel at a moment: its offset from rest, how much of it a wipe shows (0 to 1, from its left), its words' opacity, its title's scale. */
-export type PanelPose = { panel: Panel; block: Block; dx: number; dy: number; open: number; opacity: number; title: { opacity: number; scale: number } | null };
-
-/** The share of a move after which a box (inside the region at rest) would touch the region's edge, moving by (mx, my). */
-const edgeShare = (b: { x: number; y: number; w: number; h: number }, mx: number, my: number, region: Region) => {
-  const shares: number[] = [];
-  if (mx > 0) shares.push((region.x + region.width - (b.x + b.w)) / mx);
-  if (mx < 0) shares.push((b.x - region.x) / -mx);
-  if (my > 0) shares.push((region.y + region.height - (b.y + b.h)) / my);
-  if (my < 0) shares.push((b.y - region.y) / -my);
-  return shares.length ? Math.max(0, Math.min(...shares)) : Infinity;
-};
-
-/** Every panel that shows at song time t, with its pose. */
+/** Every panel drawn at song time t, bottom to top, with its pose. */
 export const drawAt = (p: StylePlan, t: number): PanelPose[] => {
   const out: PanelPose[] = [];
-  const { region } = p;
-  for (const b of p.blocks) {
-    if (t <= b.from || t >= b.gone) continue;
-    const leaving = t > b.exitAt ? easeIn((t - b.exitAt) / b.exitFor) : 0;
-    for (const panel of b.panels) {
-      const u = panel.unit;
-      if (t <= u.from) continue;
-      const k = (t - u.from) / (u.land - u.from);
-      const into = travelOf(panel, panel.side, region);
-      const arriving = 1 - easeOut(k);
-      // leaving: pushed with the whole block, or back out its own side (a wipe closes toward its left)
-      const out2 = b.exit === 'push' ? b.push : travelOf(panel, panel.side, region);
-      const dx = into.x * arriving + out2.x * leaving;
-      const dy = into.y * arriving + out2.y * leaving;
-      let open = panel.side === 'wipe' ? easeOut(k) : 1;
-      if (panel.side === 'wipe' && b.exit === 'leave') open = Math.min(open, 1 - leaving);
-      // the words show from the frame the panel lands, and are gone before any of them would cross the region's edge
-      const shownAt = t >= u.land - 1e-9;
-      const fade = (box: { x: number; y: number; w: number; h: number }) => {
-        if (!shownAt) return 0;
-        if (leaving <= 0) return 1;
-        if (panel.side === 'wipe' && b.exit === 'leave') {
-          const at = (box.x + box.w - panel.x) / panel.w;
-          return open >= at ? 1 : 0;
-        }
-        const share = edgeShare(box, out2.x, out2.y, region);
-        return share === Infinity ? 1 : clamp(1 - leaving / Math.max(1e-6, share));
-      };
-      const tagBoxes = panel.tags.map(r => ({ x: r.x, y: r.y, w: r.w, h: b.tagSize }));
-      const opacity = tagBoxes.length ? Math.min(...tagBoxes.map(fade)) : shownAt ? 1 : 0;
-      let title: PanelPose['title'] = null;
-      if (panel.title && t >= u.titleAt - 1e-9) {
-        const settle = u.titleWhole - u.titleAt;
-        const kk = settle > 0 ? clamp((t - u.titleAt) / settle) : 1;
-        const scale = 1 + (panel.title.grow - 1) * (1 - easeOut(kk));
-        const titleBoxes = panel.title.rows.map(r => scaled({ x: r.x, y: r.y, w: r.w, h: panel.title!.size }, panel.title!, scale));
-        title = { opacity: Math.min(...titleBoxes.map(fade)), scale };
-      }
-      out.push({ panel, block: b, dx, dy, open, opacity, title });
+  for (const run of p.runs) {
+    if (t <= run.from || t >= run.gone) continue;
+    const leaving = t > run.exitAt + 1e-9 ? easeIn((t - run.exitAt) / run.exitFor) : 0;
+    const shown = run.blocks
+      .flatMap(b => b.panels)
+      .filter(x => t > x.unit.from + 1e-9 && t < x.hidden - 1e-9)
+      .sort((a, b) => a.unit.from - b.unit.from);
+    for (const panel of shown) {
+      const v = sideVector(panel.side);
+      // frame times are a frame's index over fps: compared to plan times with a hair's room
+      const arriving = t >= panel.unit.land - 1e-9 ? 0 : 1 - easeOut((t - panel.unit.from) / (panel.unit.land - panel.unit.from));
+      const k = Math.max(arriving, leaving);
+      out.push({ panel, run, dx: v.x * panel.w * k, dy: v.y * panel.h * k, words: t < panel.wordsEnd - 1e-9 });
     }
   }
   return out;
 };
 
-/** A title row's box with the title's settle scale applied about the title's middle. */
-const scaled = (box: { x: number; y: number; w: number; h: number }, title: { rows: TextRow[]; size: number }, scale: number) => {
-  if (scale === 1) return box;
-  const x0 = Math.min(...title.rows.map(r => r.x));
-  const x1 = Math.max(...title.rows.map(r => r.x + r.w));
-  const y0 = title.rows[0].y;
-  const y1 = title.rows[title.rows.length - 1].y + title.size;
-  const mx = (x0 + x1) / 2;
-  const my = (y0 + y1) / 2;
-  return { x: mx + (box.x - mx) * scale, y: my + (box.y - my) * scale, w: box.w * scale, h: box.h * scale };
+/** A box cut to a rect, or null where nothing of it is left. */
+const cut = (b: Rect, c: Rect): Rect | null => {
+  const x0 = Math.max(b.x, c.x);
+  const y0 = Math.max(b.y, c.y);
+  const x1 = Math.min(b.x + b.w, c.x + c.w);
+  const y1 = Math.min(b.y + b.h, c.y + c.h);
+  return x1 - x0 > 0.5 && y1 - y0 > 0.5 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+};
+
+/** The rows a pose draws, in frame pixels, its slide applied, before the cut to its cell. */
+export const rowsOf = (pose: PanelPose): (Rect & { text: string; title: boolean })[] => {
+  const { panel, dx, dy } = pose;
+  const tags = panel.tags.map(r => ({ x: r.x + dx, y: r.y + dy, w: r.w, h: panel.tagSize, text: r.text, title: false }));
+  const title = panel.title ? panel.title.rows.map(r => ({ x: r.x + dx, y: r.y + dy, w: r.w, h: panel.title!.size, text: r.text, title: true })) : [];
+  return [...title, ...tags];
 };
 
 /**
- * What the style draws at song time t, in frame pixels: one box a row of a tag or of a title that shows (its panel's move
- * and the title's settle applied), before any shadow; [] when nothing shows. Panels are graphics and have no box.
+ * What the style draws at song time t, in frame pixels: one box a row of a tag or of a title that shows, its slide
+ * applied and cut to its cell (a panel is clipped to its cell); [] when nothing shows. Panels are graphics and have no box.
  */
 export const boxesAt = (p: StylePlan, t: number): TextBox[] =>
   drawAt(p, t).flatMap(pose => {
+    if (!pose.words) return [];
     const out: TextBox[] = [];
-    if (pose.opacity > 0) for (const r of pose.panel.tags) out.push({ x: r.x + pose.dx, y: r.y + pose.dy, w: r.w, h: pose.block.tagSize, text: r.text });
-    if (pose.title && pose.title.opacity > 0)
-      for (const r of pose.panel.title!.rows) {
-        const b = scaled({ x: r.x, y: r.y, w: r.w, h: pose.panel.title!.size }, pose.panel.title!, pose.title.scale);
-        out.push({ ...b, x: b.x + pose.dx, y: b.y + pose.dy, text: r.text });
-      }
+    for (const r of rowsOf(pose)) {
+      const b = cut(r, pose.panel);
+      if (b) out.push({ ...b, text: r.text });
+    }
     return out;
   });
