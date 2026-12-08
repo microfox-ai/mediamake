@@ -308,7 +308,7 @@ test('bloom-pulse: the reading bars fail a plan whose rows all appear with their
   // every word its own block, each row as its word is sung
   const lone: StylePlan = {
     ...q,
-    blocks: q.words.map((w, k) => ({ ...q.blocks[0], id: `x${k}`, index: k, from: w.s, to: q.words[k + 1]?.s ?? w.s + 1, fadeOut: 0, swaps: false, rows: [{ ...q.blocks[0].rows[0], words: [k], keys: [false], on: w.s, kept: false, leaves: false }] })),
+    blocks: q.words.map((w, k) => ({ ...q.blocks[0], id: `x${k}`, index: k, from: w.s, to: q.words[k + 1]?.s ?? w.s + 1, fadeOut: 0, swaps: false, rows: [{ ...q.blocks[0].rows[0], words: [k], keys: [false], on: w.s, kept: false, leaves: false, takenAt: Infinity }] })),
   };
   assert.throws(() => checkReading(lone, fast, FPS, sweep(lone, fast, FPS, manifestOf()), 'lone'), /is whole for/);
 });
@@ -543,7 +543,7 @@ test('bloom-pulse: in a chant that changes one word only that row swaps: the oth
   }
 });
 
-test('bloom-pulse: at an ordinary handover the old rows fade out over GO from the new block\'s first word, none waiting faint; the glow lights only the new rows', () => {
+test('bloom-pulse: at an ordinary handover the old rows fade out over GO from the new block\'s first word, none waiting faint, each gone as the new row takes its place; the glow lights only the new rows', () => {
   const lines = SONGS['an ordinary verse (lines 0.55-1.2 s apart)'];
   const p = planOf(lines);
   const swapping = p.blocks.filter(b => b.swaps);
@@ -554,6 +554,12 @@ test('bloom-pulse: at an ordinary handover the old rows fade out over GO from th
     for (const r of pose.rows.filter(x => x.block === a.index)) assert.ok(r.ghost && r.alpha < 1, `an old row at ${r.alpha} as the new block lands`);
     assert.ok(pose.rows.some(x => x.block === b.index), 'the new block is drawn from its first word');
     assert.ok(!poseAt(p, b.from + GO + 0.001).rows.some(x => x.block === a.index), 'an old row stays past GO');
+    // a hard swap: an old row is gone on the frame the new row in its place first shows
+    a.rows.forEach((r, q) => {
+      if (!r.leaves) return;
+      const at = poseAt(p, b.rows[q].on + 1e-6);
+      assert.ok(!at.rows.some(x => x.block === a.index && x.row === q), `two words cross-fade in row ${q}`);
+    });
     // the glow lights only the new rows
     assert.ok(pose.glow, 'no glow at the handover');
   }

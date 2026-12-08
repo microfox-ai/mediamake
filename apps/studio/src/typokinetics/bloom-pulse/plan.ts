@@ -12,7 +12,8 @@
 //   (never past 0.4 s), and where that is not enough, the next line joins it as more rows (a fast chant stacks).
 // - A block shows from its first word until the next block's first word, or after its line for its hold. Blocks that
 //   follow each other with the same number of rows keep one grid (the same size and row places): at the handover the
-//   old block's rows that the new one does not share fade out over GO (0.15 s) from the new block's first word, and
+//   old block's rows that the new one does not share fade out over GO (0.15 s) from the new block's first word, each
+//   gone at once when the new row in its place appears (a hard swap, never two words cross-fading in one place), and
 //   each new row appears in its place as it is sung; a row whose words are the same in both stays, so in a chant that
 //   changes one word only that word swaps. Otherwise (or with `swap` off) the old block is gone as the new one's first
 //   word lands.
@@ -367,6 +368,8 @@ export type Row = {
   kept: boolean;
   /** It fades out over GO once its block has handed over in place (the new block does not share it). */
   leaves: boolean;
+  /** When the new row in its place appears: a leaving row is gone from then (a hard swap, never a cross-fade). */
+  takenAt: number;
 };
 export type Block = {
   id: string;
@@ -554,7 +557,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const blocks: Block[] = ranges.map(([i, j], index) => {
     const lay = layoutOf(i, j)!;
     const lineIds = [...new Set(lay.rows.flat().map(k => words[k].lineId))];
-    const rows: Row[] = lay.rows.map((r, q) => ({ words: r, keys: r.map(() => false), text: textOf(r), x: 0, y: 0, w: 0, h: 0, on: lay.ons[q], kept: false, leaves: false }));
+    const rows: Row[] = lay.rows.map((r, q) => ({ words: r, keys: r.map(() => false), text: textOf(r), x: 0, y: 0, w: 0, h: 0, on: lay.ons[q], kept: false, leaves: false, takenAt: Infinity }));
     return { id: `${lineIds.join('+')}-${i}`, index, rows, size: lay.size, from: words[i].s, to: 0, fadeOut: 0, lineIds, swaps: false };
   });
   blocks.forEach((b, k) => {
@@ -615,7 +618,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         if (nr.text === r.text) {
           nr.kept = true;
           nr.on = b.from;
-        } else r.leaves = true;
+        } else {
+          r.leaves = true;
+          r.takenAt = nr.on;
+        }
       });
     }
   }
@@ -696,7 +702,7 @@ export const rowAlpha = (b: Block, r: Row, t: number): { alpha: number; ghost: b
     const inn = r.kept ? 1 : Math.max(FIRST_FRAME, clamp((t - r.on) / FADE_IN));
     return { alpha: inn * outOf(b, t), ghost: false };
   }
-  if (b.swaps && r.leaves && t < b.to + GO - 1e-9) return { alpha: 1 - (t - b.to) / GO, ghost: true };
+  if (b.swaps && r.leaves && t < b.to + GO - 1e-9 && t < r.takenAt - 1e-9) return { alpha: 1 - (t - b.to) / GO, ghost: true };
   return { alpha: 0, ghost: false };
 };
 
