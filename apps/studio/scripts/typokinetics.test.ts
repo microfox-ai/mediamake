@@ -19,7 +19,7 @@ import * as templateOptions from '../src/typokinetics/_template/options.ts';
 import * as templatePlan from '../src/typokinetics/_template/plan.ts';
 import { styleLoader } from '../src/typokinetics/load.ts';
 import { storyboardLook } from '../src/mediamake/look.ts';
-import { checkShelf, keepBeside, newStyle, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
+import { checkShelf, importAllowed, keepBeside, newStyle, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
 import { makeDemo, NO_COVER_NOTE, plainSlug, repointDemo } from './typo-demo.ts';
 import { burstFrame, busiestSecond, contactFrames, frameDiffs, songTimeLabel } from './typo-contact.ts';
 import { mergeOptions } from '../src/typokinetics/options.ts';
@@ -880,6 +880,26 @@ test('mm typo new: copies _template with the id and name filled in; after mm typ
   assert.ok(checkShelf(shelf.tmp).errors.some(e => /my-style.*mm typo index/.test(e)));
   writeShelfIndex(shelf.tmp);
   assert.deepEqual(checkShelf(shelf.tmp).errors, []);
+  shelf.done();
+});
+
+test("checkShelf: a style imports the shelf's own files by name (../types, ../sections, ../region, ../random, ../options, ../artwork), never another style's folder, the shelf's player or a path that climbs out of its folder", () => {
+  for (const spec of ['react', 'remotion', '@remotion/paths', '@mediamake/engine', './plan.ts', './parts/glyphs', '../../kit/hooks', '../types', '../types.ts', '../region', '../artwork.ts', '../sections.ts', '../random', '../options.ts'])
+    assert.equal(importAllowed('my-style', spec), true, spec);
+  for (const spec of ['../rumble', '../rumble/build.ts', '../comet-streak', '../score.ts', '../TypeScore', '../index', './../rumble/build.ts', './../../mediamake/look', '../../mediamake/KineticLyrics', 'lodash'])
+    assert.equal(importAllowed('my-style', spec), false, spec);
+  assert.equal(importAllowed('kinetic', '../../mediamake/KineticLyrics'), true);
+  // through the check: the template (which imports ../sections.ts) is clean; an import of another style is an error that names it
+  const shelf = templateShelf();
+  newStyle(shelf.tmp, 'my-style', 'My Style');
+  writeShelfIndex(shelf.tmp);
+  assert.deepEqual(checkShelf(shelf.tmp).errors, []);
+  const file = path.join(shelf.tmp, 'src/typokinetics/my-style/plan.ts');
+  const text = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, `import { something } from '../alpha';\nimport type { Other } from '../alpha/plan.ts';\n${text}`);
+  const errors = checkShelf(shelf.tmp).errors;
+  assert.equal(errors.length, 1, errors.join(' | '));
+  assert.match(errors[0], /my-style\/plan\.ts imports \.\.\/alpha: a style may import only .*\.\.\/types, \.\.\/sections, \.\.\/region, \.\.\/random, \.\.\/options, \.\.\/artwork/);
   shelf.done();
 });
 

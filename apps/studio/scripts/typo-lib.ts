@@ -137,15 +137,23 @@ const sourceFiles = (dir: string): string[] =>
 const importedModules = (text: string): string[] =>
   [...text.matchAll(/^\s*(import|export)(\s+type)?\s+(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]/gm)].filter(m => !m[2]).map(m => m[3]);
 
-/** Whether a style may import this module (see the shelf's import rule in the style guide). */
-const importAllowed = (id: string, spec: string): boolean =>
+/** The shelf's own top-level files a style may import, as `../<name>` (with or without `.ts` / `.tsx`). */
+export const SHELF_FILES = ['types', 'sections', 'region', 'random', 'options', 'artwork'];
+const SHELF_FILE = new RegExp(`^\\.\\./(${SHELF_FILES.join('|')})(\\.tsx?)?$`);
+
+/**
+ * Whether a style may import this module (see the shelf's import rule in the style guide): its own folder (a path
+ * that starts `./` and never climbs out of it), the kit, and the shelf's own top-level files by name; never another
+ * style's folder or the shelf's player.
+ */
+export const importAllowed = (id: string, spec: string): boolean =>
   spec === 'react' ||
   spec === 'remotion' ||
   spec.startsWith('@remotion/') ||
   spec === '@mediamake/engine' ||
-  spec.startsWith('./') ||
+  (spec.startsWith('./') && !spec.split('/').includes('..')) ||
   /^\.\.\/\.\.\/kit(\/|$)/.test(spec) ||
-  /^\.\.\/[^/]+$/.test(spec) ||
+  SHELF_FILE.test(spec) ||
   (id === 'kinetic' && spec === '../../mediamake/KineticLyrics');
 
 /** Problems (errors) and gaps (warnings) of the shelf: what a style needs to be listed and used. */
@@ -180,7 +188,7 @@ export const checkShelf = (studio: string): { errors: string[]; warnings: string
     if (!fs.existsSync(path.join(dir, 'sample.json'))) errors.push(`${folder}: no sample.json`);
     for (const file of sourceFiles(dir))
       for (const spec of importedModules(fs.readFileSync(file, 'utf8')))
-        if (!importAllowed(folder, spec)) errors.push(`${folder}/${path.relative(dir, file)} imports ${spec}: a style may import only react, remotion, @remotion/*, the kit, its own folder and the shelf's top-level files`);
+        if (!importAllowed(folder, spec)) errors.push(`${folder}/${path.relative(dir, file)} imports ${spec}: a style may import only react, remotion, @remotion/*, the kit, its own folder and the shelf's own files ${SHELF_FILES.map(f => `../${f}`).join(', ')}`);
     const hasFonts = fs.readdirSync(dir).some(f => f === 'glyphs.json' || /\.(ttf|otf|woff2?)$/i.test(f));
     if (hasFonts && !fs.existsSync(path.join(dir, 'LICENSES.md'))) errors.push(`${folder}: has font outlines or font files but no LICENSES.md`);
     if (card && !card.sample?.video) warnings.push(`${folder}: no sample video in its card`);

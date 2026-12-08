@@ -6,15 +6,14 @@ and a region of the picture, and it draws the words inside that region.
 This folder is the shelf of them. Each style has a folder and a card. A video picks a style for each part
 of the song, and the shelf plays them. Nothing here is tied to one song.
 
-The styles on the shelf now:
+`mm typo` lists every style on the shelf, one line each, and `mm typo show <id>` prints a card in words. The three
+made first:
 
 | id | what it does |
 | --- | --- |
 | `kinetic` | A few words a screen. Small spaced capitals rise in as each word is sung. The marked word stands big in gold metal. |
 | `comet-streak` | A small line builds word by word. Each hero word streaks in like a comet and settles with a flare. |
 | `rumble` | Whole words flashed a screen at a time, each in its own hand-drawn lettering that boils from frame to frame. |
-
-`mm typo` lists them. `mm typo show <id>` prints a card in words.
 
 ## What a style can lead with
 
@@ -147,16 +146,17 @@ comet-streak's `comet.speed` is `options.comet.speed`.
 1. **A style imports only** `react`, `remotion`, the `@remotion/*` packages the in-browser editor allows
    (`apps/mediamake/lib/remotion-editor/host-modules.ts`), the kit (`../../kit/...`, or `@mediamake/engine` in
    a `.tsx` file), files in its own folder, and the shelf's own top-level files: `../types`, `../sections`,
-   `../region`, `../random`, `../options`. `import type` is allowed from anywhere in the engine. Only `kinetic` also imports
-   `../../mediamake/KineticLyrics`.
-   `mm typo check` catches the plain cases, not all of them. It reads each `import ... from` and `export ... from`
-   line of a style's files and fails one that names anything other than `react`, `remotion`, a package starting
-   `@remotion/` (any of them, not only the ones the editor allows), `@mediamake/engine`, a path starting `./`, the
-   kit (`../../kit`) or a file one folder up (`../x`). It does not read `import()` or `require`, and it lets through a
-   path like `./../../x` that starts `./` and leaves the folder. Keep to the rule yourself.
+   `../region`, `../random`, `../options`, `../artwork`. `import type` is allowed from anywhere in the engine. Only
+   `kinetic` also imports `../../mediamake/KineticLyrics`. Never another style's folder (`../<another-style>/...`) and
+   never the shelf's player (`../TypeScore`).
+   `mm typo check` reads each `import ... from` and `export ... from` line of a style's files and fails one that names
+   anything other than `react`, `remotion`, a package starting `@remotion/` (any of them, not only the ones the editor
+   allows), `@mediamake/engine`, a path that starts `./` and never climbs out of the folder (no `..` in it), the kit
+   (`../../kit`) or one of those six shelf files by name (`importAllowed` in `scripts/typo-lib.ts`). It does not read
+   `import()` or `require`. Keep to the rule yourself there.
 2. **A style draws only inside its region.** `region.tsx` has `RegionClip`, which clips what the style draws to the
    region and fades it (the type, not the picture) across a margin at each edge, so type is not cut off in a straight
-   line. All three styles draw inside it.
+   line. Every style draws inside it.
 3. **A style draws no background behind the words.** No paper box, no ink box. Letters sit on the picture.
    Changing the picture (inverting it, shaking it) is the video's job. See hits and states below.
 4. **A style works on any song.** It may not need beats, onsets or hero marks, and its lines may have no
@@ -172,6 +172,17 @@ comet-streak's `comet.speed` is `options.comet.speed`.
    styles' own.)
 7. **Pure helpers are plain `.ts`.** A file a node test imports has no JSX, touches no DOM at import time, writes
    `.ts` in its imports and uses `import type` for types.
+8. **The part bound: a style is off the screen before another part's line.** In a score of several styles a style
+   gets only its own lines, and the song's other lines are in `manifest.lyrics`. Nothing of a line is drawn later than
+   0.2 s and one frame before the next line that belongs to another part (`PART_LEAD` in `sections.ts`). The shelf
+   enforces it: `TypeScore` draws a part only inside its windows (`partWindows`, below), so what a style would still
+   show there is cut, not faded. A style that wants its own exit seen ends it before the bound itself, as
+   `_template/plan.ts` does (`boundOf`).
+9. **The lateness cap: a word is first drawn within 0.2 s of its start.** However fast the singing and however long
+   the run, a word is on the screen by its start + 0.2 s (and a frame), and the delay never adds up from line to line.
+   When lines come faster than a style's shortest reading time, the reading before gives way (it is cut short); the
+   new one is never queued behind it. `conform` checks it on a verse, a fast verse, a chant and two runs of 20 lines
+   0.2 s and 0.3 s apart.
 
 ## How a video uses styles
 
@@ -220,7 +231,14 @@ A line whose `metadata.type` names a style on the shelf goes to that style, what
 
 `splitByScore` (in `sections.ts`) does the splitting. `TypeScore` loads the styles its score reaches (`useStyles`),
 draws nothing until they are there (the render waits), then gives each style only its own lines and draws them
-all. Where two styles meet, each finishes its own exit.
+all.
+
+**Part windows.** Two parts of a score never draw at once. `partWindows` (in `sections.ts`) cuts the song into
+stretches, one a run of lines in a row that belong to one part: a part's window closes 0.2 s and one frame before the
+next line of another part, and that part's window opens there, so the windows tile the song with no overlap and no
+gap. `TypeScore` hides a part outside its windows (it stays mounted), and `scorePicture` answers for the part whose
+window it is. A score with one part has one window, the whole song, and draws as it always did. A style whose exit
+would run past its window is cut there (rule 8).
 
 ### In a storyboard
 
@@ -493,11 +511,12 @@ Every step is a command. `mm` is `node apps/studio/bin/mm.mjs`, run from the che
     It renders those seconds of the project, writes a 960 wide H.264 file under 4 MB and a poster picture to
     `out/<slug>/typo-sample/`, and uploads nothing. Add the links to the card's `sample` only after the files
     are uploaded.
-12. **Test it all:** `npm run test:engine -w studio` runs the shelf's tests and every style's.
+12. **Test it all:** `npm run test:engine -w studio` runs the shelf's tests and every style's, three test files at a
+    time (`--test-concurrency=3`: every file plans whole songs, and more at once runs a small machine out of memory).
 
 ### The conformance tests
 
-`scripts/typokinetics/conformance.ts` has `conform(id, { plan, boxesAt, optionsOf, DEFAULTS }, { bleeds? })`. It
+`scripts/typokinetics/conformance.ts` has `conform(id, { plan, boxesAt, optionsOf, DEFAULTS }, { bleeds?, variants?, allows? })`. It
 registers the tests every style passes, in node, with no browser:
 
 - the card parses, its id is the folder's, and every option name is a real path into `DEFAULTS` with that default
@@ -512,6 +531,10 @@ registers the tests every style passes, in node, with no browser:
 - two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap
 - a Telugu and a Japanese word are drawn as written (the font's fallback draws them on the page)
 - nothing shows before the song's first frame (no word already half in at frame 0), and nothing on its last frame
+- lateness never grows (rule 9): every word is first drawn by its start + 0.2 s and a frame, on a verse, a fast verse,
+  a chant and two runs of 20 lines
+- the part bound, through the shelf (rule 8): as one part of a score of two, split every line and every two lines,
+  nothing of it is drawn inside the other part's windows
 
 What a style draws is read from its pure half:
 
@@ -529,7 +552,12 @@ besides the default, one a row of the builder's member → setting table. Their 
 options.
 
 A style whose look crops its type at the region's edge on purpose (giant cropped letters) passes `{ bleeds: true }`. It
-skips only the checks that every box is inside the region; there is no other way out of a test.
+skips only the checks that every box is inside the region.
+
+A style whose look uncovers a word over time (a sweep, a written stroke), so the word is boxed whole a little after
+its line first shows, names the exception in its own test file: `{ allows: { late: { why, by } } }`, with the room in
+seconds and the reason in words. `conform` fails an exception with no reason, and the test's name carries it. There
+is no other way out of a test.
 
 ## `mm typo`
 
