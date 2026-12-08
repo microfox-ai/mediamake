@@ -48,6 +48,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'outline-fill': () => import('./outline-fill/index.tsx'),
   'panel-grid': () => import('./panel-grid/index.tsx'),
   'particle-form': () => import('./particle-form/index.tsx'),
+  'peel-off': () => import('./peel-off/index.tsx'),
   'picture-cuts': () => import('./picture-cuts/index.tsx'),
   'picture-in-letters': () => import('./picture-in-letters/index.tsx'),
   'poster-collage': () => import('./poster-collage/index.tsx'),

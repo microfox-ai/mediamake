@@ -44,6 +44,7 @@ export const TYPOKINETIC_IDS = [
   'outline-fill',
   'panel-grid',
   'particle-form',
+  'peel-off',
   'picture-cuts',
   'picture-in-letters',
   'poster-collage',
