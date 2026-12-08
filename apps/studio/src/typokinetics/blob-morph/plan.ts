@@ -1,35 +1,56 @@
 // blob-morph's plan: which words show together (a unit: a word, or two or three when the song is fast), where their
-// letters and blobs sit (one chunky centred row, two when the words are many), when the blobs swell and the letters grow
-// out of them, when the unit is sharp, when it melts back into blobs, and where those blobs travel to grow the next
-// unit. Pure, with no JSX, so it is tested in node with a stand-in measure; index.tsx draws the frame.
+// letters and blobs sit (one chunky centred row, or up to three stacked rows when the words are many or long), when the
+// blobs swell, when the word comes up through them as one blobby lump and relaxes into sharp letters, when it is sharp,
+// when it melts back into blobs, and where those blobs travel to grow the next unit. Pure, with no JSX, so it is tested
+// in node with a stand-in measure; index.tsx draws the frame.
 //
-// How a frame looks is three numbers a letter (its form f from 0, a speck inside a blob, to 1, its own shape; where it
-// sits; its wobble) and one number for the whole picture: the goo's strength at that frame (gooAt, 0 to 1). The scene
-// blurs everything it draws by gooAt × SIGMA × the size, then cuts the blur at a hard alpha edge, so near shapes fuse
-// like drops of goo. A word is readable only while the goo is at or under G_READ and its letters are formed (f ≥ 0.9).
+// How a frame looks is two numbers a letter and one for the whole picture. A letter never moves off its rest place and
+// never changes size: what changes is its form (0 to 1, how opaque it is drawn under the goo; under strong goo a faint
+// letter is a small soft core, a full one the letter's blobby silhouette) and a slow small wobble. The goo's strength at
+// the frame (gooAt, 0 to 1) blurs everything drawn by gooAt × SIGMA × the size and cuts the blur at a hard alpha edge, so
+// near shapes fuse like drops of goo. A word is readable only while the goo is at or under G_READ, every letter is formed
+// (form ≥ FORMED) at full size and its place within PLACE of its rest place.
 //
 // The timing, in numbers (a unit's entrance runs from `a` to `whole`; k is how far through it is, 0 to 1):
-// - 0 ≤ k < 0.35: only blobs: they swell from nothing at the letters' places (or travel there from the unit before's
-//   blobs, a handover). No letter is drawn yet; the goo rises to full by k = 0.25.
-// - 0.35 ≤ k < 1: the letters grow out of the blobs (f = smooth((k - 0.35) / 0.65)) while the blobs shrink and the goo
-//   falls to none; the word is readable from k ≈ 0.875. The first letter is drawn at `from` (k = 0.35).
-// - the unit holds sharp from `whole` to `end`, with a slow small wobble (WOBBLE_*), the goo at none.
-// - handover: at the next unit's `a` this unit melts: its letters shrink into the next unit's blobs, which slide to the
-//   next word's places and grow it. The old letters are gone by 0.6 of the next entrance, before its letters are formed.
-// - melt (no next unit soon): the letters shrink into blobs over 0.6 of EXIT and the blobs shrink away by its end.
+// - 0 ≤ k < 0.25: only blobs: they swell from nothing at the word's places (or travel there from the unit before's
+//   blobs, a handover) under goo that is full by k = 0.12. No letter is drawn yet.
+// - 0.25 ≤ k < 0.5: the letters come up through the blobs at their own places (form from 0 to 1) under full goo: the
+//   word is one soft blobby lump of its own shape. The blobs shrink away by k = 0.7.
+// - 0.4 ≤ k < 1: the goo relaxes evenly (1 to G_READ at k = 0.85, none at 0.95): the blobby word's edges go sharp; it
+//   is readable from READ_K = 0.85. The letters-under-goo stage is three quarters of the entrance.
+// - the unit holds sharp from `whole` to `end`, with a slow small wobble (WOBBLE_*), the goo at none. Its sharp time
+//   comes first: the morph takes what is left of the unit's slot after its reading time (0.3 s and 0.12 s a word), never
+//   under MIN_MORPH.
+// - handover: at the next unit's `a` this unit melts in place: the goo rises over the sharp word (a blobby word again)
+//   and its letters fade into the next unit's blobs, which swell at this word's blob places and slide to the next word's.
+//   The old letters are gone by SHRINK (0.4) of the next entrance, as the new letters come up.
+// - melt (no next unit soon): the goo rises over the word, its letters fade into its own blobs over the first half of
+//   EXIT, and the blobs shrink away by its end.
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash } from '../random.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
-import { DEFAULTS, FACES, MORPH_MAX, MORPH_MIN, type Options } from './options.ts';
+import { DEFAULTS, FACES, isHex, MORPH_MAX, MORPH_MIN, type Options } from './options.ts';
+
+const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const within = (v: number, a: number, b: number, fallback: number) => (Number.isFinite(v) && v >= a && v <= b ? v : fallback);
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+export const smooth = (k: number) => {
+  const x = clamp(k);
+  return x * x * (3 - 2 * x);
+};
 
 /** A unit's first letter is drawn no more than this before its first word is sung, nor more than this after. */
 export const LATE = 0.2;
 /** A unit is formed this long after its first word is sung, where the song leaves room. */
 export const DONE = 0.1;
-/** A unit is whole (sharp and formed) at least this long where the song allows; the small target adds PER_WORD a word. */
+/** A unit is whole (sharp and formed) at least this long where the song allows. */
 export const WHOLE = 0.25;
-export const PER_WORD = 0.1;
+/** A unit's reading time: READ and PER_READ a word. Its sharp time comes before its morph wherever the slot allows. */
+export const READ = 0.3;
+export const PER_READ = 0.12;
+/** The shortest morph the plan gives a unit for its reading time (shorter only where the song leaves no room). */
+export const MIN_MORPH = 0.1;
 /** A unit never takes a word sung this long or more after the word before it. */
 export const MAX_GAP = 0.5;
 /** No word is drawn more than this long before it is sung. */
@@ -51,15 +72,26 @@ export const BRIDGE = 0.7;
  * after it is sung. Dear, so a run of fast lines joins words into units rather than drifting early and then late.
  */
 const DRIFT = 30;
-/** The share of an entrance with blobs only, before the letters grow. */
-export const BLOBS_ONLY = 0.35;
-/** The share of an entrance by which the word is readable (its letters at f ≥ 0.9, the goo at or under G_READ). */
-export const READ_K = 0.875;
-/** The share of an exit (a handover's: of the next entrance) the old letters take to shrink into the blobs. */
-export const SHRINK = 0.6;
+/** The share of an entrance with blobs only: the first letter is drawn here. */
+export const BLOBS_ONLY = 0.25;
+/** The letters' form rises from 0 at BLOBS_ONLY to 1 over this share of the entrance. */
+const FORM_SPAN = 0.25;
+/**
+ * The goo is full by GOO_RISE of an entrance, relaxes evenly from GOO_FALL_FROM to G_READ at GOO_READ (the blobby word's
+ * edges sharpening one step a frame, through the strengths where it is a lump of its own shape), then to none by 0.95.
+ */
+const GOO_RISE = 0.12;
+const GOO_FALL_FROM = 0.4;
+const GOO_READ = 0.85;
+/** A letter counts as formed at this form (it is drawn at 97 % or more of its full opacity, at its full size). */
+export const FORMED = 0.97;
+/** A letter is at its rest place within this much of the size (its wobble included). */
+export const PLACE = 0.03;
+/** The share of a handover's entrance (the next unit's) by which the old letters are gone. */
+export const SHRINK = 0.4;
 /**
  * The goo's blur at full strength, as a share of the size: 0.12 em fuses the letters of a word and closes every
- * counter, so the word is a few round blobs.
+ * counter, so the word is a soft lump of its own shape.
  */
 export const SIGMA = 0.12;
 /**
@@ -67,13 +99,36 @@ export const SIGMA = 0.12;
  * once it passes about c / 1.7 (the gap's middle then rises over the alpha edge at 0.4) and eats a stroke of width w
  * only past about w; the bubbly faces' tightest gaps (between letters, inside an e) are about 0.06 em and their
  * strokes about 0.14 em, so at 0.018 em every gap is held at twice the margin and the corners round by under 2 % of
- * the size.
+ * the size. The layout is held too: a readable word's letters are at full size and within PLACE of their rest places.
  */
 export const G_READ = 0.15;
-/** The wobble at rest: a turn of at most WOBBLE_TURN degrees and a lift of at most WOBBLE_LIFT of the size, slow. */
-export const WOBBLE_TURN = 1.2;
-export const WOBBLE_LIFT = 0.008;
-export const WOBBLE_HZ = 0.55;
+/** The goo of an entrance at progress k (0 to 1). */
+export const entranceGoo = (k: number) => {
+  const fall =
+    k < GOO_FALL_FROM ? 1 : k < GOO_READ ? 1 - ((1 - G_READ) * (k - GOO_FALL_FROM)) / (GOO_READ - GOO_FALL_FROM) : G_READ * (1 - smooth((k - GOO_READ) / (0.95 - GOO_READ)));
+  return Math.min(smooth(k / GOO_RISE), fall);
+};
+/** A letter's form in an entrance at progress k. */
+export const entranceForm = (k: number) => smooth((k - BLOBS_ONLY) / FORM_SPAN);
+/** The share of an entrance by which the word is readable (the goo at or under G_READ, every letter formed). */
+export const READ_K = (() => {
+  let lo = GOO_FALL_FROM;
+  let hi = 1;
+  for (let i = 0; i < 60; i++) {
+    const m = (lo + hi) / 2;
+    if (entranceGoo(m) <= G_READ) hi = m;
+    else lo = m;
+  }
+  return Math.ceil(hi * 1e4) / 1e4;
+})();
+/**
+ * The wobble: a turn of at most WOBBLE_TURN degrees and a lift of at most WOBBLE_LIFT of the size, about once a second,
+ * each letter on its own phase, so a held word's baseline ripples. At the demo's size (283 px) the lift is ±5 px; in a
+ * 300 × 200 region (56 px) ±1 px. It stays inside PLACE.
+ */
+export const WOBBLE_TURN = 1.5;
+export const WOBBLE_LIFT = 0.018;
+export const WOBBLE_HZ = 1.1;
 /** The words' size, as a share of the region's shorter side, before a long word or the region makes them smaller. */
 export const SIZE = 0.28;
 /** The smallest a word may be drawn, as a share of the region's shorter side (where the region has room). */
@@ -90,20 +145,13 @@ const SHORT_WORD = 6;
 /** Rows sit this many times the size apart. */
 const PITCH = 1.08;
 
-const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const within = (v: number, a: number, b: number, fallback: number) => (Number.isFinite(v) && v >= a && v <= b ? v : fallback);
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-export const smooth = (k: number) => {
-  const x = clamp(k);
-  return x * x * (3 - 2 * x);
-};
 
 /** The options as the plan trusts them: wrong kinds, unknown faces and a morph out of range give the defaults. */
 export const resolve = (given: unknown): Options => {
   const o = likeDefaults(DEFAULTS, given);
   return {
     face: (FACES as readonly string[]).includes(o.face) ? o.face : DEFAULTS.face,
-    colour: o.colour.trim(),
+    colour: isHex(o.colour) ? o.colour.trim() : DEFAULTS.colour,
     morph: within(o.morph, MORPH_MIN, MORPH_MAX, DEFAULTS.morph),
   };
 };
@@ -114,7 +162,7 @@ const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.
 /** A text's letters as a reader sees them: a Telugu letter keeps its vowel signs. */
 export const graphemes = (s: string): string[] => (segmenter ? [...segmenter.segment(s)].map(g => g.segment) : [...s]);
 
-/** One sung word in the song's order. */
+/** One sung word in the song's order (its text as the lyric has it: its own case, its punctuation). */
 export type Word = { text: string; start: number; end: number; lineIx: number; lineId: string; lineStart: number; lastOfLine: boolean; lineEnd: number };
 
 /** A line's words with their times: its own when they match its text, else spread evenly over the line. */
@@ -174,9 +222,11 @@ export type Timed = { id: string; lineId: string; words: Word[]; a: number; from
  * The units and their times, from the lines alone (no measure, no region). One search over the whole song (so it looks
  * ahead) picks where each unit's entrance starts (on a grid of 1/60 s) and which words it takes:
  * - a unit's first letter is drawn within 0.2 s of its first word, either way, and no earlier than 0.4 s before its
- *   last word; it is readable by 0.2 s after its first word; its morph is never longer than the `morph` option;
- * - each unit is whole (formed and sharp) for 0.25 s or more where it can be, near a small target (0.25 s whole and
- *   0.1 s a word), and its morph is long enough to be seen where the song has room (0.3 s, or the option if shorter);
+ *   last word; it is readable by 0.2 s after its first word on every frame grid (by a frame before, analytically); its
+ *   morph is never longer than the `morph` option;
+ * - each unit is whole (formed and sharp) for 0.25 s or more where it can be, and its reading time (READ and PER_READ a
+ *   word) comes before its morph: the morph takes what the slot leaves, never under MIN_MORPH where the bounds allow, and
+ *   is long enough to be seen (0.3 s, or the option if shorter) where the song has room;
  * - a unit never takes a word sung 0.5 s or more after the one before; a line break is the preferred boundary, and a
  *   unit crosses one only where the unit stopped at the break could not be whole.
  * A handover's melt starts as the next unit's entrance starts (the old letters shrink into its blobs); with no next
@@ -210,25 +260,29 @@ export const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps
   const G = 60;
   const afterForeign = (i: number) => foreign.some(t => t > (i ? s(i - 1) : -Infinity) + 1e-6 && t <= s(i) + 1e-6);
   const aLo = w.map((_, i) => Math.max(0, s(i) - EARLIEST, afterForeign(i) ? s(i) - LATE : -Infinity));
-  const aHi = w.map((_, i) => s(i) + LATE - READ_K * 2 * frame);
+  // readable no later than LATE after its word on every frame grid: by a frame before it
+  const aHi = w.map((_, i) => s(i) + LATE - frame - READ_K * 2 * frame);
   const Q = w.map((_, i) => Math.max(0, Math.floor((aHi[i] - aLo[i]) * G + 1e-9) + 1));
   const aOf = (i: number, q: number) => aLo[i] + q / G;
 
   /** The entrance of words i..j started at `a` and whole until `e`: its length, or null when no length keeps the bounds. */
   const entranceOf = (i: number, j: number, a: number, e: number): number | null => {
     const lo = Math.max(2 * frame, (s(i) - LATE - a) / BLOBS_ONLY, (s(j) - MAX_EARLY - a) / BLOBS_ONLY);
-    const hi = Math.min(o.morph, (s(i) + LATE - a) / READ_K);
+    const hi = Math.min(o.morph, (s(i) + LATE - frame - a) / READ_K);
     if (lo > hi + 1e-9) return null;
     // formed DONE after the first word is sung, or with a morph long enough to be seen when that is sooner
     let E = Math.max(s(i) + DONE - a, Math.min(o.morph, SEEN));
-    E = Math.min(E, hi, e - a - WHOLE, (e - a) / 2.3);
+    // the reading time first: the morph takes what the slot leaves after it, down to MIN_MORPH; then the 0.25 s
+    E = Math.min(E, hi, Math.max(e - a - readOf(i, j), MIN_MORPH), e - a - WHOLE);
     E = Math.max(E, lo);
     return a + E < e - 1e-9 ? E : null;
   };
+  /** A unit's reading time. */
+  const readOf = (i: number, j: number) => READ + PER_READ * (j - i + 1);
   /** When a unit of words i..j would stop being whole with no next unit: after its line is sung and it has been read. */
   const naturalOf = (i: number, j: number) => {
     const last = w[j];
-    const read = last.lastOfLine ? 1 : 0.3 + 0.12 * (j - i + 1);
+    const read = last.lastOfLine ? 1 : readOf(i, j);
     return Math.max((last.lastOfLine ? Math.max(last.end, last.lineEnd) : last.end) + HOLD, last.start + DONE + read);
   };
   /**
@@ -248,11 +302,15 @@ export const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps
   const unitCost = (i: number, j: number, a: number, E: number, e: number, crossCost: number) => {
     const k = j - i + 1;
     const W = e - (a + E);
-    const target = WHOLE + PER_WORD * k;
+    const target = readOf(i, j);
     return (
       (W < WHOLE - 1e-9 ? 5 + 20 * (WHOLE - W) : 0) +
+      // the reading time comes before the morph: each second short of it costs more than a second of morph
+      3 * Math.max(0, target - W) +
       0.4 * Math.max(0, Math.min(W, target + 0.6) - target) +
       1.2 * Math.max(0, Math.min(o.morph, SEEN) - E) +
+      // a morph under MIN_MORPH is hardly seen: dear
+      12 * Math.max(0, Math.min(o.morph, MIN_MORPH) - E) +
       crossCost +
       (k > 3 ? 1.5 * (k - 3) : 0) +
       0.02 * (k - 1) +
@@ -476,7 +534,8 @@ const piecesOf = (texts: string[], width: number, floor: number, measure: Measur
   });
 
 /**
- * The units of `timeline`, each laid out: its words in one or two centred rows (more only when the region needs it),
+ * The units of `timeline`, each laid out: its words in the fewest centred rows that keep them within 0.9 of the biggest
+ * size the box allows (one to three rows on the demo; more only for many long words in a narrow region),
  * sized from the region, its letters in groups of up to three a word, each group with a blob. A lone word that holds long
  * stands bigger; two units in a row differ by at most JUMP unless one is a lone short word; no word is drawn under
  * FLOOR_SIZE of the region's shorter side where the region has room (a word too long for it is broken into rows). A line
@@ -610,8 +669,9 @@ export const unitGoo = (u: Timed, t: number): number => {
   const k = entranceAt(u, t);
   const v = exitAt(u, t);
   let g = 0;
-  if (k !== null) g = Math.max(g, Math.min(smooth(k / 0.25), 1 - smooth((k - 0.3) / 0.62)));
-  if (v !== null) g = Math.max(g, smooth(v / 0.4));
+  if (k !== null) g = Math.max(g, entranceGoo(k));
+  // a melt: the goo rises over the sharp word first (a handover's within its first frames, as the next unit's rises too)
+  if (v !== null) g = Math.max(g, smooth(v / (u.out === 'hand' ? 0.4 : 0.3)));
   return g;
 };
 
@@ -626,8 +686,8 @@ export const blurAt = (p: StylePlan, t: number): number => drawnAt(p, t).reduce(
 
 /** Where a track's blob is at entrance progress k, and its radius. */
 const trackAt = (tr: Track, k: number): { x: number; y: number; r: number } => {
-  const m = smooth((k - 0.1) / 0.5);
-  return { x: lerp(tr.x0, tr.x1, m), y: lerp(tr.y0, tr.y1, m), r: tr.r * smooth(k / 0.3) * (1 - smooth((k - 0.55) / 0.45)) };
+  const m = smooth(k / 0.35);
+  return { x: lerp(tr.x0, tr.x1, m), y: lerp(tr.y0, tr.y1, m), r: tr.r * smooth(k / 0.15) * (1 - smooth((k - 0.4) / 0.3)) };
 };
 
 /** The blobs drawn at song time t, in frame pixels (decoration of the goo: they have no text, so no box). */
@@ -637,52 +697,44 @@ export const blobsAt = (p: StylePlan, t: number): { x: number; y: number; r: num
     const v = exitAt(u, t);
     const out: { x: number; y: number; r: number; unit: string }[] = [];
     if (k !== null) for (const tr of u.tracks) out.push({ ...trackAt(tr, k), unit: u.id });
-    if (v !== null && u.out === 'melt') for (const b of u.blobs) out.push({ x: b.x, y: b.y, r: b.r * smooth(v / 0.35) * (1 - smooth((v - 0.55) / 0.45)), unit: u.id });
+    if (v !== null && u.out === 'melt') for (const b of u.blobs) out.push({ x: b.x, y: b.y, r: b.r * smooth((v - 0.1) / 0.3) * (1 - smooth((v - 0.5) / 0.5)), unit: u.id });
     return out.filter(b => b.r > 0.5);
   });
 
-/** A letter as drawn at a moment: its middle, its scale and turn, and its form (0 a speck in a blob, 1 its own shape). */
+/** A letter as drawn at a moment: its middle, its scale and turn, and its form (0 not drawn, 1 its own full shape). */
 export type LetterPose = { cx: number; cy: number; scale: number; turn: number; form: number };
 
-/** A letter's pose at song time t, or null when it is not drawn (before its unit's first letter, or after it is gone). */
+/**
+ * A letter's pose at song time t, or null when it is not drawn (before its unit's first letter, or after it is gone).
+ * It sits at its rest place at its full size on every frame it is drawn; only its form (how opaque it is under the goo)
+ * and its small wobble change.
+ */
 export const letterPoseAt = (p: StylePlan, u: Unit, l: Letter, t: number): LetterPose | null => {
   if (t < u.from || t >= u.to) return null;
-  const own = { x: l.x + l.w / 2, y: l.y + u.size * 0.55 };
   let form = 1;
-  let anchor = own;
-  let tail = 1;
   const k = entranceAt(u, t);
-  if (k !== null) {
-    form = smooth((k - BLOBS_ONLY) / (1 - BLOBS_ONLY));
-    const tr = trackAt(u.tracks[l.group], k);
-    anchor = { x: tr.x, y: tr.y };
-  }
+  if (k !== null) form = entranceForm(k);
   const v = exitAt(u, t);
-  if (v !== null) {
-    form = Math.min(form, 1 - smooth(v / SHRINK));
-    const next = p.units[p.units.indexOf(u) + 1];
-    if (u.out === 'hand' && next) {
-      const nk = entranceAt(next, t) ?? 1;
-      const tr = trackAt(next.tracks[u.outTrack[l.group]] ?? next.tracks[0], nk);
-      anchor = { x: tr.x, y: tr.y };
-    } else {
-      const b = u.blobs[l.group];
-      anchor = { x: b.x, y: b.y };
-      tail = 1 - smooth((v - SHRINK) / (1 - SHRINK));
-    }
-  }
-  // the wobble: slow, small, only on formed letters
+  // a handover: gone by SHRINK of the next entrance (the whole of this melt); a melt: gone by 0.55 of EXIT
+  if (v !== null) form = Math.min(form, u.out === 'hand' ? 1 - smooth(v) : 1 - smooth((v - 0.15) / 0.4));
+  if (form <= 0) return null;
   const ph = l.phase * Math.PI * 2;
-  const turn = WOBBLE_TURN * Math.sin(2 * Math.PI * WOBBLE_HZ * t + ph) * form;
-  const lift = WOBBLE_LIFT * u.size * Math.sin(2 * Math.PI * WOBBLE_HZ * 0.83 * t + ph * 1.7) * form;
-  return { cx: lerp(anchor.x, own.x, form), cy: lerp(anchor.y, own.y, form) + lift, scale: (0.2 + 0.8 * form) * tail, turn, form };
+  const turn = WOBBLE_TURN * Math.sin(2 * Math.PI * WOBBLE_HZ * t + ph);
+  const lift = WOBBLE_LIFT * u.size * Math.sin(2 * Math.PI * WOBBLE_HZ * 0.83 * t + ph * 1.7);
+  return { cx: l.x + l.w / 2, cy: l.y + u.size * 0.55 + lift, scale: 1, turn, form };
 };
 
-/** Whether a unit is readable at t: drawn, every letter formed (f ≥ 0.9), and the goo at or under G_READ. */
+/**
+ * Whether a unit is readable at t: drawn, the goo at or under G_READ, and every letter formed (form ≥ FORMED), at its
+ * full size and within PLACE of its rest place.
+ */
 export const isReadable = (p: StylePlan, u: Unit, t: number): boolean => {
   if (t < u.from || t >= u.to || !u.letters.length) return false;
   if (gooAt(p, t) > G_READ + 1e-9) return false;
-  return u.letters.every(l => (letterPoseAt(p, u, l, t)?.form ?? 0) >= 0.9);
+  return u.letters.every(l => {
+    const pose = letterPoseAt(p, u, l, t);
+    return !!pose && pose.form >= FORMED && pose.scale >= FORMED && Math.hypot(pose.cx - (l.x + l.w / 2), pose.cy - (l.y + u.size * 0.55)) <= PLACE * u.size + 1e-9;
+  });
 };
 
 /** The units with letters drawn at song time t. */
@@ -716,8 +768,9 @@ export const boxesAt = (p: StylePlan, t: number): TextBox[] =>
     }),
   );
 
-/** The goo's colour: the option, else the video's accent, else white. */
-export const gooColourOf = (o: Pick<Options, 'colour'>, colours?: { accent?: string }): string => o.colour || colours?.accent || '#ffffff';
+/** The goo's colour: the option, else the video's accent when it is a hex colour, else white. */
+export const gooColourOf = (o: Pick<Options, 'colour'>, colours?: { accent?: string }): string =>
+  isHex(o.colour) ? o.colour.trim() : colours?.accent && isHex(colours.accent) ? colours.accent.trim() : '#ffffff';
 
 /** A colour's relative luminance (WCAG), from #rgb or #rrggbb; null when it cannot be read. */
 export const luminance = (colour: string): number | null => {

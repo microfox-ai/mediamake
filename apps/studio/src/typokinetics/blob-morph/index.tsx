@@ -1,8 +1,10 @@
-// blob-morph: one chunky word at a time made of goo. Its letters grow out of a few round blobs, rest sharp with a slight
-// wobble, and pull back into blobs that slide over and grow the next word. Everything about what is where and when is in
-// plan.ts; this file draws the plan at the frame: the letters and blobs as plain shapes in one container, and one SVG
-// filter on that container that blurs them by the plan's goo strength and cuts the blur at a hard alpha edge (so near
-// shapes fuse), floods the result with the goo's colour and adds a thin rim and a soft shadow round it.
+// blob-morph: one chunky word at a time made of goo. A few round blobs swell, the word comes up through them at its own
+// places as one blobby lump, relaxes into sharp letters, rests with a slight wobble, and melts back into blobs that slide
+// over and grow the next word. Everything about what is where and when is in plan.ts; this file draws the plan at the
+// frame: the letters (each at its rest place, its opacity its form) and blobs as plain shapes in one container, and one
+// SVG filter on that container that blurs them by the plan's goo strength and cuts the blur at a hard alpha edge (so
+// near shapes fuse, and a faint letter is a small soft core), floods the result with the goo's colour and adds a thin
+// rim and a soft shadow round it.
 import React, { useId, useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
@@ -76,7 +78,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         {drawn.flatMap(u =>
           u.letters.map((l, i) => {
             const pose = letterPoseAt(p, u, l, t);
-            if (!pose || pose.scale <= 0.001) return null;
+            if (!pose) return null;
             return (
               <div
                 key={`${u.id}-${i}`}
@@ -95,6 +97,8 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
                   lineHeight: 1,
                   whiteSpace: 'pre',
                   color: '#000',
+                  // under the goo a faint letter blurs to a small core and a full one to its own blobby shape
+                  opacity: pose.form,
                 }}
               >
                 {l.ch}

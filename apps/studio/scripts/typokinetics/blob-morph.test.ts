@@ -22,6 +22,10 @@ import {
   JUMP,
   LATE,
   letterPoseAt,
+  MIN_MORPH,
+  PER_READ,
+  PLACE,
+  READ,
   liveAt,
   luminance,
   MAX_BLOBS,
@@ -54,8 +58,8 @@ const VARIANTS: Record<string, unknown>[] = [
   { colour: '#141414', morph: 0.3 },
   // 97f4ca84672b: mint bubble letters (no frame of pills)
   { colour: '#7dffc8', face: 'Fredoka' },
-  // 60527fcaac8f: coral words (no ribbons poured into the letters)
-  { colour: '#ff7a6b', morph: 0.15 },
+  // 60527fcaac8f: coral words grown slowly, as its pour is slow (no ribbons poured into the letters, no drips)
+  { colour: '#ff7a6b', morph: 0.6 },
 ];
 
 conform('blob-morph', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
@@ -166,7 +170,7 @@ const drawnOf = (p: StylePlan, u: Unit, fps: number) => {
 
 const text = (u: Unit) => u.words.map(w => w.text).join(' ');
 
-test('blob-morph: every unit is readable within 0.2 s of its first word, never more than 0.4 s before any of its words, and first drawn within 0.2 s of it (24, 30, 60 fps, every look)', () => {
+test('blob-morph: every unit is readable within 0.2 s of its first word (no frame allowance), never more than 0.4 s before any of its words, and first drawn within 0.2 s of it (24, 30, 60 fps, every look)', () => {
   for (const fps of FPS_LIST)
     for (const [look, options] of LOOKS)
       for (const [name, lines] of [['the demo verse', VERSE] as [string, LyricLine[]], ...FAST_CASES]) {
@@ -178,13 +182,18 @@ test('blob-morph: every unit is readable within 0.2 s of its first word, never m
           const d = drawnOf(p, u, fps);
           assert.ok(d.first >= sung - LATE - 1e-6, `${fps} fps, ${look}, ${name}: "${text(u)}" has a letter at ${d.first.toFixed(3)} s, over 0.2 s before ${sung} s`);
           assert.ok(d.first <= sung + LATE + frame + 1e-6, `${fps} fps, ${look}, ${name}: "${text(u)}" first drawn at ${d.first.toFixed(3)} s, over 0.2 s after ${sung} s`);
-          assert.ok(d.firstRead !== undefined && d.firstRead <= sung + LATE + frame + 1e-6, `${fps} fps, ${look}, ${name}: "${text(u)}" is readable only at ${d.firstRead?.toFixed(3)} s (sung ${sung} s)`);
+          assert.ok(d.firstRead !== undefined && d.firstRead <= sung + LATE + 1e-6, `${fps} fps, ${look}, ${name}: "${text(u)}" is readable only at ${d.firstRead?.toFixed(3)} s (sung ${sung} s)`);
           for (const w of u.words) assert.ok(d.firstRead! >= w.start - MAX_EARLY - 1e-6, `${fps} fps, ${look}, ${name}: "${w.text}" is readable ${(w.start - d.firstRead!).toFixed(3)} s before it is sung`);
           // lateness: how long after its first word is sung the unit's first letter comes (early counts as none)
           lateness.push(Math.max(0, d.first - sung));
         }
-        // over a run of 20 like lines lateness never grows
-        if (lateness.length >= 3 && name.includes('lines')) assert.ok(lateness.at(-1)! <= lateness[2] + frame + 1e-6, `${fps} fps, ${look}, ${name}: lateness grows over the run (${lateness[2].toFixed(3)} → ${lateness.at(-1)!.toFixed(3)})`);
+        // over a run of 20 like lines lateness never grows: the units before the run's last (which has no next unit to
+        // hand to, so it may start a little later, inside the 0.2 s) are no later than the run's first units
+        if (lateness.length >= 8 && name.includes('lines')) {
+          const head = Math.max(...lateness.slice(0, 6));
+          const tail = Math.max(...lateness.slice(-6, -1));
+          assert.ok(tail <= head + frame + 1e-6, `${fps} fps, ${look}, ${name}: lateness grows over the run (${head.toFixed(3)} → ${tail.toFixed(3)})`);
+        }
       }
 });
 
@@ -223,6 +232,89 @@ test('blob-morph: never two units readable at once, and no frame where two units
       }
 });
 
+/** The most a letter of a unit is off its rest place, and the most a gap between neighbours on a row is off its rest width, in em. */
+const layoutOffAt = (p: StylePlan, u: Unit, t: number) => {
+  let place = 0;
+  let gap = 0;
+  const poses = u.letters.map(l => letterPoseAt(p, u, l, t));
+  u.letters.forEach((l, i) => {
+    const pose = poses[i];
+    if (!pose) return;
+    place = Math.max(place, Math.hypot(pose.cx - (l.x + l.w / 2), pose.cy - (l.y + u.size * 0.55)) / u.size);
+    const prev = u.letters[i - 1];
+    const pp = poses[i - 1];
+    if (!prev || !pp || Math.abs(prev.y - l.y) > 1e-6 || prev.word !== l.word) return;
+    const drawnGap = pose.cx - (l.w * pose.scale) / 2 - (pp.cx + (prev.w * pp.scale) / 2);
+    gap = Math.max(gap, Math.abs(drawnGap - (l.x - (prev.x + prev.w))) / u.size);
+  });
+  return { place, gap };
+};
+
+test('blob-morph: the word grows as one lump at its own spacing: on every frame a letter is drawn it is within 0.03 em of its rest place and each gap to its neighbour within 0.03 em of its rest width (24, 30, 60 fps, every look)', () => {
+  for (const fps of FPS_LIST)
+    for (const [look, options] of LOOKS)
+      for (const [name, lines] of [['the demo verse', VERSE] as [string, LyricLine[]], ...FAST_CASES.slice(0, 3)]) {
+        const p = planOf(lines, options, REGION, fps);
+        for (const u of p.units)
+          for (const t of drawnOf(p, u, fps).frames) {
+            const off = layoutOffAt(p, u, t);
+            assert.ok(off.place <= PLACE + 1e-9, `${fps} fps, ${look}, ${name}: "${text(u)}" a letter ${off.place.toFixed(3)} em off its place at ${t.toFixed(3)} s`);
+            assert.ok(off.gap <= 0.03 + 1e-9, `${fps} fps, ${look}, ${name}: "${text(u)}" a gap ${off.gap.toFixed(3)} em off at ${t.toFixed(3)} s`);
+          }
+      }
+});
+
+test('blob-morph: readable means the layout too: on a readable frame the goo is at or under G_READ and every letter is at least 97 % formed, at full size, at its rest place', () => {
+  for (const fps of FPS_LIST) {
+    const p = planOf(VERSE, {}, REGION, fps);
+    for (const u of p.units)
+      for (const t of drawnOf(p, u, fps).frames) {
+        if (!isReadable(p, u, t)) continue;
+        assert.ok(gooAt(p, t) <= G_READ + 1e-9);
+        for (const l of u.letters) {
+          const pose = letterPoseAt(p, u, l, t)!;
+          assert.ok(pose.form >= 0.97 && pose.scale >= 0.97, `"${text(u)}" ${l.ch} at ${t.toFixed(3)} s: form ${pose.form.toFixed(2)} scale ${pose.scale}`);
+        }
+        assert.ok(layoutOffAt(p, u, t).place <= PLACE + 1e-9);
+      }
+  }
+});
+
+test('blob-morph: the morph keeps the middle stage: under strong goo every letter of the word is drawn (a blobby word) for at least a third of each entrance', () => {
+  const p = planOf(VERSE);
+  for (const u of p.units) {
+    const E = u.whole - u.a;
+    let lump = 0;
+    for (let i = 0; i < 200; i++) {
+      const t = u.a + ((i + 0.5) / 200) * E;
+      if (gooAt(p, t) >= 0.3 && u.letters.every(l => (letterPoseAt(p, u, l, t)?.form ?? 0) >= 0.5)) lump++;
+    }
+    assert.ok(lump / 200 >= 0.33, `"${text(u)}": a blobby word for ${(lump / 2).toFixed(0)} % of its entrance`);
+  }
+});
+
+test('blob-morph: the reading time comes first: on the song\'s verse and chorus a unit stands sharp for 0.3 s and 0.12 s a word wherever its slot leaves a morph of 0.1 s, and the median sharp run of a 3-word screen is 0.42 s or more (0.3 s at the fix base) (24, 30, 60 fps)', () => {
+  for (const fps of FPS_LIST) {
+    const p = plan({ lines: SONG_LINES, region: REGION, options: optionsOf({}), manifest: SONG_MANIFEST, fps, measure: STAND_IN_MEASURE });
+    const frame = 1 / fps;
+    const sect = (t: number) => SONG_SECTIONS.find(([, a, b]) => t >= a && t < b)?.[0].replace(/-\d+$/, '') ?? '';
+    const runs: number[] = [];
+    const short: string[] = [];
+    for (const u of p.units) {
+      if (!['verse', 'chorus'].includes(sect(u.words[0].start))) continue;
+      const d = drawnOf(p, u, fps);
+      const read = READ + PER_READ * u.words.length;
+      // the slot: from the unit's start to when it stops being whole
+      const room = u.end - u.a - MIN_MORPH;
+      if (d.wholeFor < Math.min(read, room) - 2 * frame - 1e-6 && u.whole - u.a > MIN_MORPH + 1e-6) short.push(`${u.id} ${u.words.length}w ${d.wholeFor.toFixed(3)} (morph ${(u.whole - u.a).toFixed(3)})`);
+      if (u.words.length >= 3) runs.push(d.wholeFor);
+    }
+    assert.deepEqual(short, [], `${fps} fps: units whose morph takes their reading time`);
+    const median = [...runs].sort((x, y) => x - y)[Math.floor(runs.length / 2)];
+    assert.ok(median >= READ + PER_READ - 1e-6, `${fps} fps: the median sharp run of a 3-word screen is ${median.toFixed(3)} s`);
+  }
+});
+
 test('blob-morph: a unit never takes a word 0.5 s or more after the one before, never more than 6, every word in one unit in order', () => {
   for (const [, options] of LOOKS)
     for (const [name, lines] of [['the demo verse', VERSE] as [string, LyricLine[]], ...FAST_CASES]) {
@@ -238,16 +330,15 @@ test('blob-morph: a unit never takes a word 0.5 s or more after the one before, 
     }
 });
 
-test('blob-morph: on the demo verse the units keep to their lines ("cape on," stays a unit), most words have a screen of their own or one other, and most entrances are long enough to see the goo', () => {
+test('blob-morph: on the demo verse the units keep to their lines ("cape on," stays a unit), most words have a screen of their own or one other, and every entrance is long enough to see the goo', () => {
   const p = planOf(VERSE);
   const texts = p.units.map(text);
   assert.ok(texts.includes('cape on,'), texts.join(' | '));
   assert.deepEqual(p.units.filter(u => new Set(u.words.map(w => w.lineId)).size > 1).map(u => u.id), [], 'a unit crosses a line break on an ordinary verse');
   assert.ok(p.units.filter(u => u.words.length <= 3).length >= 0.8 * p.units.length, texts.join(' | '));
-  // the lead: an entrance (blobs to sharp) of 5 frames or more on at least 80 % of the units, and 0.2 s on half
+  // the lead: the reading time comes first, but every entrance (blobs to sharp) keeps MIN_MORPH, 3 frames at 30 fps
   const entrances = p.units.map(u => u.whole - u.a);
-  assert.ok(entrances.filter(e => e >= 5 / 30 - 1e-6).length >= 0.8 * entrances.length, entrances.map(e => e.toFixed(2)).join(' '));
-  assert.ok(entrances.filter(e => e >= 0.2 - 1e-6).length >= 0.5 * entrances.length, entrances.map(e => e.toFixed(2)).join(' '));
+  assert.ok(entrances.every(e => e >= MIN_MORPH - 1e-6), entrances.map(e => e.toFixed(2)).join(' '));
   // most units hand their blobs on to the next
   assert.ok(p.units.filter(u => u.fromPrev).length >= 0.6 * p.units.length);
 });
@@ -259,7 +350,7 @@ test('blob-morph: the goo: full while blobs swell and travel, at or under the re
       // a third into the entrance the goo is strong (the blobs fuse)
       const k = u.a + 0.3 * (u.whole - u.a);
       if (u.whole - u.a >= 0.1) assert.ok(gooAt(p, k) >= 0.9, `${look}: ${u.id} goo ${gooAt(p, k).toFixed(2)} a third into its entrance`);
-      // at rest: none, and the letters wobble only a little
+      // at rest: none, and the letters wobble only a little, at their full size
       for (let t = u.whole; t < u.end; t += 1 / 60) {
         assert.equal(gooAt(p, t), 0, `${look}: ${u.id} has goo ${gooAt(p, t)} at rest (${t.toFixed(3)} s)`);
         for (const l of u.letters) {
@@ -282,7 +373,7 @@ test('blob-morph: the goo: full while blobs swell and travel, at or under the re
   assert.ok(SIGMA >= 0.1, 'full goo does not fuse a word into blobs');
 });
 
-test('blob-morph: the handover: the old letters pull into the next word\'s blobs, which start inside the old word and slide to the new one; the old word is under the readable strength before the new one is formed', () => {
+test('blob-morph: the handover: the old word melts in place into the next word\'s blobs, which swell inside the old word and slide to the new one; the old word is under the readable strength before the new one is formed', () => {
   const p = planOf(VERSE);
   const hands = p.units.filter((u, k) => k > 0 && u.fromPrev);
   assert.ok(hands.length > 3);
@@ -294,16 +385,16 @@ test('blob-morph: the handover: the old letters pull into the next word\'s blobs
     // the old word is unreadable from 2 frames into the pass, long before the new is formed
     const t2 = u.a + 2 / 30;
     if (t2 < old.to) assert.ok(!isReadable(p, old, t2), `${old.id} still readable 2 frames into the handover`);
-    assert.ok(old.to <= u.a + 0.62 * (u.whole - u.a) + 1e-6, `${old.id} leaves too late`);
-    // mid pass there are blobs, and the old letters are drawn near them
-    const mid = u.a + 0.4 * (u.whole - u.a);
-    const blobs = blobsAt(p, mid).filter(b => b.unit === u.id);
-    assert.ok(blobs.length === u.blobs.length && blobs.length <= MAX_BLOBS, `${u.id}: ${blobs.length} blobs mid pass`);
-    if (mid < old.to)
+    assert.ok(old.to <= u.a + 0.42 * (u.whole - u.a) + 1e-6, `${old.id} leaves too late`);
+    // a fifth into the pass there are blobs, the old letters fade where they stand, and the goo is full
+    const fifth = u.a + 0.2 * (u.whole - u.a);
+    const blobs = blobsAt(p, fifth).filter(b => b.unit === u.id);
+    assert.ok(blobs.length === u.blobs.length && blobs.length <= MAX_BLOBS, `${u.id}: ${blobs.length} blobs a fifth into the pass`);
+    if (u.whole - u.a >= 0.1) assert.ok(gooAt(p, fifth) >= 0.95, `${u.id}: goo ${gooAt(p, fifth).toFixed(2)} a fifth into the pass`);
+    if (fifth < old.to)
       for (const l of old.letters) {
-        const pose = letterPoseAt(p, old, l, mid)!;
-        const near = Math.min(...blobs.map(b => Math.hypot(b.x - pose.cx, b.y - pose.cy) - b.r));
-        assert.ok(near < old.size * 0.6, `${old.id}: letter ${l.ch} is ${near.toFixed(1)} px off the blobs mid pass`);
+        const pose = letterPoseAt(p, old, l, fifth);
+        if (pose) assert.ok(pose.form < 1 && Math.abs(pose.cx - (l.x + l.w / 2)) < 1e-6, `${old.id}: letter ${l.ch} moves or keeps its form in the pass`);
       }
   }
 });
@@ -392,6 +483,12 @@ test('blob-morph: colour: one colour a plan (no change), the option, else the ac
   assert.equal(gooColourOf(resolve({}), { accent: '#ffcc00' }), '#ffcc00');
   assert.equal(gooColourOf(resolve({ colour: '#7dffc8' }), { accent: '#ffcc00' }), '#7dffc8');
   assert.equal(gooColourOf(resolve({ colour: 12345 })), '#ffffff');
+  // hex only: a named or rgb() colour falls back to the default as the plan reads the options, a non-hex accent to white
+  assert.equal(resolve(optionsOf({ colour: 'red' })).colour, '');
+  assert.equal(resolve(optionsOf({ colour: 'rgb(20, 20, 20)' })).colour, '');
+  assert.equal(JSON.stringify(planOf(VERSE, { colour: 'red' }).units), JSON.stringify(planOf(VERSE).units));
+  assert.equal(gooColourOf(resolve({}), { accent: 'rgb(20, 20, 20)' }), '#ffffff');
+  assert.equal(gooColourOf(resolve({ colour: '#abc' })), '#abc');
   const grounds = { black: luminance('#000000')!, 'mid-grey': luminance('#808080')!, white: luminance('#ffffff')! };
   // every colour the option can take, on a grid: the rim differs from the goo by 4.5:1 or more, and on each ground
   // the goo or its rim stands out by 3:1 or more, so the letters' edge holds on any picture
@@ -506,7 +603,7 @@ test('blob-morph: the whole demo song at 24, 30 and 60 fps: readable within 0.2 
     for (const u of p.units) {
       const d = drawnOf(p, u, fps);
       const sung = u.words[0].start;
-      assert.ok(d.firstRead !== undefined && d.firstRead <= sung + LATE + frame + 1e-6, `${fps} fps: "${text(u)}" readable at ${d.firstRead} (sung ${sung})`);
+      assert.ok(d.firstRead !== undefined && d.firstRead <= sung + LATE + 1e-6, `${fps} fps: "${text(u)}" readable at ${d.firstRead} (sung ${sung})`);
       for (const w of u.words) assert.ok(d.firstRead! >= w.start - MAX_EARLY - 1e-6, `${fps} fps: "${w.text}" readable early`);
       if (d.wholeFor < WHOLE - frame - 1e-6) short.push(`${u.id} ${text(u)} ${d.wholeFor.toFixed(3)}`);
     }
