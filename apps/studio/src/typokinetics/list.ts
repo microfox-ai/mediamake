@@ -25,6 +25,7 @@ export const TYPOKINETIC_IDS = [
   'jigsaw-cluster',
   'kinetic',
   'label-strips',
+  'lens',
   'letter-scatter',
   'line-assembly',
   'line-build',
