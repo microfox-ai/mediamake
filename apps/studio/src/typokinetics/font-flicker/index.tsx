@@ -9,16 +9,13 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, FACES, optionsOf, type Face, type Options } from './options';
-import { coloursOf, edgeOf, facesOf, plan, poseAt, trusted, type Drawn } from './plan';
-
-/** A soft dark shadow under the letters and a faint glow of their own colour, so every face reads on the picture. */
-const shadowOf = (colour: string) => `0 0.03em 0.06em rgba(0,0,0,0.6), 0 0 0.25em rgba(0,0,0,0.35), 0 0 0.12em ${colour}66, 0 0 0.45em ${colour}33`;
+import { coloursOf, edgeOf, facesOf, plan, poseAt, shadowOf, trusted, type Drawn } from './plan';
 
 /**
  * The drawn symbol that stands in for a letter for a moment: a ring with a spark in it where the letter is round
  * (O, 0), a four-pointed spark otherwise. Plain shapes drawn here, in the letter's colour.
  */
-const Symbol: React.FC<{ d: Drawn; colour: string }> = ({ d, colour }) => {
+const SymbolMark: React.FC<{ d: Drawn; colour: string }> = ({ d, colour }) => {
   const s = d.h * 0.78;
   const round = /^[oO0]$/.test(d.text);
   const spark = (r: number, c: number) =>
@@ -93,7 +90,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
               />
             )}
             {d.symbol ? (
-              <Symbol d={d} colour={colour} />
+              <SymbolMark d={d} colour={colour} />
             ) : (
               <div
                 style={{

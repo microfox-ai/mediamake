@@ -40,8 +40,8 @@ export const STEP = 1.25;
 /** Changes of the look in any one second, at most: the default and the slow rates, and `fast` (which flickers). */
 export const CAP = 3;
 export const FAST_CAP = 8;
-/** No swap in the first this long of a unit's whole time, nor in the last QUIET_END before it goes, s. */
-const QUIET_START = 0.2;
+/** No swap in the first this long of a unit's whole time (so the first comes on the next beat), nor in the last QUIET_END before it goes, s. */
+const QUIET_START = 0.05;
 const QUIET_END = 0.1;
 /** A symbol stands in for its letter this long, s, and comes only after the word has been whole this long. */
 export const SYMBOL_FOR = 0.4;
@@ -60,8 +60,18 @@ export const PAD = 0.16;
 const TRACK = 0.06;
 const WORD_GAP = 0.36;
 const PITCH = 1.2;
-/** A paper scrap reaches this far past its letter, in the letter's own size. */
-export const TILE_PAD = 0.1;
+/** A paper scrap reaches this far past its letter at each side, in the letter's own size; it covers the letter's capitals' height. */
+export const TILE_PAD = 0.06;
+/** A scrap's top and height, in the letter's own size, from the top of its box. */
+export const TILE_TOP = 0.04;
+export const TILE_HEIGHT = 0.9;
+/**
+ * Ransom scraps are a passing graphic: a pass shows them for this long at most, s; at most SCRAP_PASSES passes start in
+ * any second, and scraps are drawn at most SCRAP_SHARE of any 2-second window.
+ */
+export const SCRAP_FOR = 0.45;
+export const SCRAP_PASSES = 2;
+export const SCRAP_SHARE = 0.4;
 /** The style's own colours, used when neither the options nor the video give one. */
 export const OWN = { word: '#ffffff', key: '#ff4f8b' };
 /** Paper scraps for ransom letters, each with the ink its letter is drawn in. */
@@ -115,6 +125,31 @@ export const coloursOf = (o: Options, colours?: { word?: string; hero?: string }
   if (key.trim().toLowerCase() === word.trim().toLowerCase()) key = word.trim().toLowerCase() === OWN.key ? '#ffd23f' : OWN.key;
   return { word, key };
 };
+
+/**
+ * A colour at an opacity, valid CSS for every colour `coloursOf` accepts: hex (3, 4, 6 or 8 digits), rgb()/rgba(),
+ * hsl()/hsla(), or a named colour (mixed with transparent).
+ */
+export const withAlpha = (colour: string, alpha: number): string => {
+  const c = colour.trim();
+  const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(c);
+  if (hex) {
+    const h = hex[1].length <= 4 ? [...hex[1]].map(x => x + x).join('') : hex[1];
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+    const own = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+    return `rgba(${r}, ${g}, ${b}, ${+(alpha * own).toFixed(3)})`;
+  }
+  const fn = /^(rgb|hsl)a?\(([^)]*)\)$/i.exec(c);
+  if (fn) {
+    const parts = fn[2].split(/[\s,/]+/).filter(Boolean);
+    if (parts.length >= 3) return `${fn[1].toLowerCase()}a(${parts.slice(0, 3).join(', ')}, ${alpha})`;
+  }
+  return `color-mix(in srgb, ${c} ${Math.round(alpha * 100)}%, transparent)`;
+};
+
+/** A soft dark shadow under the letters and a faint glow of their own colour, so every face reads on the picture. */
+export const shadowOf = (colour: string) =>
+  `0 0.03em 0.06em rgba(0,0,0,0.6), 0 0 0.25em rgba(0,0,0,0.35), 0 0 0.12em ${withAlpha(colour, 0.4)}, 0 0 0.45em ${withAlpha(colour, 0.2)}`;
 
 /** The room kept free inside each edge of the region, where RegionClip fades. */
 export const edgeOf = (region: Region): number => Math.max(2, Math.min(region.width, region.height) * 0.04);
@@ -555,6 +590,15 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 
   // 6. the faces: each letter's states, every change of the look kept under the cap across the screen
   const accepted: number[] = [];
+  const scrapStarts: number[] = [];
+  const scraps: [number, number][] = [];
+  // a scrap pass fits while scraps stay under their share of every 2-second window (three frames kept for rounding)
+  const shareFits = (list: [number, number][], extra: [number, number]) => {
+    const all = [...list, extra];
+    const limit = SCRAP_SHARE * 2 - 3 * frame;
+    const starts = [...all.map(([a]) => a), ...all.map(([, b]) => b - 2)];
+    return starts.every(w => all.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, w + 2) - Math.max(a, w)), 0) <= limit + 1e-9);
+  };
   const restFace = (): Face => (faces.includes('thin') ? 'thin' : faces[0]);
   const loudFace = (calm: Face): Face => (faces.includes('black') && calm !== 'black' ? 'black' : faces.find(f => f !== calm) ?? calm);
   for (const unit of units) {
@@ -568,10 +612,12 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const jitter = () => (o.flick === 'letter' && !o.ransom ? { scale: SCALE.low + r() * (SCALE.high - SCALE.low), skew: (r() * 2 - 1) * SLANT } : { scale: 1, skew: 0 });
     const plain = (at: number, face: Face | null): LetterState => ({ at, face, scale: 1, skew: 0, tile: null, symbol: false });
     // a ransom look: each letter its own face (never the same as its neighbour's) on its own paper scrap
+    const scrapFaces = faces.filter(f => f !== 'thin');
     const ransomLook = (at: number) => {
       let prev: Face | null = null;
       return flickers.map(() => {
-        const face = otherFace(prev);
+        const pool = scrapFaces.filter(f => f !== prev);
+        const face = pool[Math.floor(r() * pool.length)];
         prev = face;
         return { at, face, scale: 0.92 + r() * 0.1, skew: 0, tile: paper(), symbol: false } as LetterState;
       });
@@ -584,10 +630,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const flick = unit.enter >= FLICK_FRAMES * frame - 1e-9 && flickers.length > 0 && fits(accepted, [unit.whole], cap, span);
     for (const l of unit.letters) if (!l.native) l.states.push(plain(l.appear, null));
     if (o.ransom) {
-      if (flick) {
-        set(ransomLook(unit.start));
-        set(cleanLook(unit.whole));
-      } else set(cleanLook(unit.start));
+      // the entrance flicks through a plain face (no scrap: scraps come only as passes while a word holds)
+      if (flick) set(flickers.map(() => plain(unit.start, 'condensed')));
+      set(cleanLook(flick ? unit.whole : unit.start));
     } else if (o.flick === 'word') {
       const calm = restFace();
       if (flick) set(flickers.map(() => plain(unit.start, loudFace(calm))));
@@ -627,15 +672,32 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         quietUntil = out + 1e-6;
         continue;
       }
-      if (o.rate === 'still' || !fits(accepted, [t], cap, span)) continue;
+      if (o.rate === 'still') continue;
+      if (o.ransom) {
+        // a pass of scraps: on at this beat, off again after SCRAP_FOR (or with the unit), under the look cap, the
+        // passes cap and the share cap
+        let off = Math.min(t + SCRAP_FOR, end);
+        if (end - off < 2 * frame) off = end;
+        // the scrap goes before the letters drop out (it is gone with the unit only at a cut)
+        const events = off < unit.gone - 1e-9 ? [t, off] : [t];
+        if (!fits(accepted, events, cap, span) || !fits(scrapStarts, [t], SCRAP_PASSES, span) || !shareFits(scraps, [t, off])) continue;
+        set(ransomLook(t));
+        if (off < unit.gone - 1e-9) set(cleanLook(off));
+        accepted.push(...events);
+        unit.changes.push(...events);
+        scrapStarts.push(t);
+        scraps.push([t, off]);
+        quietUntil = off + 1e-6;
+        continue;
+      }
+      if (!fits(accepted, [t], cap, span)) continue;
       const now = current();
-      if (o.ransom) set(now[0].tile ? cleanLook(t) : ransomLook(t));
-      else if (o.flick === 'word') {
+      if (o.flick === 'word') {
         const face = otherFace(now[0].face);
         set(flickers.map(() => plain(t, face)));
       } else {
-        // a letter or two (up to a third of the letters) take a new face, size and slant; the rest keep theirs
-        const count = 1 + Math.floor(r() * Math.max(1, Math.ceil(flickers.length / 3)));
+        // about half the letters take a new face, size and slant (one change of the look); the rest keep theirs
+        const count = Math.max(1, Math.round(flickers.length / 2));
         const chosen = new Set(
           flickers
             .map((_, k) => ({ k, v: r() }))
@@ -728,7 +790,7 @@ export const poseAt = (p: StylePlan, t: number): Drawn[] => {
         cx: l.cx,
         settled: t >= u.whole - 1e-9,
         key: key && u.words[l.word]?.key,
-        tile: s.tile ? { ...s.tile, x: l.cx - glyph / 2 - pad, y: y - pad * 0.4, w: glyph + 2 * pad, h: size + pad * 1.2 } : null,
+        tile: s.tile ? { ...s.tile, x: l.cx - glyph / 2 - pad, y: y + TILE_TOP * size, w: glyph + 2 * pad, h: TILE_HEIGHT * size } : null,
         symbol: s.symbol,
       });
     });

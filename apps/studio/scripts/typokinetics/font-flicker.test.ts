@@ -12,6 +12,9 @@ import {
   MARGIN,
   plan,
   poseAt,
+  SCRAP_PASSES,
+  SCRAP_SHARE,
+  shadowOf,
   STAND_IN_WIDTH,
   SYMBOL_FOR,
   trusted,
@@ -414,7 +417,94 @@ test('font-flicker: each look draws differently (faces, scraps, symbol, rate)', 
   assert.equal(new Set(seen).size, seen.length, 'two looks draw the same');
 });
 
+/** What is wrong with the scraps as drawn, frame by frame: passes starting in any second, and their share of any 2 s. */
+const scrapProblems = (p: StylePlan, from: number, to: number, fps = FPS) => {
+  const frames = drawnFrames(from, to, fps);
+  const on = frames.map(t => poseAt(p, t).some(d => d.tile));
+  const starts = frames.filter((_, i) => on[i] && !(i > 0 && on[i - 1]));
+  const problems: string[] = [];
+  const over = overCap(starts, SCRAP_PASSES);
+  if (over !== null) problems.push(`over ${SCRAP_PASSES} scrap passes start in the second from ${over.toFixed(2)} s`);
+  const win = Math.round(2 * fps);
+  for (let i = 0, sum = 0; i < on.length; i++) {
+    sum += on[i] ? 1 : 0;
+    if (i >= win) sum -= on[i - win] ? 1 : 0;
+    if (i >= win - 1 && sum > SCRAP_SHARE * win + 1e-9) {
+      problems.push(`scraps drawn ${((100 * sum) / win).toFixed(0)} % of the 2 s up to ${frames[i].toFixed(2)} s`);
+      break;
+    }
+  }
+  return problems;
+};
+
+test('font-flicker: ransom scraps are a passing graphic: at most 2 passes start a second, drawn at most 40 % of any 2 s; none on the hairline face, none on an entrance, no bigger than the letter needs', () => {
+  for (const [name, lines] of Object.entries({ ...SONGS, 'held words': run(6, 1, 3, 3), 'one long held word': [line('h', 'forever', 1, 12, [1])] }))
+    for (const beats of [beatsEvery(0.5), beatsEvery(0.1), []])
+      for (const fps of [24, 30, 60]) {
+        const p = planOf(lines, { ransom: true }, REGION, manifestOf(60, [], beats), fps);
+        assert.deepEqual(scrapProblems(p, 0, 60, fps), [], `${name}, ${beats.length} beats, ${fps} fps`);
+        for (const t of drawnFrames(0, 60, fps))
+          for (const d of poseAt(p, t)) {
+            if (!d.tile) continue;
+            assert.notEqual(d.face, 'thin', 'a scrap under the hairline face');
+            assert.ok(d.settled, 'a scrap on an entrance');
+            assert.ok(d.tile.w * d.tile.h <= 1.3 * d.w * d.h, `a scrap ${((d.tile.w * d.tile.h) / (d.w * d.h)).toFixed(2)} times its letter's box`);
+          }
+      }
+  // held words do get their passes
+  const held = planOf([line('h', 'forever', 1, 12, [1])], { ransom: true });
+  const shown = drawnFrames(0, 13).filter(t => poseAt(held, t).some(d => d.tile));
+  assert.ok(shown.length > 0, 'no scrap pass on a held word');
+});
+
+test('font-flicker: a swap while a word holds changes about half its letters, the first on the next beat after the entrance, within 3 changes a second', () => {
+  const lines = [line('h', 'thunderous', 1, 8, [1])];
+  const p = planOf(lines);
+  const u = p.units[0];
+  const changes = lookChanges(p, 0, 9);
+  assert.equal(overCap(changes.map(c => c.t), CAP), null);
+  const holding = changes.filter(c => c.t > u.whole + 1 / FPS + 1e-6);
+  assert.ok(holding.length >= 6, `${holding.length} swaps over a 7 s word`);
+  // the first beat after the entrance (beats every 0.5 s) brings the first swap
+  const nextBeat = Math.ceil((u.whole + 0.05) / 0.5) * 0.5;
+  assert.ok(holding[0].t <= nextBeat + 1 / FPS + 1e-6, `first swap at ${holding[0].t.toFixed(2)} s, the next beat is ${nextBeat}`);
+  const n = u.letters.length;
+  for (const c of holding) {
+    const before = poseAt(p, c.t - 1 / FPS);
+    const after = poseAt(p, c.t);
+    const changed = after.filter(d => lookOf([d]) !== lookOf(before.filter(x => x.letter === d.letter))).length;
+    assert.ok(changed >= Math.floor(n / 2) - 1 && changed <= Math.ceil(n / 2) + 1, `${changed} of ${n} letters changed at ${c.t.toFixed(2)} s`);
+  }
+});
+
+test('font-flicker: the shadow is valid CSS for every colour the style accepts (hex, rgb(), hsl(), named)', () => {
+  for (const colour of ['#fff', '#ff4f8b', '#ff4f8b80', 'rgb(255, 79, 139)', 'rgba(255,79,139,0.5)', 'hsl(330 100% 65%)', 'white', 'hotpink']) {
+    const shadow = shadowOf(colour);
+    // no colour with two hex digits glued on (which the browser drops with the whole shadow), except a full hex colour
+    for (const part of shadow.split(/,(?![^(]*\))/)) {
+      const c = part.trim().split(/\s+(?![^(]*\))/).at(-1)!;
+      assert.ok(/^(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|color-mix\(in srgb, .+ \d+%, transparent\))$/i.test(c), `${colour}: "${c}" in ${shadow}`);
+    }
+    assert.ok(!shadow.includes(`${colour}66`) && !shadow.includes(`${colour}33`));
+  }
+});
+
 // need tests: each bar's check fails when the bar is broken
+
+test('font-flicker (need): the scrap check catches scraps drawn too often and too long', () => {
+  const tile = { paper: '#fff', ink: '#000', turn: 0 };
+  const long = planOf(run(6, 1, 0.6, 0.6), { ransom: true });
+  for (const u of long.units) for (const l of u.letters) l.states = l.states.map(x => ({ ...x, tile }));
+  assert.ok(scrapProblems(long, 0, 6).some(x => x.includes('% of the 2 s')));
+  // a scrap blinking on every 0.2 s
+  const blink = planOf([line('h', 'forever', 1, 6, [1])], { ransom: true });
+  for (const l of blink.units[0].letters) {
+    const first = l.states[0];
+    l.states = Array.from({ length: 25 }, (_, k) => ({ ...first, at: 1 + k * 0.2, tile: k % 2 ? null : tile }));
+    l.states[0].at = first.at;
+  }
+  assert.ok(scrapProblems(blink, 0, 7).some(x => x.includes('passes start')));
+});
 
 test('font-flicker (need): the change cap check catches a swap on every beat', () => {
   const p = planOf([line('h', 'forever', 1, 9, [1])], {}, REGION, manifestOf(20, [], beatsEvery(0.1, 20)));
