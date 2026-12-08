@@ -6,12 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
-import { pictureState } from '../../src/typokinetics/score.ts';
+import { pictureState, scorePicture, type StyleTable } from '../../src/typokinetics/score.ts';
 import { splitByScore } from '../../src/typokinetics/sections.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/scene-captions/options.ts';
 import {
   boxesAt,
   boxOf,
+  cameraWant,
+  EARLY,
   FLOOR,
   KEY_CAP,
   liveAt,
@@ -96,16 +98,25 @@ const RUNS: Record<string, () => LyricLine[]> = {
 };
 const LOOKS: Record<string, unknown>[] = [{}, ...VARIANTS];
 
-/** Each caption (a slot) as drawn frame by frame: first drawn, first whole, its whole time, its words' first time sung. */
-type Seen = { id: string; at0: number; first: number; firstWhole: number; whole: number; to: number; lastWhole: number; changes: number[]; words: number };
-const seenOf = (p: StylePlan, from: number, to: number): Seen[] => {
+/**
+ * Each piece of a caption (a beat: the words that come in together) as drawn frame by frame: first drawn, first whole,
+ * its whole time, its first word's time sung, and how early its words are drawn (the most of them, s).
+ */
+type Seen = { id: string; at0: number; first: number; firstWhole: number; whole: number; lastWhole: number; changes: number[]; words: number; ats: number[] };
+const keyOf = (pieceId: string, beat: number) => `${pieceId}#${beat}`;
+const seenOf = (p: StylePlan, from: number, to: number, fps = FPS): Seen[] => {
   const by = new Map<string, Seen>();
   for (const s of p.screens)
     for (const d of s.drawn)
-      by.set(d.slot.piece.id, { id: d.slot.piece.id, at0: d.slot.piece.at0, first: Infinity, firstWhole: Infinity, whole: 0, to: s.to, lastWhole: -Infinity, changes: [], words: d.slot.piece.words.length });
+      d.slot.beats.forEach((b, i) => {
+        const ws = d.slot.piece.words.slice(b.start, b.end);
+        by.set(keyOf(d.slot.piece.id, i), { id: keyOf(d.slot.piece.id, i), at0: ws[0].at, first: Infinity, firstWhole: Infinity, whole: 0, lastWhole: -Infinity, changes: [], words: ws.length, ats: ws.map(w => w.at) });
+      });
   const prev = new Map<string, number>();
-  for (const t of framesOf(from, to)) {
-    const live = new Map(liveAt(p, t).map(x => [x.d.slot.piece.id, x]));
+  const n = Math.max(0, Math.round((to - from) * fps));
+  for (let f = 0; f < n; f++) {
+    const t = from + f / fps;
+    const live = new Map(liveAt(p, t).map(x => [keyOf(x.d.slot.piece.id, x.beat), x]));
     for (const [id, s] of by) {
       const x = live.get(id);
       const op = x ? x.pose.opacity : 0;
@@ -113,7 +124,7 @@ const seenOf = (p: StylePlan, from: number, to: number): Seen[] => {
       const whole = !!x && op >= 0.9 && Math.hypot(x.pose.dx, x.pose.dy) <= 0.05 * x.screen.size;
       if (whole) {
         s.firstWhole = Math.min(s.firstWhole, t);
-        s.whole += FRAME_T;
+        s.whole += 1 / fps;
         s.lastWhole = t;
       }
       // a change of brightness: it starts to come in, or starts to leave (going from full to less)
@@ -124,6 +135,8 @@ const seenOf = (p: StylePlan, from: number, to: number): Seen[] => {
   }
   return [...by.values()].filter(s => Number.isFinite(s.first));
 };
+/** How long before it is sung a piece's word is first drawn (the most of its words), s. */
+const earlyOf = (s: Seen) => Math.max(...s.ats.map(a => a - s.first));
 const lateness = (s: Seen) => s.firstWhole - s.at0;
 
 // ---- timing
@@ -134,7 +147,7 @@ for (const look of LOOKS)
       const lines = make();
       const p = planOf(lines, look);
       const seen = seenOf(p, 0, Math.max(...lines.map(l => l.end)) + 4);
-      assert.equal(seen.length, p.screens.reduce((a, s) => a + s.drawn.length, 0), 'every caption is drawn');
+      assert.equal(seen.length, p.screens.reduce((a, s) => a + s.drawn.reduce((b, d) => b + d.slot.beats.length, 0), 0), 'every piece of every caption is drawn');
       for (const s of seen) {
         assert.ok(s.first >= s.at0 - 0.2 - 1e-6, `${s.id}: first drawn ${(s.at0 - s.first).toFixed(3)} s before its first word`);
         assert.ok(lateness(s) <= 0.2 + 1e-6, `${s.id}: whole ${lateness(s).toFixed(3)} s after its first word`);
@@ -231,7 +244,7 @@ test('scene-captions: one caption at a time: the old screen fades as the next ar
         const whole = new Set(liveAt(p, t).filter(x => x.pose.opacity >= 0.999).map(x => x.screen.id));
         both = whole.size > 1 ? both + 1 : 0;
         // the old one stays whole only through the new one's short entrance
-        assert.ok(both <= Math.round(0.32 * FPS), `${say(look)} ${name}: two screens whole at ${t.toFixed(2)} s`);
+        assert.ok(both <= Math.round(0.4 * FPS), `${say(look)} ${name}: two screens whole at ${t.toFixed(2)} s`);
         const live = [...new Set(liveAt(p, t).map(x => x.screen))];
         if (live.length === 2) {
           const [a, b] = live.map(s => s.box);
@@ -258,7 +271,8 @@ test('scene-captions: a places list of one point keeps that place (each caption 
   const p = planOf(SONGS['an ordinary verse'](), { places: '0.3, 0.3' });
   const placed = p.screens.filter(s => s.place === 0).length;
   assert.ok(placed >= p.screens.length - 1, `${placed} of ${p.screens.length} at the one place`);
-  for (const t of framesOf(0, 12)) assert.ok(new Set(liveAt(p, t).map(x => x.screen.id)).size <= 1 || liveAt(p, t).every(x => x.screen.place !== 0) || true);
+  // one caption at a time there: never two screens drawn at the one place in the same frame
+  for (const t of framesOf(0, 12)) assert.ok(new Set(liveAt(p, t).filter(x => x.screen.place === 0).map(x => x.screen.id)).size <= 1, `two captions at the one place at ${t.toFixed(2)} s`);
   // never two captions drawn over each other at that one place
   for (const t of framesOf(0, 12)) {
     const live = [...new Set(liveAt(p, t).map(x => x.screen))];
@@ -334,7 +348,13 @@ test('scene-captions: a caption is 1 to 3 rows; a long line is cut into captions
       assert.ok(d.rows.length >= 1 && d.rows.length <= 3, `${d.rows.length} rows`);
       assert.ok(d.slot.piece.words.length <= 6);
     }
-    for (const s of seenOf(p, 0, 12)) assert.ok(s.whole >= 0.3 + 0.12 * s.words - 0.05, `${s.id} whole ${s.whole.toFixed(2)} s for ${s.words} words`);
+    // a caption reads in full from its first piece being whole (its later pieces come in as they are sung)
+    const seen = seenOf(p, 0, 12);
+    for (const d of caps) {
+      const mine = seen.filter(s => s.id.startsWith(`${d.slot.piece.id}#`));
+      const read = Math.max(...mine.map(s => s.lastWhole)) - mine[0].firstWhole + FRAME_T;
+      assert.ok(read >= 0.3 + 0.12 * d.slot.piece.words.length - 0.05, `${d.slot.piece.id} reads ${read.toFixed(2)} s for ${d.slot.piece.words.length} words`);
+    }
   }
 });
 
@@ -350,7 +370,12 @@ test('scene-captions: only the marked word takes the key colour (bold), at most 
   assert.deepEqual(q.rows.flatMap(r => r.segs.filter(g => g.key).map(g => g.text.trim())), ['QUINCY']);
   const fast = Array.from({ length: 8 }, (_, i) => line(`k${i}`, 1 + i * 0.13, 'go', 0.1, 0.09, [0]));
   const fp = planOf(fast);
-  const arrivals = fp.screens.flatMap(s => s.drawn.filter(d => d.slot.accent).map(d => d.slot.from)).sort((a, b) => a - b);
+  // a marked word arrives with its piece (its beat)
+  const arrivalOf = (d: StylePlan['screens'][number]['drawn'][number]) => {
+    const k = d.slot.piece.words.findIndex(w => w.marked);
+    return d.slot.beats.find(b => k >= b.start && k < b.end)!.from;
+  };
+  const arrivals = fp.screens.flatMap(s => s.drawn.filter(d => d.slot.accent).map(arrivalOf)).sort((a, b) => a - b);
   assert.ok(fast.length > KEY_CAP);
   for (let i = 0; i < arrivals.length; i++) assert.ok(arrivals.filter(a => a >= arrivals[i] && a < arrivals[i] + 1).length <= KEY_CAP);
   assert.equal(arrivals.length, KEY_CAP, 'the fourth marked word in that second keeps the words colour');
@@ -390,7 +415,7 @@ test('scene-captions: the busiest frame of the ordinary verse and the chant draw
   for (const make of Object.values(SONGS)) {
     const lines = make();
     const p = planOf(lines);
-    for (const t of framesOf(0, 14)) most = Math.max(most, liveAt(p, t).reduce((a, x) => a + x.d.rows.length + x.d.rows.reduce((b, r) => b + r.segs.length, 0), 0));
+    for (const t of framesOf(0, 14)) most = Math.max(most, [...new Set(liveAt(p, t).map(x => x.d))].reduce((a, d) => a + d.rows.length + d.rows.reduce((b, r) => b + r.segs.length, 0), 0));
   }
   assert.ok(most <= 40, `${most} elements (rows and their word spans) on the busiest frame`);
   console.log(`# scene-captions: the busiest frame draws ${most} elements (rows and their word spans)`);
@@ -445,7 +470,8 @@ test('scene-captions: the camera holds still within a caption once its move is d
   const want = pictureOf(lines, look, manifestOf());
   const at = (t: number) => JSON.stringify(pictureState(want(t) ?? null).cut);
   const views = new Set<string>();
-  for (const l of lines) {
+  // the last line's caption is where the camera goes home (the run ends with it), so it is left out
+  for (const l of lines.slice(0, -1)) {
     const t0 = l.start + 1.1;
     for (const t of framesOf(t0, l.end)) assert.equal(at(t), at(t0), `the view moves inside the caption of ${l.id} at ${t.toFixed(2)}`);
     views.add(at(t0));
@@ -509,4 +535,171 @@ test('scene-captions: on the demo song every caption reads in time and keeps the
   console.log(
     `# scene-captions on the demo: ${caps.length} captions on ${p.screens.length} screens (${stacked} stacked), words a caption median ${words[words.length >> 1]} (max ${words[words.length - 1]}), whole median ${whole[whole.length >> 1].toFixed(2)} s (min ${whole[0].toFixed(2)}), size median ${sizes[sizes.length >> 1].toFixed(4)} (min ${sizes[0].toFixed(4)}) of the shorter side`,
   );
+});
+
+// ---- a caption builds in place as it is sung (fix round 1)
+
+const BUILD_LOOKS: [string, Record<string, unknown>][] = [
+  ['the default', {}],
+  ['the serif look', VARIANTS[2]],
+  ['the bold-slide look', VARIANTS[4]],
+];
+const FPSS = [24, 30, 60];
+const demoPlan = (look: unknown, fps: number) => plan({ lines: demo!.lyrics, region: REGION, options: optionsOf(look), manifest: demo!, fps, measure: STAND_IN_MEASURE });
+
+test('scene-captions: on the demo song no word is drawn more than 0.4 s before it is sung, at 24, 30 and 60 fps, in three looks (need: whole captions at their first word drew words up to 0.9 s early)', { skip: !demo }, () => {
+  for (const [name, look] of BUILD_LOOKS)
+    for (const fps of FPSS) {
+      const p = demoPlan(look, fps);
+      const seen = seenOf(p, 0, demo!.audio.duration, fps);
+      let worst = -Infinity;
+      for (const s of seen) {
+        const e = earlyOf(s);
+        worst = Math.max(worst, e);
+        assert.ok(e <= EARLY + 1e-6, `${name} at ${fps} fps: ${s.id} has a word drawn ${e.toFixed(3)} s before it is sung`);
+      }
+      // the need: drawn whole from its first piece's first frame (the fix base), the caption shows words far earlier
+      const whole = p.screens.flatMap(sc => sc.drawn.flatMap(d => d.slot.piece.words.map(w => w.at - d.slot.beats[0].from)));
+      const over = whole.filter(e => e > EARLY + 1e-6).length;
+      assert.ok(over > 0, `${name} at ${fps} fps: the need test (whole captions would draw words more than 0.4 s early)`);
+      if (fps === 30) console.log(`# scene-captions on the demo, ${name}: the most a word is drawn early ${worst.toFixed(3)} s; drawn whole at the first word, ${over} of ${whole.length} words would be over 0.4 s early (the worst ${Math.max(...whole).toFixed(3)} s)`);
+    }
+});
+
+test('scene-captions: on the demo song a drawn word never moves while it is at rest: later pieces come in beside it at their own places (need: rows set from the words in so far would move them)', { skip: !demo }, () => {
+  for (const [name, look] of BUILD_LOOKS)
+    for (const fps of FPSS) {
+      const p = demoPlan(look, fps);
+      const prev = new Map<string, [number, number]>();
+      const n = Math.round(demo!.audio.duration * fps);
+      for (let f = 0; f < n; f++) {
+        const t = f / fps;
+        const now = new Map<string, [number, number]>();
+        for (const x of liveAt(p, t)) {
+          const b = x.d.slot.beats[x.beat];
+          // at rest: its entrance is over and it is not yet leaving
+          if (t < b.whole || t >= x.screen.fadeAt) continue;
+          for (const r of x.d.rows)
+            for (const g of r.segs.filter(g => g.beat === x.beat)) {
+              const id = `${x.d.slot.piece.id}:${g.word}`;
+              const at: [number, number] = [g.x + x.pose.dx, r.y + x.pose.dy];
+              assert.ok(Math.abs(x.pose.dx) < 1e-6 && Math.abs(x.pose.dy) < 1e-6, `${name} at ${fps} fps: ${id} still sliding at rest at ${t.toFixed(3)} s`);
+              const was = prev.get(id);
+              if (was) assert.ok(Math.abs(was[0] - at[0]) < 1e-6 && Math.abs(was[1] - at[1]) < 1e-6, `${name} at ${fps} fps: ${id} moves at ${t.toFixed(3)} s`);
+              now.set(id, at);
+            }
+        }
+        prev.clear();
+        for (const [k, v] of now) prev.set(k, v);
+      }
+    }
+  // the need: a row set from only the words in so far, right-aligned or centred, moves its first words as more come in
+  const p = demoPlan({}, 30);
+  let moved = 0;
+  for (const s of p.screens)
+    for (const d of s.drawn)
+      for (const r of d.rows) {
+        const beats = new Set(r.segs.map(g => g.beat));
+        if (beats.size < 2 || s.side === 'right' || s.side === 'free') continue;
+        const first = r.segs.filter(g => g.beat === r.segs[0].beat);
+        const w = first[first.length - 1].x + first[first.length - 1].w - r.x;
+        const x = s.side === 'left' ? r.x + r.w - w : r.x + (r.w - w) / 2;
+        if (Math.abs(x - r.x) > 1) moved++;
+      }
+  assert.ok(moved > 0, 'the need test: some rows would re-flow');
+});
+
+test('scene-captions: on the demo song each piece reads: whole within 0.2 s of its first word, whole 0.25 s or more, at most 3 brightness changes a second, the key colour at most 3 arrivals a second, at 24, 30 and 60 fps in three looks', { skip: !demo }, () => {
+  for (const [name, look] of BUILD_LOOKS)
+    for (const fps of FPSS) {
+      const p = demoPlan(look, fps);
+      const seen = seenOf(p, 0, demo!.audio.duration, fps);
+      const ft = 1 / fps;
+      for (const s of seen) {
+        assert.ok(s.first >= s.at0 - 0.2 - 1e-6, `${name} at ${fps} fps: ${s.id} first drawn ${(s.at0 - s.first).toFixed(3)} s before its first word`);
+        assert.ok(s.firstWhole - s.at0 <= 0.2 + ft + 1e-6, `${name} at ${fps} fps: ${s.id} whole ${(s.firstWhole - s.at0).toFixed(3)} s after its first word`);
+        assert.ok(s.whole >= 0.25 - 1e-6, `${name} at ${fps} fps: ${s.id} whole ${s.whole.toFixed(3)} s`);
+        for (let i = 0; i < s.changes.length; i++)
+          assert.ok(s.changes.filter(c => c >= s.changes[i] && c < s.changes[i] + 1).length <= 3, `${name} at ${fps} fps: ${s.id} more than 3 changes in a second`);
+      }
+      // the key colour: only on the marked word, and as drawn, at most 3 of them arrive in any second across the screen
+      const keyed = p.screens.flatMap(sc => sc.drawn.flatMap(d => d.rows.flatMap(r => r.segs.filter(g => g.key).map(g => d.slot.piece.words[g.word]))));
+      assert.ok(keyed.every(w => w.marked), `${name}: a word not marked is bold`);
+      const firsts = new Map(seen.map(s => [s.id, s.first]));
+      const arrivals = p.screens
+        .flatMap(sc => sc.drawn.filter(d => d.slot.accent).map(d => {
+          const k = d.slot.piece.words.findIndex(w => w.marked);
+          return firsts.get(keyOf(d.slot.piece.id, d.slot.beats.findIndex(b => k >= b.start && k < b.end)))!;
+        }))
+        .sort((a, b) => a - b);
+      for (let i = 0; i < arrivals.length; i++) assert.ok(arrivals.filter(a => a >= arrivals[i] && a < arrivals[i] + 1 - 1e-9).length <= KEY_CAP, `${name} at ${fps} fps: key arrivals at ${arrivals[i].toFixed(2)} s`);
+    }
+});
+
+// ---- the camera through the video's picture (scorePicture), part by part
+
+const STYLES = { 'scene-captions': { Scene: () => null, defaults: DEFAULTS, picture: pictureOf } } as unknown as StyleTable;
+const OLD_STYLES = { 'scene-captions': { Scene: () => null, defaults: DEFAULTS, picture: (l: LyricLine[], o: unknown, m: Manifest) => cameraWant(l, o, m, false) } } as unknown as StyleTable;
+/** The view (frame shares) the video's picture asks for at t. */
+const viewAt = (want: (t: number) => unknown, t: number) => {
+  const cut = pictureState((want(t) ?? null) as never).cut;
+  return cut ? { w: 1 / cut.scale, x: cut.x * (1 - 1 / cut.scale), y: cut.y * (1 - 1 / cut.scale) } : { x: 0, y: 0, w: 1 };
+};
+/** The most the view moves between two drawn frames over [0, end) at fps, and where. */
+const worstStep = (want: (t: number) => unknown, end: number, fps: number) => {
+  let worst = 0;
+  let at = 0;
+  let prev = viewAt(want, 0);
+  for (let f = 1; f < Math.round(end * fps); f++) {
+    const v = viewAt(want, f / fps);
+    const step = Math.max(Math.abs(v.x - prev.x), Math.abs(v.y - prev.y), Math.abs(v.w - prev.w));
+    if (step > worst) [worst, at] = [step, f / fps];
+    prev = v;
+  }
+  return { worst, at };
+};
+/** The bound on the view's step between two drawn frames (shares of the frame). */
+const STEP = 0.01;
+const CAMERA_SCORES = [
+  { default: ['scene-captions', { camera: { on: true, region: '0.46, 0, 0.99, 1' } }], chorus: ['scene-captions', { font: SERIF, weight: 500, camera: { on: true, zoom: 0.1 } }] },
+  { default: ['scene-captions', { camera: { on: true } }], chorus: ['scene-captions', {}] },
+  { default: ['scene-captions', {}], verse: ['scene-captions', { camera: { on: true, region: '0.46, 0, 0.99, 1' } }], chant: ['scene-captions', { camera: { on: true } }] },
+] as never[];
+
+test(`scene-captions: through scorePicture with a split score the camera never jumps: each part starts from and ends on the whole picture, the step a frame under ${STEP} at 24, 30 and 60 fps, the song's last frame whole (need: the camera without its runs jumps)`, { skip: !demo }, () => {
+  const end = demo!.audio.duration;
+  let worstNew = 0;
+  let worstOld = 0;
+  for (const score of CAMERA_SCORES) {
+    const want = scorePicture(demo!.lyrics, score, demo!, STYLES);
+    const old = scorePicture(demo!.lyrics, score, demo!, OLD_STYLES);
+    for (const fps of FPSS) {
+      const { worst, at } = worstStep(want, end, fps);
+      assert.ok(worst < STEP, `${say(score)} at ${fps} fps: the view jumps ${worst.toFixed(4)} at ${at.toFixed(3)} s`);
+      worstNew = Math.max(worstNew, worst);
+      assert.equal(want(end - 1 / fps), null, `${say(score)}: the song's last frame is not the whole picture`);
+      worstOld = Math.max(worstOld, worstStep(old, end, fps).worst);
+    }
+    assert.ok(framesOf(0, end).some(t => want(t) !== null), `${say(score)}: the camera never moves`);
+  }
+  assert.ok(worstOld >= STEP, `the need test: without its runs the camera steps at most ${worstOld.toFixed(4)}`);
+  console.log(`# scene-captions through scorePicture on the demo: the worst step a frame ${worstNew.toFixed(4)} (without the runs ${worstOld.toFixed(4)})`);
+});
+
+test(`scene-captions: through scorePicture, a part with the camera on next to lines of the same style with it off (a line's own type): no step a frame over ${STEP}, whole at the song's end`, () => {
+  // eight-line runs of the camera part, broken by single lines drawn with the style's defaults (the camera off)
+  const lines = Array.from({ length: 40 }, (_, i) => {
+    const l = line(`m${i}`, 1 + i * 1.1, ['fire up now', 'the storm is breaking', 'a moon in the sky', 'hold it'][i % 4], 0.25, 0.22, [0]);
+    return i % 9 === 8 ? ({ ...l, metadata: { ...l.metadata, type: 'scene-captions' } } as LyricLine) : l;
+  });
+  const end = lines[lines.length - 1].end;
+  const m = manifestOf(end + 0.3, lines);
+  const score = { default: ['scene-captions', { camera: { on: true, region: '0.46, 0, 0.99, 1' } }] } as never;
+  const want = scorePicture(lines, score, m, STYLES);
+  for (const fps of FPSS) {
+    const { worst, at } = worstStep(want, end + 0.3, fps);
+    assert.ok(worst < STEP, `at ${fps} fps: the view jumps ${worst.toFixed(4)} at ${at.toFixed(3)} s`);
+    assert.equal(want(end + 0.3 - 1 / fps), null);
+  }
+  assert.ok(worstStep(scorePicture(lines, score, m, OLD_STYLES), end + 0.3, 30).worst >= STEP, 'the need test: without its runs the camera jumps where the other lines take over');
 });

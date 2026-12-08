@@ -20,6 +20,10 @@ export const MAX_STACK = 3;
 export const MAX_ROWS = 4;
 /** A caption is set in at most this many rows. */
 export const CAPTION_ROWS = 3;
+/** No word is drawn more than this long before it is sung: a caption builds in place in beats (Beat). */
+export const EARLY = 0.4;
+/** A caption may stay whole this far into the next caption's time, so its last beat is read. */
+const STAY = 0.2;
 /** The least time a caption is whole, and its reading time: 0.3 s and 0.12 s a word. */
 export const MIN_WHOLE = 0.25;
 export const readTime = (n: number) => 0.3 + 0.12 * n;
@@ -226,7 +230,12 @@ export const piecesOf = (line: LyricLine, o: Options): Piece[] => {
 // ---- the timeline: screens (captions at one place), their times and places
 
 /** A caption on a screen: when it starts to come in, when it is whole, and whether its marked word takes the accent. */
-export type Slot = { piece: Piece; from: number; whole: number; enter: number; accent: boolean };
+export type Slot = { piece: Piece; from: number; whole: number; enter: number; accent: boolean; beats: Beat[] };
+/**
+ * A part of a caption that comes in at once, in place, as it is sung: words `start` to `end` (exclusive) of its caption,
+ * none of them drawn more than EARLY before it is sung. It fades in from `from` and is whole at `whole`.
+ */
+export type Beat = { start: number; end: number; from: number; whole: number; enter: number };
 /** Captions at one place, stacked as they come: when the place is first drawn, when it starts to fade and is gone. */
 export type Screen = { id: string; slots: Slot[]; from: number; fadeAt: number; to: number; place: number };
 
@@ -404,39 +413,49 @@ export const timeline = (lines: LyricLine[], region: Region, o: Options, manifes
     else groups.push([q]);
   }
 
-  // when each caption comes in and is whole
+  // when each beat of each caption comes in and is whole: a beat takes the next word of its caption while that word
+  // is sung within EARLY of the beat's first drawn frame (its entrance is at most enter.time long)
   const screens: Screen[] = [];
   let lastFrom = -Infinity;
   groups.forEach((g, gi) => {
     const slots = g.map((piece, k): Slot => {
-      const next = g[k + 1]?.at0 ?? groups[gi + 1]?.[0].at0 ?? Infinity;
-      const room = Math.max(0, next - piece.at0);
-      const enter = Math.max(2 * frameT, Math.min(o.enter.time, room / 3));
-      const from = Math.max(0, piece.at0 - enter, lastFrom);
-      lastFrom = from;
-      return { piece, from, whole: Math.max(piece.at0, from + Math.min(enter, 2 * frameT)), enter, accent: false };
+      const ws = piece.words;
+      const cuts: number[] = [0];
+      for (let j = 1; j < ws.length; j++) if (ws[j].at - ws[cuts[cuts.length - 1]].at > EARLY - o.enter.time + 1e-9) cuts.push(j);
+      const after = g[k + 1]?.at0 ?? groups[gi + 1]?.[0].at0 ?? Infinity;
+      const beats = cuts.map((start, b): Beat => {
+        const end = cuts[b + 1] ?? ws.length;
+        const at = ws[start].at;
+        const next = b + 1 < cuts.length ? ws[cuts[b + 1]].at : after;
+        const enter = Math.max(2 * frameT, Math.min(o.enter.time, Math.max(0, next - at) / 3));
+        const from = Math.max(0, at - enter, lastFrom);
+        lastFrom = from;
+        return { start, end, from, whole: Math.max(at, from + enter), enter };
+      });
+      return { piece, from: beats[0].from, whole: beats[0].whole, enter: beats[0].enter, accent: false, beats };
     });
-    for (const s of slots) s.whole = Math.max(s.whole, s.from + s.enter);
     screens.push({ id: g[0].id, slots, from: slots[0].from, fadeAt: Infinity, to: Infinity, place: -1 });
   });
 
   // when each screen leaves
   screens.forEach((s, i) => {
     const last = s.slots[s.slots.length - 1];
+    const lastBeat = last.beats[last.beats.length - 1];
     const n = last.piece.words.length;
     const sung = last.piece.end + o.hold;
-    const read = last.whole + readTime(n);
+    const read = Math.max(last.whole + readTime(n), lastBeat.whole + readTime(lastBeat.end - lastBeat.start));
     const dwell = s.slots.reduce((a, x) => a + x.piece.words.length, 0) <= SHORT_WORDS ? s.slots[0].whole + SHORT_DWELL : -Infinity;
     let fadeAt = Math.max(sung, read, dwell);
     const next = screens[i + 1];
-    if (next) fadeAt = Math.min(fadeAt, next.slots[0].whole);
+    // the next caption's arrival cuts it short, but its last beat stays whole MIN_WHOLE, up to STAY into the next one
+    if (next && fadeAt > next.slots[0].whole) fadeAt = Math.max(next.slots[0].whole, Math.min(lastBeat.whole + MIN_WHOLE, next.slots[0].whole + STAY));
     let exit = o.exit;
     let to = fadeAt + exit;
     // another part's next line, and the song's end, bound it: the exit gives way first, then the hold
     const lastLine = Math.max(...s.slots.map(x => lineStart.get(x.piece.lineId) ?? x.piece.at0));
     const other = Math.min(Infinity, ...others.filter(t => t > lastLine + 1e-6));
     const bound = Math.min(other - PART_MARGIN - frameT, songEnd);
-    const floor = Math.min(last.whole + MIN_WHOLE, songEnd);
+    const floor = Math.min(lastBeat.whole + MIN_WHOLE, songEnd);
     if (to > bound) {
       to = Math.max(bound, floor);
       exit = Math.min(exit, Math.max(0, to - Math.max(floor, Math.min(fadeAt, to))));
@@ -484,9 +503,12 @@ export const timeline = (lines: LyricLine[], region: Region, o: Options, manifes
   for (const s of screens)
     for (const slot of s.slots) {
       if (!slot.piece.words.some(w => w.marked)) continue;
-      if (lit.filter(t => t > slot.from - 1 + 1e-9).length < KEY_CAP) {
+      // the marked word arrives with its beat
+      const k = slot.piece.words.findIndex(w => w.marked);
+      const arrives = slot.beats.find(b => k >= b.start && k < b.end)!.from;
+      if (lit.filter(t => t > arrives - 1 + 1e-9).length < KEY_CAP) {
         slot.accent = true;
-        lit.push(slot.from);
+        lit.push(arrives);
       }
     }
   return { screens, o };
@@ -495,7 +517,7 @@ export const timeline = (lines: LyricLine[], region: Region, o: Options, manifes
 // ---- the layout
 
 /** A piece of a row in one look: a word (with the space before it) and whether it is the accented, bold, marked word. */
-export type Seg = { text: string; key: boolean; x: number; w: number };
+export type Seg = { text: string; key: boolean; x: number; w: number; pad: number; word: number; beat: number };
 /** One row of a caption, in frame pixels. */
 export type Row = { text: string; segs: Seg[]; x: number; y: number; w: number };
 /** A caption as it is drawn: its rows, and from when it shows (its entrance) and is whole. */
@@ -636,7 +658,7 @@ export const plan = (input: SceneInput): StylePlan => {
           const key = keys[pi].has(wi);
           const text = (k ? ' ' : '') + word.text;
           const sw = (k ? measure(' ', size) : 0) + (key ? keyMeasure : measure)(word.text, size);
-          const seg = { text, key, x: cx, w: sw };
+          const seg = { text, key, x: cx, w: sw, pad: k ? measure(' ', size) : 0, word: wi, beat: slot.beats.findIndex(b => wi >= b.start && wi < b.end) };
           cx += sw;
           return seg;
         });
@@ -651,11 +673,32 @@ export const plan = (input: SceneInput): StylePlan => {
     return { ...s, drawn, size, side, slide: dir, box: { x0: bx, y0: by, x1: bx + lay.w, y1: by + lay.h } };
   });
 
-  // a screen whose block meets the next one's (one place, or two places close together) is gone as the next comes in
+  // a screen whose block meets the next one's (one place, or two places close together) is gone as the next comes in;
+  // the next one waits (its entrance shortened, down to 2 frames, never later than 0.2 s after its first word) so the
+  // last piece of this one still stays whole MIN_WHOLE
   screens.forEach((s, i) => {
     const n = screens[i + 1];
     if (!n || n.from >= s.to) return;
     if (overlapArea(s.box, n.box) > 0) {
+      const last = s.slots[s.slots.length - 1];
+      const need = last.beats[last.beats.length - 1].whole + MIN_WHOLE;
+      const first = n.slots[0];
+      const latest = first.piece.words[first.beats[0].start].at + 0.2 - 2 / fps;
+      const from = Math.min(need, latest);
+      if (from > n.from) {
+        for (const slot of n.slots) {
+          for (const b of slot.beats)
+            if (b.from < from) {
+              b.whole = Math.max(b.whole, from + 2 / fps);
+              b.from = from;
+              b.enter = b.whole - b.from;
+            }
+          slot.from = slot.beats[0].from;
+          slot.whole = slot.beats[0].whole;
+          slot.enter = slot.beats[0].enter;
+        }
+        n.from = n.slots[0].from;
+      }
       s.to = Math.max(n.from, s.from + 1 / fps);
       s.fadeAt = Math.min(s.fadeAt, s.to);
     }
@@ -667,25 +710,37 @@ export const plan = (input: SceneInput): StylePlan => {
 
 const easeOut = (p: number) => 1 - Math.pow(1 - p, 3);
 
-/** A caption's pose at song time t: how much it shows (0 to 1) and how far it still has to slide, px. */
-export const poseAt = (s: DrawnScreen, d: Drawn, t: number, o: Options): { opacity: number; dx: number; dy: number } => {
-  if (t < d.slot.from || t >= s.to) return { opacity: 0, dx: 0, dy: 0 };
-  const p = d.slot.enter > 0 ? clamp((t - d.slot.from) / Math.max(1e-6, d.slot.whole - d.slot.from)) : 1;
+/** A beat's pose at song time t: how much it shows (0 to 1) and how far it still has to slide, px. */
+export const poseAt = (s: DrawnScreen, b: Beat, t: number, o: Options): { opacity: number; dx: number; dy: number } => {
+  if (t < b.from || t >= s.to) return { opacity: 0, dx: 0, dy: 0 };
+  const p = clamp((t - b.from) / Math.max(1e-6, b.whole - b.from));
   const out = s.to - s.fadeAt > 1e-9 ? clamp((s.to - t) / (s.to - s.fadeAt)) : 1;
   const travel = o.enter.kind === 'slide' ? (1 - easeOut(p)) * 0.6 * s.size : 0;
   return { opacity: Math.min(p, out), dx: s.slide[0] * travel, dy: s.slide[1] * travel };
 };
 
-/** The captions that show at song time t, with their pose. */
-export const liveAt = (p: StylePlan, t: number) =>
-  p.screens.flatMap(screen => screen.drawn.map(d => ({ screen, d, pose: poseAt(screen, d, t, p.o) })).filter(x => x.pose.opacity > 0));
+type Pose = { opacity: number; dx: number; dy: number };
+
+/** The beats that show at song time t, each with its caption and pose. */
+export const liveAt = (p: StylePlan, t: number): { screen: DrawnScreen; d: Drawn; beat: number; pose: Pose }[] =>
+  p.screens.flatMap(screen =>
+    screen.drawn.flatMap(d => d.slot.beats.map((b, beat) => ({ screen, d, beat, pose: poseAt(screen, b, t, p.o) }))).filter(x => x.pose.opacity > 0),
+  );
 
 /**
- * What the style draws at song time t, in frame pixels: one box a row of a caption that shows (any opacity above 0),
- * moved by its slide, before its shadow; [] when nothing shows. The conformance tests read this.
+ * What the style draws at song time t, in frame pixels: one box a run of words of one beat in one row that shows (any
+ * opacity above 0), moved by its slide, before its shadow; [] when nothing shows. The conformance tests read this.
  */
 export const boxesAt = (p: StylePlan, t: number): TextBox[] =>
-  liveAt(p, t).flatMap(({ screen, d, pose }) => d.rows.map(r => ({ x: r.x + pose.dx, y: r.y + pose.dy, w: r.w, h: screen.size, text: r.text })));
+  liveAt(p, t).flatMap(({ screen, d, beat, pose }) =>
+    d.rows.flatMap(r => {
+      const segs = r.segs.filter(g => g.beat === beat);
+      if (!segs.length) return [];
+      const x = segs[0].x + segs[0].pad;
+      const end = segs[segs.length - 1].x + segs[segs.length - 1].w;
+      return [{ x: x + pose.dx, y: r.y + pose.dy, w: end - x, h: screen.size, text: segs.map(g => g.text).join('').trim() }];
+    }),
+  );
 
 // ---- the camera (the video's picture)
 
@@ -712,13 +767,22 @@ export const cutOf = (v: Window): PictureState['cut'] | null =>
 const smooth = (p: number) => p * p * (3 - 2 * p);
 const mix = (a: Window, b: Window, k: number): Window => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k });
 
+/** A stretch of the song the video asks this style for its picture: a run of its own lines in a row (score.ts, scorePicture). */
+export type Run = { from: number; to: number };
+/** A run shorter than this keeps the whole picture (no room to move in and back out gently). */
+const MIN_RUN = 1.2;
+/** The camera is back on the whole picture this long before the song's end. */
+const END_MARGIN = 0.1;
+
 /**
  * The camera over song time: at each screen's arrival the view eases (MOVE seconds, smoothstep) from where it is to a
- * little closer about the screen's place; after a run (nothing for RUN_GAP) it eases back to the whole picture as
- * the last screen goes. Views are blended as rectangles, so every view between two that keep the subject's box keeps
- * it too. A pure function of time.
+ * little closer about the screen's place; after a gap (nothing for RUN_GAP) it eases back to the whole picture as the
+ * last screen goes. With `runs` (the stretches the video asks this style about), each run starts from the whole picture
+ * and is back on it by the run's end (a move home of RETURN seconds, half the run at most), so the picture never jumps
+ * where the video hands it to another part; a run under MIN_RUN does not move. Views are blended as rectangles, so every
+ * view between two that keep the subject's box keeps it too. A pure function of time.
  */
-export const cameraOf = (screens: Screen[], region: Region, o: Options, frame = FRAME): ((t: number) => Window) => {
+export const cameraOf = (screens: Screen[], region: Region, o: Options, runs?: Run[], frame = FRAME): ((t: number) => Window) => {
   const points = placePoints(region, o);
   const subject = o.subject === 'none' ? null : boxOf(o.subject);
   type Leg = { t0: number; t1: number; to: Window; from: Window };
@@ -733,29 +797,65 @@ export const cameraOf = (screens: Screen[], region: Region, o: Options, frame = 
     const from = valueAt(t0);
     legs.push({ t0, t1: t0 + dur, to, from });
   };
-  screens.forEach((s, i) => {
+  const viewOf = (s: Screen) => {
     const pt = s.place >= 0 ? points[s.place] : [region.x + region.width / 2, region.y + region.height / 2];
-    push(s.from, MOVE, windowAt(clamp(pt[0] / frame.width), clamp(pt[1] / frame.height), o.camera.zoom, subject));
-    const next = screens[i + 1];
-    if (!next || next.from - s.to >= RUN_GAP) push(s.fadeAt, Math.max(RETURN, s.to - s.fadeAt), WHOLE);
-  });
+    return windowAt(clamp(pt[0] / frame.width), clamp(pt[1] / frame.height), o.camera.zoom, subject);
+  };
+  const stretches: (Run | null)[] = runs ?? [null];
+  for (const run of stretches) {
+    if (run && run.to - run.from < MIN_RUN) continue;
+    const ret = run ? Math.min(RETURN, (run.to - run.from) / 2) : 0;
+    const home = run ? run.to - ret : Infinity;
+    const inside = screens.filter(s => !run || (s.from < home && s.to > run.from));
+    inside.forEach((s, i) => {
+      const t0 = run ? Math.max(s.from, run.from) : s.from;
+      if (legs.length && t0 < legs[legs.length - 1].t0) return;
+      push(t0, MOVE, viewOf(s));
+      const next = inside[i + 1];
+      if ((!next || next.from - s.to >= RUN_GAP) && s.fadeAt < home) push(s.fadeAt, Math.max(RETURN, s.to - s.fadeAt), WHOLE);
+    });
+    if (run && inside.length) push(home, ret, WHOLE);
+  }
   return valueAt;
+};
+
+/** The runs of `lines` among the song's lines (manifest.lyrics) as the video's picture asks for them, each ending before the song's end. */
+export const runsOf = (lines: LyricLine[], manifest: Manifest): Run[] => {
+  const own = new Set(lines.map(l => l.id));
+  const all = [...(manifest.lyrics ?? [])].sort((a, b) => a.start - b.start);
+  const runs: Run[] = [];
+  if (all.some(l => own.has(l.id))) {
+    let open = false;
+    for (const l of all) {
+      if (!own.has(l.id)) {
+        open = false;
+        continue;
+      }
+      if (open) runs[runs.length - 1].to = Math.max(runs[runs.length - 1].to, l.end);
+      else runs.push({ from: l.start, to: l.end });
+      open = true;
+    }
+  } else if (lines.length) runs.push({ from: Math.min(...lines.map(l => l.start)), to: Math.max(...lines.map(l => l.end)) });
+  const end = (manifest.audio?.duration ?? Infinity) - END_MARGIN;
+  return runs.map(r => ({ from: r.from, to: Math.min(r.to, end) })).filter(r => r.to > r.from);
 };
 
 /**
  * What the style asks of the video's picture (`picture` in index.tsx): nothing at the default; with `camera.on`, a
  * gentle re-crop toward each caption's place (cameraOf), worked out from the same timeline as the captions with the
- * type region read from `camera.region`.
+ * type region read from `camera.region`, starting from and ending on the whole picture in each run of its lines.
+ * `perRun` false is the camera without its runs (for a test that shows why they are needed).
  */
-export const pictureOf = (lines: LyricLine[], options: unknown, manifest: Manifest): ((t: number) => PictureState | null) => {
+export const cameraWant = (lines: LyricLine[], options: unknown, manifest: Manifest, perRun = true): ((t: number) => PictureState | null) => {
   const o = resolve(options);
   if (!o.camera.on || o.camera.zoom <= 0) return () => null;
   const [x0, y0, x1, y1] = boxOf(o.camera.region)!;
   const region = { x: x0 * FRAME.width, y: y0 * FRAME.height, width: (x1 - x0) * FRAME.width, height: (y1 - y0) * FRAME.height };
   const tl = timeline(lines, region, o, manifest, 30);
-  const view = cameraOf(tl.screens, region, o);
+  const view = cameraOf(tl.screens, region, o, perRun ? runsOf(lines, manifest) : undefined);
   return t => {
     const cut = cutOf(view(t));
     return cut ? { cut } : null;
   };
 };
+export const pictureOf = (lines: LyricLine[], options: unknown, manifest: Manifest) => cameraWant(lines, options, manifest);
