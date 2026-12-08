@@ -18,6 +18,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'decode': () => import('./decode/index.tsx'),
   'doodle-punch': () => import('./doodle-punch/index.tsx'),
   'echo-stack': () => import('./echo-stack/index.tsx'),
+  'font-flicker': () => import('./font-flicker/index.tsx'),
   'giant-crop': () => import('./giant-crop/index.tsx'),
   'glitch-cut': () => import('./glitch-cut/index.tsx'),
   'glow-on': () => import('./glow-on/index.tsx'),
