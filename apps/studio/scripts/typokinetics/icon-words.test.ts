@@ -15,7 +15,10 @@ import {
   iconBox,
   wordBox,
   ICON_EARLY,
+  KEY_CAP,
+  keyCapped,
   overCap,
+  SYMBOL_EARLY,
   PART_MARGIN,
   plan,
   type Drawn,
@@ -29,9 +32,9 @@ import { conform, STAND_IN_MEASURE } from './conformance.ts';
 // one entry a member clip that differs from the default look (the report has the member → setting table), and the
 // option look furthest from it
 const VARIANTS: Record<string, unknown>[] = [
-  // 1fffb6c80f82 (approximated): every icon word of a line drawn as its own picture first
+  // 1fffb6c80f82 (loosely approximated): up to three icon words of a line each drawn first, then staying beside it
   { most: 3 },
-  // 8758787f0317 (approximated): plain shapes stand in letters of a marked word before it is sung
+  // 8758787f0317 (approximated): plain shapes stand in letters of a marked word, its other letters dimmed, before it is sung
   { symbols: true },
   // the icon always beside its word, staying with the line
   { place: 'beside' },
@@ -81,10 +84,15 @@ const framesAt = (fps: number, from: number, to: number) => {
 const readable = (w: WordPose) => w.opacity >= 0.9 && w.scale >= 0.9 && w.scale <= 1.12;
 const endOf = (p: StylePlan) => Math.max(0, ...p.screens.map(s => s.to)) + 0.5;
 
+/** How much of box b covers box a, as a share of a's area. */
+const coverOf = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+  (Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))) / Math.max(1e-9, a.w * a.h);
+
 /**
  * What breaks the reading bars, from the drawn frames: a word that reads more than 0.2 s after it is sung or shows
  * more than 0.2 s before; a word whole (reading) under 0.25 s counted in frames; an icon still in its word's slot once
- * the word is sung; letter shapes still there once their word is sung. [] when nothing does.
+ * the word is sung (its box over the word's slot); letter shapes or the word's dimmed letters over 0.2 s early, or still
+ * there when the word first reads. [] when nothing does.
  */
 const readingProblems = (p: StylePlan, fps: number, songEnd = Infinity): string[] => {
   const out: string[] = [];
@@ -116,15 +124,23 @@ const readingProblems = (p: StylePlan, fps: number, songEnd = Infinity): string[
     for (const c of s.icons) {
       if (c.mode !== 'swap') continue;
       const w = s.words[c.word];
-      const at = frames.find((t, i) => t >= w.start - 1e-9 && drawn[i].icons.some(x => x.icon === c));
+      const slot = { x: w.x, y: w.y, w: w.w, h: w.size };
+      const at = frames.find((t, i) => {
+        const pose = drawn[i].icons.find(x => x.icon === c);
+        return t >= w.start - 1e-9 && pose !== undefined && coverOf(slot, iconBox(pose)) > 0.05;
+      });
       if (at !== undefined) out.push(`the ${c.name} is still in the slot of "${w.text}" at ${at.toFixed(3)} s, after it is sung at ${w.start.toFixed(2)} s`);
       const early = frames.find((t, i) => t < w.start - ICON_EARLY - 1e-9 && drawn[i].icons.some(x => x.icon === c));
       if (early !== undefined) out.push(`the ${c.name} of "${w.text}" shows at ${early.toFixed(3)} s, over ${ICON_EARLY} s early`);
     }
     if (s.symbols) {
       const w = s.words[s.symbols.word];
-      const at = frames.find((t, i) => t >= w.start - 1e-9 && drawn[i].shapes.some(x => x.screen === s));
-      if (at !== undefined) out.push(`letter shapes still over "${w.text}" at ${at.toFixed(3)} s`);
+      const marks = (i: number) => drawn[i].shapes.some(x => x.screen === s) || drawn[i].pieces.some(x => x.screen === s);
+      const firstRead = frames.find((t, i) => drawn[i].words.some(x => x.word === w && readable(x)));
+      const at = frames.findIndex(t => t === firstRead);
+      if (at >= 0 && marks(at)) out.push(`letter shapes still over "${w.text}" at ${firstRead!.toFixed(3)} s, as it reads`);
+      const early = frames.find((t, i) => t < w.start - SYMBOL_EARLY - 1e-9 && marks(i));
+      if (early !== undefined) out.push(`letter shapes of "${w.text}" show at ${early.toFixed(3)} s, over ${SYMBOL_EARLY} s early`);
     }
   }
   return out;
@@ -146,6 +162,48 @@ const reflowProblems = (slots: ReturnType<typeof slotsOf>, from: number, to: num
       if (was && (Math.abs(was[0] - cx) > 0.01 || Math.abs(was[1] - cy) > 0.01)) out.push(`word ${key} moved at ${t.toFixed(3)} s`);
       seen.set(key, [cx, cy]);
     }
+  return out;
+};
+
+/** The most key-colour arrivals in any one second, read from the drawn frames: a word drawn in the key colour where it was not drawn the frame before. */
+const mostKeyInASecond = (p: StylePlan, fps = p.fps): number => {
+  const frames = framesAt(fps, 0, endOf(p));
+  const arrivals: number[] = [];
+  let before = new Set<object>();
+  for (const t of frames) {
+    const now = new Set<object>(drawAt(p, t).words.filter(x => x.word.key).map(x => x.word));
+    if ([...now].some(w => !before.has(w))) arrivals.push(t);
+    before = now;
+  }
+  let most = 0;
+  for (let a = 0, b = 0; a < arrivals.length; a++) {
+    while (b < arrivals.length && arrivals[b] < arrivals[a] + 1 - 1e-9) b++;
+    most = Math.max(most, b - a);
+  }
+  return most;
+};
+
+/** Icons that do not stay until their line clears: each icon is drawn on every frame from its drawing on to the line's fade. */
+const lingerProblems = (p: StylePlan, fps = 30): string[] => {
+  const out: string[] = [];
+  for (const s of p.screens)
+    for (const c of s.icons) {
+      const gap = framesAt(fps, c.drawn + 1e-6, s.clearFrom - 1e-6).find(t => !drawAt({ ...p, screens: [s] }, t).icons.some(x => x.icon === c));
+      if (gap !== undefined) out.push(`the ${c.name} of "${s.words[c.word].text}" has gone at ${gap.toFixed(3)} s, before its line clears at ${s.clearFrom.toFixed(2)} s`);
+    }
+  return out;
+};
+
+/** Icons over a word (more than 15 % of the word's box) once settled beside their word. */
+const coverProblems = (p: StylePlan, fps = 30): string[] => {
+  const out: string[] = [];
+  for (const t of framesAt(fps, 0, endOf(p))) {
+    const d = drawAt(p, t);
+    for (const ic of d.icons) {
+      if (ic.phase !== 'rest') continue;
+      for (const wb of d.words) if (coverOf({ x: wb.word.x, y: wb.word.y, w: wb.word.w, h: wb.word.size }, iconBox(ic)) > 0.15) out.push(`the ${ic.icon.name} covers "${wb.word.text}" at ${t.toFixed(2)} s`);
+    }
+  }
   return out;
 };
 
@@ -276,7 +334,7 @@ test('icon-words: every word reads within 0.2 s of being sung and is whole 0.25 
       }
 });
 
-test('icon-words: on an ordinary verse the icon draws on in its word slot before the word, stroke by stroke, then the word takes the slot', () => {
+test('icon-words: on an ordinary verse the icon draws on in its word slot before the word, gives way on time, then stays smaller beside it until the line clears', () => {
   const p = planOf(SONGS['an ordinary verse']());
   const s = p.screens[0];
   const c = s.icons[0];
@@ -284,17 +342,55 @@ test('icon-words: on an ordinary verse the icon draws on in its word slot before
   assert.equal(c.mode, 'swap');
   const w = s.words[c.word];
   assert.equal(w.text, 'fire');
-  // it sits in its word's own slot (centred on it)
+  // it draws in its word's own slot (centred on it)
   assert.ok(Math.abs(c.x + c.w / 2 - (w.x + w.w / 2)) < 1);
   // drawn on over several frames: the share of its strokes grows
-  const drawnShares = framesAt(30, c.from, c.to).map(t => drawAt(p, t).icons.find(x => x.icon === c)?.drawn ?? 0);
+  const drawnShares = framesAt(30, c.from, c.leave).map(t => drawAt(p, t).icons.find(x => x.icon === c)?.drawn ?? 0);
   assert.ok(new Set(drawnShares.filter(d => d > 0 && d < 1).map(d => d.toFixed(2))).size >= 3, drawnShares.join(' '));
   assert.ok(drawnShares.some(d => d >= 0.999), 'never fully drawn');
-  // the word is not drawn while its icon is in the slot, and is drawn right after
-  for (const t of framesAt(30, c.from + 0.01, c.to - 0.01)) assert.ok(!drawAt(p, t).words.some(x => x.word === w), `"fire" and its icon at ${t}`);
+  // the word is not drawn while its icon has the slot to itself, and pops in as the icon slides out (no empty slot)
+  for (const t of framesAt(30, c.from + 0.01, w.from - 0.001)) assert.ok(!drawAt(p, t).words.some(x => x.word === w), `"fire" and its icon at ${t}`);
+  assert.ok(w.from < c.leave && w.from >= c.leave - 0.2, `the word comes in at ${w.from}, the icon is out at ${c.leave}`);
   assert.ok(drawAt(p, w.start + 0.1).words.some(x => x.word === w && readable(x)));
-  // the in-place icon shows at least 0.3 s
-  assert.ok(c.to - c.from >= 0.3 - 1e-9);
+  // then it sits beside its word, smaller, in the room kept for it, with its motion going on
+  const rest = c.rest!;
+  assert.ok(rest.x >= w.x + w.w - 1e-6 && rest.h < c.h, say(rest));
+  const after = drawAt(p, c.leave + 0.3).icons.find(x => x.icon === c)!;
+  assert.equal(after.phase, 'rest');
+  assert.ok(Math.abs(after.box.x - rest.x) < 1e-6 && Math.abs(after.box.h - rest.h) < 1e-6);
+  // a floor: it is on screen from its drawing on until the line clears, far longer than its time in the slot
+  assert.deepEqual(lingerProblems(p), []);
+  const shown = framesAt(30, 0, endOf(p)).filter(t => drawAt(p, t).icons.some(x => x.icon === c)).length / 30;
+  assert.ok(shown >= s.clearFrom - c.from - 0.05 && shown >= 1, `on screen ${shown.toFixed(2)} s`);
+  assert.deepEqual(coverProblems(p), []);
+});
+
+test('icon-words: every icon stays until its line clears, in every look and song, and never covers a word once settled', () => {
+  for (const look of LOOKS)
+    for (const [name, song] of Object.entries(SONGS)) {
+      const p = planOf(song(), look);
+      assert.deepEqual(lingerProblems(p), [], `${say(look)}, ${name}`);
+      assert.deepEqual(coverProblems(p), [], `${say(look)}, ${name}`);
+    }
+});
+
+test('icon-words: the key colour arrives at most 3 times in any second, the latest in a crowded second plain, on drawn frames', () => {
+  // lines with several marked words, close together (a line whose words are all marked has none marked)
+  const crowded = [
+    line('k1', 1, 'go now go now', 0.12, 0.1, [0, 1, 2]),
+    line('k2', 1.6, 'run far run far', 0.12, 0.1, [0, 1, 2]),
+    line('k3', 3, 'one two three', 0.3, 0.28, [0]),
+  ];
+  for (const fps of [24, 30, 60]) {
+    const p = planOf(crowded, {}, { fps });
+    assert.ok(mostKeyInASecond(p) <= KEY_CAP, `${fps} fps: ${mostKeyInASecond(p)} key arrivals in a second`);
+    // the earliest keep the key colour, some later ones are plain, and a marked word a second on has it again
+    const words = p.screens.flatMap(s => s.words);
+    assert.ok(words[0].key && words[1].key);
+    assert.ok(words.some(w => w.hero && !w.key));
+    assert.ok(p.screens.at(-1)!.words[0].key);
+  }
+  for (const look of LOOKS) for (const [name, song] of Object.entries(SONGS)) assert.ok(mostKeyInASecond(planOf(song(), look)) <= KEY_CAP, `${say(look)}, ${name}`);
 });
 
 test('icon-words: where the song leaves no room before the word, the icon sits beside it, in its own slot, and never covers a word', () => {
@@ -407,7 +503,7 @@ test('icon-words: one word a line (an icon word), a very long word, a line of 8 
 test('icon-words: an icon word first in the song at 0 s: nothing before 0 s, the icon beside its word', () => {
   const p = planOf([line('a', 0, 'fire walk with me', 0.4, 0.38)], {}, { duration: 10 });
   assert.equal(p.screens[0].icons[0].mode, 'beside');
-  for (const t of [-0.5, -0.1, -1 / 30]) assert.deepEqual(drawAt(p, t), { words: [], icons: [], shapes: [] });
+  for (const t of [-0.5, -0.1, -1 / 30]) assert.deepEqual(drawAt(p, t), { words: [], icons: [], shapes: [], pieces: [] });
   assert.ok(p.screens[0].from >= 0);
 });
 
@@ -434,7 +530,7 @@ test('icon-words: an empty line, overlapping lines, a slow line, and 24 and 60 f
   for (const fps of [24, 60]) assert.deepEqual(readingProblems(planOf(SONGS['an ordinary verse'](), {}, { fps }), fps), [], `${fps} fps`);
 });
 
-test('icon-words: letter shapes (symbols) stand in letters of a marked word before it is sung, inside its slot, and give way to it', () => {
+test('icon-words: letter shapes (symbols) stand in letters of a marked word with its other letters dimmed, only in the early window, and the word reads whole and plain on time', () => {
   const p = planOf([line('a', 3, 'we go to glory now', 0.45, 0.4, [3])], { symbols: true });
   const s = p.screens[0];
   assert.ok(s.symbols, 'no letter shapes');
@@ -444,8 +540,17 @@ test('icon-words: letter shapes (symbols) stand in letters of a marked word befo
   assert.ok(q.shapes.length >= 1 && q.shapes.length <= 3);
   for (const sh of q.shapes) assert.ok(sh.x > w.x && sh.x < w.x + w.w, 'a shape outside its word');
   assert.ok(q.shapes.some(sh => sh.kind === 'circle'), 'the o of glory is a circle');
-  assert.ok(q.to <= w.start + 1e-9 && q.from >= w.start - ICON_EARLY - 1e-9 && q.to - q.from >= 0.25 - 1e-9);
-  assert.ok(drawAt(p, (q.from + q.to) / 2).shapes.length === q.shapes.length);
+  assert.ok(q.to <= w.start + 1e-9 && q.from >= w.start - SYMBOL_EARLY - 1e-9 && q.to - q.from >= 0.15 - 1e-9);
+  // the shapes stand over their letters while the word's other letters show, dimmed, at their own places
+  const mid = drawAt(p, (q.from + q.to) / 2);
+  assert.equal(mid.shapes.length, q.shapes.length);
+  assert.equal(mid.pieces.map(x => x.piece.text).join('').length + q.shapes.length, 'glory'.length);
+  assert.ok(mid.pieces.length >= 1);
+  for (const x of mid.pieces) assert.ok(x.opacity < 0.7 && x.piece.x >= w.x - 1e-6 && x.piece.x + x.piece.w <= w.x + w.w + 1e-6);
+  assert.ok(!mid.words.some(x => x.word === w));
+  // the pieces are lyric text in the boxes
+  const pieceTexts = new Set(q.pieces.map(x => x.text));
+  assert.ok(boxesAt(p, (q.from + q.to) / 2).some(b => pieceTexts.has(b.text)));
   assert.deepEqual(readingProblems(p, 30), []);
   // off by default, and never on a line that has an icon
   assert.equal(planOf([line('a', 3, 'we go to glory now', 0.45, 0.4, [3])]).screens[0].symbols, null);
@@ -472,11 +577,32 @@ test('icon-words: hold really lengthens the time a line stays', () => {
 
 test('icon-words: the checks catch a broken plan: an icon left in its slot, a late word, a short whole, a moved word, the cap, the region', () => {
   const fresh = () => planOf(SONGS['an ordinary verse']());
-  // an icon left in its word's slot past the moment it is sung
+  // an icon left in its word's slot past the moment it is sung (it never settles beside)
   const a = fresh();
-  const c = a.screens[0].icons[0];
-  c.to = a.screens[0].words[c.word].start + 0.25;
+  a.screens[0].icons[0].rest = null;
   assert.ok(readingProblems(a, 30).some(x => x.includes('still in the slot')));
+  // an icon that goes as its word comes in (the old swap) instead of staying with the line
+  const gone = fresh();
+  gone.screens[0].icons[0].to = gone.screens[0].icons[0].leave;
+  assert.ok(lingerProblems(gone).length > 0);
+  // an icon settled over the next word
+  const over = fresh();
+  const oc = over.screens[0].icons[0];
+  const next = over.screens[0].words[oc.word + 1];
+  oc.rest = { ...oc.rest!, x: next.x, y: next.y };
+  assert.ok(coverProblems(over).length > 0);
+  // the key colour without its cap
+  const crowded = [line('k1', 1, 'go now go now', 0.12, 0.1, [0, 1, 2]), line('k2', 1.6, 'run far run far', 0.12, 0.1, [0, 1, 2])];
+  const capped = planOf(crowded);
+  const raw = { ...capped, screens: capped.screens.map(s => ({ ...s, words: s.words.map(w => ({ ...w, key: w.hero })) })) };
+  assert.ok(mostKeyInASecond(raw) > KEY_CAP && mostKeyInASecond(keyCapped(raw)) <= KEY_CAP);
+  // letter shapes left over the word as it reads, and shown too early
+  const sym = planOf([line('a', 3, 'we go to glory now', 0.45, 0.4, [3])], { symbols: true });
+  sym.screens[0].symbols!.to += 0.3;
+  assert.ok(readingProblems(sym, 30).some(x => x.includes('as it reads')));
+  const symEarly = planOf([line('a', 3, 'we go to glory now', 0.45, 0.4, [3])], { symbols: true });
+  symEarly.screens[0].symbols!.from -= 0.2;
+  assert.ok(readingProblems(symEarly, 30).some(x => x.includes('early')));
   // a word that comes in 0.3 s late
   const b = fresh();
   b.screens[1].words[2].from = b.screens[1].words[2].start + 0.3;
@@ -489,7 +615,7 @@ test('icon-words: the checks catch a broken plan: an icon left in its slot, a la
   // a word that moves when its icon gives way
   const e = fresh();
   const shifted = fresh();
-  const at = shifted.screens[0].icons[0].to;
+  const at = shifted.screens[0].icons[0].leave;
   shifted.screens[0].words[0].x += 12;
   assert.deepEqual(reflowProblems(slotsOf(e), 0, 4, 30), []);
   assert.ok(reflowProblems(t => (t < at ? slotsOf(e)(t) : slotsOf(shifted)(t)), 0, 4, 30).length > 0);
@@ -500,6 +626,10 @@ test('icon-words: the checks catch a broken plan: an icon left in its slot, a la
   const h = fresh();
   h.screens[0].icons[0].x = REGION.x - 40;
   assert.ok(regionProblems(h, REGION).length > 0);
+  // the region: an icon settled outside it, after its word
+  const r = fresh();
+  r.screens[0].icons[0].rest!.x = REGION.x + REGION.width - 5;
+  assert.ok(regionProblems(r, REGION).length > 0);
 });
 
 // ---- on the demo song and in a score
@@ -509,6 +639,8 @@ test('icon-words: on the demo song the default sheet shows several icons, every 
     const p = planOf(demo!.lyrics, look, { manifest: manifestOf(demo!.audio.duration) });
     assert.deepEqual(readingProblems(p, 30, demo!.audio.duration), [], say(look));
     assert.ok(mostInASecond(p) <= 3, `${say(look)}: ${mostInASecond(p)} changes in a second`);
+    assert.ok(mostKeyInASecond(p) <= KEY_CAP, `${say(look)}: ${mostKeyInASecond(p)} key-colour arrivals in a second`);
+    assert.deepEqual(lingerProblems(p), [], say(look));
   }
   const p = planOf(demo!.lyrics, {}, { manifest: manifestOf(demo!.audio.duration) });
   const inSheet = p.screens.filter(s => s.from >= 13.5 && s.from < 23.5).flatMap(s => s.icons);

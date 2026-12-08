@@ -11,7 +11,7 @@ import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { ICONS, lengthOf, pathOf } from './icons';
 import { DEFAULTS, optionsOf, type Options } from './options';
-import { checked, drawAt, edgeOf, plan, type IconPose, type ShapePose, type WordPose } from './plan';
+import { checked, drawAt, edgeOf, plan, type IconPose, type PiecePose, type ShapePose, type WordPose } from './plan';
 
 const FALLBACK_WORD = '#ffffff';
 /** The style's own key colour, for the icons and marked words when the video gives no hero colour. */
@@ -52,8 +52,8 @@ const Word: React.FC<{ pose: WordPose; family: string; weight: number; colour: s
 
 /** An icon: its strokes drawn on in order along the pen's way, a soft dark line under each so it reads on any picture. */
 const IconMark: React.FC<{ pose: IconPose; colour: string }> = ({ pose, colour }) => {
-  const { icon: c, drawn, opacity, scale, rotate, sx, sy, skew, dy } = pose;
-  const shape = ICONS[c.name];
+  const { icon, box: c, drawn, opacity, scale, rotate, sx, sy, skew, dy } = pose;
+  const shape = ICONS[icon.name];
   const unitW = 100 * shape.aspect;
   const k = c.h / 100;
   const cx = c.x + c.w / 2;
@@ -85,6 +85,28 @@ const IconMark: React.FC<{ pose: IconPose; colour: string }> = ({ pose, colour }
   );
 };
 
+/** A piece of a word, dimmed, at its place while its letter shapes stand in the word's slot. */
+const Piece: React.FC<{ pose: PiecePose; family: string; weight: number; colour: string }> = ({ pose, family, weight, colour }) => (
+  <div
+    style={{
+      position: 'absolute',
+      left: pose.piece.x,
+      top: pose.word.y,
+      height: pose.word.size,
+      opacity: pose.opacity,
+      fontFamily: `"${family}", sans-serif`,
+      fontWeight: weight,
+      fontSize: pose.word.size,
+      lineHeight: 1,
+      whiteSpace: 'pre',
+      color: colour,
+      textShadow: SHADE,
+    }}
+  >
+    {pose.piece.text}
+  </div>
+);
+
 const Shape: React.FC<{ pose: ShapePose; colour: string }> = ({ pose, colour }) => {
   const { shape: q, opacity, scale } = pose;
   const r = (q.s / 2) * scale;
@@ -112,7 +134,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   );
   if (!p) return null;
   const now = drawAt(p, t);
-  if (!now.words.length && !now.icons.length && !now.shapes.length) return null;
+  if (!now.words.length && !now.icons.length && !now.shapes.length && !now.pieces.length) return null;
   const word = colours?.word ?? FALLBACK_WORD;
   // the key colour is the video's hero colour, or the style's own; never the same colour as the words
   const key = colours?.hero && !sameColour(colours.hero, word) ? colours.hero : KEY;
@@ -120,7 +142,10 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   return (
     <RegionClip region={region} edge={edgeOf(region, o)}>
       {now.words.map(pose => (
-        <Word key={`${pose.screen.id}-${pose.word.row}-${pose.word.x.toFixed(1)}`} pose={pose} family={font.family} weight={o.weight} colour={pose.word.hero ? key : word} />
+        <Word key={`${pose.screen.id}-${pose.word.row}-${pose.word.x.toFixed(1)}`} pose={pose} family={font.family} weight={o.weight} colour={pose.word.key ? key : word} />
+      ))}
+      {now.pieces.map((pose, i) => (
+        <Piece key={`${pose.screen.id}-p${i}`} pose={pose} family={font.family} weight={o.weight} colour={word} />
       ))}
       {(now.icons.length > 0 || now.shapes.length > 0) && (
         <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>

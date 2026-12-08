@@ -19,12 +19,22 @@ export const LEAD = 0.1;
 export const ICON_EARLY = 0.4;
 /** The least time an icon needs in its word's slot to be drawn and seen, s; with less it sits beside the word. */
 export const PLACE_MIN = 0.3;
+/** The earliest letter shapes (and the word's other letters, dimmed) show before their word is sung, s. */
+export const SYMBOL_EARLY = 0.2;
 /** The least time letter shapes need before their word, s; with less there are none. */
-export const SYMBOL_MIN = 0.25;
+export const SYMBOL_MIN = 0.15;
+/** An icon that drew in its word's slot settles beside the word this long before the word is sung, s. */
+export const SETTLE = 0.12;
+/** A word whose icon drew in its slot pops in this long before it is sung, as the icon slides out (no empty slot). */
+export const OVERLAP = 0.05;
+/** An icon settled beside its word is this share of its height in the word's slot. */
+export const REST = 0.7;
+/** The word's other letters show this strongly while letter shapes stand in its slot. */
+export const GHOST = 0.55;
+/** At most this many marked words arrive in the key colour in any one second. */
+export const KEY_CAP = 3;
 /** The most an icon takes to draw on, s. */
 export const DRAW = 0.2;
-/** Seconds an icon in place takes to shrink away before its word pops into the slot. */
-export const GIVE = 0.06;
 /** The most a line stays into the next line's first word, s (that word, coming in then, still reads within 0.2 s, a frame included). */
 export const LATE = 0.08;
 /** The least a built line stays whole (every word at 0.9 strength or more), s. */
@@ -84,17 +94,21 @@ export const edgeOf = (region: Region, o: Pick<Options, 'size'>): number =>
 
 export type ShapeKind = 'circle' | 'triangle' | 'square';
 /** A word standing in its slot: its box (top left, width, size) in frame pixels, when it comes in and when it is sung. */
-export type PWord = { text: string; x: number; y: number; w: number; size: number; hero: boolean; row: number; from: number; start: number };
+export type PWord = { text: string; x: number; y: number; w: number; size: number; hero: boolean; row: number; from: number; start: number; key: boolean };
+export type Box = { x: number; y: number; w: number; h: number };
 /**
- * An icon: its box at rest in frame pixels, when it starts to draw on, when it is drawn, and when it has gone. In place
- * ('swap') it is gone as its word comes in (shrinking away over GIVE before); beside its word it stays until the line
- * clears and fades with it.
+ * An icon: its first box in frame pixels (x, y, w, h), when it starts to draw on, when it is drawn, and when it has gone
+ * (with its line). In place ('swap') it draws in its word's slot, then from `leave - SETTLE` slides and shrinks into its
+ * `rest` box beside the word, there by `leave` (when the word is sung), and stays with the line. Beside its word
+ * ('beside') it draws in its own slot after the word as the word comes in, and stays with the line.
  */
-export type PIcon = { name: IconName; motion: Motion; word: number; mode: 'swap' | 'beside'; x: number; y: number; w: number; h: number; from: number; drawn: number; to: number; seed: number; key: string };
+export type PIcon = Box & { name: IconName; motion: Motion; word: number; mode: 'swap' | 'beside'; from: number; drawn: number; leave: number; to: number; rest: Box | null; seed: number; key: string };
 /** A plain shape standing in a letter's slot: its centre and size in frame pixels. */
 export type PShape = { kind: ShapeKind; x: number; y: number; s: number };
-/** The shapes of a marked word, from `from` until the word comes in at `to`. */
-export type PSymbols = { word: number; shapes: PShape[]; from: number; to: number; key: string };
+/** A piece of a word drawn dimmed beside its letter shapes: its text and its left edge and width in frame pixels. */
+export type PPiece = { text: string; x: number; w: number };
+/** The shapes of a marked word and its other letters (dimmed), from `from` until the word comes in at `to`. */
+export type PSymbols = { word: number; shapes: PShape[]; pieces: PPiece[]; from: number; to: number; key: string };
 /** A line as it is drawn: it shows from `from`, holds whole until `clearFrom` and has gone by `to`. */
 export type Screen = {
   id: string;
@@ -249,7 +263,7 @@ const planOnce = ({ lines, region, options: o, manifest, fps, measure }: PlanInp
     if (o.symbols && timed && !decided.length && !dropped.has(symbolKey)) {
       const k = words.findIndex(w => w.hero && shapeLetters(w.text).length);
       if (k >= 0) {
-        const from = Math.max(0, words[k].start - ICON_EARLY, earliest);
+        const from = Math.max(0, words[k].start - SYMBOL_EARLY, earliest);
         if (words[k].start - from >= SYMBOL_MIN - 1e-9) {
           symbolWord = k;
           symbolFrom = from;
@@ -274,13 +288,24 @@ const planOnce = ({ lines, region, options: o, manifest, fps, measure }: PlanInp
         }
         return { w, h };
       });
+      // the slot beside its word: the icon itself when it sits beside, its settled (smaller) self after the swap
+      const sideBoxes = decided.map((d, i) => {
+        if (d.mode === 'beside') return iconBoxes[i];
+        let h = REST * ICON_H * size;
+        let w = ICONS[d.name].aspect * h;
+        if (w > 1.8 * size) {
+          h *= (1.8 * size) / w;
+          w = 1.8 * size;
+        }
+        return { w, h };
+      });
       const items = widths.map((w, k) => {
-        const d = decided.findIndex(x => x.k === k && x.mode === 'beside');
-        return d >= 0 ? w + 0.6 * space + iconBoxes[d].w : w;
+        const d = decided.findIndex(x => x.k === k);
+        return d >= 0 ? w + 0.6 * space + sideBoxes[d].w : w;
       });
       const rows = balanced(items, space, room.w);
       const rowW = rows.map(r => r.reduce((s, k) => s + items[k], 0) + space * (r.length - 1));
-      return { space, widths, iconBoxes, rows, rowW, height: rows.length * size * PITCH };
+      return { space, widths, iconBoxes, sideBoxes, rows, rowW, height: rows.length * size * PITCH };
     };
     let size = Math.max(o.size * short, floor);
     let L = layoutAt(size);
@@ -294,17 +319,23 @@ const planOnce = ({ lines, region, options: o, manifest, fps, measure }: PlanInp
     L.rows.forEach((r, ri) => {
       let x = cx - L.rowW[ri] / 2;
       for (const k of r) {
-        placed[k] = { text: texts[k], x, y: top + ri * size * PITCH + ((PITCH - 1) * size) / 2, w: L.widths[k], size, hero: words[k].hero, row: ri, from: 0, start: words[k].start };
-        const d = decided.findIndex(q => q.k === k && q.mode === 'beside');
-        x += (d >= 0 ? L.widths[k] + 0.6 * L.space + L.iconBoxes[d].w : L.widths[k]) + L.space;
+        placed[k] = { text: texts[k], x, y: top + ri * size * PITCH + ((PITCH - 1) * size) / 2, w: L.widths[k], size, hero: words[k].hero, row: ri, from: 0, start: words[k].start, key: words[k].hero };
+        const d = decided.findIndex(q => q.k === k);
+        x += (d >= 0 ? L.widths[k] + 0.6 * L.space + L.sideBoxes[d].w : L.widths[k]) + L.space;
       }
     });
 
     // ---- the times
-    const asSung = new Set([...decided.filter(d => d.mode === 'swap').map(d => d.k), symbolWord]);
+    const swapped = new Set(decided.filter(d => d.mode === 'swap').map(d => d.k));
     let prev = -Infinity;
     placed.forEach((w, k) => {
-      const nominal = timed ? (asSung.has(k) ? words[k].start : Math.max(0, words[k].start - LEAD)) : Math.max(0, line.start - LEAD);
+      const nominal = !timed
+        ? Math.max(0, line.start - LEAD)
+        : swapped.has(k)
+          ? words[k].start - OVERLAP
+          : k === symbolWord
+            ? words[k].start
+            : Math.max(0, words[k].start - LEAD);
       w.from = Math.max(nominal, handover, prev + STAGGER);
       prev = w.from;
     });
@@ -345,30 +376,41 @@ const planOnce = ({ lines, region, options: o, manifest, fps, measure }: PlanInp
     const pick = tries.find(t => t.whole >= whole) ?? tries[tries.length - 1];
     const to = pick.to;
 
-    const icons: PIcon[] = decided.map(d => {
+    const icons: PIcon[] = decided.map((d, i) => {
       const { motion } = ICONS[d.name];
       const word = placed[d.k];
-      const { w, h } = L.iconBoxes[decided.indexOf(d)];
+      const { w, h } = L.iconBoxes[i];
       const y = word.y + size / 2 - h / 2;
       const key = `${line.id}:${d.k}`;
       const seed = hash(key) % 1000;
+      const side = L.sideBoxes[i];
+      const sideBox = { x: word.x + word.w + 0.6 * L.space, y: word.y + size / 2 - side.h / 2, w: side.w, h: side.h };
       if (d.mode === 'swap') {
         const x = clamp(word.x + word.w / 2 - w / 2, box.x, box.x + box.width - w);
-        const until = Math.min(word.from, to);
-        return { name: d.name, motion, word: d.k, mode: 'swap', x, y, w, h, from: d.from, drawn: d.from + Math.min(DRAW, 0.5 * (until - d.from)), to: until, seed, key };
+        const leave = Math.min(words[d.k].start, to);
+        const inSlot = Math.max(0, leave - SETTLE - d.from);
+        return { name: d.name, motion, word: d.k, mode: 'swap', x, y, w, h, from: d.from, drawn: d.from + Math.max(2 * frame, Math.min(DRAW, 0.6 * inSlot)), leave, to, rest: sideBox, seed, key };
       }
-      const x = word.x + word.w + 0.6 * L.space;
-      return { name: d.name, motion, word: d.k, mode: 'beside', x, y, w, h, from: word.from, drawn: word.from + Math.min(DRAW, Math.max(2 * frame, (to - word.from) / 3)), to, seed, key };
+      return { name: d.name, motion, word: d.k, mode: 'beside', ...sideBox, from: word.from, drawn: word.from + Math.min(DRAW, Math.max(2 * frame, (to - word.from) / 3)), leave: word.from, to, rest: null, seed, key };
     });
     let symbols: PSymbols | null = null;
     if (symbolWord >= 0) {
       const word = placed[symbolWord];
-      const shapes = shapeLetters(word.text).map(({ j, kind }) => {
-        const x0 = measure(word.text.slice(0, j), size);
-        const lw = Math.max(measure(word.text[j], size), 0.3 * size);
-        return { kind, x: word.x + x0 + lw / 2, y: word.y + (BASELINE - 0.3) * size, s: Math.min(1.15 * lw, 0.72 * size) };
+      const chars = [...word.text];
+      const at = (j: number) => measure(chars.slice(0, j).join(''), size);
+      const letters = shapeLetters(word.text);
+      const shapes = letters.map(({ j, kind }) => {
+        const lw = Math.max(at(j + 1) - at(j), 0.3 * size);
+        return { kind, x: word.x + at(j) + lw / 2, y: word.y + (BASELINE - 0.3) * size, s: Math.min(1.15 * lw, 0.72 * size) };
       });
-      symbols = { word: symbolWord, shapes, from: symbolFrom, to: Math.min(word.from, to), key: symbolKey };
+      // the word's other letters, in runs between the shapes, at their own places
+      const pieces: PPiece[] = [];
+      let a = 0;
+      for (const j of [...letters.map(l => l.j), chars.length]) {
+        if (j > a) pieces.push({ text: chars.slice(a, j).join(''), x: word.x + at(a), w: at(j) - at(a) });
+        a = j + 1;
+      }
+      symbols = { word: symbolWord, shapes, pieces, from: symbolFrom, to: Math.min(word.from, to), key: symbolKey };
     }
     handover = to;
     screens.push({ id: line.id, words: placed, rows: L.rows.length, size, from: first, clearFrom: Math.max(first, to - pick.f), to, enterSeconds: pick.e, icons, symbols, timed });
@@ -382,7 +424,8 @@ export type Change = { t: number; line: boolean; keys: string[] };
 /**
  * Every change of the line's look, read from the drawn frames at the plan's fps and counted as the report says: a line
  * arriving (the handover pass), a line clearing with nothing coming within 0.3 s, an icon arriving, an icon giving way
- * in place (its word popping in is the same moment), letter shapes arriving and giving way. The words joining a built
+ * in its word's slot (it starts to slide out to its place beside the word; the word popping in is the same moment), letter
+ * shapes arriving and giving way. The words joining a built
  * line are its build, not changes; changes in one frame are one. The icons' motion in place is not counted (see
  * `motionOf`: it changes no brightness and the ink's area by under 5 %).
  */
@@ -391,7 +434,7 @@ export const changesOf = (p: StylePlan): Change[] => {
   const screens = p.screens;
   if (!screens.length) return [];
   const end = Math.max(...screens.map(s => s.to));
-  type Frame = { t: number; screens: Set<string>; icons: Map<string, PIcon>; shapes: Set<string> };
+  type Frame = { t: number; screens: Set<string>; icons: Map<string, IconPose['phase']>; shapes: Set<string> };
   const frames: Frame[] = [];
   let first = 0;
   for (let f = Math.max(0, Math.floor(Math.min(...screens.map(s => s.from)) * fps)); f / fps <= end + 1 / fps; f++) {
@@ -403,20 +446,21 @@ export const changesOf = (p: StylePlan): Change[] => {
     frames.push({
       t,
       screens: new Set([...d.words, ...d.icons, ...d.shapes].map(x => x.screen.id)),
-      icons: new Map(d.icons.map(x => [x.icon.key, x.icon])),
+      icons: new Map(d.icons.map(x => [x.icon.key, x.phase])),
       shapes: new Set(d.shapes.map(x => x.screen.id)),
     });
   }
   const arrivals = frames.filter((fr, i) => i > 0 && [...fr.screens].some(id => !frames[i - 1].screens.has(id))).map(fr => fr.t);
   const out: Change[] = [];
   frames.forEach((fr, i) => {
-    const before = i > 0 ? frames[i - 1] : { screens: new Set<string>(), icons: new Map<string, PIcon>(), shapes: new Set<string>() };
+    const before = i > 0 ? frames[i - 1] : { screens: new Set<string>(), icons: new Map<string, IconPose['phase']>(), shapes: new Set<string>() };
     let line = [...fr.screens].some(id => !before.screens.has(id));
     // a line gone with nothing coming within 0.3 s is a change of its own
     if ([...before.screens].some(id => !fr.screens.has(id)) && !arrivals.some(a => Math.abs(a - fr.t) <= 0.3 + 1e-9)) line = true;
     const keys: string[] = [];
-    for (const [k] of fr.icons) if (!before.icons.has(k)) keys.push(k);
-    for (const [k, c] of before.icons) if (!fr.icons.has(k) && c.mode === 'swap') keys.push(k);
+    for (const [k, ph] of fr.icons) if (!before.icons.has(k) || (before.icons.get(k) === 'slot' && ph !== 'slot')) keys.push(k);
+    // an icon gone while its line stays (not with the line) is a change of its own
+    for (const [k] of before.icons) if (!fr.icons.has(k) && fr.screens.has(k.slice(0, k.lastIndexOf(':')))) keys.push(k);
     for (const id of fr.shapes) if (!before.shapes.has(id)) keys.push(`${id}:s`);
     for (const id of before.shapes) if (!fr.shapes.has(id)) keys.push(`${id}:s`);
     if (line || keys.length) out.push({ t: fr.t, line, keys });
@@ -452,10 +496,34 @@ export const plan = (input: PlanInput<Options>): StylePlan => {
   for (let pass = 0; pass < 200; pass++) {
     const p = planOnce(withChecked, dropped);
     const { drop } = overCap(changesOf(p));
-    if (!drop) return p;
+    if (!drop) return keyCapped(p);
     dropped.add(drop);
   }
-  return planOnce({ ...withChecked, options: { ...o, most: 0 } as Checked }, dropped);
+  return keyCapped(planOnce({ ...withChecked, options: { ...o, most: 0 } as Checked }, dropped));
+};
+
+/** The first drawn frame a word shows in at fps (wordAt shows it only after its arrival). */
+export const firstFrameOf = (w: PWord, fps: number): number => Math.floor(w.from * fps + 1e-9) + 1;
+
+/**
+ * The key colour kept to KEY_CAP arrivals in any second, read on drawn frames: marked words in the order they first
+ * show, each keeping the key colour only while fewer than KEY_CAP kept ones showed in the second before it; the rest
+ * are drawn in the plain colour.
+ */
+export const keyCapped = (p: StylePlan): StylePlan => {
+  const marked = p.screens.flatMap((s, si) => s.words.map((w, k) => ({ si, k, f: firstFrameOf(w, p.fps), w })).filter(x => x.w.hero));
+  marked.sort((a, b) => a.f - b.f || a.si - b.si || a.k - b.k);
+  const kept: number[] = [];
+  const plain = new Set<string>();
+  for (const m of marked) {
+    while (kept.length && kept[0] <= m.f - p.fps) kept.shift();
+    if (kept.length < KEY_CAP) kept.push(m.f);
+    else plain.add(`${m.si}:${m.k}`);
+  }
+  return {
+    ...p,
+    screens: p.screens.map((s, si) => ({ ...s, words: s.words.map((w, k) => ({ ...w, key: w.hero && !plain.has(`${si}:${k}`) })) })),
+  };
 };
 
 // ---- drawing at a moment
@@ -469,9 +537,25 @@ const popScale = (k: number): number => {
 
 export type WordPose = { word: PWord; screen: Screen; opacity: number; scale: number };
 /** An icon at a moment: how much of its strokes are drawn (0 to 1), how strongly it shows, and its pop and motion. */
-export type IconPose = { icon: PIcon; screen: Screen; drawn: number; opacity: number; scale: number; rotate: number; sx: number; sy: number; skew: number; dy: number };
+export type IconPose = {
+  icon: PIcon;
+  screen: Screen;
+  /** Where it stands now before its pop and motion: its word's slot, on its way out, or settled beside the word. */
+  box: Box;
+  phase: 'slot' | 'settling' | 'rest';
+  drawn: number;
+  opacity: number;
+  scale: number;
+  rotate: number;
+  sx: number;
+  sy: number;
+  skew: number;
+  dy: number;
+};
 export type ShapePose = { shape: PShape; screen: Screen; opacity: number; scale: number };
-export type Drawn = { words: WordPose[]; icons: IconPose[]; shapes: ShapePose[] };
+/** A piece of a word (its letters beside the shapes), dimmed while its letter shapes stand in its slot. */
+export type PiecePose = { piece: PPiece; word: PWord; screen: Screen; opacity: number };
+export type Drawn = { words: WordPose[]; icons: IconPose[]; shapes: ShapePose[]; pieces: PiecePose[] };
 
 /** How a word stands at song time t, or null while it has not come in or the line has gone. */
 export const wordAt = (s: Screen, w: PWord, t: number): WordPose | null => {
@@ -499,41 +583,64 @@ export const motionOf = (c: PIcon, t: number): { rotate: number; sx: number; sy:
     out.sx = out.sy = 1 + 0.02 * a * wave;
   } else if (c.motion === 'twinkle') out.rotate = 7 * a * wave;
   else if (c.motion === 'sway') out.rotate = 4 * a * wave;
-  else out.dy = 0.04 * c.h * a * wave;
+  else out.dy = 0.04 * a * wave;
   return out;
 };
 
-/** How an icon stands at song time t, or null while it has not started or has gone. */
+const mix = (a: Box, b: Box, k: number): Box => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k });
+const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+
+/**
+ * How an icon stands at song time t, or null while it has not started or has gone. In place it draws on in its word's
+ * slot, slides and shrinks into its place beside the word over the SETTLE before the word is sung (out of the slot by
+ * then), and stays there with its motion until the line clears, fading with it. Beside its word it stays the same way.
+ */
 export const iconAt = (s: Screen, c: PIcon, t: number): IconPose | null => {
   if (t <= c.from || t >= c.to) return null;
   const drawn = c.drawn > c.from ? easeOut(clamp((t - c.from) / (c.drawn - c.from))) : 1;
-  let scale = 0.8 + 0.2 * drawn;
+  const scale = 0.8 + 0.2 * drawn;
   let opacity = 1;
-  if (c.mode === 'swap' && t > c.to - GIVE) {
-    // it shrinks away as its word comes in
-    const g = clamp((c.to - t) / GIVE);
-    scale *= 0.4 + 0.6 * g;
-    opacity = g;
+  let box: Box = { x: c.x, y: c.y, w: c.w, h: c.h };
+  let phase: IconPose['phase'] = c.mode === 'swap' ? 'slot' : 'rest';
+  if (c.rest && t > c.leave - SETTLE) {
+    const k = clamp((t - (c.leave - SETTLE)) / SETTLE);
+    box = mix(box, c.rest, easeInOut(k));
+    phase = k >= 1 ? 'rest' : 'settling';
   }
-  if (c.mode === 'beside' && t > s.clearFrom) opacity *= 1 - (t - s.clearFrom) / Math.max(1e-6, s.to - s.clearFrom);
+  if (t > s.clearFrom) opacity *= 1 - (t - s.clearFrom) / Math.max(1e-6, s.to - s.clearFrom);
   if (opacity <= 0.002 || drawn <= 0.001) return null;
-  return { icon: c, screen: s, drawn, opacity, scale, ...motionOf(c, t) };
+  const m = motionOf(c, t);
+  return { icon: c, screen: s, box, phase, drawn, opacity, scale, ...m, dy: m.dy * box.h };
 };
 
-/** How a letter shape stands at song time t: it pops in, sits, and shrinks away as its word comes in. */
-const shapesAt = (s: Screen, t: number): ShapePose[] => {
+/** Letter shapes and the word's other letters leave over this, centred on the word's arrival, s. */
+const SHAPES_OUT = 0.06;
+
+/**
+ * How the letter shapes stand at song time t, with the word's other letters dimmed at their own places: they pop in,
+ * stand, and give way as the word comes in whole (from `to`).
+ */
+const shapesAt = (s: Screen, t: number): { shapes: ShapePose[]; pieces: PiecePose[] } => {
   const q = s.symbols;
-  if (!q || t <= q.from || t >= q.to) return [];
+  const none = { shapes: [], pieces: [] };
+  if (!q || t <= q.from || t >= q.to + SHAPES_OUT / 2) return none;
   const k = clamp((t - q.from) / 0.1);
-  const g = clamp((q.to - t) / GIVE);
+  const g = clamp((q.to + SHAPES_OUT / 2 - t) / SHAPES_OUT);
   const scale = (0.5 + 0.5 * easeOut(k)) * (0.4 + 0.6 * g);
   const opacity = Math.min(clamp(k / 0.4), g);
-  return opacity > 0.002 ? q.shapes.map(shape => ({ shape, screen: s, opacity, scale })) : [];
+  if (opacity <= 0.002) return none;
+  const word = s.words[q.word];
+  // the dimmed letters go as the word itself pops in over them
+  const ghost = GHOST * Math.min(clamp(k / 0.4), clamp((q.to - t) / (SHAPES_OUT / 2)));
+  return {
+    shapes: q.shapes.map(shape => ({ shape, screen: s, opacity, scale })),
+    pieces: ghost > 0.002 ? q.pieces.map(piece => ({ piece, word, screen: s, opacity: ghost })) : [],
+  };
 };
 
-/** Everything the style draws at song time t: the words that show, the icons, the letter shapes. */
+/** Everything the style draws at song time t: the words that show, the icons, the letter shapes and dimmed letters. */
 export const drawAt = (p: StylePlan, t: number): Drawn => {
-  const out: Drawn = { words: [], icons: [], shapes: [] };
+  const out: Drawn = { words: [], icons: [], shapes: [], pieces: [] };
   for (const s of p.screens) {
     if (t <= s.from || t >= s.to) continue;
     for (const w of s.words) {
@@ -544,7 +651,9 @@ export const drawAt = (p: StylePlan, t: number): Drawn => {
       const pose = iconAt(s, c, t);
       if (pose) out.icons.push(pose);
     }
-    out.shapes.push(...shapesAt(s, t));
+    const q = shapesAt(s, t);
+    out.shapes.push(...q.shapes);
+    out.pieces.push(...q.pieces);
   }
   return out;
 };
@@ -558,7 +667,7 @@ export const wordBox = ({ word: w, scale }: WordPose): TextBox => {
 
 /** The upright box round an icon at a moment, its pop, motion and turn applied (about its centre), in frame pixels. */
 export const iconBox = (pose: IconPose): { x: number; y: number; w: number; h: number } => {
-  const { icon: c, scale, sx, sy, rotate, dy, skew } = pose;
+  const { box: c, scale, sx, sy, rotate, dy, skew } = pose;
   const w0 = c.w * scale * sx + Math.abs(Math.tan((skew * Math.PI) / 180)) * c.h * scale * sy;
   const h0 = c.h * scale * sy;
   const r = (Math.abs(rotate) * Math.PI) / 180;
@@ -567,9 +676,15 @@ export const iconBox = (pose: IconPose): { x: number; y: number; w: number; h: n
   return { x: c.x + c.w / 2 - w / 2, y: c.y + c.h / 2 - h / 2 + dy, w, h };
 };
 
+/** A dimmed piece of a word's box, at its place in the word. */
+export const pieceBox = ({ piece, word }: PiecePose): TextBox => ({ x: piece.x, y: word.y, w: piece.w, h: word.size, text: piece.text });
+
 /**
  * What the style draws at song time t, in frame pixels: one box a word that shows, around the word as it is laid out
- * at that moment (its pop applied), before any shadow; [] when nothing shows. The icons and shapes are not lyric text
- * and have no box (drawAt gives them).
+ * at that moment (its pop applied), and one a dimmed piece of a word beside its letter shapes, before any shadow; []
+ * when nothing shows. The icons and shapes are not lyric text and have no box (drawAt gives them).
  */
-export const boxesAt = (p: StylePlan, t: number): TextBox[] => drawAt(p, t).words.map(wordBox);
+export const boxesAt = (p: StylePlan, t: number): TextBox[] => {
+  const d = drawAt(p, t);
+  return [...d.words.map(wordBox), ...d.pieces.map(pieceBox)];
+};
