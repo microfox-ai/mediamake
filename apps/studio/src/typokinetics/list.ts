@@ -35,6 +35,7 @@ export const TYPOKINETIC_IDS = [
   'new-look-per-line',
   'offset-echo',
   'outline-fill',
+  'panel-grid',
   'particle-form',
   'picture-cuts',
   'picture-in-letters',
