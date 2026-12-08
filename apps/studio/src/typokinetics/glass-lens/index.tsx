@@ -1,7 +1,7 @@
 // glass-lens: a block of plain type with a piece of glass sliding across it, bending the words under it. Everything
 // about what is where and when is in plan.ts; this file draws the pose of the frame in one SVG: the plain words with the
-// glasses' shapes cut out of them, then for each glass on screen (at most two, never touching) a second copy of the
-// words (over a copy of the picture, with the picture option on) clipped to the glass's shape and drawn through one
+// glasses' shapes cut out of them, then for the glass on screen a second copy of the
+// words clipped to the glass's shape and drawn through one
 // displacement filter that magnifies its middle and presses its rim, with a red and a blue copy pushed a little further
 // and less far for the fringe; over it the glass's faint inner shade, its light and its rim.
 import React, { useId, useMemo } from 'react';
@@ -9,7 +9,6 @@ import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
 import { useSongTime } from '../../kit/hooks';
 import { measure, useFontsReady } from '../../kit/measure';
-import { artworkLayers } from '../artwork';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { lensMap, scaleOf } from './map';
@@ -65,7 +64,7 @@ const Outline: React.FC<{ g: GlassPose; t: number; family: string } & React.SVGP
   return <circle cx={cx} cy={cy} r={glass.r} {...(paint as React.SVGProps<SVGCircleElement>)} />;
 };
 
-const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, options, manifest, artwork }) => {
+const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, options, manifest }) => {
   const optionsKey = JSON.stringify(options);
   // as plan.ts takes them: a value of the wrong kind gives the default
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,7 +111,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         {w.text}
       </text>
     ));
-  // each glass on screen (at most two, never touching): its filter, clip, shade, light and rim
+  // the glass on screen: its filter, clip, shade, light and rim
   const glassOf = (g: GlassPose) => {
     let glassParts: React.ReactNode = null;
     let defs: React.ReactNode = null;
@@ -177,8 +176,6 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
       <>
         <g clipPath={`url(#${id}c)`}>
           <g filter={`url(#${id}f)`}>
-            {o.picture &&
-              artworkLayers(artwork).map(src => <image key={src} href={src} x={0} y={0} width={width} height={height} preserveAspectRatio="xMidYMid slice" />)}
             {words('g')}
           </g>
           {/* the light: a soft sheen at the upper left, a small bright spot and a faint reflection at the lower right */}

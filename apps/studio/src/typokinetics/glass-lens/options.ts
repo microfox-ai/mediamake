@@ -17,8 +17,6 @@ export type Options = {
   strength: number;
   /** A red and blue fringe on the edges of the letters inside the glass. */
   fringe: boolean;
-  /** Inside the glass, the picture magnified behind the bent words (when the video gives the style its picture). */
-  picture: boolean;
   glass: {
     /** The glass's radius, as a multiple of the type's size. */
     size: number;
@@ -37,7 +35,6 @@ export const DEFAULTS: Options = {
   shape: 'lens',
   strength: 0.75,
   fringe: true,
-  picture: false,
   glass: { size: 1.2, speed: 0.8 },
   size: 0.1,
   allCaps: true,
