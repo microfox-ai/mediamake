@@ -8,7 +8,11 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/chrome-title/options.ts';
 import {
+  BAND,
+  BAND_CONTRAST,
   BAND_PEAK,
+  bandCentre,
+  over,
   boxesAt,
   CHANGES,
   contrast,
@@ -217,16 +221,15 @@ test('chrome-title: at most 3 light events of a screen a second (arriving, each 
         for (const u of p.units) {
           const ev = lightEvents(p, u);
           assert.ok(mostInASecond(ev) <= CHANGES, `${JSON.stringify(given)} ${name}: "${textOf(u)}" has ${mostInASecond(ev)} light events in a second`);
-          for (let k = 1; k < u.sweeps.length; k++) assert.ok(u.sweeps[k] - u.sweeps[k - 1] >= 1 - 1e-9);
-          if (trusted(optionsOf(given)).glint !== 'off' && u.exit - u.whole >= 0.45) assert.ok(u.sweeps[0] !== undefined && Math.abs(u.sweeps[0] - u.whole) < 1e-9, `${name}: "${textOf(u)}" lands with no sweep`);
+          for (let k = 1; k < u.sweeps.length; k++) assert.ok(u.sweeps[k].at - u.sweeps[k - 1].at >= 1 - 1e-9);
+          if (trusted(optionsOf(given)).glint !== 'off') assert.ok(u.sweeps[0] !== undefined && Math.abs(u.sweeps[0].at - u.start) < 1e-9, `${name}: "${textOf(u)}" lands with no sweep`);
         }
       }
     }
   // need test: a sweep every 0.3 s on a held word is caught by the count from what is drawn
   const p = planOf([line('a', 'forever', 1, 5, [1])]);
   const u = p.units[0];
-  u.sweeps = Array.from({ length: 10 }, (_, k) => u.whole + 0.3 * k).filter(t => t < u.exit);
-  u.sweep = 0.2;
+  u.sweeps = Array.from({ length: 10 }, (_, k) => ({ at: u.whole + 0.3 * k, len: 0.2 })).filter(s => s.at < u.exit);
   assert.ok(mostInASecond(lightEvents(p, u)) > CHANGES);
 });
 
@@ -415,4 +418,62 @@ test('chrome-title: on the demo song, its numbers (screens a second on the verse
     );
     for (const s of sizes) assert.ok(s >= FLOOR - 1e-6);
   }
+});
+
+// ---------------------------------------------------------------- the glint is seen
+
+/**
+ * How much of a screen its first band has crossed before the exit starts, from what is drawn: the most, over the drawn
+ * frames before the exit, of how far the band's core has passed across the words (1 once the sweep is over).
+ */
+const crossedShare = (p: StylePlan, u: Unit, fps: number) => {
+  const first = u.sweeps[0];
+  if (!first) return 0;
+  let most = 0;
+  for (const t of drawnFrames(u.start, u.exit, fps)) {
+    const pose = unitPose(p, u, t);
+    if (!pose) continue;
+    if (t >= first.at + first.len) most = 1;
+    else if (pose.band !== null && t >= first.at) most = Math.max(most, Math.min(1, (bandCentre(u, pose.band) - (BAND.width * u.size) / 2 - u.block.x) / u.block.w));
+  }
+  return most;
+};
+
+test('chrome-title: the band crosses the whole screen before its exit starts, on every screen, on drawn frames at 24, 30 and 60 fps (the cases and the whole demo song); need: a sweep from the whole moment at its full length does not', () => {
+  const songs: [string, LyricLine[], Manifest][] = Object.entries(SONGS).map(([n, l]) => [n, l, manifestOf()]);
+  if (demo) songs.push(['the demo song', demo.lyrics, demo]);
+  for (const fps of [24, 30, 60])
+    for (const given of [{}, { glint: 'slow' }, { script: true }, { face: 'serif', glint: 'slow' }])
+      for (const [name, lines, manifest] of songs) {
+        const p = plan({ lines, region: REGION, options: optionsOf(given), manifest, fps, measure: STAND_IN_MEASURE });
+        const shares = p.units.map(u => crossedShare(p, u, fps));
+        const least = Math.min(...shares);
+        if (name === 'the demo song' && fps === 30) console.log(`# chrome-title ${JSON.stringify(given)} on the demo: the least share of a screen its band crosses before the exit ${least.toFixed(3)} (${shares.filter(x => x >= 1).length} of ${shares.length} screens wholly crossed)`);
+        assert.equal(least, 1, `${JSON.stringify(given)} ${name} @${fps}: a band crosses only ${(least * 100).toFixed(0)} % of "${textOf(p.units[shares.indexOf(least)])}" before it leaves`);
+      }
+  if (demo) {
+    // need: the sweep as it was (from the moment the screen is whole, 0.45 s long) leaves most screens uncrossed
+    const p = plan({ lines: demo.lyrics, region: REGION, options: optionsOf({}), manifest: demo, fps: 30, measure: STAND_IN_MEASURE });
+    for (const u of p.units) u.sweeps[0] = { at: u.whole, len: 0.45 };
+    const shares = p.units.map(u => crossedShare(p, u, 30));
+    console.log(`# chrome-title need: a sweep from the whole moment at 0.45 s crosses ${shares.filter(x => x >= 1).length} of ${shares.length} demo screens before the exit (the least ${Math.min(...shares).toFixed(2)})`);
+    assert.ok(Math.min(...shares) < 1);
+  }
+});
+
+test(`chrome-title: the band is seen on a pale face and on a dark one: its core against its darker edges is at least ${BAND_CONTRAST}:1 over every band of every material's face; the peak stays under full white; need: a white band alone vanishes on the white sky band`, () => {
+  assert.ok(BAND_PEAK <= 0.85);
+  const edge = Math.max(...BAND.stops.filter(([, part]) => part === 'edge').map(([, , a]) => a));
+  let least = Infinity;
+  for (const [name, m] of Object.entries(MATERIAL)) {
+    for (const [, c] of faceStops(m, null)) {
+      const k = contrast(over(c, '#ffffff', BAND_PEAK), over(c, m.dark, edge));
+      least = Math.min(least, k);
+      assert.ok(k >= BAND_CONTRAST, `${name}: over ${c} the band's core and edge are only ${k.toFixed(2)}:1`);
+    }
+  }
+  console.log(`# chrome-title: the band's core against its edges, the least over every face band of every material: ${least.toFixed(2)}:1`);
+  // need: the white core alone against the face under it is nothing on the white top of the sky band
+  const white = faceStops(MATERIAL.chrome, null).find(([, c]) => c === '#ffffff')![1];
+  assert.ok(contrast(over(white, '#ffffff', BAND_PEAK), white) < BAND_CONTRAST);
 });

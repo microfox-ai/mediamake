@@ -39,7 +39,15 @@ export const SWEEP_GAP = 1;
 /** With no beats, a held screen's next sweep comes this long after its last, s. */
 export const SWEEP_EVERY = 1.5;
 /** The band's brightest, 0 to 1 (the letters' dark rim is never covered, so their edges still read). */
-export const BAND_PEAK = 0.8;
+export const BAND_PEAK = 0.85;
+/**
+ * The band as drawn across the letters: a white core with a darker edge before and after it (the material's dark edge
+ * colour), so it reads on the pale sky band as well as on the dark ground band. Its width, in sizes, and each part's
+ * place across it (0 to 1) and strength.
+ */
+export const BAND = { width: 0.95, stops: [[0, 'edge', 0], [0.18, 'edge', 0.6], [0.36, 'core', 0.45], [0.5, 'core', BAND_PEAK], [0.64, 'core', 0.45], [0.82, 'edge', 0.6], [1, 'edge', 0]] as [number, 'edge' | 'core', number][] };
+/** The least contrast between the band's core and its dark edges, over any part of the face (WCAG). */
+export const BAND_CONTRAST = 3;
 /** A turn (front, edge-on, front) takes this long, s; it starts this long after the reading time and leaves the screen whole at least TURN_REST after it. */
 export const TURN = 0.75;
 export const TURN_AFTER = 0.2;
@@ -344,9 +352,8 @@ export type Unit = {
   peak: number;
   /** Whether its marked words show the key colour (at most 3 arrivals a second). */
   keyColour: boolean;
-  /** When each light sweep starts, s, and how long a sweep takes. */
-  sweeps: number[];
-  sweep: number;
+  /** Each light sweep: when it starts and how long it takes to cross the whole screen, s. */
+  sweeps: { at: number; len: number }[];
   /** Its turn, when it has one: from, to (s). */
   turn: { from: number; to: number } | null;
   grain: Grain | null;
@@ -464,8 +471,9 @@ const fitsCap = (times: number[], t: number, n: number) => {
  * With `script` on, a screen of two words or more shows its key word (its marked word, else its longest) in the metal and
  * the others as a small script line above it (the words before) and below it (the words after). A screen arrives just
  * before its first word is sung: it settles from slightly large out of a blur within 0.14 s (2 frames on fast singing),
- * then rests, growing 1 % a second (1.8 % at most). A light band sweeps across it as it lands and again on later beats
- * (at most one a second, 3 light events a second). A screen held well past its reading time turns once about its upright
+ * then rests, growing 1 % a second (1.8 % at most). A light band (a white core between darker edges) sweeps across
+ * it with its entrance, crossing the whole screen before it leaves, and again on later beats (at most one a second, 3 light
+ * events a second). A screen held well past its reading time turns once about its upright
  * axis. At a handover it fades out within 0.1 s, ending as the next starts to fade in (a cut where there is no room);
  * with a gap after it, it stays for its reading time, then fades and blurs out. Before another part's line (in
  * manifest.lyrics) it is gone 0.2 s and a frame early. A line with no text is left out; word times are not needed.
@@ -547,7 +555,6 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       peak: 1,
       keyColour: false,
       sweeps: [],
-      sweep: sweepLen,
       turn: null,
       grain: null,
     });
@@ -683,33 +690,25 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       }
     }
     if (sweepLen > 0) {
-      const room = (t: number) => t + sweepLen <= unit.exit + 1e-9 && (!unit.turn || t + sweepLen <= unit.turn.from || t >= unit.turn.to);
-      const add = (t: number) => {
-        if (!room(t) || !fitsCap(events, t, CHANGES) || unit.sweeps.some(s => Math.abs(s - t) < SWEEP_GAP - 1e-9)) return false;
-        unit.sweeps.push(t);
-        events.push(t);
-        return true;
-      };
-      // as it lands; a short screen's sweep ends with it
-      if (!add(unit.whole)) {
-        const fit = unit.exit - unit.whole;
-        if (fit >= 4 * frame && fitsCap(events, unit.whole, CHANGES)) {
-          unit.sweeps.push(unit.whole);
-          events.push(unit.whole);
-        }
-      }
-      let last = unit.sweeps[0] ?? unit.whole;
-      for (let guard = 0; guard < 100; guard++) {
+      // the first sweep comes with the entrance and has crossed the whole screen before its exit starts (on a short
+      // screen it runs faster); it starts with the screen, so it is not a light event of its own
+      unit.sweeps.push({ at: unit.start, len: Math.max(2 * frame, Math.min(sweepLen, unit.exit - unit.start - 1.05 * frame)) });
+      // later sweeps on the beat (or every 1.5 s), at least a second apart, each over before the exit and clear of the turn
+      const free = (t: number) => t + sweepLen <= unit.exit + 1e-9 && (!unit.turn || t + sweepLen <= unit.turn.from || t >= unit.turn.to);
+      let last = unit.start;
+      for (let guard = 0; guard < 200; guard++) {
         const t = beats.length ? beats.find(b => b >= last + SWEEP_GAP - 1e-9) : last + SWEEP_EVERY;
         if (t === undefined || t + sweepLen > unit.exit) break;
         if (unit.turn && t + sweepLen > unit.turn.from && t < unit.turn.to) {
           last = unit.turn.to + 0.05 - SWEEP_GAP;
           continue;
         }
-        add(t);
+        if (free(t) && fitsCap(events, t, CHANGES) && t >= unit.sweeps[unit.sweeps.length - 1].at + SWEEP_GAP - 1e-9) {
+          unit.sweeps.push({ at: t, len: sweepLen });
+          events.push(t);
+        }
         last = t;
       }
-      unit.sweeps.sort((a, b) => a - b);
     }
     unit.grain = grainOf(mat, unit.size, hash(`${unit.id}|${k}|${unit.words.map(w => w.text).join(' ')}`));
   });
@@ -730,12 +729,12 @@ export const unitPose = (p: StylePlan, u: Unit, t: number): UnitPose | null => {
   if (t < u.start || t >= u.gone || u.gone <= u.start) return null;
   const { frame } = p;
   const push = 1 + Math.min(PUSH_MAX, PUSH * Math.max(0, t - u.whole));
-  const sweep = u.sweeps.find(s => t >= s && t < s + u.sweep);
-  const band = sweep === undefined ? null : (t - sweep) / u.sweep;
+  const sweep = u.sweeps.find(s => t >= s.at && t < s.at + s.len);
+  const band = sweep === undefined ? null : (t - sweep.at) / sweep.len;
   if (t < u.whole) {
     // read at the frame's end, so the first frame already shows the words
     const e = easeOut(clamp((t - u.start + frame) / (u.whole - u.start + frame)));
-    return { unit: u, phase: 'in', opacity: lerp(0.35, 1, e), scale: lerp(u.peak, 1, e), scaleX: 1, blur: BLUR_IN * u.size * (1 - e), shade: 1, band: null };
+    return { unit: u, phase: 'in', opacity: lerp(0.35, 1, e), scale: lerp(u.peak, 1, e), scaleX: 1, blur: BLUR_IN * u.size * (1 - e), shade: 1, band };
   }
   let scaleX = 1;
   let shade = 1;
@@ -779,6 +778,17 @@ export const piecesAt = (p: StylePlan, t: number): Drawn[] =>
 
 /** What the style draws at song time t, in frame pixels: one box a piece of a word that shows, its pose applied; [] when nothing shows. */
 export const boxesAt = (p: StylePlan, t: number): TextBox[] => piecesAt(p, t).map(d => ({ x: d.x, y: d.y, w: d.w, h: d.h, text: d.text }));
+
+/** Where the band's core is at k (0 to 1 of its sweep), frame px at rest: from wholly before the screen to wholly past it. */
+export const bandCentre = (u: Unit, k: number) => u.block.x - (BAND.width * u.size) / 2 + k * (u.block.w + BAND.width * u.size);
+
+/** A colour laid over another at a strength, as the band is drawn (6-digit hex; anything else gives the base). */
+export const over = (base: string, top: string, alpha: number): string => {
+  const a = rgbOf(base);
+  const b = rgbOf(top);
+  if (!a || !b) return base;
+  return `#${a.map((v, i) => Math.round((v + (b[i] - v) * alpha) * 255).toString(16).padStart(2, '0')).join('')}`;
+};
 
 /** The material a plan draws in. */
 export const materialOf = (p: StylePlan): Material => MATERIAL[p.o.material];

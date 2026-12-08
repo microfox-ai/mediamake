@@ -11,7 +11,7 @@ import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, FACE_FONTS, SCRIPT_FONT, optionsOf, type Options } from './options';
-import { BAND_PEAK, BEVEL, edgeOf, faceStops, keyOf, materialOf, plan, posesAt, trusted, type Material, type Piece, type Unit, type UnitPose } from './plan';
+import { BAND, bandCentre, BEVEL, edgeOf, faceStops, keyOf, materialOf, plan, posesAt, trusted, type Material, type Piece, type Unit, type UnitPose } from './plan';
 
 /** A colour between two hex colours. */
 const mix = (a: string, b: string, k: number) => {
@@ -49,10 +49,9 @@ const ChromePiece: React.FC<{ id: string; pc: Piece; family: string; weight: num
   const L = BEVEL.layers;
   const e = BEVEL.edge * s;
   const stops = faceStops(mat, keyColour);
-  // the band: a slanted stripe of light crossing the screen's block from left to right
-  const b = unit.block;
-  const bandX = band === null ? 0 : b.x - 0.6 * unit.size + band * (b.w + 1.2 * unit.size);
-  const bandW = 0.45 * unit.size;
+  // the band: a slanted stripe of light (a white core between darker edges) crossing the screen from left to right
+  const bandX = band === null ? 0 : bandCentre(unit, band);
+  const bandW = (BAND.width * unit.size) / 2;
   const bandLight = keyColour ? mix(keyColour, '#ffffff', 0.45) : '#ffffff';
   return (
     <g>
@@ -65,11 +64,9 @@ const ChromePiece: React.FC<{ id: string; pc: Piece; family: string; weight: num
         {band !== null && (
           <>
             <linearGradient id={`${id}-band`} gradientUnits="userSpaceOnUse" x1={bandX - bandW} y1={0} x2={bandX + bandW} y2={0} gradientTransform={`rotate(-18 ${bandX} ${base - 0.4 * s})`}>
-              <stop offset={0} stopColor={bandLight} stopOpacity={0} />
-              <stop offset={0.42} stopColor={bandLight} stopOpacity={BAND_PEAK * 0.6} />
-              <stop offset={0.5} stopColor="#ffffff" stopOpacity={BAND_PEAK} />
-              <stop offset={0.58} stopColor={bandLight} stopOpacity={BAND_PEAK * 0.6} />
-              <stop offset={1} stopColor={bandLight} stopOpacity={0} />
+              {BAND.stops.map(([at, part, alpha], i) => (
+                <stop key={i} offset={at} stopColor={part === 'edge' ? mat.dark : at === 0.5 ? '#ffffff' : bandLight} stopOpacity={alpha} />
+              ))}
             </linearGradient>
             <clipPath id={`${id}-clip`}>{text(0, 0, {})}</clipPath>
           </>
@@ -97,7 +94,7 @@ const Sparkle: React.FC<{ pose: UnitPose }> = ({ pose }) => {
   const k = Math.sin(Math.PI * pose.band);
   const r = 0.26 * u.size * k;
   if (r < 0.5) return null;
-  const x = u.block.x + pose.band * u.block.w;
+  const x = Math.min(u.block.x + u.block.w, Math.max(u.block.x, bandCentre(u, pose.band)));
   const y = u.block.y + 0.3 * u.size;
   const w = r * 0.16;
   const d = `M ${x} ${y - r} L ${x + w} ${y - w} L ${x + r} ${y} L ${x + w} ${y + w} L ${x} ${y + r} L ${x - w} ${y + w} L ${x - r} ${y} L ${x - w} ${y - w} Z`;
