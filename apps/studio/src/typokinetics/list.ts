@@ -9,6 +9,7 @@ export const TYPOKINETIC_IDS = [
   'breathing-rows',
   'camera-fly',
   'canvas-travel',
+  'chrome-title',
   'colour-cycle',
   'comet-streak',
   'decode',

@@ -13,6 +13,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'breathing-rows': () => import('./breathing-rows/index.tsx'),
   'camera-fly': () => import('./camera-fly/index.tsx'),
   'canvas-travel': () => import('./canvas-travel/index.tsx'),
+  'chrome-title': () => import('./chrome-title/index.tsx'),
   'colour-cycle': () => import('./colour-cycle/index.tsx'),
   'comet-streak': () => import('./comet-streak/index.tsx'),
   'decode': () => import('./decode/index.tsx'),
