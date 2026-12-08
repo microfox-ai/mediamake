@@ -1,0 +1,33 @@
+{
+  "id": "letter-fall",
+  "name": "Letter Fall",
+  "about": "Letters as objects under gravity. A line stands at the top of the region in heavy white letters with a dark edge, left-aligned, each word standing up in its place as it is sung (a line of up to four words, a longer one in parts of two to four). Once it has been read its letters let go one after another, tumble down, bounce once or twice and come to rest in a heap along the region's floor, lying at different angles and on top of each other, dimmer than the live line, while the next line stands where the last one stood. The heap keeps the letters of the lines before and sinks slowly through the floor as new letters land, so it stays in the bottom fifth of the region; in a long gap, a change to another part of the song or at the end it sinks away and nothing is left. A marked word stands a little longer in a warm yellow (#ffc23a, or the video's hero colour) while the rest of its line falls, and falls last. The falls, bounces and resting places are worked out from the text, not simulated: letters rest on each other's boxes, not their outlines, and there is no 3D. Options: how fast letters fall, how lively they bounce, the pile off (letters fall out through the floor), a blast (the letters are thrown at the viewer, growing and flying out past the edges, instead of dropping) and words whose letters drop in from above and land in order.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "accumulate",
+    "lead": "sustain",
+    "layout": ["stacked rows", "scattered"],
+    "enter": ["cut", "letters fly in"],
+    "sustain": ["hold", "static"],
+    "exit": ["fall", "zoom past"],
+    "handover": ["swap"],
+    "letterforms": ["bold sans", "display"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["hero word", "colour", "motion"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["falling letters", "gravity", "pile", "heap", "tumble", "physics look", "drop", "blast"],
+  "suits": ["verse", "chorus", "chant", "bridge"],
+  "needs": ["nothing: beats, when the song has them, let a line go on a strong beat near its end"],
+  "options": [
+    { "name": "gravity", "type": "number", "default": 1, "min": 0.5, "max": 2, "about": "How fast letters fall: 1 takes about 0.6 s from the line to the floor; 2 is faster, 0.5 slower" },
+    { "name": "bounce", "type": "number", "default": 0.35, "min": 0, "max": 1, "about": "How lively a landing is: 0 lands dead, 1 bounces high twice before it lies still" },
+    { "name": "pile", "type": "boolean", "default": true, "about": "Fallen letters collect in a heap along the bottom; off, they fall out through the floor and nothing collects" },
+    { "name": "blast", "type": "boolean", "default": false, "about": "Instead of dropping, a line's letters are thrown at the viewer, growing and flying out past the edges (where the song leaves time; otherwise that line drops)" },
+    { "name": "enter", "type": "choice", "default": "present", "choices": ["present", "drop"], "about": "How the words arrive: present (each word stands in its place as it is sung) or drop (a word's letters drop in from just above and land in order)" }
+  ],
+  "references": { "pins": ["869be87b4053", "4527719dff7b", "f5b867ae6fdf", "c0ebca194d3a", "ffb2df354d0d", "0404c77fc5cd"] }
+}
