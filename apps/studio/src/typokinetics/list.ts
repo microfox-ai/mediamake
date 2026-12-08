@@ -62,6 +62,7 @@ export const TYPOKINETIC_IDS = [
   'strip-slide',
   'subtitle-line',
   'text-ring',
+  'text-storm',
   'tile-repeat',
   'torn-paper',
   'tracking-squeeze',

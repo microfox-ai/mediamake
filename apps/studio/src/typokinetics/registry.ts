@@ -66,6 +66,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'strip-slide': () => import('./strip-slide/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
   'text-ring': () => import('./text-ring/index.tsx'),
+  'text-storm': () => import('./text-storm/index.tsx'),
   'tile-repeat': () => import('./tile-repeat/index.tsx'),
   'torn-paper': () => import('./torn-paper/index.tsx'),
   'tracking-squeeze': () => import('./tracking-squeeze/index.tsx'),
