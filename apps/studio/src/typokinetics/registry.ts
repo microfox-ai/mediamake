@@ -38,6 +38,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'label-strips': () => import('./label-strips/index.tsx'),
   'lens': () => import('./lens/index.tsx'),
   'letter-fall': () => import('./letter-fall/index.tsx'),
+  'letter-mosaic': () => import('./letter-mosaic/index.tsx'),
   'letter-scatter': () => import('./letter-scatter/index.tsx'),
   'line-assembly': () => import('./line-assembly/index.tsx'),
   'line-build': () => import('./line-build/index.tsx'),
