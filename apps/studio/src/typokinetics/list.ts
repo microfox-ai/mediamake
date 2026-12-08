@@ -39,6 +39,7 @@ export const TYPOKINETIC_IDS = [
   'picture-in-letters',
   'poster-collage',
   'rumble',
+  'scene-captions',
   'shape-wipe',
   'smear-in',
   'soft-fade',

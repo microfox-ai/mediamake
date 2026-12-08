@@ -43,6 +43,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'picture-in-letters': () => import('./picture-in-letters/index.tsx'),
   'poster-collage': () => import('./poster-collage/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
+  'scene-captions': () => import('./scene-captions/index.tsx'),
   'shape-wipe': () => import('./shape-wipe/index.tsx'),
   'smear-in': () => import('./smear-in/index.tsx'),
   'soft-fade': () => import('./soft-fade/index.tsx'),
