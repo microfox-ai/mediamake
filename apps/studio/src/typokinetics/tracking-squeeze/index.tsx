@@ -87,7 +87,8 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
         .filter(d => d.role !== 'initial')
         .map(d => {
           const outline = d.role === 'slider' || o.look === 'echo';
-          const stroke = d.role === 'slider' ? c.accent : c.word;
+          // the outline letter takes the key colour only on a marked word (and within the 3-a-second cap)
+          const stroke = d.role === 'slider' && d.keyColour ? c.accent : c.word;
           return (
             <div
               key={`${d.unit}-${d.piece}`}

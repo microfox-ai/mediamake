@@ -15,6 +15,8 @@ export const LEAD = 0.12;
  * drawn more than 0.4 s before it is sung; never before the song starts.
  */
 export const startOfUnit = (S: { start: number }[], i: number, j: number) => Math.max(0, S[i].start - clamp(EARLY - (S[j].start - S[i].start), 0, LEAD));
+/** A close-up shorter than this many frames starts earlier where the reading bars leave room (see plan). */
+export const SHORT_POP = 4;
 /** The longest close-up, s: whole by 0.16 s after the first word is sung. */
 export const ENTER = 0.28;
 /** A word is never drawn more than this long before it is sung, s. */
@@ -327,8 +329,10 @@ export type Unit = {
   slide: number;
   /** Where the outline letter starts its slide, frame px. */
   sliderFrom: number;
-  /** It shows its key colour (giant initial, outline letter): false where that would change the colour more than 3 times a second. */
+  /** It shows its key colour (giant initial, outline letter on its marked word): false where that would change the colour more than 3 times a second. */
   keyColour: boolean;
+  /** Its outline letter is on a marked word and shows the key colour (else it is drawn in the words' own colour). */
+  sliderKey: boolean;
   /** Which of GRADIENTS its giant initial takes. */
   gradient: number;
   /** The box round all its pieces at rest. */
@@ -411,7 +415,7 @@ const arrange = (toks: Tok[], size: number, room: { w: number; h: number }, meas
  * Each unit is centred in the region, one size a line (fitting its longest unit with room for its letters to start
  * spread, never under the floor, at most 1.25 times its neighbour line's). It arrives 0.12 s before its first word is
  * sung with its letters spread wide (as wide as the region allows, never more than `tracking.start`) and closes up to
- * `tracking.rest` within 0.28 s; a key word's giant gradient initial slides across into its place as it does. It holds,
+ * `tracking.rest` within 0.28 s; a key word's giant gradient initial slides in from the left into its place as it does. It holds,
  * tightening by a few px, until the next unit replaces it with a cut, or, with a gap after it, for its reading time, and
  * then opens out and fades. Within a line it stays until the line's next unit, however slow the singing. Before another
  * part's line (manifest.lyrics) it is gone 0.2 s and a frame early: its exit gives way first, then its hold. A line with
@@ -506,20 +510,39 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
       slide: 0,
       sliderFrom: 0,
       keyColour: false,
+      sliderKey: false,
       gradient: hash(S.slice(i, j + 1).map(w => w.text).join(' ')) % GRADIENTS.length,
       block: { x: 0, y: 0, w: 0, h: 0 },
     });
   });
 
-  // 2. the key colour is an emphasis, not a rhythm: a unit keeps its giant initial (or its outline letter) only while
-  // the key colour comes and goes at most 3 times in any second
+  // 1b. a close-up under 4 frames barely shows: it starts earlier where the bars allow (the unit before keeps its 0.25 s
+  // whole, the unit is drawn no more than 0.2 s before its first word and 0.4 s before its last), so it is whole when it was
+  units.forEach((u, k) => {
+    const want = SHORT_POP * frame - u.pop;
+    if (want <= 1e-9) return;
+    const prev = units[k - 1];
+    const words = u.words;
+    let earliest = Math.max(0, words[0].sung - READ_BY, words[words.length - 1].sung - EARLY);
+    if (prev) earliest = Math.max(earliest, prev.handover ? prev.whole + aim : prev.gone);
+    const start = Math.max(earliest, u.start - want);
+    if (start >= u.start - 1e-9) return;
+    if (prev?.handover) prev.exit = prev.gone = start;
+    u.pop = u.whole - start;
+    u.start = start;
+  });
+
+  // 2. the key colour is an emphasis, not a rhythm, and only a marked word's: a unit's giant initial and an outline letter
+  // on its marked word show the key colour only while it comes and goes at most 3 times in any second. Past that the
+  // unit drops its initial; its outline letter still slides, in the words' own colour (as it always is on a word that is
+  // not marked)
   const initialWordOf = (u: Unit) => {
     const k = u.words.findIndex(w => w.key && splits(w.text) && isLetter(clusters(w.text)[0] ?? ''));
     return o.initial ? k : -1;
   };
   const sliderWordOf = (u: Unit) => {
     if (o.look !== 'slide') return -1;
-    // the key word, else the unit's longest word, when it has a letter after its first
+    // the marked word, else the unit's longest word, when it has a letter after its first
     const letters = (w: UnitWord) => (splits(w.text) ? clusters(w.text).filter(isLetter).length : 0);
     let k = u.words.findIndex(w => w.key && letters(w) >= 2);
     if (k < 0) u.words.forEach((w, i) => (letters(w) >= 2 && (k < 0 || letters(w) > letters(u.words[k])) ? (k = i) : 0));
@@ -536,11 +559,16 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   };
   const marked = units.map(u => ({ initial: initialWordOf(u), slider: sliderWordOf(u) }));
   units.forEach((u, k) => {
-    if (marked[k].initial < 0 && marked[k].slider < 0) return;
+    const { initial, slider } = marked[k];
+    u.sliderKey = slider >= 0 && u.words[slider].key;
+    if (initial < 0 && !u.sliderKey) return;
     if (fits([u.start, u.gone])) {
       u.keyColour = true;
       changes.push(u.start, u.gone);
-    } else marked[k] = { initial: -1, slider: -1 };
+    } else {
+      marked[k] = { initial: -1, slider };
+      u.sliderKey = false;
+    }
   });
 
   // 3. one size a line: the biggest that fits its longest unit with its letters spread a little, not over the base, never
@@ -633,17 +661,20 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     unit.drift = reach > 0 ? Math.min(DRIFT_PX / reach, rest) : 0;
     const init = ps.find(p => p.role === 'initial');
     if (init) {
-      // it slides across from the far side of the region's box to its own place
+      // it slides in from the box's left edge, ahead of its own word: its word's letters open away from it to the right,
+      // so it never crosses them (a word before it in its row it may pass, faded: see poseAt)
       const at = init.x + init.c * (unit.from - rest);
-      unit.slide = init.x + init.w / 2 < cx ? box.x + box.w - init.w - at : box.x - at;
+      unit.slide = Math.min(0, box.x - at);
     }
     const sl = ps.find(p => p.role === 'slider');
     if (sl) {
       // it starts at the far end of its row (spread at the start tracking) and slides across to its place
       const mine = ps.filter(p => p.row === sl.row);
       const atStart = (p: Piece) => p.x + p.c * (unit.from - rest);
+      // (from the row's right end when a giant initial shares its row, so it never crosses the initial)
+      const initRow = ps.some(p => p.role === 'initial' && p.row === sl.row);
       unit.sliderFrom =
-        sl.x + sl.w / 2 >= cx
+        sl.x + sl.w / 2 >= cx && !initRow
           ? Math.max(box.x, Math.min(...mine.map(atStart)) - 0.2 * size)
           : Math.min(box.x + box.w - sl.w, Math.max(...mine.map(p => atStart(p) + p.w)) + 0.2 * size - sl.w);
     }
@@ -701,6 +732,22 @@ const xsAt = (p: StylePlan, u: Unit, t: number): number[] | null => {
   return xs.map((x, i) => clamp(x, box.x, box.x + box.w - u.pieces[i].w));
 };
 
+/**
+ * How strongly the giant initial shows where it passes a letter of its own row: full with a tenth of the words' size or
+ * more between their ink boxes, fading to nothing as they close and while they overlap. At rest the gap is the tracking
+ * (0.22 em or more), so a resting initial is always at full strength.
+ */
+export const CLEAR_GAP = 0.1;
+const clearOf = (u: Unit, xs: number[], i: number) => {
+  const me = u.pieces[i];
+  let gap = Infinity;
+  u.pieces.forEach((pc, k) => {
+    if (k === i || pc.row !== me.row) return;
+    gap = Math.min(gap, Math.max(xs[k] - (xs[i] + me.w), xs[i] - (xs[k] + pc.w)));
+  });
+  return clamp(gap / (CLEAR_GAP * u.size));
+};
+
 /** Everything drawn at song time t: each piece of each unit that shows. */
 export const poseAt = (p: StylePlan, t: number): Drawn[] => {
   const out: Drawn[] = [];
@@ -709,7 +756,7 @@ export const poseAt = (p: StylePlan, t: number): Drawn[] => {
     if (!pose || pose.opacity <= 1e-3) continue;
     const xs = xsAt(p, u, t)!;
     u.pieces.forEach((pc, i) =>
-      out.push({ unit: u.id, piece: i, word: pc.word, text: pc.text, role: pc.role, x: xs[i], y: pc.y, w: pc.w, size: pc.size, opacity: pose.opacity, settled: pose.settled, keyColour: u.keyColour }),
+      out.push({ unit: u.id, piece: i, word: pc.word, text: pc.text, role: pc.role, x: xs[i], y: pc.y, w: pc.w, size: pc.size, opacity: pc.role === 'initial' ? pose.opacity * clearOf(u, xs, i) : pose.opacity, settled: pose.settled, keyColour: u.keyColour && (pc.role === 'initial' || (pc.role === 'slider' && u.sliderKey)) }),
     );
   }
   return out;
