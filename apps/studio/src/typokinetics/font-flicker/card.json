@@ -1,0 +1,36 @@
+{
+  "id": "font-flicker",
+  "name": "Font Flicker",
+  "about": "One word at a time, centred, its letters spaced out. Each letter keeps flicking between typefaces (a hairline sans, a black sans, a serif, a condensed face, a display face), and between sizes and slants, on its own, on the beat; the letters never change, only their faces, so the word always reads. Letters flick in through faces as the word is sung, and drop out one by one when the line ends; the next word cuts in. Words sung too fast to read alone share a short screen. It can also flick the whole word at once (thin to black), swap the word for ransom-note cut-out letters on paper scraps, and turn one letter of a marked word into a drawn symbol for a moment. At most 3 changes a second unless the fast rate is picked.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "replace",
+    "lead": "letterforms",
+    "layout": ["one word centred", "centred"],
+    "enter": ["flicker", "glitch"],
+    "sustain": ["flicker", "skew"],
+    "exit": ["glitch out", "replaced by the next"],
+    "handover": ["hard cut", "cut on the beat"],
+    "letterforms": ["mixed faces", "serif", "bold sans", "condensed", "display", "uppercase"],
+    "material": ["flat", "glow", "cutout", "paper"],
+    "emphasis": ["colour", "hero word"],
+    "drivenBy": "beats"
+  },
+  "tags": ["font swap", "typeface flicker", "letter glitch", "ransom note", "cut out letters", "thin to bold", "per-letter", "title sequence"],
+  "suits": ["verse", "chorus", "hook", "intro"],
+  "needs": ["beats (without them the faces swap on a steady half-second)"],
+  "options": [
+    { "name": "faces", "type": "choice", "default": "mixed", "choices": ["mixed", "thin-black", "heavy"], "about": "Which faces the letters flick between: all five, a hairline sans and a black sans, or only the heavy ones (black, condensed, display)" },
+    { "name": "flick", "type": "choice", "default": "letter", "choices": ["letter", "word"], "about": "A swap changes a letter or two on their own (with their own size and slant), or the whole word at once" },
+    { "name": "rate", "type": "choice", "default": "beats", "choices": ["beats", "slow", "still", "fast"], "about": "How often the faces swap while a word holds: on the beats (at most 3 changes a second), every other beat, never (only the entrance flicks), or fast, which flickers: up to 8 changes a second, a strobe some people find hard to watch" },
+    { "name": "ransom", "type": "boolean", "default": false, "about": "Ransom letters: the word swaps between one clean black face and cut-out letters, each in its own face on its own paper scrap" },
+    { "name": "symbol", "type": "boolean", "default": false, "about": "On a marked word, one letter (a round one when there is one) becomes a drawn symbol for a moment on a beat, then is the letter again" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capitals instead of the lyric as written" },
+    { "name": "size", "type": "number", "default": 200, "min": 16, "max": 400, "about": "Size of the letters, px, in a region 960 × 1080; a smaller region scales it, a long word makes it smaller" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to how long a line's last word stays when the song leaves a gap after it" },
+    { "name": "colour.word", "type": "colour", "default": "", "about": "The letters' colour; empty takes the video's, else white" },
+    { "name": "colour.key", "type": "colour", "default": "", "about": "A marked word's colour; empty takes the video's hero colour, else hot pink" }
+  ],
+  "references": { "pins": ["0c7c1304f5c3", "4248143e53b8", "3d36488dfc68"] }
+}
