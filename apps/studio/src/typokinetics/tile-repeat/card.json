@@ -25,7 +25,7 @@
     { "name": "grid", "type": "number", "default": 3, "min": 2, "max": 4, "about": "The most tiles a side for the zoom and the warp (the pinwheel is always quarters). A block with a long word stays bigger, with fewer tiles, so the block to read still reads" },
     { "name": "move", "type": "choice", "default": "zoom", "choices": ["zoom", "pinwheel", "warp"], "about": "How the tiles live: the grid zooms out and back in, the block turns into mirrored quarter tiles that spin, or panels of it skew, stretch and slice in turn" },
     { "name": "invert", "type": "boolean", "default": false, "about": "A circle or diamond window that swaps the type's two colours inside it; it moves and changes shape with the tiles" },
-    { "name": "texture", "type": "number", "default": 0.4, "min": 0.1, "max": 0.9, "about": "How strongly the repeats show; the block to read is always at full strength" },
+    { "name": "texture", "type": "number", "default": 0.4, "min": 0.1, "max": 0.9, "about": "How strongly the repeats show; the block to read is at full strength (one that cuts in reaches it over its first 2 frames)" },
     { "name": "font", "type": "font", "default": "Inter Tight", "choices": ["Inter Tight", "Archivo Black", "Anton"], "about": "A Google font, by its family name: a heavy grotesque suits it best" },
     { "name": "weight", "type": "number", "default": 800, "min": 100, "max": 900, "about": "The font's weight" },
     { "name": "allCaps", "type": "boolean", "default": true, "about": "Words in capitals" },

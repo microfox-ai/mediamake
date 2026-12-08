@@ -5,7 +5,7 @@
   "from": "2026-12",
   "traits": {
     "unit": "phrase",
-    "build": "replace",
+    "build": "accumulate",
     "lead": "picture-interplay",
     "layout": ["scattered", "changes per line", "stacked rows", "over footage"],
     "enter": ["fade", "slide"],

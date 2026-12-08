@@ -31,7 +31,7 @@
     { "name": "weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The font's weight" },
     { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
     { "name": "size", "type": "number", "default": 0.26, "min": 0.08, "max": 0.5, "about": "The largest a phrase's row gets while it is read, as a share of the region's shorter side; a long phrase is smaller so that it fits" },
-    { "name": "layout", "type": "choice", "default": "joined", "choices": ["joined", "apart"], "about": "Planes meeting edge to edge (box faces, one wall), or floating apart with room between at freer angles" },
+    { "name": "layout", "type": "choice", "default": "joined", "choices": ["joined", "apart"], "about": "Planes meeting edge to edge (box faces, one wall), or apart; as built the two draw nearly the same (apart only rolls a plane by about 12 degrees)" },
     { "name": "camera.path", "type": "choice", "default": "tumble", "choices": ["tumble", "corridor", "drift"], "about": "Tumbling round planes folded like box faces; flying along a corridor with phrases on its walls; or gliding and pushing in past planes facing the same way" },
     { "name": "camera.travel", "type": "number", "default": 0.6, "min": 0.1, "max": 1, "about": "The longest the camera takes from one phrase to the next, seconds (less where the singing is quicker, down to a cut)" },
     { "name": "camera.drift", "type": "number", "default": 1, "min": 0, "max": 1, "about": "How far the camera arcs (up to 8° each side of square) and pushes in through a phrase's hold (0 holds still)" },

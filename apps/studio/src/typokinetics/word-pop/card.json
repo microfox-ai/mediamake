@@ -1,7 +1,7 @@
 {
   "id": "word-pop",
   "name": "Word Pop",
-  "about": "Captions a word at a time where the singing leaves room: each sung word pops in at the same spot, a small quick pop that settles at once, and the next replaces it with a cut. Where the singing is fast, two or three words share the screen (on a quick verse that is most screens), up to four in the fastest stretches, each popping in as it is sung. Key words take a colour, a glow or a bigger pop; the current word can sit in an outline pill (never a filled box). On a light picture, set colour.word dark and edge to outline.",
+  "about": "Captions a word at a time where the singing leaves room: each sung word pops in at the same spot, a small quick pop that settles at once, and the next replaces it with a cut. Where the singing is fast, two to four words share the screen (on a quick verse that is most screens; five in the fastest stretch of the demo song), each popping in as it is sung. Key words take a colour, a glow or a bigger pop; the current word can sit in an outline pill (never a filled box). On a light picture, set colour.word dark and edge to outline.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
@@ -30,7 +30,7 @@
     { "name": "entrance", "type": "choice", "default": "pop", "choices": ["pop", "fade"], "about": "A word pops in (a small overshoot that settles at once) or fades in, calmer" },
     { "name": "pop.scale", "type": "number", "default": 1.15, "min": 1, "max": 1.4, "about": "How far the pop overshoots full size (1.15 = 15 %)" },
     { "name": "pop.time", "type": "number", "default": 0.13, "min": 0.05, "max": 0.3, "about": "Seconds the pop (or fade) takes to settle; fast singing shortens it" },
-    { "name": "later", "type": "choice", "default": "pop", "choices": ["pop", "light"], "about": "Where words come too fast to read one by one, two or three share the screen: each later word pops in as it is sung, or is drawn dim ahead of the voice and lights (and takes its key colour) as it is sung" },
+    { "name": "later", "type": "choice", "default": "pop", "choices": ["pop", "light"], "about": "Where words come too fast to read one by one, two to four share the screen (five at the very fastest): each later word pops in as it is sung, or is drawn dim ahead of the voice and lights (and takes its key colour) as it is sung" },
     { "name": "key", "type": "choice", "default": "colour", "choices": ["colour", "glow", "bigger", "none"], "about": "How key words (the marked words) stand out; a colour or glow never changes more than 3 times a second" },
     { "name": "pill", "type": "choice", "default": "off", "choices": ["off", "outline", "colour"], "about": "The current word's pill: an outline round it that eases to each word's width, or the word being sung in the pill's colour" },
     { "name": "edge", "type": "choice", "default": "shadow", "choices": ["shadow", "outline", "glow"], "about": "What keeps the words readable: a soft dark shadow, a thin dark outline, or a soft glow" },

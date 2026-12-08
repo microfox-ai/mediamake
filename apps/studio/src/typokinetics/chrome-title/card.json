@@ -11,7 +11,7 @@
     "enter": ["scale pop", "blur in", "fade"],
     "sustain": ["hold", "camera move", "glow"],
     "exit": ["fade", "blur", "replaced by the next"],
-    "handover": ["cross-fade"],
+    "handover": ["cross-fade", "hard cut"],
     "letterforms": ["display", "bold sans", "serif", "script", "uppercase", "mixed faces"],
     "material": ["chrome", "gradient", "3d", "grain"],
     "graphics": ["none"],
