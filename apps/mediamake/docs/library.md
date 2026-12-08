@@ -197,14 +197,53 @@ New songs (with a switch to leave them out), Platforms and Notes, and saves on t
 moment. Whoever may change the collection's songs may sync it. The collection keeps when it was last
 synced and what each platform gave (names and counts).
 
-`{ step: "all" }` does every step in one call, for a script or a scheduled call (`yes: true` saves):
-it stops reading after four minutes and says what it did not reach. Nothing calls it on a schedule.
+`{ step: "all" }` does every step in one call, for a script (`yes: true` saves): it stops reading
+after four minutes and says what it did not reach.
+
+### By itself
+
+A collection's sync goes on by itself when the owner of its space or one of its admins says so: the
+**Sync by itself** choice on the Config tab's Store links card (Off, Every day, Every week), or
+`mm library sync-links <collection> --auto=<day|week|off>` (the sentence first, `--yes` after the
+person agrees). It is off until then, and it can be switched on only after one sync a person looked
+at, so the first import of a catalogue is never done unseen. Switching it on is the yes for what it
+saves from then on: "Sync the store links of the Songs collection of the … space (cloud) by itself
+every day, adding links and new songs without asking each time?"
+
+What a run by itself does (`link-auto.ts`, `readAll` in `link-run.ts`):
+
+- **The platforms read by code** are read on every run, and a song gets every link it lacks there.
+  It costs nothing.
+- **A new release** is a song out in the last 60 days (its release date, else the day its record was
+  made). A song the platforms list that is not in the collection is added only when a platform dates
+  it as a new release; an older one, or one no platform gives a day for, is left for a person
+  ("Sync links" shows it) and counted in a note.
+- **Claude** is asked once a week at most, only for the new releases, and only where one lacks a
+  link: a week with no new release costs nothing. DistroKid's HyperFollow pages are asked for the
+  new releases only, too.
+- It runs **for the person who switched it on**: they are checked again on every run (still the
+  owner or an admin of the space, their membership still opening the Library), what is saved is
+  saved under their name and marked as not typed by a person, and Claude's calls count on their
+  monthly ceiling. When they can no longer change the config, nothing is synced and the card says
+  why, until someone who can switches it on again.
+- Nothing a record holds is changed, as with every sync.
+
+**The schedule** is one Vercel Cron Job (`apps/mediamake/vercel.json`): every hour it calls
+`GET /api/library/sync/cron`, which syncs the collections that are due (a day, or a week, since
+their last run, so each keeps its hour), the one that waited longest first, one after another for
+as long as the call has time. Vercel sends `Authorization: Bearer <CRON_SECRET>`; the route checks
+it itself (the middleware leaves it alone), answers 503 without the variable and never reads who is
+signed in. Each run is taken by one call only (`autoClaim` in `store.ts`), so two calls never sync a
+collection twice. The collection keeps the setting (`autoSync`: how often, who switched it on, when
+it last ran, when Claude was last asked, and why the last run could not sync), and a run's result
+is the collection's last sync, marked as done by itself.
 
 | Variable | For |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Claude's reads and title comparison. Without it those platforms are skipped and said; the others still sync |
 | `LIBRARY_SYNC_MODEL` | One model for both of the sync's jobs. Unset, a platform is read by `claude-haiku-5-5` and titles are compared by `claude-opus-5-5` |
 | `LIBRARY_SYNC_MONTHLY_USD` | One person's ceiling a month for the sync's Claude calls, in US dollars. Default 10, counted apart from the fill's |
+| `CRON_SECRET` | A long random text, set on Vercel: the schedule for syncing by itself runs only with it. Without it the setting is kept and the card says the schedule is not set up |
 
 One usage line is kept per Claude call (`sync`: its tokens and web searches, never a title or a link).
 
@@ -267,7 +306,7 @@ its owner's alone.
 ## Routes
 
 All behind the middleware (`x-client-id` is the signed-in account), so a computer's sign-in or an API
-key works the same.
+key works the same. The one exception is the schedule's own route, the last row of the sync's.
 
 | Route | |
 | --- | --- |
@@ -276,8 +315,9 @@ key works the same.
 | `GET /api/library?space=&config=<collection>` | One collection's config (a shared one's too): its fields, values, last changes and whether the caller may change it |
 | `POST /api/library` | `new-collection` from a template, the owner's `prefs`, `headshot` (a stored picture's `sha256`, an https `url`, neither to remove it), `config` (`fields`, `rev`, `dry`; the space's owner and admins), `columns` (the grid's, for everyone in the space), and for the space's owner only `rename` (`name`; the id stays) and `delete-collection` (`confirm`: its name, typed) |
 | `POST /api/library/fill` | Claude's suggestion for an entry's fields from the files dropped on its form. Saves nothing |
-| `GET /api/library/sync?space=&collection=` | What a sync of a songs collection's store links would read: the platforms its config lists and how each is read, whether Claude is set up, and the last sync |
-| `POST /api/library/sync` | `step`: `read` (one `platform`'s songs), `plan` (`tracks` → what would be saved and the sentence), `apply` (`plan` → saved), `all` (every step; saves only with `yes: true`). Owners and editors |
+| `GET /api/library/sync?space=&collection=` | What a sync of a songs collection's store links would read: the platforms its config lists and how each is read, whether Claude is set up, the last sync, and whether it syncs by itself (`auto`, `mayAuto`, `autoReady`) |
+| `POST /api/library/sync` | `step`: `read` (one `platform`'s songs), `plan` (`tracks` → what would be saved and the sentence), `apply` (`plan` → saved), `all` (every step; saves only with `yes: true`). Owners and editors. `auto` (`every`: `day`, `week` or `off`) sets whether it syncs by itself: the space's owner and its admins, the sentence first and `yes: true` to change it |
+| `GET /api/library/sync/cron` | The schedule's hourly call (Vercel, with `CRON_SECRET`): syncs the collections that are due. Outside the middleware; no account can call it |
 | `GET /api/library/entries?space=&ref=` | One entry in full |
 | `GET /api/library/entries?q=…` | A search, with a space or over every space the account can open. Each hit carries its card, its short fields (`facts`) and its filled slots (`has`). `limit` (10, at most 200) and `offset` page it. `where=` takes a field, a group's key (`distrokid.link=`) or an extra value |
 | `GET /api/library/entries?q=…&meaning=1` | The same search by what an entry is about, best first. Each hit also carries `score` and `found` (the piece that fits, with its seconds in a transcript). 503 when the index is not set up |
@@ -565,11 +605,11 @@ downloaded twice (`mm library fetch` clones it from the computer's cache).
 (`mm library use --for=<skill>`), a device library's own collections, "Fetch to this device" from the page, the older Library page
 (`/library`, the Mac's media library) folded into Computers, for shared collections a monthly limit per project
 or person, a mail when one is shared, asked for or answered, workers that bring in a song's statistics from the
-platforms (`POST /api/library/stats` takes them, nothing calls it on a schedule), a schedule for the store link sync (`POST /api/library/sync` with `step: "all"` is ready for one), the Spaces Media
+platforms (`POST /api/library/stats` takes them, nothing calls it on a schedule), a mail or a note to the owner after a sync by itself added something, the Spaces Media
 tab's shared assets moved into the Library, billing,
 and keeping a removed file's bytes for 30 days (nothing deletes stored bytes yet), previews, and uploads that resume
 part by part (a file goes up in one request today, 5 GB at most).
 
 Tests: `npx tsx --test lib/cloud-library/*.test.ts` (in `apps/mediamake`) and
 `node --test tools/library.test.mjs`. Neither needs MongoDB or storage: the store and the routes
-have not been run against the live database yet (sharing too: no collection has been shared for real; nor has a DistroKid pack been copied into a stored song, or Sync links saved to one), the page has only been opened with sample data, filling with Claude has never called the API, and no real computer has reported its cards yet. Search by meaning has never run against a real Upstash Vector index, the MCPs' Library tools only against a stand-in server, and listing and requests only with sample data. Sync links: the nine readers by code were run against the real platforms (eight on one artist's pages, JioSaavn on another's) and a dry run on a real songs collection's records made the plan, saving nothing; Claude's reads were run against the real API and every platform it reads (2026-12-07: Amazon Music on a small artist's pages, where it found no song page, the others on well-known artists' pages), and its title matching once; the route has never run against the live database or saved to a stored song.
+have not been run against the live database yet (sharing too: no collection has been shared for real; nor has a DistroKid pack been copied into a stored song, or Sync links saved to one), the page has only been opened with sample data, filling with Claude has never called the API, and no real computer has reported its cards yet. Search by meaning has never run against a real Upstash Vector index, the MCPs' Library tools only against a stand-in server, and listing and requests only with sample data. Sync links: the nine readers by code were run against the real platforms (eight on one artist's pages, JioSaavn on another's) and a dry run on a real songs collection's records made the plan, saving nothing; Claude's reads were run against the real API and every platform it reads (2026-12-07: Amazon Music on a small artist's pages, where it found no song page, the others on well-known artists' pages), and its title matching once; the route has never run against the live database or saved to a stored song. Syncing by itself: its rules only with stand-ins; the scheduled route has never been called by Vercel, and no run has saved anything.

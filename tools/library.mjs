@@ -77,6 +77,12 @@
  *                                            nothing is saved: it prints what it found and the one sentence to
  *                                            ask the person. The platforms without a public catalogue are read
  *                                            by Claude on MediaMake's own key, within a monthly ceiling.
+ *   mm library sync-links <collection> --auto=<day|week|off> [--yes]
+ *                                            whether it goes on by itself, set by the space's owner or an
+ *                                            admin after a first sync: every day (or week) the new releases
+ *                                            get the links they lack and a new release that is not here is
+ *                                            added, without asking each time. Without --yes nothing changes:
+ *                                            it prints the one sentence to ask the person.
  *   mm library headshot <collection> <picture file or https link> [--yes]   the picture on the collection's card
  *   mm library headshot <collection> --clear [--yes]                         takes it off
  *   mm library usage [--days=30] [--all]     what you used and its estimated cost (--all: admins, everyone's)
@@ -1046,12 +1052,35 @@ export function syncSentence(plan, where) {
   return `Add ${parts.join(' and ')} to the ${where.collection} collection of the ${where.space} space (cloud)?`;
 }
 
+/** What `--auto` was given: `off`, `day` or `week` (a bare --auto is every day), else null. */
+export function autoEvery(flag) {
+  const text = flag === true ? 'day' : String(flag ?? '').trim().toLowerCase();
+  return { off: 'off', day: 'day', daily: 'day', week: 'week', weekly: 'week' }[text] ?? null;
+}
+
+/** What `mm library sync-links --auto` says: the sentence to ask, or what changed. `answer` is the app's. */
+export function autoLines(every, answer, where, yes) {
+  if (!yes) return [answer.ask, 'Nothing was changed. Show the person the sentence, and after they agree: add --yes.'];
+  const lines = [every === 'off' ? `✔ The ${where.collection} collection of the ${where.space} space no longer syncs its store links by itself.` : `✔ The ${where.collection} collection of the ${where.space} space syncs its store links by itself every ${every}.`];
+  if (answer.auto && !answer.autoReady) lines.push('  ! The schedule is not set up on this deployment yet (CRON_SECRET): it starts running once that is added.');
+  return lines;
+}
+
 async function syncLinks(env, [collection], flags) {
   if (!SLUG.test(String(collection ?? ''))) throw new Error('Which collection? mm library sync-links <collection>');
   const space = await spaceFor(env, flags);
   const at = signedIn(env);
   // a platform Claude reads can take minutes: these calls wait longer than the others
   const sync = body => call('POST', `${at.url}/api/library/sync`, at.key, { space: space.id, collection, device: placeName(env), ...body }, { timeoutMs: 310_000 });
+  if (flags.auto !== undefined) {
+    const every = autoEvery(flags.auto);
+    if (!every) throw new Error('--auto is day, week or off');
+    const answer = await sync({ step: 'auto', every, ...(flags.yes && { yes: true }) });
+    if (flags.json) return console.log(JSON.stringify(answer, null, 2)), 0;
+    const status = await api(env, 'GET', `/sync${query({ space: space.id, collection })}`);
+    for (const line of autoLines(every, answer, { collection: status.name, space: space.name }, flags.yes === true)) console.log(line);
+    return 0;
+  }
   const status = await api(env, 'GET', `/sync${query({ space: space.id, collection })}`);
   if (!status.platforms.length) {
     console.log(`The ${status.name} collection of the ${space.name} space lists no platform yet.\nAdd the artist's page on each store to its config: mm library config ${collection} --set 'artistLinks=[{"platform":"Spotify","url":"https://open.spotify.com/artist/…"}]' (a dry run, then --yes).`);
@@ -1084,6 +1113,7 @@ async function syncLinks(env, [collection], flags) {
   if (!flags.yes || nothing) {
     if (flags.json) return console.log(JSON.stringify({ reads: Object.fromEntries(Object.entries(reads).map(([id, answer]) => [id, { ...answer, tracks: answer.tracks.length }])), plan, ask: sentence, nothing }, null, 2)), 0;
     for (const line of syncLines(status, reads, { plan })) console.log(line);
+    if (status.auto) console.log(`\nIt also syncs by itself every ${status.auto.every}, for the new releases.`);
     console.log(`\n${sentence}`);
     if (!nothing) console.log('Nothing was saved. Show the person the lines above, and after they agree: add --yes.');
     return 0;

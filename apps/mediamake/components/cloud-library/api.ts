@@ -1,6 +1,7 @@
 import type { DeviceFile, DeviceView } from '@/lib/cloud-library/devices';
 import type { ListedCard, RequestView } from '@/lib/cloud-library/listing';
 import type { Applied, Planned, PlatformRead, SyncStatus } from '@/lib/cloud-library/link-run';
+import type { AutoEvery, AutoView } from '@/lib/cloud-library/link-auto';
 import type { PlatformTrack, SyncPlan } from '@/lib/cloud-library/link-sync';
 import type { ShareNotes, ShareRole, ShareView } from '@/lib/cloud-library/shares';
 import type { CollectionView, EntryAnswer, EntryRow, SpaceOverview, TemplateCard } from '@/lib/cloud-library/view';
@@ -46,6 +47,8 @@ export const libraryApi = {
   syncStatus: (space: string, collection: string) => call<SyncStatus>(`/api/library/sync?space=${space}&collection=${collection}`),
   syncRead: (space: string, collection: string, platform: string, titles: string[]) => call<SyncRead & { left: number }>('/api/library/sync', post({ space, collection, step: 'read', platform, titles, device: 'web' })),
   syncPlan: (space: string, collection: string, tracks: PlatformTrack[], reads: SyncReadLine[]) => call<Omit<Planned, 'spend'> & { left: number }>('/api/library/sync', post({ space, collection, step: 'plan', tracks, reads, device: 'web' })),
+  /** Whether the sync goes on by itself: the owner or an admin picked it on the page, which is their yes. */
+  syncAuto: (space: string, collection: string, every: AutoEvery | 'off') => call<{ ask: string; auto?: AutoView; autoReady: boolean }>('/api/library/sync', post({ space, collection, step: 'auto', every, yes: true, device: 'web' })),
   syncApply: (space: string, collection: string, plan: Pick<SyncPlan, 'changes' | 'songs' | 'counts'>, reads: SyncReadLine[]) => call<Applied>('/api/library/sync', post({ space, collection, step: 'apply', plan, reads, device: 'web' })),
   list: (query: string) => call<{ total: number; results: EntryRow[] }>(`/api/library/entries?${query}`),
   entry: (space: string, ref: string) => call<EntryAnswer>(`/api/library/entries?space=${space}&ref=${ref}`),

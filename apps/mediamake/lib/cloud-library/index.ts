@@ -185,15 +185,36 @@ export interface CollectionRecord {
   config?: CollectionConfig;
   /** The last sync of its store links (./link-sync): when, and what each platform gave. */
   linkSync?: LinkSyncRecord;
+  /** Set while its store links sync by themselves (./link-auto): how often, and who switched it on. */
+  autoSync?: AutoSyncRecord;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
   deletedAt?: string;
 }
 
+/**
+ * A songs collection whose store links sync by themselves (./link-auto). The owner or an admin of
+ * its space switches it on: that is the yes for every run, and each run saves under their name
+ * and counts on their month of syncing with Claude.
+ */
+export interface AutoSyncRecord {
+  every: 'day' | 'week';
+  /** Who switched it on, and when. */
+  by: string;
+  since: string;
+  /** When the last automatic run started, and the last one that asked Claude. */
+  lastAt?: string;
+  claudeAt?: string;
+  /** Why the last run could not sync, when it could not. */
+  note?: string;
+}
+
 /** What the last sync of a songs collection's store links did. Names and counts only. */
 export interface LinkSyncRecord {
   at: string;
+  /** Set when it ran by itself (./link-auto). */
+  auto?: boolean;
   /** Store links added to songs that were there, and new songs made. */
   links: number;
   songs: number;

@@ -6,12 +6,15 @@
  * - `buildPlan`    everything read, laid over the songs: DistroKid's HyperFollow pages fill the gaps
  *                  of the stores they show, Claude pairs a song with a record that spells it another
  *                  way, and what would be saved comes out with the sentence to ask;
- * - `applyPlan`    saves it, each record as it stands at that moment.
+ * - `applyPlan`    saves it, each record as it stands at that moment;
+ * - `readAll`      every read and the plan in one go, for a script and for a sync that runs by
+ *                  itself (./link-auto), which looks for the new releases only (`OnlyNew`).
  *
  * Nothing here knows the database or the API key: the route (app/api/library/sync) passes in how to
  * read a page, how to ask Claude and how to save, and the tests pass stand-ins.
  */
 import { learnKey, type CollectionRecord, type EntryRecord, type FieldValue, type LinkSyncRecord, type StoreLink } from './index';
+import type { AutoView } from './link-auto';
 import type { ClaudeSpend, FindAsk, Found, MatchAsk } from './link-claude';
 import { READERS, readHyperfollow, releaseTracks, type ReadIo } from './link-readers';
 import { changeFields, gather, isrcOf, matchSongs, pairUp, planSync, syncAsk, titleKey, type LinkChange, type Matched, type NewSong, type PlatformTrack, type SongLite, type SyncPlan } from './link-sync';
@@ -49,11 +52,12 @@ export function setupOf(collection: Pick<CollectionRecord, 'config' | 'learned'>
 }
 
 /** A record as the sync reads it. */
-export function songLite(entry: Pick<EntryRecord, 'slug' | 'title' | 'fields'>): SongLite {
+export function songLite(entry: Pick<EntryRecord, 'slug' | 'title' | 'fields'> & { createdAt?: string }): SongLite {
   const links = Array.isArray(entry.fields?.storeLinks) ? (entry.fields.storeLinks as Partial<StoreLink>[]).filter(link => typeof link?.url === 'string' && typeof link?.platform === 'string').map(link => ({ platform: String(link.platform), url: String(link.url) })) : [];
   const original = textOf(entry.fields?.titleOriginal);
   const isrc = isrcOf(entry.fields?.isrc);
-  return { slug: entry.slug, title: entry.title, ...(original && { titleOriginal: original }), ...(isrc && { isrc }), links };
+  const since = [entry.fields?.releaseDate, entry.createdAt].map(day => (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}/.test(day) ? day.slice(0, 10) : '')).find(Boolean);
+  return { slug: entry.slug, title: entry.title, ...(original && { titleOriginal: original }), ...(isrc && { isrc }), links, ...(since && { since }) };
 }
 
 const has = (links: StoreLink[], platform: string) => links.some(link => platformOfLink(link)?.id === platform);
@@ -62,9 +66,10 @@ const has = (links: StoreLink[], platform: string) => links.some(link => platfor
  * The titles a platform read by Claude is asked for: the records that have no link there, then
  * the songs other platforms list that no record holds yet (`more`). One read reaches only the
  * first titles of the list, so each half comes in an order that changes from sync to sync
- * (`shuffle`): a song the platform does not have never keeps the others waiting.
+ * (`shuffle`): a song the platform does not have never keeps the others waiting. `only` keeps the
+ * records to some of them (an automatic sync asks for the new releases).
  */
-export function titlesLacking(platform: string, entries: SongLite[], more: string[] = [], shuffle: <T>(list: T[]) => T[] = shuffled): string[] {
+export function titlesLacking(platform: string, entries: SongLite[], more: string[] = [], shuffle: <T>(list: T[]) => T[] = shuffled, only?: (entry: SongLite) => boolean): string[] {
   const held = new Set(entries.filter(entry => has(entry.links, platform)).flatMap(entry => [titleKey(entry.title), titleKey(entry.titleOriginal)]));
   const known = new Set(entries.flatMap(entry => [titleKey(entry.title), titleKey(entry.titleOriginal)]));
   const seen = new Set<string>();
@@ -75,7 +80,7 @@ export function titlesLacking(platform: string, entries: SongLite[], more: strin
     seen.add(key);
     out.push(title.replace(/\s+/g, ' ').trim());
   };
-  for (const entry of shuffle(entries)) if (!has(entry.links, platform)) add(entry.title);
+  for (const entry of shuffle(entries)) if (!has(entry.links, platform) && (!only || only(entry))) add(entry.title);
   for (const title of shuffle(more)) if (typeof title === 'string' && !known.has(titleKey(title))) add(title);
   return out;
 }
@@ -94,6 +99,10 @@ export interface SyncStatus {
   /** Claude on this deployment: whether it is set up, and the US dollars this person has left this month. */
   claude: { on: boolean; off?: string; left: number };
   last?: LinkSyncRecord;
+  /** Syncing by itself (./link-auto): the setting when it is on, whether this person may change it, and whether the deployment runs the schedule. */
+  auto?: AutoView;
+  mayAuto?: boolean;
+  autoReady?: boolean;
 }
 
 export interface RunDeps {
@@ -104,6 +113,16 @@ export interface RunDeps {
   claudeOff?: string;
   /** The order Claude is asked for titles in: random unless a test fixes it. */
   shuffle?: <T>(list: T[]) => T[];
+}
+
+/**
+ * What a sync that runs by itself keeps to (./link-auto): the records that are new releases, and
+ * the songs no record holds yet that the platforms date as one. The platforms read by code still
+ * give every song's missing link: that costs nothing.
+ */
+export interface OnlyNew {
+  entry: (entry: SongLite) => boolean;
+  found: (tracks: PlatformTrack[]) => boolean;
 }
 
 export interface PlatformRead {
@@ -129,7 +148,7 @@ const many = (count: number, one: string, more = `${one}s`) => `${count} ${count
  * the platforms without one, Claude looks for the songs that have no link there yet. It never
  * throws: what went wrong is the answer's `error`.
  */
-export async function readPlatform(listed: ListedPlatform, ask: { artist: string; entries: SongLite[]; titles?: string[] }, deps: RunDeps): Promise<PlatformRead> {
+export async function readPlatform(listed: ListedPlatform, ask: { artist: string; entries: SongLite[]; titles?: string[]; only?: (entry: SongLite) => boolean }, deps: RunDeps): Promise<PlatformRead> {
   const { platform } = listed;
   const base = { platform: platform.id, name: listed.label || platform.name, tracks: [] as PlatformTrack[] };
   if (listed.problem) return { ...base, by: 'none', error: listed.problem };
@@ -144,7 +163,7 @@ export async function readPlatform(listed: ListedPlatform, ask: { artist: string
     }
   }
   if (!platform.link) return { ...base, by: 'none', error: failed || platform.how };
-  const titles = titlesLacking(platform.id, ask.entries, ask.titles, deps.shuffle);
+  const titles = titlesLacking(platform.id, ask.entries, ask.titles, deps.shuffle, ask.only);
   if (!titles.length) return failed ? { ...base, by: 'code', error: failed } : { ...base, by: 'claude', note: 'Every song here already has its link' };
   if (!deps.find) return { ...base, by: reader ? 'code' : 'claude', error: failed ? `${failed}. ${deps.claudeOff ?? CLAUDE_OFF}` : (deps.claudeOff ?? CLAUDE_OFF) };
   try {
@@ -188,9 +207,10 @@ export interface HyperfollowFill {
  * the link of a listed store the page shows. A song that is known only as a track of a longer
  * release is left out: that release's page is not the song's: that release is asked for instead, and its Spotify page gives
  * each of its songs. The records come first; the new songs follow in an order that changes from
- * sync to sync (`shuffle`), so a song whose page is missing never keeps the others waiting.
+ * sync to sync (`shuffle`), so a song whose page is missing never keeps the others waiting. `only`
+ * keeps it to the new releases.
  */
-export function hyperfollowWanted(listed: ListedPlatform[], entries: SongLite[], matched: Matched, shuffle: <T>(list: T[]) => T[] = shuffled): HyperfollowRelease[] {
+export function hyperfollowWanted(listed: ListedPlatform[], entries: SongLite[], matched: Matched, shuffle: <T>(list: T[]) => T[] = shuffled, only?: OnlyNew): HyperfollowRelease[] {
   const stores = listed.filter(item => !item.problem && HYPERFOLLOW_STORES.includes(item.platform.id)).map(item => item.platform.id);
   if (!stores.length) return [];
   const seen = new Set<string>();
@@ -213,8 +233,8 @@ export function hyperfollowWanted(listed: ListedPlatform[], entries: SongLite[],
   const known = new Map(matched.known.map(item => [item.song.slug, item.tracks]));
   const records: HyperfollowRelease[] = [];
   const fresh: HyperfollowRelease[] = [];
-  for (const entry of entries) want(records, entry.title, entry.links, known.get(entry.slug) ?? []);
-  for (const song of matched.fresh) want(fresh, song.title, [], song.tracks);
+  for (const entry of entries) if (!only || only.entry(entry)) want(records, entry.title, entry.links, known.get(entry.slug) ?? []);
+  for (const song of matched.fresh) if (!only || only.found(song.tracks)) want(fresh, song.title, [], song.tracks);
   // a release named like one of its songs is asked for once, and its songs are read too
   const rest = shuffle(fresh);
   for (const [key, album] of albums) {
@@ -303,17 +323,19 @@ export function countFound(tracks: PlatformTrack[]): Record<string, number> {
 
 /**
  * What a sync would save, from everything the platforms gave. `where`: the collection's and the
- * space's names, for the sentence.
+ * space's names, for the sentence. `only` (a sync that runs by itself): a song no record holds is
+ * added when it is a new release, and the others are counted in a note.
  */
-export async function buildPlan(ask: { setup: SyncSetup; entries: SongLite[]; tracks: PlatformTrack[]; where: { collection: string; space: string }; hyperfollow?: boolean }, deps: RunDeps): Promise<Planned> {
+export async function buildPlan(ask: { setup: SyncSetup; entries: SongLite[]; tracks: PlatformTrack[]; where: { collection: string; space: string }; hyperfollow?: boolean; only?: OnlyNew }, deps: RunDeps): Promise<Planned> {
   const { setup, entries } = ask;
   const counted = countFound(ask.tracks);
+  const only = ask.only;
   let tracks = ask.tracks;
   let matched = matchSongs(entries, gather(tracks));
   const notes: string[] = [];
   let hyperfollow: Planned['hyperfollow'];
   if (ask.hyperfollow !== false && setup.distrokidArtist) {
-    const wanted = hyperfollowWanted(setup.listed, entries, matched);
+    const wanted = hyperfollowWanted(setup.listed, entries, matched, deps.shuffle, only);
     if (wanted.length) {
       const filled = await fillFromHyperfollow(setup.distrokidArtist, wanted, deps.io);
       hyperfollow = { asked: filled.asked, pages: filled.pages, links: filled.tracks.length };
@@ -330,7 +352,7 @@ export async function buildPlan(ask: { setup: SyncSetup; entries: SongLite[]; tr
   let spend: ClaudeSpend | undefined;
   const taken = new Set(matched.known.map(item => item.song.slug));
   const idle = entries.filter(entry => !taken.has(entry.slug));
-  const loose = matched.fresh.filter(song => !song.isrc || idle.some(entry => !isrcOf(entry.isrc)));
+  const loose = matched.fresh.filter(song => (!only || only.found(song.tracks)) && (!song.isrc || idle.some(entry => !isrcOf(entry.isrc))));
   const open = idle.filter(entry => !isrcOf(entry.isrc) || loose.some(song => !song.isrc));
   if (deps.match && loose.length && open.length) {
     try {
@@ -344,9 +366,74 @@ export async function buildPlan(ask: { setup: SyncSetup; entries: SongLite[]; tr
       notes.push('Claude could not compare the titles: a song spelled another way than its record shows as a new song');
     }
   }
+  if (only) {
+    const older = matched.fresh.filter(song => !only.found(song.tracks)).length;
+    if (older) {
+      matched = { ...matched, fresh: matched.fresh.filter(song => only.found(song.tracks)) };
+      notes.push(`${many(older, 'song')} the platforms list ${older === 1 ? 'is' : 'are'} not here and not a new release: “Sync links” adds ${older === 1 ? 'it' : 'them'}`);
+    }
+  }
   const plan = planSync(matched, { names: setup.names, artist: setup.artist, listed: setup.listed.map(item => item.platform.id), counted });
   plan.notes = [...new Set([...notes, ...plan.notes])];
   return { plan, ask: syncAsk(plan, ask.where), nothing: !plan.changes.length && !plan.songs.length, ...(hyperfollow && { hyperfollow }), ...(spend && { spend }) };
+}
+
+/* ---------- every step in one go ---------- */
+
+export interface AllAsk {
+  setup: SyncSetup;
+  entries: SongLite[];
+  where: { collection: string; space: string };
+  /** When to stop reading, as a clock time in milliseconds: a platform not reached by then says so. */
+  until: number;
+  /** What is left of the person's month with Claude, in US dollars, now. */
+  left: () => number;
+  /** Counts what one Claude call spent. */
+  spent: (spend?: ClaudeSpend) => Promise<void>;
+  /** A sync that runs by itself: Claude and the HyperFollow pages are asked for the new releases only. */
+  only?: OnlyNew;
+  /** Why the platforms Claude reads are left out of this run, when they are (a sync that runs by itself asks them once a week). */
+  claudeLater?: string;
+  now?: () => number;
+}
+
+/**
+ * Every listed platform read, and the plan: the ones read by code together, then the ones Claude
+ * reads four at a time, asked also for the songs the others list that no record holds yet. It
+ * saves nothing.
+ */
+export async function readAll(ask: AllAsk, deps: RunDeps): Promise<{ reads: PlatformRead[]; planned: Planned }> {
+  const { setup, entries, only } = ask;
+  const now = ask.now ?? Date.now;
+  const off = ask.claudeLater;
+  // a run that leaves Claude out asks it for nothing: not for a platform whose own door failed, not for the titles
+  const own: RunDeps = off ? { io: deps.io, claudeOff: off, shuffle: deps.shuffle } : deps;
+  const byCode = setup.listed.filter(item => item.platform.reads === 'direct' || item.problem);
+  const byClaude = setup.listed.filter(item => !byCode.includes(item));
+  const reads: PlatformRead[] = await Promise.all(byCode.map(listed => readPlatform(listed, { artist: setup.artist, entries, only: only?.entry }, own)));
+  for (const read of reads) await ask.spent(read.spend);
+  // the songs the others list: a sync by itself asks Claude for the new releases among them
+  const sure = reads.flatMap(read => read.tracks.filter(track => !track.linkOnly));
+  const titles = [...new Set(only ? gather(sure).songs.filter(song => only.found(song.tracks)).map(song => song.title) : sure.map(track => track.title))];
+  let next = 0;
+  const work = async () => {
+    while (next < byClaude.length) {
+      const listed = byClaude[next++];
+      const base = { platform: listed.platform.id, name: listed.label || listed.platform.name, tracks: [] as PlatformTrack[] };
+      const spentUp = ask.left() <= 0;
+      if (off && listed.platform.reads === 'claude') reads.push({ ...base, by: 'claude', note: off });
+      else if (listed.platform.reads === 'claude' && (now() > ask.until || spentUp)) reads.push({ ...base, by: 'claude', error: spentUp ? (deps.claudeOff ?? 'This month’s syncing with Claude is used up') : 'Not reached this time: sync again for it' });
+      else {
+        const read = await readPlatform(listed, { artist: setup.artist, entries, titles, only: only?.entry }, spentUp ? { io: own.io, claudeOff: own.claudeOff, shuffle: own.shuffle } : own);
+        await ask.spent(read.spend);
+        reads.push(read);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, byClaude.length) }, work));
+  const planned = await buildPlan({ setup, entries, tracks: reads.flatMap(read => read.tracks), where: ask.where, hyperfollow: now() < ask.until, only }, ask.left() > 0 ? own : { io: own.io, claudeOff: own.claudeOff, shuffle: own.shuffle });
+  await ask.spent(planned.spend);
+  return { reads, planned };
 }
 
 /* ---------- saving ---------- */

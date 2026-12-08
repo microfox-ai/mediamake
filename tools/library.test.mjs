@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { configLine, foundLine, shareLine, cachePath, cardOfItem, inputFolder, takenNote, entryLines, fieldsFrom, filesFrom, itemsFrom, listOf, madeFromOf, overviewLines, parseArgs, pickSpace, privateDetails, reportLines, sha256Of, sizeOf, syncLines, syncSentence } from './library.mjs';
+import { configLine, foundLine, shareLine, cachePath, cardOfItem, inputFolder, takenNote, entryLines, fieldsFrom, filesFrom, itemsFrom, listOf, madeFromOf, overviewLines, parseArgs, pickSpace, privateDetails, reportLines, sha256Of, sizeOf, syncLines, syncSentence, autoEvery, autoLines } from './library.mjs';
 
 test('arguments: positionals, repeated flags and switches', () => {
   const { args, flags } = parseArgs(['save', 'songs', 'nakama', '--set', 'title=Nakama! = fun', '--set', 'use=Released', '--file', 'master=a b.wav', '--project=Get Into Zone', '--yes', '--has=transcript', '--has=stems']);
@@ -468,4 +468,21 @@ test('a link sync reads as lines, and asks one sentence for what it would save',
   assert.equal(syncSentence(plan, where), 'Add 2 store links to 1 song and the ISRC of 1 song and 1 new song to the Songs collection of the Sample Team space (cloud)?');
   assert.equal(syncSentence({ ...plan, songs: [] }, where), 'Add 2 store links to 1 song and the ISRC of 1 song to the Songs collection of the Sample Team space (cloud)?');
   assert.equal(syncSentence({ changes: [], songs: [] }, where), 'Nothing new for the Songs collection of the Sample Team space: every song has the links the platforms list.');
+});
+
+test('syncing by itself is set with one sentence first, and says when the deployment has no schedule', () => {
+  assert.equal(autoEvery(true), 'day');
+  assert.equal(autoEvery('Week'), 'week');
+  assert.equal(autoEvery('weekly'), 'week');
+  assert.equal(autoEvery('off'), 'off');
+  assert.equal(autoEvery('hourly'), null);
+  const where = { collection: 'Songs', space: 'Sample Team' };
+  const ask = 'Sync the store links of the Songs collection of the Sample Team space (cloud) by itself every day, adding links and new songs without asking each time?';
+  assert.deepEqual(autoLines('day', { ask }, where, false), [ask, 'Nothing was changed. Show the person the sentence, and after they agree: add --yes.']);
+  assert.deepEqual(autoLines('day', { ask, auto: { every: 'day' }, autoReady: true }, where, true), ['✔ The Songs collection of the Sample Team space syncs its store links by itself every day.']);
+  assert.deepEqual(autoLines('week', { ask, auto: { every: 'week' }, autoReady: false }, where, true), [
+    '✔ The Songs collection of the Sample Team space syncs its store links by itself every week.',
+    '  ! The schedule is not set up on this deployment yet (CRON_SECRET): it starts running once that is added.',
+  ]);
+  assert.deepEqual(autoLines('off', { ask: 'x', autoReady: false }, where, true), ['✔ The Songs collection of the Sample Team space no longer syncs its store links by itself.']);
 });

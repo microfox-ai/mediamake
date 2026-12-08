@@ -46,6 +46,7 @@ import {
   slugOf,
   storageCostOf,
   sumBy,
+  type AutoSyncRecord,
   type CollectionRecord,
   type EntryRecord,
   type LinkSyncRecord,
@@ -416,7 +417,7 @@ export const libraryDB = {
   async songsLite(space: string, collection: string): Promise<SongLite[]> {
     const docs = await (await database())
       .collection<EntryRecord>(ENTRIES)
-      .find({ space, collection, ...LIVE }, { projection: { _id: 0, slug: 1, title: 1, 'fields.titleOriginal': 1, 'fields.isrc': 1, 'fields.storeLinks': 1 } })
+      .find({ space, collection, ...LIVE }, { projection: { _id: 0, slug: 1, title: 1, createdAt: 1, 'fields.titleOriginal': 1, 'fields.isrc': 1, 'fields.storeLinks': 1, 'fields.releaseDate': 1 } })
       .limit(10_000)
       .toArray();
     return docs.map(songLite);
@@ -425,6 +426,40 @@ export const libraryDB = {
   /** Keeps what the last sync of a collection's store links did (names and counts), for its Config tab. */
   async syncDone(space: string, slug: string, record: LinkSyncRecord): Promise<void> {
     await (await database()).collection<CollectionRecord>(COLLECTIONS).updateOne({ space, slug, ...LIVE }, { $set: { linkSync: record } });
+  },
+
+  /** Switches a collection's sync by itself on (how often, and for whom) or off (`null`). Its run times start over. */
+  async setAuto(space: string, slug: string, auto: Pick<AutoSyncRecord, 'every' | 'by' | 'since'> | null): Promise<void> {
+    await (await database()).collection<CollectionRecord>(COLLECTIONS).updateOne({ space, slug, ...LIVE }, auto ? { $set: { autoSync: { every: auto.every, by: auto.by, since: auto.since } } } : { $unset: { autoSync: '' } });
+  },
+
+  /** Changes how often, and keeps when it last ran. */
+  async setAutoEvery(space: string, slug: string, every: AutoSyncRecord['every']): Promise<void> {
+    await (await database()).collection<CollectionRecord>(COLLECTIONS).updateOne({ space, slug, autoSync: { $exists: true }, ...LIVE }, { $set: { 'autoSync.every': every } });
+  },
+
+  /** Every collection that syncs by itself: where it is, and its setting. The scheduled route picks the ones that are due. */
+  async autoList(): Promise<{ space: string; slug: string; autoSync: AutoSyncRecord }[]> {
+    const docs = await (await database())
+      .collection<CollectionRecord>(COLLECTIONS)
+      .find({ autoSync: { $exists: true }, ...LIVE }, { projection: { _id: 0, space: 1, slug: 1, autoSync: 1 } })
+      .limit(2_000)
+      .toArray();
+    return docs.filter((doc): doc is typeof doc & { autoSync: AutoSyncRecord } => !!doc.autoSync).map(doc => ({ space: doc.space, slug: doc.slug, autoSync: doc.autoSync }));
+  },
+
+  /** Takes a collection's run: true for the one caller that moves its time on from `seen` (the time it read). */
+  async autoClaim(space: string, slug: string, seen: string | undefined, at: string): Promise<boolean> {
+    const done = await (await database()).collection<CollectionRecord>(COLLECTIONS).updateOne({ space, slug, 'autoSync.lastAt': seen ?? { $exists: false }, autoSync: { $exists: true }, ...LIVE }, { $set: { 'autoSync.lastAt': at } });
+    return done.modifiedCount === 1;
+  },
+
+  /** What a run by itself leaves on the setting: why it could not sync (emptied when it could), and when Claude was last asked. */
+  async autoDone(space: string, slug: string, ran: { note?: string; claudeAt?: string }): Promise<void> {
+    const set = { ...(ran.note && { 'autoSync.note': ran.note.slice(0, 300) }), ...(ran.claudeAt && { 'autoSync.claudeAt': ran.claudeAt }) };
+    await (await database())
+      .collection<CollectionRecord>(COLLECTIONS)
+      .updateOne({ space, slug, autoSync: { $exists: true }, ...LIVE }, { ...(Object.keys(set).length && { $set: set }), ...(!ran.note && { $unset: { 'autoSync.note': '' } }) });
   },
 
   /** One entry in full, with the latest numbers of each platform. */

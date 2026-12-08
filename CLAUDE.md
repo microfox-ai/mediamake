@@ -351,7 +351,11 @@ upload, download and search is counted. The media library above stays the comput
 - A songs collection's store links come from the platforms its config lists: `mm library sync-links <collection>`
   reads each one and prints what it would add (links for the songs here, the songs that are not here yet) and the
   sentence to ask; `--yes` only after they agree, `--no-new` to leave the new songs out. Never copy a link into a
-  song by hand that the sync did not find, and never put the sync on a schedule unless the user asks.
+  song by hand that the sync did not find.
+- A collection syncs by itself (every day or week, for its new releases) only when the owner of its space or an
+  admin switched that on: Sync by itself on its Config tab, or `mm library sync-links <collection>
+  --auto=<day|week|off>`, which prints the sentence to ask; `--yes` only after they agree. Never switch it on for
+  them, and never put the sync on any other schedule (a routine, a cron of your own).
 - Before paying for a result again, ask what was made from the file: `mm library made-from <file>
   [--slot=transcript]`. Saving a result, say what it was made from (`--made-from=transcript=master:<tool>`).
   `mm library use <collection>/<entry> --into=<project>` puts an entry's files in a production's input.

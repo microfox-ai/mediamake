@@ -45,6 +45,8 @@ export interface SongLite {
   titleOriginal?: string;
   isrc?: string;
   links: StoreLink[];
+  /** The day it came out, else the day its record was made (`2026-01-02`): what an automatic sync calls a new release by. */
+  since?: string;
 }
 
 /** One song across the platforms. */

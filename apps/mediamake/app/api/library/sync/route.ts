@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { SLUG, syncCostOf, type CollectionRecord } from '@/lib/cloud-library';
-import { caller, failed, placeOf, refuse, through, type Place } from '@/lib/cloud-library/http';
-import { ClaudeRefused, claudeConfigured, findOnPlatform, matchTitles, syncCeiling, syncCost, type ClaudeSpend } from '@/lib/cloud-library/link-claude';
+import { SLUG, type CollectionRecord } from '@/lib/cloud-library';
+import { canAdminister } from '@/lib/editor/project-access';
+import { caller, failed, placeOf, refuse, type Place } from '@/lib/cloud-library/http';
+import { autoAsk, autoView, everyOf } from '@/lib/cloud-library/link-auto';
+import { ClaudeRefused } from '@/lib/cloud-library/link-claude';
 import { http2Pages } from '@/lib/cloud-library/link-http2';
-import { HYPERFOLLOW_STORES, allowedLink, applyPlan, buildPlan, readPlatform, setupOf, syncRecord, type Planned, type PlatformRead, type RunDeps, type SyncSetup, type SyncStatus } from '@/lib/cloud-library/link-run';
+import { HYPERFOLLOW_STORES, allowedLink, applyPlan, buildPlan, readAll, readPlatform, setupOf, syncRecord, type Planned, type PlatformRead, type SyncSetup, type SyncStatus } from '@/lib/cloud-library/link-run';
+import { claudeFor, syncContext, syncable } from '@/lib/cloud-library/link-server';
 import { cleanPlan, cleanTracks, type PlatformTrack } from '@/lib/cloud-library/link-sync';
 import { isSongLink } from '@/lib/cloud-library/platforms';
-import { libraryDB, logUsage } from '@/lib/cloud-library/store';
+import { libraryDB } from '@/lib/cloud-library/store';
 
 /**
  * Syncing a songs collection's store links (docs/library.md › Syncing store links): each platform
@@ -14,7 +17,8 @@ import { libraryDB, logUsage } from '@/lib/cloud-library/store';
  * it lacks, and a song that is not becomes a new record. Nothing is saved before `apply`.
  *
  * GET  ?space=<id>&collection=<slug>
- *      → { name, artist, songs, platforms: [{ id, name, url, reads, how, problem? }], claude: { on, off?, left }, hyperfollow, last? }
+ *      → { name, artist, songs, platforms: [{ id, name, url, reads, how, problem? }], claude: { on, off?, left }, hyperfollow, last?,
+ *          auto?: { every, since, lastAt?, next, note? }, mayAuto, autoReady }
  *
  * POST { space, collection, step: "read", platform: <id>, titles?: [<song titles other platforms list>] }
  *      → { platform, name, by: "code" | "claude" | "none", tracks, note?, error?, left }   one platform's songs
@@ -25,6 +29,9 @@ import { libraryDB, logUsage } from '@/lib/cloud-library/store';
  *      { step: "all", yes?: true, agent? }
  *      → { reads, plan, ask, nothing, saved? }   every step in one call, for a script or a scheduled
  *        call: it saves only with `yes: true`, and stops reading after four minutes (the rest is said).
+ *      { step: "auto", every: "day" | "week" | "off", yes?: true }
+ *      → { ask: "<the sentence>" }, and with `yes: true` { auto?: { … } }   the sync by itself, switched on
+ *        or off by the owner of the collection's space or one of its admins (./cron runs it).
  *
  * The platforms without a public door are read by Claude with web search, on the deployment's
  * ANTHROPIC_API_KEY. Each person has a monthly ceiling for it (LIBRARY_SYNC_MONTHLY_USD); past it,
@@ -32,19 +39,6 @@ import { libraryDB, logUsage } from '@/lib/cloud-library/store';
  * usage line is kept per Claude call: the tokens and the searches, never a title or a link.
  */
 export const maxDuration = 300;
-
-/** A collection that can be synced: its template keeps store links a song and artist store links in its config. */
-const syncable = (collection: CollectionRecord) => collection.template.fields.some(field => field.key === 'storeLinks' && field.kind === 'links') && (collection.template.config ?? []).some(field => field.key === 'artistLinks');
-
-async function claudeFor(clientId: string): Promise<{ on: boolean; off?: string; left: number; costOf: (spend: ClaudeSpend) => number }> {
-  const prices = await libraryDB.prices();
-  const costOf = (spend: ClaudeSpend) => syncCost(spend, prices);
-  if (!claudeConfigured()) return { on: false, off: 'Claude reads this platform, and it is not set up on this deployment (ANTHROPIC_API_KEY)', left: 0, costOf };
-  const month = `${new Date().toISOString().slice(0, 7)}-01`;
-  const spent = syncCostOf((await libraryDB.usageOf(clientId, month)).total, prices);
-  const left = Math.max(0, syncCeiling() - spent);
-  return left > 0 ? { on: true, left, costOf } : { on: false, off: 'You have used this month’s syncing with Claude. It starts again next month.', left: 0, costOf };
-}
 
 const statusOf = (collection: CollectionRecord, setup: SyncSetup): Omit<SyncStatus, 'songs' | 'claude'> => ({
   collection: collection.slug,
@@ -54,6 +48,11 @@ const statusOf = (collection: CollectionRecord, setup: SyncSetup): Omit<SyncStat
   hyperfollow: !!setup.distrokidArtist && setup.listed.some(item => !item.problem && HYPERFOLLOW_STORES.includes(item.platform.id)),
   ...(collection.linkSync && { last: collection.linkSync }),
 });
+
+/** Who switches a collection's sync by itself on and off: the owner of its space and its admins, there and not from a space it is shared with. */
+const mayAuto = (at: Place) => !at.shared && canAdminister(at.space.role);
+/** Whether this deployment runs the schedule (./cron needs CRON_SECRET). */
+const autoReady = () => !!process.env.CRON_SECRET;
 
 export async function GET(req: NextRequest) {
   const { clientId } = caller(req);
@@ -67,7 +66,14 @@ export async function GET(req: NextRequest) {
     if (!collection) return refuse('No such collection', 404);
     if (!syncable(collection)) return refuse('Store links are synced for a songs collection: this one keeps none', 400);
     const [songs, claude] = await Promise.all([libraryDB.songsLite(at.space.id, at.collection), claudeFor(clientId)]);
-    return NextResponse.json({ ...statusOf(collection, setupOf(collection)), songs: songs.length, claude: { on: claude.on, ...(claude.off && { off: claude.off }), left: claude.left } });
+    return NextResponse.json({
+      ...statusOf(collection, setupOf(collection)),
+      songs: songs.length,
+      claude: { on: claude.on, ...(claude.off && { off: claude.off }), left: claude.left },
+      ...(collection.autoSync && { auto: autoView(collection.autoSync) }),
+      mayAuto: mayAuto(at),
+      autoReady: autoReady(),
+    });
   } catch (error) {
     return failed('read what a sync would do', error);
   }
@@ -79,7 +85,7 @@ export async function POST(req: NextRequest) {
   if (!clientId) return refuse('Sign in first', 401);
   if (!SLUG.test(String(body?.collection ?? ''))) return refuse('Which collection?');
   const step = String(body?.step ?? '');
-  if (!['read', 'plan', 'apply', 'all'].includes(step)) return refuse('step is "read", "plan", "apply" or "all"');
+  if (!['read', 'plan', 'apply', 'all', 'auto'].includes(step)) return refuse('step is "read", "plan", "apply", "all" or "auto"');
   const pages = step === 'plan' || step === 'all' ? http2Pages() : null;
   try {
     const at = await placeOf(clientId, body?.space, body?.collection, 'write');
@@ -87,23 +93,26 @@ export async function POST(req: NextRequest) {
     const collection = await libraryDB.collection(at.space.id, at.collection);
     if (!collection) return refuse('No such collection', 404);
     if (!syncable(collection)) return refuse('Store links are synced for a songs collection: this one keeps none', 400);
-    const setup = setupOf(collection);
-    if (!setup.listed.length) return refuse('This collection lists no platform yet: add the artist’s page on each store to its config (Artist store links)', 400);
 
-    const claude = await claudeFor(clientId);
-    let left = claude.left;
-    const line = { ...through(usage, at), space: at.space.id, collection: collection.slug };
-    const spent = async (spend?: ClaudeSpend) => {
-      if (!spend || (!spend.tokensIn && !spend.tokensOut && !spend.searches)) return;
-      left = Math.max(0, left - claude.costOf(spend));
-      await logUsage({ ...line, action: 'sync', tokensIn: spend.tokensIn, tokensOut: spend.tokensOut, webSearches: spend.searches });
-    };
-    const deps: RunDeps = { io: { fetch, ...(pages && { page: pages.page }) }, ...(claude.on ? { find: findOnPlatform, match: matchTitles } : { claudeOff: claude.off }) };
-    const where = { collection: collection.name, space: at.shared ? `${at.space.name} (shared with ${at.shared.to.name})` : at.space.name };
+    if (step === 'auto') {
+      const every = everyOf(body?.every);
+      if (!every) return refuse('every is "day", "week" or "off"');
+      if (!mayAuto(at)) return refuse("Only the space's owner and its admins set a collection to sync by itself", 403);
+      const where = { collection: collection.name, space: at.space.name };
+      if (every !== 'off' && !collection.linkSync) return refuse('Sync its links once yourself first (Sync links): after that it can go on by itself', 409);
+      if (body?.yes !== true) return NextResponse.json({ ask: autoAsk(every, where) });
+      if (every === 'off') await libraryDB.setAuto(at.space.id, at.collection, null);
+      else if (collection.autoSync) await libraryDB.setAutoEvery(at.space.id, at.collection, every);
+      else await libraryDB.setAuto(at.space.id, at.collection, { every, by: clientId, since: new Date().toISOString() });
+      const now = await libraryDB.collection(at.space.id, at.collection);
+      return NextResponse.json({ ask: autoAsk(every, where), ...(now?.autoSync && { auto: autoView(now.autoSync) }), autoReady: autoReady() });
+    }
+
+    const sync = await syncContext(at, collection, usage, pages?.page);
+    const { setup, deps, where, spent, done } = sync;
+    if (!setup.listed.length) return refuse('This collection lists no platform yet: add the artist’s page on each store to its config (Artist store links)', 400);
+    const left = sync.left;
     const listedTrack = (track: Pick<PlatformTrack, 'platform' | 'url'>) => setup.listed.some(item => item.platform.id === track.platform && isSongLink(item.platform, track.url));
-    const save = (agent: boolean) => saver(at, clientId, line, agent);
-    const done = (reads: unknown, counts: Parameters<typeof syncRecord>[1], applied: { links: number; songs: number }) =>
-      libraryDB.syncDone(at.space.id, at.collection, syncRecord(Array.isArray(reads) ? (reads as PlatformRead[]).filter(read => read && typeof read.platform === 'string') : [], counts, applied, new Date().toISOString()));
 
     if (step === 'read') {
       const listed = setup.listed.find(item => item.platform.id === body?.platform);
@@ -111,7 +120,7 @@ export async function POST(req: NextRequest) {
       const titles = Array.isArray(body?.titles) ? (body.titles as unknown[]).filter((title): title is string => typeof title === 'string').slice(0, 600) : [];
       const read = await readPlatform(listed, { artist: setup.artist, entries: await libraryDB.songsLite(at.space.id, at.collection), titles }, deps);
       await spent(read.spend);
-      return NextResponse.json({ ...seenRead(read), left });
+      return NextResponse.json({ ...seenRead(read), left: left() });
     }
 
     if (step === 'plan') {
@@ -119,51 +128,28 @@ export async function POST(req: NextRequest) {
       await spent(planned.spend);
       // nothing to save: the sync is done, and the collection says when it was last checked
       if (planned.nothing && Array.isArray(body?.reads)) await done(body.reads, planned.plan.counts, { links: 0, songs: 0 });
-      return NextResponse.json({ ...seenPlan(planned), left });
+      return NextResponse.json({ ...seenPlan(planned), left: left() });
     }
 
     if (step === 'apply') {
       const plan = cleanPlan(body?.plan, allowedLink(setup));
       if (!plan.changes.length && !plan.songs.length) return refuse('This plan has nothing to save');
-      const applied = await applyPlan(plan, { songs: () => libraryDB.songsLite(at.space.id, at.collection), save: save(body?.agent === true) });
+      const applied = await applyPlan(plan, { songs: sync.songs, save: sync.save(body?.agent === true) });
       await done(body?.reads, countsOf(body?.plan), applied);
       return NextResponse.json(applied);
     }
 
     // every step in one call
-    const until = Date.now() + 240_000;
-    const entries = await libraryDB.songsLite(at.space.id, at.collection);
-    const reads: PlatformRead[] = [];
-    const byCode = setup.listed.filter(item => item.platform.reads === 'direct' || item.problem);
-    const byClaude = setup.listed.filter(item => !byCode.includes(item));
-    reads.push(...(await Promise.all(byCode.map(listed => readPlatform(listed, { artist: setup.artist, entries }, deps)))));
-    for (const read of reads) await spent(read.spend);
-    const titles = [...new Set(reads.flatMap(read => read.tracks.filter(track => !track.linkOnly).map(track => track.title)))];
-    let next = 0;
-    const work = async () => {
-      while (next < byClaude.length) {
-        const listed = byClaude[next++];
-        if (Date.now() > until || left <= 0) {
-          reads.push({ platform: listed.platform.id, name: listed.label || listed.platform.name, by: 'claude', tracks: [], error: left <= 0 ? (claude.off ?? 'This month’s syncing with Claude is used up') : 'Not reached this time: sync again for it' });
-          continue;
-        }
-        const read = await readPlatform(listed, { artist: setup.artist, entries, titles }, left > 0 ? deps : { io: deps.io, claudeOff: claude.off });
-        await spent(read.spend);
-        reads.push(read);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(4, byClaude.length) }, work));
-    const planned = await buildPlan({ setup, entries, tracks: reads.flatMap(read => read.tracks), where, hyperfollow: Date.now() < until }, deps);
-    await spent(planned.spend);
+    const { reads, planned } = await readAll({ setup, entries: await sync.songs(), where, until: Date.now() + 240_000, left, spent }, deps);
     const seenReads = reads.map(read => ({ ...seenRead(read), tracks: read.tracks.length }));
     const seen = seenPlan(planned);
     if (body?.yes !== true || planned.nothing) {
       if (planned.nothing) await done(reads, planned.plan.counts, { links: 0, songs: 0 });
-      return NextResponse.json({ reads: seenReads, ...seen, left });
+      return NextResponse.json({ reads: seenReads, ...seen, left: left() });
     }
-    const applied = await applyPlan(planned.plan, { songs: () => libraryDB.songsLite(at.space.id, at.collection), save: save(body?.agent === true) });
+    const applied = await applyPlan(planned.plan, { songs: sync.songs, save: sync.save(body?.agent === true) });
     await done(reads, planned.plan.counts, applied);
-    return NextResponse.json({ reads: seenReads, ...seen, saved: applied, left });
+    return NextResponse.json({ reads: seenReads, ...seen, saved: applied, left: left() });
   } catch (error) {
     if (error instanceof ClaudeRefused) return refuse('Claude declined to read it', 502);
     return failed('sync the store links', error);
@@ -186,15 +172,3 @@ function countsOf(plan: unknown): Parameters<typeof syncRecord>[1] {
   }
   return out;
 }
-
-/** Saves one record of a plan, and counts it. */
-function saver(at: Place, clientId: string, line: { clientId: string; space: string; collection: string }, agent: boolean) {
-  return async (ask: { slug?: string; fields: Record<string, unknown> }) => {
-    const saved = await libraryDB.save(at.space, at.collection, { ...ask, agent }, clientId);
-    if ('error' in saved) return { error: String(saved.error) };
-    if (saved.changed) await logUsage({ ...line, action: 'save' });
-    return { slug: saved.entry.slug, changed: saved.changed };
-  };
-}
-
-

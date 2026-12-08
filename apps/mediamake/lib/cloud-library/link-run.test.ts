@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { addUsage, costOf, emptySum, type StoreLink } from './index';
 import type { FindAsk } from './link-claude';
 import { ReadError, type ReadIo } from './link-readers';
-import { HYPERFOLLOW_PAGES, allowedLink, applyPlan, buildPlan, countFound, fillFromHyperfollow, hyperfollowWanted, readPlatform, setupOf, songLite, syncRecord, titlesLacking, type RunDeps } from './link-run';
+import { CLAUDE_LATER, onlyNew } from './link-auto';
+import { HYPERFOLLOW_PAGES, allowedLink, applyPlan, buildPlan, countFound, fillFromHyperfollow, hyperfollowWanted, readAll, readPlatform, setupOf, songLite, syncRecord, titlesLacking, type RunDeps } from './link-run';
 import { gather, matchSongs, type PlatformTrack, type SongLite } from './link-sync';
 
 const config = (artistLinks: StoreLink[], more: Record<string, unknown> = {}) => ({ config: { fields: { artistName: 'Get into Zone', artistLinks, ...more }, extra: {}, rev: 1, updatedAt: '', updatedBy: '', history: [] }, learned: { platform: { Spotify: 30, Amazon: 3, 'Apple Music': 30 } } }) as Parameters<typeof setupOf>[0];
@@ -240,6 +241,99 @@ test('what the collection keeps of a sync, and what its Claude calls count as', 
   // counted apart from the fills, so one ceiling never eats the other
   assert.deepEqual({ syncs: sum.syncs, syncTokensIn: sum.syncTokensIn, webSearches: sum.webSearches, fills: sum.fills, tokensIn: sum.tokensIn }, { syncs: 1, syncTokensIn: 1_000_000, webSearches: 10, fills: 1, tokensIn: 500_000 });
   assert.equal(costOf(sum, { storagePerGbMonth: 0, downloadPerGb: 0, searchPer1000: 0, fillPerMillionTokensIn: 4, fillPerMillionTokensOut: 20 }), 8.1);
+});
+
+/* ---------- every step in one go, and a sync that runs by itself ---------- */
+
+const NOW = Date.parse('2026-12-08T05:07:00Z');
+/** Deezer's API with a day on each release: one out last week, one two years ago. */
+const datedNet = (): ReadIo => ({
+  fetch: (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/artist/7/albums')) return Response.json({ data: [{ id: 1, title: 'Hit It', link: 'https://www.deezer.com/album/1', release_date: '2024-11-02' }, { id: 2, title: 'Brand New', link: 'https://www.deezer.com/album/2', release_date: '2026-12-01' }, { id: 3, title: 'Old One', link: 'https://www.deezer.com/album/3', release_date: '2023-01-01' }] });
+    if (url.includes('/album/1/tracks')) return Response.json({ data: [{ id: 11, title: 'Hit It', link: 'https://www.deezer.com/track/11', isrc: 'QZK6K2600001', artist: { id: 7 } }] });
+    if (url.includes('/album/2/tracks')) return Response.json({ data: [{ id: 21, title: 'Brand New', link: 'https://www.deezer.com/track/21', isrc: 'QZK6K2600002', artist: { id: 7 } }] });
+    return Response.json({ data: [{ id: 31, title: 'Old One', link: 'https://www.deezer.com/track/31', isrc: 'QZK6K2300003', artist: { id: 7 } }] });
+  }) as typeof fetch,
+  page: async () => ({ status: 302, text: '' }),
+});
+const budget = (dollars = 5) => {
+  let left = dollars;
+  const calls: number[] = [];
+  return { left: () => left, calls, spent: async (spend?: { searches: number }) => void (spend && (calls.push(spend.searches), (left -= spend.searches * 0.01))) };
+};
+const where = { collection: 'Songs', space: 'Get into Zone' };
+
+test('a record’s day is its release day, else the day it was made', () => {
+  assert.equal(songLite({ slug: 'a', title: 'A', fields: { releaseDate: '2026-12-01' }, createdAt: '2026-11-01T10:00:00.000Z' }).since, '2026-12-01');
+  assert.equal(songLite({ slug: 'a', title: 'A', fields: {}, createdAt: '2026-11-01T10:00:00.000Z' }).since, '2026-11-01');
+  assert.equal(songLite({ slug: 'a', title: 'A', fields: { releaseDate: 'soon' } }).since, undefined);
+});
+
+test('a sync by itself asks Claude only for the new releases', () => {
+  const entries = [{ ...song('hit-it', 'Hit It'), since: '2024-11-02' }, { ...song('brand-new', 'Brand New'), since: '2026-12-01' }];
+  const same = <T>(list: T[]) => list;
+  assert.deepEqual(titlesLacking('tidal', entries, ['Fresh One'], same), ['Hit It', 'Brand New', 'Fresh One']);
+  assert.deepEqual(titlesLacking('tidal', entries, ['Fresh One'], same, onlyNew(NOW).entry), ['Brand New', 'Fresh One']);
+  assert.deepEqual(titlesLacking('tidal', entries, [], same, () => false), []);
+});
+
+test('every step in one go: code first, then Claude for the songs that lack its link and the ones the others list', async () => {
+  const setup = setupOf(config([LINKS[1], LINKS[3], LINKS[4]]));
+  const entries = [song('hit-it', 'Hit It', 'QZK6K2600001')];
+  const asked: FindAsk[] = [];
+  const find: RunDeps['find'] = async ask => (asked.push(ask), { tracks: [{ platform: 'tidal', title: 'Hit It', url: 'https://tidal.com/browse/track/111', linkOnly: true }], dropped: 0, model: 'm', spend: { tokensIn: 10, tokensOut: 1, searches: 2 } });
+  const money = budget();
+  const { reads, planned } = await readAll({ setup, entries, where, until: Date.now() + 60_000, left: money.left, spent: money.spent }, { io: datedNet(), find, shuffle: list => list });
+  assert.deepEqual(reads.map(read => [read.platform, read.by]), [['deezer', 'code'], ['instagram', 'none'], ['tidal', 'claude']]);
+  assert.deepEqual(asked[0].titles, ['Hit It', 'Brand New', 'Old One']);
+  assert.deepEqual(money.calls, [2]);
+  assert.equal(planned.ask, 'Add 2 store links to 1 song and 2 new songs to the Songs collection of the Get into Zone space (cloud)?');
+  // out of time, or the month used up: Claude's platforms say so and are not asked
+  const late = await readAll({ setup, entries, where, until: Date.now() - 1, left: money.left, spent: money.spent }, { io: datedNet(), find: async () => assert.fail('asked') });
+  assert.equal(late.reads.find(read => read.platform === 'tidal')!.error, 'Not reached this time: sync again for it');
+  const broke = await readAll({ setup, entries, where, until: Date.now() + 60_000, left: () => 0, spent: money.spent }, { io: datedNet(), find: async () => assert.fail('asked'), match: async () => assert.fail('asked') });
+  assert.equal(broke.reads.find(read => read.platform === 'tidal')!.error, 'This month’s syncing with Claude is used up');
+});
+
+test('a sync by itself: every missing link the code finds, new releases as new songs, older ones left for a person', async () => {
+  const setup = setupOf(config([LINKS[1], LINKS[3]]));
+  const entries = [{ ...song('hit-it', 'Hit It', 'QZK6K2600001'), since: '2024-11-02' }];
+  const asked: FindAsk[] = [];
+  const find: RunDeps['find'] = async ask => (asked.push(ask), { tracks: [{ platform: 'tidal', title: 'Brand New', url: 'https://tidal.com/browse/track/222', linkOnly: true }], dropped: 0, model: 'm', spend: { tokensIn: 10, tokensOut: 1, searches: 1 } });
+  const money = budget();
+  const { reads, planned } = await readAll({ setup, entries, where, until: Date.now() + 60_000, left: money.left, spent: money.spent, only: onlyNew(NOW) }, { io: datedNet(), find, match: async () => assert.fail('no title to compare'), shuffle: list => list });
+  // Claude: not for the old record that lacks Tidal, not for the old song that is not here
+  assert.deepEqual(asked.map(ask => ask.titles), [['Brand New']]);
+  assert.deepEqual(reads.map(read => read.platform), ['deezer', 'tidal']);
+  assert.deepEqual(planned.plan.changes.map(change => [change.slug, change.add.map(link => link.platform)]), [['hit-it', ['Deezer']]]);
+  assert.deepEqual(planned.plan.songs.map(item => [item.title, item.fields.releaseDate, item.links.map(link => link.platform)]), [['Brand New', '2026-12-01', ['Deezer', 'Tidal']]]);
+  assert.deepEqual(planned.plan.counts, { deezer: { found: 3, links: 1, songs: 1 }, tidal: { found: 1, links: 0, songs: 1 } });
+  assert.match(planned.plan.notes.join('\n'), /1 song the platforms list is not here and not a new release: “Sync links” adds it/);
+  assert.equal(planned.ask, 'Add 1 store link to 1 song and 1 new song to the Songs collection of the Get into Zone space (cloud)?');
+
+  // on the days between, Claude is left out: its platforms say when, nothing is asked and nothing is spent
+  const quiet = budget();
+  const between = await readAll({ setup, entries, where, until: Date.now() + 60_000, left: quiet.left, spent: quiet.spent, only: onlyNew(NOW), claudeLater: CLAUDE_LATER }, { io: datedNet(), find: async () => assert.fail('asked'), match: async () => assert.fail('asked') });
+  assert.deepEqual(between.reads.map(read => [read.platform, read.by, read.note, read.error]), [['deezer', 'code', undefined, undefined], ['tidal', 'claude', CLAUDE_LATER, undefined]]);
+  assert.deepEqual(quiet.calls, []);
+  assert.deepEqual(between.planned.plan.songs.map(item => item.links.map(link => link.platform)), [['Deezer']]);
+
+  // nothing new anywhere: nothing to save, and Claude is never asked
+  const full = [{ ...song('hit-it', 'Hit It', 'QZK6K2600001', [{ platform: 'Deezer', url: 'https://www.deezer.com/track/11' }]), since: '2024-11-02' }, { ...song('brand-new', 'Brand New', 'QZK6K2600002', [{ platform: 'Deezer', url: 'https://www.deezer.com/track/21' }, { platform: 'Tidal', url: 'https://tidal.com/browse/track/222' }]), since: '2026-12-01' }];
+  const idle = await readAll({ setup, entries: full, where, until: Date.now() + 60_000, left: quiet.left, spent: quiet.spent, only: onlyNew(NOW) }, { io: datedNet(), find: async () => assert.fail('asked'), match: async () => assert.fail('asked') });
+  assert.equal(idle.planned.nothing, true);
+  assert.deepEqual(idle.planned.plan.songs, []);
+});
+
+test('a sync by itself asks HyperFollow for the new releases only', () => {
+  const listed = setupOf(config(LINKS)).listed;
+  const entries = [{ ...song('hit-it', 'Hit It'), since: '2024-11-02' }, { ...song('brand-new', 'Brand New'), since: '2026-12-01' }];
+  const tracks: PlatformTrack[] = [dz('Fresh One', 41, 'QZK6K2600004', { releaseDate: '2026-12-05' }), dz('Old One', 31, 'QZK6K2300003', { releaseDate: '2023-01-01' })];
+  const matched = matchSongs(entries, gather(tracks));
+  const same = <T>(list: T[]) => list;
+  assert.deepEqual(hyperfollowWanted(listed, entries, matched, same).map(item => item.title), ['Hit It', 'Brand New', 'Fresh One', 'Old One']);
+  assert.deepEqual(hyperfollowWanted(listed, entries, matched, same, onlyNew(NOW)).map(item => item.title), ['Brand New', 'Fresh One']);
 });
 
 test('a reader’s own error is a ReadError', () => assert.ok(new ReadError('x') instanceof Error));
