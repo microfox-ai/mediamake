@@ -34,10 +34,26 @@ export const KEY_CHANGES = 3;
 export const STORM_GAP = 2;
 /** A beat at least this strong (onset energy, 0 to 1) is a strong beat: with beats, the storm bursts on them. */
 export const STRONG = 0.3;
-/** Storm fragment sizes, as shares of the region's shorter side (the two smallest are texture, under the floor). */
-export const LADDER = [0.026, 0.036, 0.05, 0.064, 0.08];
+/**
+ * Storm fragment sizes, as shares of the region's shorter side (the two smallest are texture, under the floor). A rung
+ * over 0.6 of the storm's smallest reading size is left out (the top rung needs reading copy of 0.107 of the short side).
+ */
+export const LADDER = [0.026, 0.036, 0.05, 0.064];
 /** How often each rung of the ladder is picked. */
-const LADDER_WEIGHT = [0.14, 0.2, 0.26, 0.24, 0.16];
+const LADDER_WEIGHT = [0.16, 0.24, 0.32, 0.28];
+/** How many fragments a burst adds at most, and how many standing ones it swaps to another tone at most. */
+export const BURST = 3;
+/** The flash bar, by the region's area: in any second at most 3 drawn frames on which type covering more than this share of the region appears, disappears or changes colour at once (reading copy and storm together). */
+export const FLASH_SHARE = 0.1;
+/** The most such frames in any second; also the most key-colour arrivals in any second, reading copy and storm together. */
+export const FLASHES = 3;
+/** The longest thin-out, in bursts before the storm's end (it takes as few as keep each step under the flash bar). */
+const THIN_MOST = 12;
+/** The most fragments of one text standing at once: this share of the density, and never under 3. */
+export const IDENTICAL = 0.1;
+export const identicalOf = (density: number) => Math.max(3, Math.round(IDENTICAL * density));
+/** Two times this close are one moment. */
+const TIE = 1e-7;
 /** The biggest storm fragment is at most this share of the smallest reading-copy size of its storm. */
 export const STORM_MOST = 0.6;
 /** The reading copy's size at most: this share of the region's width less its edges, and of its height. */
@@ -59,8 +75,6 @@ const BRIDGE = 0.35;
 const SUSTAIN = 1;
 /** A line's last unit, with a gap after it, stays at least this long whole, s. */
 const LINE_TAIL = 0.8;
-/** How a storm thins at its end: bursts this many BURST_APART before its end, removing these shares of what stands; all are gone at the end. */
-const THIN = [0.34, 0.5];
 
 /**
  * The storm's tones, by index: the plain colour (the video's word colour, else white) at three strengths, a red, a blue,
@@ -91,7 +105,6 @@ export const trusted = (given: unknown): Options => {
   return {
     density: Math.round(within(o.density, BOUNDS.density, DEFAULTS.density)),
     colours: Math.round(within(o.colours, BOUNDS.colours, DEFAULTS.colours)),
-    burst: Math.round(within(o.burst, BOUNDS.burst, DEFAULTS.burst)),
   };
 };
 
@@ -292,6 +305,10 @@ const overlaps = (a: Box, b: Box, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x
  * them for its life; a burst also swaps some standing fragments to another tone. The cap on standing fragments
  * builds over the storm's time (the oldest blink out when it is reached); at the storm's end it thins in bursts and is
  * gone with the last phrase. Before another part's line (in manifest.lyrics) all of it is gone 0.2 s and a frame early.
+ * Two bars are held on the frames the plan's fps draws: the key colour arrives at most 3 times in any second (the
+ * copy's arrivals first, the storm's flashes in what is left), and the storm changes on a frame only as far as keeps
+ * that frame's changed type under a tenth of the region's area (unless the copy alone passes it there), so in any
+ * second at most 3 frames flash and none of them is the storm's own.
  * `extra.light` measures the storm's lighter face (the reading copy's measure when missing).
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, extra: { light?: Measure } = {}): StylePlan => {
@@ -390,8 +407,22 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   // a unit is never drawn past the one after it
   for (let u = 0; u + 1 < units.length; u++) units[u].gone = Math.min(units[u].gone, units[u + 1].start);
 
+  // the first drawn frame at or after a moment (what is drawn from `t` shows on this frame and after)
+  const F = (t: number) => Math.ceil((t - TIE) * fps - 1e-9);
+  /** Whether frames `more` join `list` keeping at most FLASHES of them in any second (each counted, two on one frame two). */
+  const inBudget = (list: number[], more: number[]) => {
+    const all = [...list, ...more].sort((a, b) => a - b);
+    for (let a = 0, b = 0; a < all.length; a++) {
+      while (b < all.length && all[b] / fps < all[a] / fps + 1 - 1e-9) b++;
+      if (b - a > FLASHES) return false;
+    }
+    return true;
+  };
+
   // 2. a marked word's key colour in the reading copy: its arrival and its unit's cut change the copy's colour; at most
-  // 3 such changes in any second (in time order)
+  // 3 such changes in any second (in time order). The key colour's arrivals, the copy's and the storm's together, are
+  // at most 3 in any second on drawn frames: the copy's come first (they follow the song), the storm takes what is left.
+  let keys: number[] = [];
   const changes: number[] = [];
   const fits = (more: number[]) => {
     const list = [...new Set([...changes, ...more].map(t => Math.round(t * 1e6) / 1e6))].sort((a, b) => a - b);
@@ -405,8 +436,10 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const firstKey = u.words.find(w => w.marked);
     if (!firstKey) continue;
     const more = [...new Set(u.words.filter(w => w.marked).map(w => w.at)), u.gone];
-    if (fits(more)) {
+    const arrivals = u.words.filter(w => w.marked && Math.max(F(u.start), F(w.at)) < F(u.gone)).map(w => Math.max(F(u.start), F(w.at)));
+    if (fits(more) && inBudget(keys, arrivals)) {
       changes.push(...more);
+      keys.push(...arrivals);
       for (const w of u.words) w.key = w.marked;
     }
   }
@@ -468,7 +501,32 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     u.storm = storms[storms.length - 1].id;
   });
 
-  // 5. each storm's bursts and fragments
+  // 5. the flash bar, by the region's area: the reading copy's changes frame by frame (each word as it is first drawn,
+  // and all its drawn words as its unit is cut). The storm changes on a frame only as far as keeps that frame's
+  // changed type under a tenth of the region, unless the copy alone already passes it there (the frame counts once):
+  // so the storm adds no flash of its own, and its bursts and thinning wait for room or stay small.
+  const limit = FLASH_SHARE * region.width * region.height;
+  const addTo = (m: Map<number, number>, n: number, a: number) => m.set(n, (m.get(n) ?? 0) + a);
+  const readArea = new Map<number, number>();
+  for (const u of units) {
+    const cut = F(u.gone);
+    let shown = 0;
+    for (const w of u.words) {
+      const a = Math.max(F(u.start), F(w.at));
+      const size = w.pieces.reduce((s, pc) => s + pc.w * pc.size, 0);
+      if (a >= cut) continue;
+      addTo(readArea, a, size);
+      shown += size;
+    }
+    if (shown) addTo(readArea, cut, shown);
+  }
+  let stormArea = new Map<number, number>();
+  const roomAt = (n: number, area: Map<number, number>) => {
+    const read = readArea.get(n) ?? 0;
+    return read > limit ? Infinity : limit * (1 - 1e-6) - read - (area.get(n) ?? 0);
+  };
+
+  // 6. each storm's bursts and fragments
   const beatList = (manifest.beats?.list ?? []).filter(b => Number.isFinite(b?.t));
   const strong = beatList.filter(b => (b.strength ?? 0) >= STRONG).map(b => b.t);
   const beats = strong.length > 0;
@@ -485,158 +543,221 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     const most = STORM_MOST * smallest;
     const ladder = LADDER.map(r => r * short).filter((s, i) => i === 0 || s <= most + 1e-9);
     st.ladder = ladder.map(s => Math.min(s, most));
-    const r = rng(hash(`text-storm|${st.id}|${mine.map(u => u.words.map(w => w.text).join(' ')).join('/')}`));
-    // when it thins: bursts before its end (where it has lasted long enough), and all gone at its end
-    const thinAt = THIN.map((_, k) => st.to - (THIN.length - k) * BURST_APART).filter(t => t >= st.from + 1);
-    const lastBuild = (thinAt[0] ?? st.to) - BURST_APART;
-    const candidates = (beats ? strong : mine.slice(1).map(u => u.start)).filter(t => t >= st.from - 1e-9 && t <= lastBuild + 1e-9);
-    const standing: Fragment[] = [];
+    const seed = hash(`text-storm|${st.id}|${mine.map(u => u.words.map(w => w.text).join(' ')).join('/')}`);
     // the words of the units already handed over by t (sung, of this storm)
     const sungBy = (t: number) =>
       mine
         .filter(u => u.gone <= t + 1e-6)
         .flatMap(u => u.words.map(w => w.stream))
         .filter(k => S[k].start <= t + 1e-9);
-    const used = new Set<number>();
     const cap = (t: number) => Math.max(2, Math.round(o.density * (RAMP.from + (1 - RAMP.from) * clamp((t - st.from) / Math.max(1e-6, RAMP.full * (st.to - st.from))))));
-    const pickSize = () => {
-      const x = r() * LADDER_WEIGHT.slice(0, st.ladder.length).reduce((a, b) => a + b, 0);
-      let acc = 0;
-      for (let i = 0; i < st.ladder.length; i++) if ((acc += LADDER_WEIGHT[i]) >= x) return i;
-      return st.ladder.length - 1;
-    };
     const allowed = tonesOf(o.colours);
-    const pickTone = (not?: number) => {
-      const weights = TONE_WEIGHT[o.colours].map((w, i) => (allowed[i] === not ? 0 : w));
-      const x = r() * weights.reduce((a, b) => a + b, 0);
-      let acc = 0;
-      for (let i = 0; i < weights.length; i++) if (weights[i] > 0 && (acc += weights[i]) >= x) return allowed[i];
-      return allowed.find(a => a !== not) ?? allowed[0];
-    };
-    /** A run of 1 to 3 words of one line from the pool, fresh words first; a marked word stands alone. */
-    const runOf = (pool: number[]): number[] => {
-      if (!pool.length) return [];
-      const fresh = pool.filter(k => !used.has(k));
-      const k0 = fresh.length ? fresh[0] : pool[Math.floor(r() * pool.length)];
-      const x = r();
-      const length = x < 0.25 ? 1 : x < 0.65 ? 2 : 3;
-      const run = [k0];
-      if (!S[k0].marked)
-        while (run.length < length) {
-          const k = run[run.length - 1] + 1;
-          if (!pool.includes(k) || S[k].line !== S[k0].line || S[k].marked) break;
-          run.push(k);
-        }
-      return run;
-    };
-    const place = (text: string, rung: number, t: number): Box | null => {
-      for (let tryRung = rung; tryRung >= 0; tryRung--) {
-        const size = st.ladder[tryRung];
-        const w = light(text, size);
-        const h = size;
-        const fitting = zones.filter(z => z.y1 - z.y0 >= h && box.w >= w);
-        if (!fitting.length) continue;
-        const room = fitting.map(z => (z.y1 - z.y0 - h) * (box.w - w) + 1);
-        const total = room.reduce((a, b) => a + b, 0);
-        const live = standing.filter(f => f.off > t + 1e-9);
-        const free = (b: Box) =>
-          fitting.some(z => b.y >= z.y0 - 1e-9 && b.y + b.h <= z.y1 + 1e-9) &&
-          b.x >= box.x - 1e-9 &&
-          b.x + b.w <= box.x + box.w + 1e-9 &&
-          live.every(f => !overlaps(b, { x: f.x, y: f.y, w: f.w, h: f.size }, PAD * Math.min(f.size, size)));
-        for (let attempt = 0; attempt < 60; attempt++) {
-          let b: Box;
-          if (live.length && r() < 0.6) {
-            // beside a standing fragment (after it on its bottom line, before it, or under or over it): the storm
-            // clusters into runs and columns of text, as pages of prose do
-            const a = live[Math.floor(r() * live.length)];
-            const gap = PAD * Math.min(a.size, size) + 0.5;
-            const side = Math.floor(r() * 4);
-            b =
-              side === 0
-                ? { x: a.x + a.w + gap + 0.25 * size, y: a.y + a.size - h, w, h }
-                : side === 1
-                  ? { x: a.x - w - gap - 0.25 * size, y: a.y + a.size - h, w, h }
-                  : side === 2
-                    ? { x: a.x + r() * Math.max(0, a.w - w), y: a.y + a.size + gap, w, h }
-                    : { x: a.x + r() * Math.max(0, a.w - w), y: a.y - h - gap, w, h };
-          } else {
-            let x = r() * total;
-            let zi = 0;
-            while (zi < fitting.length - 1 && x > room[zi]) x -= room[zi++];
-            const z = fitting[zi];
-            b = { x: box.x + r() * (box.w - w), y: z.y0 + r() * (z.y1 - z.y0 - h), w, h };
+
+    /**
+     * The storm with a thin-out of `steps` bursts before its end: the bursts, fragments, key arrivals and changed areas
+     * it would add, and by how much its last step (all that stands, gone at the end) passes the flash bar's room.
+     */
+    const attempt = (steps: number, endShare: boolean) => {
+      const r = rng(seed);
+      const mineFragments: Fragment[] = [];
+      const mineBursts: Burst[] = [];
+      const myKeys = [...keys];
+      const area = new Map(stormArea);
+      let last = lastBurst;
+      const standing: Fragment[] = [];
+      const used = new Set<number>();
+      const thinAt = Array.from({ length: steps }, (_, k) => st.to - (steps - k) * BURST_APART).filter(t => t > st.from + 1e-9);
+      const lastBuild = (thinAt[0] ?? st.to) - BURST_APART;
+      const candidates = (beats ? strong : mine.slice(1).map(u => u.start)).filter(t => t >= st.from - 1e-9 && t <= lastBuild + 1e-9);
+      const pickSize = () => {
+        const x = r() * LADDER_WEIGHT.slice(0, st.ladder.length).reduce((a, b) => a + b, 0);
+        let acc = 0;
+        for (let i = 0; i < st.ladder.length; i++) if ((acc += LADDER_WEIGHT[i]) >= x) return i;
+        return st.ladder.length - 1;
+      };
+      const pickTone = (not?: number) => {
+        const weights = TONE_WEIGHT[o.colours].map((w, i) => (allowed[i] === not ? 0 : w));
+        const x = r() * weights.reduce((a, b) => a + b, 0);
+        let acc = 0;
+        for (let i = 0; i < weights.length; i++) if (weights[i] > 0 && (acc += weights[i]) >= x) return allowed[i];
+        return allowed.find(a => a !== not) ?? allowed[0];
+      };
+      /** A run of 1 to 3 words of one line from the pool, fresh words first; a marked word stands alone. */
+      const runOf = (pool: number[]): number[] => {
+        if (!pool.length) return [];
+        const fresh = pool.filter(k => !used.has(k));
+        const k0 = fresh.length ? fresh[0] : pool[Math.floor(r() * pool.length)];
+        const x = r();
+        const length = x < 0.25 ? 1 : x < 0.65 ? 2 : 3;
+        const run = [k0];
+        if (!S[k0].marked)
+          while (run.length < length) {
+            const k = run[run.length - 1] + 1;
+            if (!pool.includes(k) || S[k].line !== S[k0].line || S[k].marked) break;
+            run.push(k);
           }
-          if (free(b)) return b;
+        return run;
+      };
+      const place = (text: string, rung: number, t: number): Box | null => {
+        for (let tryRung = rung; tryRung >= 0; tryRung--) {
+          const size = st.ladder[tryRung];
+          const w = light(text, size);
+          const h = size;
+          const fitting = zones.filter(z => z.y1 - z.y0 >= h && box.w >= w);
+          if (!fitting.length) continue;
+          const room = fitting.map(z => (z.y1 - z.y0 - h) * (box.w - w) + 1);
+          const total = room.reduce((a, b) => a + b, 0);
+          const live = standing.filter(f => f.off > t + 1e-9);
+          const free = (b: Box) =>
+            fitting.some(z => b.y >= z.y0 - 1e-9 && b.y + b.h <= z.y1 + 1e-9) &&
+            b.x >= box.x - 1e-9 &&
+            b.x + b.w <= box.x + box.w + 1e-9 &&
+            live.every(f => !overlaps(b, { x: f.x, y: f.y, w: f.w, h: f.size }, PAD * Math.min(f.size, size)));
+          for (let tries = 0; tries < 60; tries++) {
+            let b: Box;
+            if (live.length && r() < 0.6) {
+              // beside a standing fragment (after it on its bottom line, before it, or under or over it): the storm
+              // clusters into runs and columns of text, as pages of prose do
+              const a = live[Math.floor(r() * live.length)];
+              const gap = PAD * Math.min(a.size, size) + 0.5;
+              const side = Math.floor(r() * 4);
+              b =
+                side === 0
+                  ? { x: a.x + a.w + gap + 0.25 * size, y: a.y + a.size - h, w, h }
+                  : side === 1
+                    ? { x: a.x - w - gap - 0.25 * size, y: a.y + a.size - h, w, h }
+                    : side === 2
+                      ? { x: a.x + r() * Math.max(0, a.w - w), y: a.y + a.size + gap, w, h }
+                      : { x: a.x + r() * Math.max(0, a.w - w), y: a.y - h - gap, w, h };
+            } else {
+              let x = r() * total;
+              let zi = 0;
+              while (zi < fitting.length - 1 && x > room[zi]) x -= room[zi++];
+              const z = fitting[zi];
+              b = { x: box.x + r() * (box.w - w), y: z.y0 + r() * (z.y1 - z.y0 - h), w, h };
+            }
+            if (free(b)) return b;
+          }
         }
-      }
-      return null;
-    };
-    const event = (t: number, kind: Burst['kind'], removeCount: number, add: boolean) => {
-      // the oldest blink out first
-      const live = standing.filter(f => f.off > t + 1e-9);
-      const out = live.slice(0, Math.min(live.length, removeCount));
-      for (const f of out) f.off = t;
-      let on = 0;
-      if (add) {
-        const pool = sungBy(t);
-        const room = Math.max(0, cap(t) - (live.length - out.length));
-        for (let a = 0; a < Math.min(o.burst, room) && pool.length; a++) {
-          const run = runOf(pool);
-          const marked = run.some(k => S[k].marked);
-          const rung = pickSize();
-          const upper = r() < 0.25;
-          const raw = run.map(k => S[k].text).join(' ');
-          const text = upper ? raw.toLocaleUpperCase() : raw;
-          const b = place(text, rung, t);
-          if (!b) continue;
-          for (const k of run) used.add(k);
-          const f: Fragment = { id: `${st.id}:${fragments.length}`, text, x: b.x, y: b.y, w: b.w, size: b.h, on: t, off: Infinity, tones: [{ at: t, tone: pickTone() }], marked, storm: st.id, words: run };
-          fragments.push(f);
-          standing.push(f);
-          on++;
+        return null;
+      };
+      const sizeOf = (f: { w: number; size: number }) => f.w * f.size;
+      const event = (t: number, kind: Burst['kind'], removeCount: number, add: boolean) => {
+        const n = F(t);
+        const room = roomAt(n, area);
+        let spent = 0;
+        const fits = (a: number) => spent + a <= room;
+        // the oldest blink out first (at a build in strict order; a thinning step passes over one too big for the room)
+        const live = standing.filter(f => f.off > t + 1e-9);
+        const out: Fragment[] = [];
+        for (const f of live) {
+          if (out.length >= removeCount) break;
+          if (!fits(sizeOf(f))) {
+            if (kind === 'build') break;
+            continue;
+          }
+          spent += sizeOf(f);
+          out.push(f);
         }
-      }
-      // some standing fragments swap to another tone (a marked one may flash the key colour)
-      let swaps = 0;
-      if (kind === 'build') {
-        const old = standing.filter(f => f.off > t + 1e-9 && f.on < t - 1e-9);
-        for (let s = 0; s < o.burst && old.length; s++) {
-          const f = old.splice(Math.floor(r() * old.length), 1)[0];
-          const now = f.tones[f.tones.length - 1].tone;
-          const tone = f.marked && now !== KEY_TONE && r() < 0.5 ? KEY_TONE : pickTone(now);
-          if (tone !== now) {
+        for (const f of out) f.off = t;
+        let on = 0;
+        if (add) {
+          const pool = sungBy(t);
+          const space = Math.max(0, cap(t) - (live.length - out.length));
+          for (let a = 0; a < Math.min(BURST, space) && pool.length; a++) {
+            // a repeated chant would fill the storm with one word: at most a tenth of the density of one text stand at once (a few
+            // other runs are tried first)
+            const many = (run: number[]) => {
+              const said = run.map(k => S[k].text).join(' ').toLowerCase();
+              return standing.filter(f => f.off > t + 1e-9 && f.text.toLowerCase() === said).length >= identicalOf(o.density);
+            };
+            let run = runOf(pool);
+            for (let again = 0; again < 6 && many(run); again++) run = runOf(pool);
+            if (many(run)) continue;
+            const marked = run.some(k => S[k].marked);
+            const rung = pickSize();
+            const upper = r() < 0.25;
+            const raw = run.map(k => S[k].text).join(' ');
+            const text = upper ? raw.toLocaleUpperCase() : raw;
+            const b = place(text, rung, t);
+            if (!b || !fits(b.w * b.h)) continue;
+            spent += b.w * b.h;
+            for (const k of run) used.add(k);
+            const f: Fragment = { id: `${st.id}:${fragments.length + mineFragments.length}`, text, x: b.x, y: b.y, w: b.w, size: b.h, on: t, off: Infinity, tones: [{ at: t, tone: pickTone() }], marked, storm: st.id, words: run };
+            mineFragments.push(f);
+            standing.push(f);
+            on++;
+          }
+        }
+        // some standing fragments swap to another tone (a marked one may flash the key colour, where the key colour's
+        // budget has room left after the reading copy's)
+        let swaps = 0;
+        if (kind === 'build') {
+          const old = standing.filter(f => f.off > t + 1e-9 && f.on < t - 1e-9);
+          for (let s = 0; s < BURST && old.length; s++) {
+            const f = old.splice(Math.floor(r() * old.length), 1)[0];
+            const now = f.tones[f.tones.length - 1].tone;
+            let tone = f.marked && now !== KEY_TONE && r() < 0.5 ? KEY_TONE : pickTone(now);
+            if (tone === KEY_TONE && !inBudget(myKeys, [n])) tone = pickTone(now);
+            if (tone === now || !fits(sizeOf(f))) continue;
+            spent += sizeOf(f);
             f.tones.push({ at: t, tone });
+            if (tone === KEY_TONE) myKeys.push(n);
             swaps++;
           }
         }
+        if (on || out.length || swaps) {
+          addTo(area, n, spent);
+          mineBursts.push({ t, storm: st.id, on, off: out.length, swaps, kind });
+          last = t;
+        }
+      };
+      for (const t of candidates) {
+        if (t < last + BURST_APART - 1e-9) continue;
+        const live = standing.filter(f => f.off > t + 1e-9).length;
+        const remove = Math.min(BURST, Math.max(0, live + BURST - cap(t)));
+        event(t, 'build', remove, true);
       }
-      if (on || out.length || swaps) {
-        bursts.push({ t, storm: st.id, on, off: out.length, swaps, kind });
-        lastBurst = t;
+      // the thinning: each step takes an even share of what stands (the end takes the last share, or none where the
+      // end's frame has little room), the oldest first
+      thinAt.forEach((t, k) => {
+        if (t < last + BURST_APART - 1e-9) return;
+        const live = standing.filter(f => f.off > t + 1e-9).length;
+        event(t, 'thin', Math.ceil(live / (thinAt.length - k + (endShare ? 1 : 0))), false);
+      });
+      const end = st.to;
+      const left = standing.filter(f => f.off > end + 1e-9);
+      let over = 0;
+      if (left.length) {
+        const n = F(end);
+        const size = left.reduce((s, f) => s + sizeOf(f), 0);
+        over = Math.max(0, size - roomAt(n, area));
+        for (const f of left) f.off = end;
+        addTo(area, n, size);
+        mineBursts.push({ t: end, storm: st.id, on: 0, off: left.length, swaps: 0, kind: 'thin' });
+        last = Math.max(last, end);
       }
+      // a fragment's tone changes after it is gone are dropped (and a key arrival with them)
+      for (const f of standing) {
+        const kept = f.tones.filter((x, i) => i === 0 || x.at < f.off - 1e-9);
+        for (const x of f.tones) if (!kept.includes(x) && x.tone === KEY_TONE) myKeys.splice(myKeys.indexOf(F(x.at)), 1);
+        f.tones = kept;
+      }
+      return { fragments: mineFragments, bursts: mineBursts, keys: myKeys, area, last, over, steps };
     };
-    for (const t of candidates) {
-      if (t < lastBurst + BURST_APART - 1e-9) continue;
-      const live = standing.filter(f => f.off > t + 1e-9).length;
-      const remove = Math.min(o.burst, Math.max(0, live + o.burst - cap(t)));
-      event(t, 'build', remove, true);
-    }
-    // the thinning: a share of what stands blinks out at each thin burst, and the rest at the storm's end
-    thinAt.forEach((t, k) => {
-      if (t < lastBurst + BURST_APART - 1e-9) return;
-      const live = standing.filter(f => f.off > t + 1e-9).length;
-      event(t, 'thin', Math.ceil(live * THIN[k]), false);
-    });
-    const end = st.to;
-    const left = standing.filter(f => f.off > end + 1e-9);
-    if (left.length) {
-      for (const f of left) f.off = end;
-      bursts.push({ t: end, storm: st.id, on: 0, off: left.length, swaps: 0, kind: 'thin' });
-      lastBurst = Math.max(lastBurst, end);
-    }
-    // a fragment's tone changes after it is gone are dropped
-    for (const f of standing) f.tones = f.tones.filter((x, i) => i === 0 || x.at < f.off - 1e-9);
+    // as few thinning steps as keep the end under the flash bar (the most steps tried, the least over, where none does)
+    let best = attempt(2, true);
+    for (let steps = 2; best.over > 0 && steps <= THIN_MOST; steps++)
+      for (const endShare of steps === 2 ? [false] : [true, false]) {
+        if (best.over === 0) break;
+        const next = attempt(steps, endShare);
+        if (next.over < best.over) best = next;
+      }
+    fragments.push(...best.fragments);
+    bursts.push(...best.bursts);
+    keys = best.keys;
+    stormArea = best.area;
+    lastBurst = best.last;
   }
   bursts.sort((a, b) => a.t - b.t);
   return { units, fragments, bursts, storms, band, clear, o, region, frame, dropped, beats };
@@ -644,7 +765,6 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 
 // ---------------------------------------------------------------- what is drawn at a moment
 
-const TIE = 1e-7;
 /** A piece of text drawn at a moment, in frame px: a word (or piece) of the reading copy, or a storm fragment. */
 export type Drawn = {
   kind: 'read' | 'storm';

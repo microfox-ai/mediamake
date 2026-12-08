@@ -8,12 +8,16 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/text-storm/options.ts';
 import {
+  BURST,
   BURST_APART,
   boxesAt,
   CLEAR_MARGIN,
   drawnAt,
   EARLY,
+  FLASH_SHARE,
+  FLASHES,
   FLOOR,
+  identicalOf,
   KEY_TONE,
   MARGIN,
   MOST_WORDS,
@@ -26,6 +30,7 @@ import {
   unitAt,
   WHOLE,
   type Drawn,
+  type Fragment,
   type StylePlan,
   type Unit,
 } from '../../src/typokinetics/text-storm/plan.ts';
@@ -34,10 +39,12 @@ import type { Region } from '../../src/typokinetics/types.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // member → setting (the report has the table): the dense, colour-flashing storm of type, the default (20a3e7ee5b0b);
-// the black frame of a few small pieces popping in and out, white only (d214b137f306)
+// the black frame of a few small pieces popping in and out, white only (d214b137f306); the richest look the options give
 const SPARSE = { density: 8, colours: 1 };
-const RICHEST = { density: 100, colours: 3, burst: 6 };
-conform('text-storm', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: [SPARSE] });
+const RICHEST = { density: 100, colours: 3 };
+/** Each option at each of its ends, the others at their defaults. */
+const ENDS: Record<string, unknown>[] = [{ density: 8 }, { density: 100 }, { colours: 1 }, { colours: 3 }];
+conform('text-storm', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: [SPARSE, RICHEST, ...ENDS] });
 
 const REGION: Region = { x: 960, y: 0, width: 960, height: 1080 };
 const SMALL: Region = { x: 810, y: 440, width: 300, height: 200 };
@@ -236,20 +243,70 @@ const mostInASecond = (times: number[]) => {
   return most;
 };
 
-test('text-storm: the key colour is on marked words only, in the reading copy and the storm; the reading copy\'s colour changes at most 3 times a second with the arrivals counted, at 24, 30 and 60 fps (need: every marked word keyed breaks it on the chant)', () => {
+/**
+ * The key colour's arrivals on drawn frames, the reading copy's and the storm's together: a word of the copy first drawn
+ * in it, and a storm fragment turning to it (two on one frame count two).
+ */
+const keyArrivals = (p: StylePlan, to: number, fps: number) => {
+  const read: number[] = [];
+  const storm: number[] = [];
+  let prevRead = new Set<string>();
+  let prevStorm = new Map<string, number>();
+  for (const t of drawnFrames(0, to, fps)) {
+    const nowRead = new Set(readAt(p, t).filter(d => d.tone === KEY_TONE).map(d => `${d.id}|${d.word}`));
+    for (const k of nowRead) if (!prevRead.has(k)) read.push(t);
+    const nowStorm = new Map(stormAt(p, t).map(d => [d.id, d.tone]));
+    for (const [id, tone] of nowStorm) if (tone === KEY_TONE && prevStorm.get(id) !== KEY_TONE) storm.push(t);
+    prevRead = nowRead;
+    prevStorm = nowStorm;
+  }
+  return { read, storm, all: [...read, ...storm].sort((a, b) => a - b) };
+};
+/** The worst second of a list of times, and where it starts. */
+const worstSecond = (times: number[]) => {
+  let most = 0;
+  let at = 0;
+  for (let a = 0, b = 0; a < times.length; a++) {
+    while (b < times.length && times[b] < times[a] + 1 - 1e-9) b++;
+    if (b - a > most) [most, at] = [b - a, times[a]];
+  }
+  return { most, at };
+};
+/** The shared key-colour budget holds: at most 3 arrivals in any second, the copy's and the storm's counted together. */
+const keyBudget = (name: string, p: StylePlan, to: number, fps: number) => {
+  const k = keyArrivals(p, to, fps);
+  const worst = worstSecond(k.all);
+  assert.ok(worst.most <= FLASHES, `${name}: the key colour arrives ${worst.most} times in the second from ${worst.at.toFixed(2)} s`);
+  return { ...k, worst };
+};
+
+test('text-storm: the key colour is on marked words only, in the reading copy and the storm; the reading copy\'s colour changes at most 3 times a second with the arrivals counted, and the key colour arrives at most 3 times in any second with the copy and the storm counted together, at 24, 30 and 60 fps, in every look, at each option\'s ends, with and without beats (need: every marked word keyed breaks it on the chant)', () => {
   for (const fps of FPS)
-    for (const given of LOOKS)
-      for (const [name, lines] of Object.entries(SONGS)) {
-        const p = planOf(lines, given, REGION, manifestOf(), fps);
-        for (const u of p.units) for (const w of u.words) if (w.key) assert.ok(w.marked, `${name}: an unmarked word in the key colour`);
-        for (const f of p.fragments) if (f.tones.some(x => x.tone === KEY_TONE)) assert.ok(f.marked && f.words.length === 1, `${name}: "${f.text}" flashes the key colour`);
-        const most = mostInASecond(readColourChanges(p, lines[lines.length - 1].end + 3, fps));
-        assert.ok(most <= 3, `${name} @${fps}: the reading copy changes colour ${most} times in a second`);
-      }
+    for (const given of [...LOOKS, ...ENDS])
+      for (const beats of [[], BEATS])
+        for (const [name, lines] of Object.entries(SONGS)) {
+          const p = planOf(lines, given, REGION, manifestOf(70, [], beats), fps);
+          for (const u of p.units) for (const w of u.words) if (w.key) assert.ok(w.marked, `${name}: an unmarked word in the key colour`);
+          for (const f of p.fragments) if (f.tones.some(x => x.tone === KEY_TONE)) assert.ok(f.marked && f.words.length === 1, `${name}: "${f.text}" flashes the key colour`);
+          const to = lines[lines.length - 1].end + 3;
+          const most = mostInASecond(readColourChanges(p, to, fps));
+          assert.ok(most <= 3, `${name} @${fps}: the reading copy changes colour ${most} times in a second`);
+          keyBudget(`${name} ${JSON.stringify(given)} beats ${beats.length} @${fps}`, p, to, fps);
+        }
   const p = planOf(SONGS['one-word lines 0.3 s apart']);
   const keyed = { ...p, units: p.units.map(u => ({ ...u, words: u.words.map(w => ({ ...w, key: w.marked })) })) };
   assert.ok(mostInASecond(readColourChanges(keyed, 10, 30)) > 3);
 });
+
+/** A plan whose storm flashes the key colour without looking at the reading copy: extra key flashes in the copy's busiest key second. */
+const ignoringTheCopy = (p: StylePlan, fps: number, to: number): StylePlan => {
+  const { read } = keyArrivals(p, to, fps);
+  const busiest = worstSecond(read);
+  const t = busiest.at + 0.5;
+  const live = p.fragments.filter(f => f.on < t - 0.1 && f.off > t + 0.4);
+  const extra = new Set(live.filter(f => !f.tones.some(x => x.tone === KEY_TONE)).slice(0, FLASHES + 1 - busiest.most).map(f => f.id));
+  return { ...p, fragments: p.fragments.map(f => (extra.has(f.id) ? { ...f, tones: [...f.tones, { at: t, tone: KEY_TONE }].sort((a, b) => a.at - b.at) } : f)) };
+};
 
 // ---------------------------------------------------------------- the storm
 
@@ -257,40 +314,59 @@ test('text-storm: the key colour is on marked words only, in the reading copy an
 const stormFrames = (p: StylePlan, to: number, fps: number, from = 0) => drawnFrames(from, to, fps).map(t => ({ t, storm: stormAt(p, t), read: readAt(p, t) }));
 
 /**
- * The flash limits, from what is drawn: frames on which more than a tenth of the drawn type (storm and reading copy)
- * changes in the storm (a fragment on, off or to another tone) at once, at most 3 in any second; each fragment changes
- * at most 3 times in any second. Returns the events' times.
+ * The flash limits, from what is drawn, two measures side by side:
+ * - by the region (the bar): frames on which type covering more than a tenth of the region's area appears, disappears
+ *   or changes colour at once, the reading copy and the storm together, at most 3 in any second; and the storm never
+ *   makes such a frame of its own (where one is, the reading copy alone passes the tenth);
+ * - the storm's own (kept beside it): frames on which more than a tenth of the drawn type changes in the storm, at most
+ *   3 in any second; each fragment changes at most 3 times in any second.
+ * Returns the events' times, the reading copy's alone, and the biggest single frame's changed area (as region shares).
  */
 const flashes = (name: string, p: StylePlan, to: number, fps: number) => {
+  const regionArea = p.region.width * p.region.height;
+  const limit = FLASH_SHARE * regionArea;
   const events: number[] = [];
+  const byRegion: number[] = [];
+  const byRead: number[] = [];
+  let biggest = { all: 0, storm: 0 };
   const perFragment = new Map<string, number[]>();
   let prev: Map<string, Drawn> = new Map();
   let prevArea = 0;
-  for (const { t, storm, read } of stormFrames(p, to, fps)) {
-    const now = new Map(storm.map(d => [d.id, d]));
-    let changed = 0;
-    const touch = (id: string, d: Drawn) => {
-      changed += area(d);
-      perFragment.set(id, [...(perFragment.get(id) ?? []), t]);
+  for (const t of drawnFrames(0, to, fps)) {
+    const drawn = drawnAt(p, t);
+    const now = new Map(drawn.map(d => [d.kind === 'storm' ? `s|${d.id}` : `r|${d.id}|${d.word}|${d.x}|${d.y}`, d]));
+    const changed = { storm: 0, read: 0 };
+    const touch = (key: string, d: Drawn) => {
+      changed[d.kind] += area(d);
+      if (d.kind === 'storm') perFragment.set(key, [...(perFragment.get(key) ?? []), t]);
     };
-    for (const [id, d] of now) {
-      const before = prev.get(id);
-      if (!before || before.tone !== d.tone) touch(id, d);
+    for (const [key, d] of now) {
+      const before = prev.get(key);
+      if (!before || before.tone !== d.tone) touch(key, d);
     }
-    for (const [id, d] of prev) if (!now.has(id)) touch(id, d);
-    const drawnArea = [...storm, ...read].reduce((s, d) => s + area(d), 0);
-    if (changed > 0.1 * Math.max(drawnArea, prevArea) + 1e-6) events.push(t);
+    for (const [key, d] of prev) if (!now.has(key)) touch(key, d);
+    const drawnArea = drawn.reduce((s, d) => s + area(d), 0);
+    if (changed.storm > 0.1 * Math.max(drawnArea, prevArea) + 1e-6) events.push(t);
+    const all = changed.storm + changed.read;
+    if (all > limit + 1e-6) {
+      byRegion.push(t);
+      assert.ok(changed.read > limit + 1e-6, `${name}: at ${t.toFixed(3)} s the storm makes a flash of its own (${((changed.storm / regionArea) * 100).toFixed(1)} % of the region with the copy's ${((changed.read / regionArea) * 100).toFixed(1)} %)`);
+    }
+    if (changed.read > limit + 1e-6) byRead.push(t);
+    biggest = { all: Math.max(biggest.all, all / regionArea), storm: Math.max(biggest.storm, changed.storm / regionArea) };
     prev = now;
     prevArea = drawnArea;
   }
-  assert.ok(mostInASecond(events) <= 3, `${name}: ${mostInASecond(events)} flashing events in a second`);
+  assert.ok(mostInASecond(events) <= 3, `${name}: ${mostInASecond(events)} storm flashing events in a second`);
+  const worst = worstSecond(byRegion);
+  assert.ok(worst.most <= FLASHES, `${name}: ${worst.most} frames in the second from ${worst.at.toFixed(2)} s on which over a tenth of the region changes`);
   for (const [id, times] of perFragment) assert.ok(mostInASecond(times) <= 3, `${name}: fragment ${id} changes ${mostInASecond(times)} times in a second`);
-  return events;
+  return { events, byRegion, byRead, worst, worstStorm: worstSecond(events), biggest };
 };
 
-test('text-storm: the flash limits on drawn frames at 24, 30 and 60 fps, with and without beats, in every look and at the most an option allows (burst 6, density 100): at most 3 events a second in which over a tenth of the drawn type changes at once; a fragment changes at most 3 times a second; no option lifts it (need: tones swapped every frame fail)', () => {
+test('text-storm: the flash limits on drawn frames at 24, 30 and 60 fps, with and without beats, in every look and at each option\'s ends: at most 3 frames in any second on which type covering over a tenth of the region changes at once (reading copy and storm together), the storm never making one of its own; at most 3 events a second in which over a tenth of the drawn type changes in the storm; a fragment changes at most 3 times a second; no option lifts it (need: tones swapped every frame fail)', () => {
   for (const fps of FPS)
-    for (const given of [...LOOKS, { burst: 6, density: 100 }])
+    for (const given of [...LOOKS, ...ENDS])
       for (const beats of [[], BEATS])
         for (const [name, lines] of Object.entries(SONGS)) {
           const p = planOf(lines, given, REGION, manifestOf(70, [], beats), fps);
@@ -301,6 +377,34 @@ test('text-storm: the flash limits on drawn frames at 24, 30 and 60 fps, with an
   const p = planOf(SONGS['an ordinary verse (lines 0.55-1.2 s apart)']);
   const flicker = { ...p, fragments: p.fragments.map(f => ({ ...f, tones: drawnFrames(f.on, f.off).map((at, i) => ({ at, tone: i % 2 })) })) };
   assert.throws(() => flashes('flicker', flicker, 20, 30));
+});
+
+/** No two storm boxes overlap and none touches the reading copy's rows, on every drawn frame. */
+const apart = (name: string, p: StylePlan, to: number, fps: number) => {
+  const cross = (a: Drawn, b: Drawn) => !(a.x + a.w <= b.x + 1e-6 || b.x + b.w <= a.x + 1e-6 || a.y + a.h <= b.y + 1e-6 || b.y + b.h <= a.y + 1e-6);
+  for (const t of drawnFrames(0, to, fps)) {
+    const storm = stormAt(p, t);
+    const read = readAt(p, t);
+    // the copy's rows: its pieces' full width across the region (a fragment beside a word on its row counts)
+    const rows = read.map(d => ({ ...d, x: p.region.x, w: p.region.width }));
+    for (let i = 0; i < storm.length; i++) {
+      for (const r of rows) assert.ok(!cross(storm[i], r), `${name}: "${storm[i].text}" on the reading copy's row at ${t.toFixed(2)} s`);
+      for (let j = i + 1; j < storm.length; j++) assert.ok(!cross(storm[i], storm[j]), `${name}: "${storm[i].text}" and "${storm[j].text}" overlap at ${t.toFixed(2)} s`);
+    }
+  }
+};
+
+test('text-storm: on every drawn frame no two fragments overlap and none touches the reading copy\'s rows, in every look and at each option\'s ends (need: a fragment moved onto another, or onto the copy\'s row, fails)', () => {
+  for (const fps of [24, 60])
+    for (const given of [...LOOKS, ...ENDS])
+      for (const [name, lines] of Object.entries(SONGS)) apart(`${name} ${JSON.stringify(given)} @${fps}`, planOf(lines, given, REGION, manifestOf(), fps), lines[lines.length - 1].end + 3, fps);
+  const p = planOf(SONGS['an ordinary verse (lines 0.55-1.2 s apart)']);
+  const [a, b] = p.fragments.filter(f => f.off - f.on > 1);
+  const move = (f: Fragment, to: Partial<Fragment>): StylePlan => ({ ...p, fragments: p.fragments.map(g => (g.id === f.id ? { ...g, ...to } : g)) });
+  const over = p.fragments.find(f => f.id !== b.id && f.on <= b.on && f.off > b.on + 0.1)!;
+  assert.throws(() => apart('onto another', move(b, { x: over.x, y: over.y }), 20, 30));
+  const u = p.units.find(x => x.start >= a.on && x.start < a.off - 0.1)!;
+  assert.throws(() => apart('onto the copy', move(a, { y: u.words[0].pieces[0].y }), 20, 30));
 });
 
 test('text-storm: no fragment touches the reading copy\'s band or its clear margin (so none sits on its baselines beside it), none overlaps another, each keeps its place and size for its life, and the storm stays inside the region, in three regions', () => {
@@ -331,37 +435,65 @@ test('text-storm: no fragment touches the reading copy\'s band or its clear marg
       }
 });
 
-test('text-storm: the storm holds only what has been sung, of its own storm and part: every fragment\'s words were sung before it blinks on, all in one line, and its text is theirs', () => {
-  for (const given of LOOKS)
+/**
+ * The storm holds only what has been sung, of its own part, section and storm: every fragment's words were sung before it
+ * blinks on, are words of the part's own lines, of its storm's section, all in one line, and its text is theirs.
+ */
+const sungOnly = (name: string, p: StylePlan, lines: LyricLine[], sections: Manifest['sections']) => {
+  const S = streamOf(lines);
+  const own = new Set(lines.map(l => l.id));
+  for (const f of p.fragments) {
+    const storm = p.storms[f.storm];
+    const mine = new Set(p.units.slice(storm.units[0], storm.units[1] + 1).flatMap(u => u.words.map(w => w.stream)));
+    for (const k of f.words) {
+      assert.ok(mine.has(k), `${name}: "${f.text}" holds a word of another storm`);
+      assert.ok(own.has(S[k].line.id), `${name}: "${f.text}" holds a word of another part`);
+      assert.equal(sectionOf(S[k].line, sections ?? []), storm.section, `${name}: "${f.text}" holds a word of another section`);
+      assert.ok(S[k].start <= f.on + 1e-9, `${name}: "${f.text}" blinks on at ${f.on.toFixed(2)} before "${S[k].text}" is sung (${S[k].start})`);
+      assert.equal(S[k].line, S[f.words[0]].line);
+    }
+    assert.equal(f.text.toLowerCase(), f.words.map(k => S[k].text).join(' ').toLowerCase(), `${name}: "${f.text}" is not its words`);
+    assert.ok(f.on >= storm.from - 1e-9 && f.off <= storm.to + 1e-9, `${name}: "${f.text}" outlives its storm`);
+  }
+};
+
+test('text-storm: the storm holds only what has been sung, of its own storm, section and part: every fragment\'s words were sung before it blinks on, all in one line, and its text is theirs (need: a fragment holding a word sung after it blinks on fails)', () => {
+  for (const given of [...LOOKS, ...ENDS])
     for (const beats of [[], BEATS])
-      for (const [name, lines] of Object.entries(SONGS)) {
-        const p = planOf(lines, given, REGION, manifestOf(70, [], beats));
-        const S = streamOf(lines);
-        for (const f of p.fragments) {
-          const storm = p.storms[f.storm];
-          const own = new Set(p.units.slice(storm.units[0], storm.units[1] + 1).flatMap(u => u.words.map(w => w.stream)));
-          for (const k of f.words) {
-            assert.ok(own.has(k), `${name}: "${f.text}" holds a word of another storm`);
-            assert.ok(S[k].start <= f.on + 1e-9, `${name}: "${f.text}" blinks on at ${f.on.toFixed(2)} before "${S[k].text}" is sung (${S[k].start})`);
-            assert.equal(S[k].line, S[f.words[0]].line);
-          }
-          assert.equal(f.text.toLowerCase(), f.words.map(k => S[k].text).join(' ').toLowerCase());
-          assert.ok(f.on >= storm.from - 1e-9 && f.off <= storm.to + 1e-9, `${name}: "${f.text}" outlives its storm`);
-        }
-      }
+      for (const [name, lines] of Object.entries(SONGS)) sungOnly(name, planOf(lines, given, REGION, manifestOf(70, [], beats)), lines, []);
+  const lines = SONGS['an ordinary verse (lines 0.55-1.2 s apart)'];
+  const p = planOf(lines);
+  const S = streamOf(lines);
+  const f = p.fragments[0];
+  // the first word sung after it blinks on, of the same storm
+  const later = p.units.flatMap(u => u.words).find(w => w.sung > f.on + 0.1 && p.units.some(u => u.storm === f.storm && u.words.includes(w)))!.stream;
+  const ahead = { ...p, fragments: p.fragments.map(g => (g.id === f.id ? { ...g, words: [later], text: S[later].text } : g)) };
+  assert.throws(() => sungOnly('ahead', ahead, lines, []));
 });
 
-test('text-storm: the cap: never more fragments standing than `density`; the storm builds (more stand late in a storm than early) and the oldest blink out first once the cap is reached', () => {
-  for (const given of LOOKS) {
+/** The cap: never more fragments standing than `density`, and never more of one text than a tenth of it (3 at least). */
+const capped = (name: string, p: StylePlan, density: number, to: number) => {
+  for (const t of drawnFrames(0, to, 10)) {
+    const storm = stormAt(p, t);
+    assert.ok(storm.length <= density, `${name}: ${storm.length} fragments standing at ${t.toFixed(2)}`);
+    const same = new Map<string, number>();
+    for (const d of storm) same.set(d.text.toLowerCase(), (same.get(d.text.toLowerCase()) ?? 0) + 1);
+    assert.ok(Math.max(0, ...same.values()) <= identicalOf(density), `${name}: ${Math.max(...same.values())} of one text standing at ${t.toFixed(2)}`);
+  }
+};
+
+test('text-storm: the cap: never more fragments standing than `density` (nor more of one text than a tenth of it); the storm builds (more stand late in a storm than early) and the oldest blink out first once the cap is reached (need: fragments kept to their storm\'s end break the cap)', () => {
+  for (const given of [...LOOKS, ...ENDS]) {
     const lines = SONGS['an ordinary verse (lines 0.55-1.2 s apart)'];
     const p = planOf(lines, given);
     const o = trusted(given);
+    capped(JSON.stringify(given), p, o.density, 20);
+    for (const songs of Object.values(SONGS)) capped(JSON.stringify(given), planOf(songs, given), o.density, songs[songs.length - 1].end + 3);
     let early = 0;
     let late = 0;
     const st = p.storms[0];
     for (const t of drawnFrames(0, 20, 30)) {
       const n = stormAt(p, t).length;
-      assert.ok(n <= o.density, `${n} fragments standing at ${t.toFixed(2)}`);
       if (t > st.from && t < st.from + 0.35 * (st.to - st.from)) early = Math.max(early, n);
       if (t > st.from + 0.6 * (st.to - st.from) && t < st.to - 1.2) late = Math.max(late, n);
     }
@@ -370,6 +502,9 @@ test('text-storm: the cap: never more fragments standing than `density`; the sto
     const outs = p.fragments.filter(f => p.bursts.some(b => b.kind === 'build' && Math.abs(b.t - f.off) < 1e-9));
     for (const f of outs) for (const g of p.fragments) if (g.storm === f.storm && g.on < f.on - 1e-9) assert.ok(g.off <= f.off + 1e-9, `"${g.text}" outlives the younger "${f.text}"`);
   }
+  const p = planOf(SONGS['an ordinary verse (lines 0.55-1.2 s apart)'], { density: 8 });
+  const kept = { ...p, fragments: p.fragments.map(f => ({ ...f, off: p.storms[f.storm].to })) };
+  assert.throws(() => capped('kept', kept, 8, 20));
 });
 
 test('text-storm: what the beats change: with strong beats in the manifest the storm bursts on them; without, as each phrase hands over; the style is whole without them', () => {
@@ -409,13 +544,12 @@ test('text-storm: the same frame gives the same picture whatever frame came befo
   assert.deepEqual(planOf(SONGS['an ordinary verse (lines 0.55-1.2 s apart)'], {}, REGION, manifestOf(70, [], BEATS)).fragments, p.fragments);
 });
 
-test('text-storm: options out of bounds fall back to the default (density 8 to 100, colours 1 to 3, burst 1 to 6); more density stands more, colours pick the tones, a bigger burst adds more at once', () => {
+test('text-storm: options out of bounds fall back to the default (density 8 to 100, colours 1 to 3; a burst given by an older score is ignored); more density stands more, colours pick the tones, a burst adds at most 3', () => {
   assert.equal(trusted({ density: 2 }).density, DEFAULTS.density);
   assert.equal(trusted({ density: 101 }).density, DEFAULTS.density);
   assert.equal(trusted({ colours: 4 }).colours, 2);
   assert.equal(trusted({ colours: 'red' }).colours, 2);
-  assert.equal(trusted({ burst: 0 }).burst, 3);
-  assert.equal(trusted({ burst: 7 }).burst, 3);
+  assert.deepEqual(trusted({ burst: 6 }), DEFAULTS);
   const lines = SONGS['an ordinary verse (lines 0.55-1.2 s apart)'];
   const most = (o: unknown) => Math.max(...drawnFrames(0, 20, 10).map(t => stormAt(planOf(lines, o), t).length));
   assert.ok(most({ density: 8 }) <= 8 && most({ density: 100 }) > most({ density: 8 }));
@@ -423,9 +557,8 @@ test('text-storm: options out of bounds fall back to the default (density 8 to 1
   assert.ok([...tones({ colours: 1 })].every(t => t <= 2 || t === KEY_TONE));
   assert.ok(tones({ colours: 2 }).has(3) && !tones({ colours: 2 }).has(4));
   assert.ok(tones({ colours: 3 }).has(4));
-  const biggest = (o: unknown) => Math.max(...planOf(lines, o).bursts.map(b => b.on));
-  assert.ok(biggest({ burst: 6 }) > biggest({ burst: 1 }));
-  assert.ok(biggest({ burst: 1 }) <= 1);
+  assert.deepEqual(planOf(lines, { burst: 6 }).fragments, planOf(lines).fragments);
+  for (const given of [...LOOKS, ...ENDS]) assert.ok(Math.max(...planOf(lines, given).bursts.map(b => Math.max(b.on, b.swaps))) <= BURST);
 });
 
 test('text-storm: the reading copy leads: the biggest fragment is at most 0.6 of the reading copy\'s size, in a lighter face, at no more strength', () => {
@@ -469,17 +602,33 @@ const demoWords = () => demo!.lyrics.flatMap(l => (l.words ?? []).filter(w => w.
 const noBeats = () => ({ ...demo!, beats: { bpm: null, list: [] } }) as unknown as Manifest;
 const demoPlan = (given: unknown, fps: number, manifest = demo!) => plan({ lines: demo!.lyrics, region: REGION, options: optionsOf(given), manifest, fps, measure: STAND_IN_MEASURE });
 
-test('text-storm: on the whole demo song, frame by frame at 24, 30 and 60 fps, with and without beats, in every look: the reading bars, one unit at a time, the flash limits, no word dropped', { skip: !demo }, () => {
+test('text-storm: on the whole demo song, frame by frame at 24, 30 and 60 fps, with and without beats, in every look and at each option\'s ends: the reading bars, one unit at a time, the flash bar by the region and the storm\'s own, the shared key-colour budget, the storm sung-only and capped, no word dropped (need: a storm that flashes the key colour without the copy\'s arrivals fails)', { skip: !demo }, () => {
+  const logs: string[] = [];
   for (const fps of FPS)
-    for (const given of LOOKS)
-      for (const manifest of [demo!, noBeats()]) {
+    for (const given of [...LOOKS, ...ENDS])
+      for (const manifest of LOOKS.includes(given) ? [demo!, noBeats()] : [demo!]) {
         const p = demoPlan(given, fps, manifest);
         const name = `demo ${JSON.stringify(given)} beats ${manifest.beats.list.length} @${fps}`;
         readingBars(name, p, demoWords(), fps);
         oneAtATime(name, p, demo!.audio.duration, fps);
-        flashes(name, p, demo!.audio.duration, fps);
+        const f = flashes(name, p, demo!.audio.duration, fps);
+        const k = keyBudget(name, p, demo!.audio.duration, fps);
+        sungOnly(name, p, demo!.lyrics, demo!.sections);
+        capped(name, p, trusted(given).density, demo!.audio.duration);
         assert.equal(p.dropped, 0, `${name}: words dropped`);
+        if (manifest === demo && fps !== 24) {
+          const read = f.byRead.filter(t => t >= f.worst.at - 1e-9 && t < f.worst.at + 1 - 1e-9).length;
+          const thin = p.storms.map(st => st.to - (p.bursts.find(b => b.storm === st.id && b.kind === 'thin')?.t ?? st.to));
+          logs.push(
+            `${JSON.stringify(given)} @${fps}: region bar worst ${f.worst.most} (from ${f.worst.at.toFixed(2)} s, ${read} the copy's); storm's own worst ${f.worstStorm.most}; biggest frame ${(f.biggest.all * 100).toFixed(1)} % of the region (storm alone ${(f.biggest.storm * 100).toFixed(1)} %); key colour worst ${k.worst.most} (from ${k.worst.at.toFixed(2)} s; ${k.read.length} copy, ${k.storm.length} storm arrivals); thin-out ${Math.min(...thin.filter(x => x > 0)).toFixed(2)}–${Math.max(...thin).toFixed(2)} s`,
+          );
+        }
       }
+  console.log(`# text-storm demo flash and key budget: ${logs.join('; ')}`);
+  for (const fps of FPS) {
+    const p = demoPlan({}, fps);
+    assert.throws(() => keyBudget('ignoring the copy', ignoringTheCopy(p, fps, demo!.audio.duration), demo!.audio.duration, fps));
+  }
 });
 
 /** The aim: at a chorus's end at the default, the storm's boxes fill at least this share of the region. */
@@ -510,10 +659,13 @@ test(`text-storm: the build on the demo song: fragments standing and the share o
   }
 });
 
+/** The drawn frames on which two parts draw at once. */
+const twoAtOnce = (plans: StylePlan[], fps: number) => drawnFrames(0, demo!.audio.duration, fps).filter(t => plans.filter(p => boxesAt(p, t).length).length > 1).length;
+
 /** Own words a part may drop to keep its bound (measured at 24, 30 and 60 fps). */
 const DROPPED_AT_MOST: Record<string, number> = { 'every line': 0, 'every 2 lines': 0, 'every 3 lines': 0, sections: 0 };
 
-test("text-storm: in a score, a part (reading copy and storm) is gone before another part's next line less 0.2 s and a frame: scores alternating every 1, 2 and 3 lines and by sections, at 24, 30 and 60 fps; own words dropped stay within their bound", { skip: !demo }, () => {
+test("text-storm: in a score, a part (reading copy and storm) is gone before another part's next line less 0.2 s and a frame, with 0 drawn frames of two parts at once, and its storm holds only its own part's words: scores alternating every 1, 2 and 3 lines and by sections, at 24, 30 and 60 fps; own words dropped stay within their bound (need: the parts planned with no bound draw two at once)", { skip: !demo }, () => {
   const alternate = (every: number) => demo!.lyrics.map((l, i) => ({ ...l, metadata: { ...(l.metadata ?? {}), section: Math.floor(i / every) % 2 ? 'b' : 'a' } })) as LyricLine[];
   const cases: [string, LyricLine[], Record<string, unknown>][] = [
     ['every line', alternate(1), { default: ['text-storm', {}], b: ['text-storm', SPARSE] }],
@@ -538,15 +690,17 @@ test("text-storm: in a score, a part (reading copy and storm) is gone before ano
           const next = Math.min(...others.filter(t => t > f.on - 0.5));
           if (Number.isFinite(next) && next > f.on) assert.ok(f.off <= next - MARGIN - 1 / fps + 1e-6, `${name}: "${f.text}" stays to ${f.off.toFixed(3)}; another part starts ${next.toFixed(3)}`);
         }
+        sungOnly(`${name} part ${i} @${fps}`, p, parts[i].lines, demo!.sections);
       });
       const dropped = plans.reduce((s, p) => s + p.dropped, 0);
       const short = plans.reduce((s, p) => s + p.units.filter(u => u.gone - u.whole < WHOLE - 1e-6).length, 0);
       console.log(`# text-storm score ${name} @${fps}: ${dropped} own words dropped, ${short} units whole under 0.25 s (cut by the bound); fragments a part: ${plans.map(p => p.fragments.length).join(', ')}`);
       assert.ok(dropped <= DROPPED_AT_MOST[name], `${name} @${fps}: ${dropped} own words dropped`);
-      let both = 0;
-      for (const t of drawnFrames(0, demo!.audio.duration, fps)) {
-        both = plans.filter(p => boxesAt(p, t).length).length > 1 ? both + 1 : 0;
-        assert.ok(both <= 2, `${name}: two parts drawn at once at ${t.toFixed(3)} s`);
+      assert.equal(twoAtOnce(plans, fps), 0, `${name} @${fps}: frames with two parts drawn at once`);
+      // need: the same parts planned without the whole song's lines (no bound) draw two parts at once
+      if (fps === 30 && name === 'every line') {
+        const unbounded = parts.map(part => plan({ lines: part.lines, region: REGION, options: optionsOf(part.options), manifest: { ...manifest, lyrics: part.lines }, fps, measure: STAND_IN_MEASURE }));
+        assert.ok(twoAtOnce(unbounded, fps) > 0, 'the need check found no frame of two parts at once');
       }
     }
 });
