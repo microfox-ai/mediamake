@@ -1,7 +1,8 @@
 // bloom-pulse's plan: a held, centred stack of heavy capitals (a block of 1 to 4 rows) with a hot glow round the
 // letters that swells on the beat and breathes between beats. Its rows appear in place as they are sung; at a
-// handover the next block takes the stack's places row by row (a word swapping in place), and the picture turns
-// (inverts) now and then with a marked word, the letters turning with it. Pure, with no JSX, so it is tested in node
+// handover the next block takes the stack's places row by row (a word swapping in place), and the picture is shown as
+// its negative in stretches that begin and end on marked words (about half the time at the default), the letters
+// turning with it. Pure, with no JSX, so it is tested in node
 // with a stand-in measure; index.tsx only draws what `poseAt` gives for the frame.
 //
 // How the times are worked out:
@@ -11,14 +12,16 @@
 //   (never past 0.4 s), and where that is not enough, the next line joins it as more rows (a fast chant stacks).
 // - A block shows from its first word until the next block's first word, or after its line for its hold. Blocks that
 //   follow each other with the same number of rows keep one grid (the same size and row places): at the handover the
-//   old block's rows drop to a faint level and each is replaced in its place as the new row is sung; a row whose words
-//   are the same in both stays, so in a chant that changes one word only that word swaps. Otherwise (or with `swap`
-//   off) the old block is gone as the new one's first word lands.
-// - The picture turns at a marked word as it lands, or on a strong beat now and then, at most once a second, and it is
+//   old block's rows that the new one does not share fade out over GO (0.15 s) from the new block's first word, and
+//   each new row appears in its place as it is sung; a row whose words are the same in both stays, so in a chant that
+//   changes one word only that word swaps. Otherwise (or with `swap` off) the old block is gone as the new one's first
+//   word lands.
+// - The picture turns at a marked word as it lands, or on a strong beat, at most once a second, and it is
 //   back to the picture as it is before each stretch of lines ends (the timing half, `turnsOf`, needs no measure, so
 //   `picture` gives exactly what the scene draws).
 // - The glow rests, breathes slowly, and swells on every second beat or so (on the sung lines without beats); a marked
-//   word that takes the key colour gets the biggest swell. Swells, turns and key-colour arrivals together come at most
+//   word that takes the key colour gets the biggest swell. On the turned (light) picture it rests stronger and wider,
+//   so the ring round the dark letters reads at rest; the change between the two rides the turn. Swells, turns and key-colour arrivals together come at most
 //   3 times in any second. The glow never gets so strong next to the letters that they lose their edge on it.
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
@@ -40,8 +43,13 @@ const ROW_WORDS = 3;
 export const FADE_IN = 0.06;
 /** A block fades out over this before a gap, s, at most. */
 const FADE_GAP = 0.3;
-/** An old row waiting to be swapped shows at this strength. */
-export const GHOST = 0.16;
+/**
+ * At a handover in place, the old rows the new block does not share fade out over this from the new block's first
+ * word, s (linearly: half strength at half of it). None waits at a faint level.
+ */
+export const GO = 0.15;
+/** A new row shows at least this strong from its first frame (its fade-in starts there, never at nothing). */
+const FIRST_FRAME = 0.2;
 /**
  * A block with nothing after it stays at least this long from its start, and never longer than AFTER_LINE after its
  * line; it is held on to the next block when that one starts within AFTER_LINE of its line's end.
@@ -62,6 +70,12 @@ const GLOW_ROOM = 0.06;
 
 /** The glow: its strength at rest, the slow breath round it, and a swell's peak (a beat's, a marked word's). */
 export const REST = 0.38;
+/**
+ * On the turned (light) picture the glow rests at REST_LIGHT and is LIGHT_BLUR times as wide, so the ring round the
+ * dark letters reads at rest as in the reference; a swell there rises the same share of the way to full strength.
+ */
+export const REST_LIGHT = 0.85;
+export const LIGHT_BLUR = 1.3;
 const BREATH = 0.05;
 const BREATH_PERIOD = 2.4;
 export const BEAT_PEAK = 0.72;
@@ -72,7 +86,10 @@ export const FALL = 0.6;
 export const SWELL_GAP = 0.9;
 /** The blurred letters' strength is multiplied by this before it is coloured (a blurred edge is half strength). */
 export const GAIN = 1.6;
-/** The letters keep at least this contrast with the glow right at their edge. */
+/**
+ * The letters keep at least this contrast with the glow right beside them, taken at the glow's full alpha (where the
+ * blurred letters of a dense stack add up, the filter's alpha is 1 and its colour runs to the core colour).
+ */
 export const EDGE_CONTRAST = 1.8;
 
 /** Turns of the picture: at least TURN_GAP apart (a strong beat waits BEAT_TURN_GAP), 'beats' at least FAST_TURN_GAP. */
@@ -132,18 +149,29 @@ const WHITE: RGB = [1, 1, 1];
  */
 export const rampAt = (o: Settled, a: number): RGB => mix(o.rgb.colour, o.rgb.core, clamp(a));
 
+/** Where the filter's alpha reaches 1 (blurred strength 1 / GAIN) and above: the colours the glow has at full alpha. */
+const FULL_FROM = 1 / GAIN;
 /**
- * The strongest the glow may be (0 to 1) for the letters to keep EDGE_CONTRAST with it right at their edge, on the
- * picture as it is (taken as black) or turned (taken as white), for the plain letters and a marked word.
+ * The lowest contrast of `ink` with the glow at strength `s` at its full alpha, over a ground: the glow there is the ramp
+ * from where its alpha reaches 1 to the core colour, laid over the ground at `s`.
+ */
+export const edgeContrast = (o: Settled, ink: RGB, ground: RGB, s: number): number => {
+  let low = Infinity;
+  for (let i = 0; i <= 16; i++) low = Math.min(low, contrast(ink, mix(ground, rampAt(o, FULL_FROM + ((1 - FULL_FROM) * i) / 16), s)));
+  return low;
+};
+/** The letters' colours on the picture as it is, or turned: plain and marked. */
+export const inksOf = (o: Settled, turned: boolean): RGB[] => (turned ? [o.rgb.dark, o.rgb.keyOnLight] : [o.rgb.ink, o.rgb.key]);
+export const GROUNDS = { black: BLACK, grey: [0.5, 0.5, 0.5] as RGB, white: WHITE };
+/**
+ * The strongest the glow may be (0 to 1) for the letters to keep EDGE_CONTRAST with it right beside them at its full
+ * alpha, on the picture as it is (taken as black: the style needs a dark picture) or turned (taken as white), for the
+ * plain letters and a marked word.
  */
 export const glowCap = (o: Settled, turned: boolean): number => {
   const ground = turned ? WHITE : BLACK;
-  const inks = turned ? [o.rgb.dark, o.rgb.keyOnLight] : [o.rgb.ink, o.rgb.key];
-  const ring = rampAt(o, 0.5);
-  const ok = (s: number) => {
-    const at = mix(ground, ring, Math.min(1, 0.5 * GAIN) * s);
-    return inks.every(ink => contrast(ink, at) >= EDGE_CONTRAST);
-  };
+  const inks = inksOf(o, turned);
+  const ok = (s: number) => inks.every(ink => edgeContrast(o, ink, ground, s) >= EDGE_CONTRAST);
   if (ok(1)) return 1;
   let lo = 0;
   let hi = 1;
@@ -337,8 +365,8 @@ export type Row = {
   on: number;
   /** It stays from the block before, the same words in the same place: it neither fades in nor counts as arriving. */
   kept: boolean;
-  /** Until when it shows faint after its block has handed over (the new row in its place appears then); 0 for none. */
-  ghostTo: number;
+  /** It fades out over GO once its block has handed over in place (the new block does not share it). */
+  leaves: boolean;
 };
 export type Block = {
   id: string;
@@ -349,7 +377,7 @@ export type Block = {
   to: number;
   fadeOut: number;
   lineIds: string[];
-  /** It hands over to the next block in place (same grid), so its rows go faint until replaced. */
+  /** It hands over to the next block in place (same grid): the rows the next one does not share fade out over GO. */
   swaps: boolean;
 };
 export type Swell = { t: number; peak: number };
@@ -526,7 +554,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const blocks: Block[] = ranges.map(([i, j], index) => {
     const lay = layoutOf(i, j)!;
     const lineIds = [...new Set(lay.rows.flat().map(k => words[k].lineId))];
-    const rows: Row[] = lay.rows.map((r, q) => ({ words: r, keys: r.map(() => false), text: textOf(r), x: 0, y: 0, w: 0, h: 0, on: lay.ons[q], kept: false, ghostTo: 0 }));
+    const rows: Row[] = lay.rows.map((r, q) => ({ words: r, keys: r.map(() => false), text: textOf(r), x: 0, y: 0, w: 0, h: 0, on: lay.ons[q], kept: false, leaves: false }));
     return { id: `${lineIds.join('+')}-${i}`, index, rows, size: lay.size, from: words[i].s, to: 0, fadeOut: 0, lineIds, swaps: false };
   });
   blocks.forEach((b, k) => {
@@ -577,7 +605,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         r.y = top + q * size * PITCH;
       });
     }
-    // the handovers inside a chain: a row with the same words stays, the others go faint until replaced in place
+    // the handovers inside a chain: a row with the same words stays, the others fade out over GO
     for (let q = 0; q + 1 < chain.length; q++) {
       const a = blocks[chain[q]];
       const b = blocks[chain[q + 1]];
@@ -587,7 +615,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         if (nr.text === r.text) {
           nr.kept = true;
           nr.on = b.from;
-        } else r.ghostTo = Math.max(b.from, nr.on);
+        } else r.leaves = true;
       });
     }
   }
@@ -611,10 +639,11 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     events.push(t);
     row.keys = row.words.map(k => words[k].hero);
   }
-  // a kept row (the same words in the same place) keeps the colours it had
+  // a kept row (the same words in the same place) keeps a key colour it had only where the new line marks that word
+  // too: it never gains one (that would be an arrival nobody counted)
   for (const b of blocks)
     b.rows.forEach((r, q) => {
-      if (r.kept) r.keys = [...blocks[b.index - 1].rows[q].keys];
+      if (r.kept) r.keys = blocks[b.index - 1].rows[q].keys.map((k, i) => k && words[r.words[i]].hero);
     });
 
   const swells: Swell[] = [];
@@ -650,7 +679,7 @@ export type RowPose = {
   size: number;
   /** 0 to 1: how strongly it shows. */
   alpha: number;
-  /** An old row waiting to be swapped (faint, no glow). */
+  /** An old row leaving at a handover in place (fading out over GO, no glow, no key colour). */
   ghost: boolean;
   kept: boolean;
 };
@@ -660,28 +689,34 @@ export type Pose = { rows: RowPose[]; glow: GlowPose | null; turned: boolean; to
 /** A block's fade-out factor at t (1 before its exit). */
 const outOf = (b: Block, t: number) => (b.fadeOut > 0 ? clamp((b.to - t) / b.fadeOut) : 1);
 
-/** How strongly a row of block b shows at t: fading in, full, faint while it waits to be swapped, or gone. */
+/** How strongly a row of block b shows at t: fading in (from FIRST_FRAME), full, fading out after a handover, or gone. */
 export const rowAlpha = (b: Block, r: Row, t: number): { alpha: number; ghost: boolean } => {
   if (t < r.on - 1e-9) return { alpha: 0, ghost: false };
   if (t < b.to - 1e-9) {
-    const inn = r.kept ? 1 : clamp((t - r.on) / FADE_IN);
-    return { alpha: Math.max(r.kept ? 1 : 0.0001, inn) * outOf(b, t), ghost: false };
+    const inn = r.kept ? 1 : Math.max(FIRST_FRAME, clamp((t - r.on) / FADE_IN));
+    return { alpha: inn * outOf(b, t), ghost: false };
   }
-  if (b.swaps && t < r.ghostTo - 1e-9) return { alpha: GHOST, ghost: true };
+  if (b.swaps && r.leaves && t < b.to + GO - 1e-9) return { alpha: 1 - (t - b.to) / GO, ghost: true };
   return { alpha: 0, ghost: false };
 };
 
-/** The glow's strength at t (before its cap): at rest, breathing, and the latest swell rising or falling. */
-export const glowAt = (p: StylePlan, t: number): number => {
+/** A swell's peak on the turned picture: the same share of the way from rest to full strength. */
+export const peakOn = (peak: number, turned: boolean) => (turned ? REST_LIGHT + ((peak - REST) / (1 - REST)) * (1 - REST_LIGHT) : peak);
+/**
+ * The glow's strength at t (before its cap): at rest, breathing, and the latest swell rising or falling; on the turned
+ * picture from its own rest, the swell rising the same share of the way to full.
+ */
+export const glowAt = (p: StylePlan, t: number, turned = false): number => {
+  const rest = turned ? REST_LIGHT : REST;
   const breath = BREATH * Math.sin((2 * Math.PI * t) / BREATH_PERIOD);
   let swell = 0;
   for (const s of p.swells) {
     if (s.t > t + 1e-9) break;
     const k = t - s.t;
-    const lift = s.peak - REST;
+    const lift = peakOn(s.peak, turned) - rest;
     swell = k < RISE ? lift * smooth(k / RISE) : k < RISE + FALL ? lift * (1 - smooth((k - RISE) / FALL)) : 0;
   }
-  return REST + breath + swell;
+  return rest + breath + swell;
 };
 
 /** Everything drawn at song time t: the rows that show (their strength, colours), the glow and the picture's turn. */
@@ -690,7 +725,7 @@ export const poseAt = (p: StylePlan, t: number): Pose => {
   const turned = tone === 'light';
   const rows: RowPose[] = [];
   for (const b of p.blocks) {
-    if (t < b.from - 1e-9 || t >= Math.max(b.to, ...b.rows.map(r => r.ghostTo)) - 1e-9) continue;
+    if (t < b.from - 1e-9 || t >= b.to + (b.swaps ? GO : 0) - 1e-9) continue;
     b.rows.forEach((r, q) => {
       const { alpha, ghost } = rowAlpha(b, r, t);
       if (alpha <= 1e-4) return;
@@ -702,17 +737,17 @@ export const poseAt = (p: StylePlan, t: number): Pose => {
   let glow: GlowPose | null = null;
   if (lit.length) {
     const size = Math.max(...lit.map(r => r.size));
-    const strength = Math.min(glowAt(p, t), turned ? p.caps.turned : p.caps.plain);
+    const strength = Math.min(glowAt(p, t, turned), turned ? p.caps.turned : p.caps.plain);
     const x0 = Math.min(...lit.map(r => r.x));
     const y0 = Math.min(...lit.map(r => r.y));
     const x1 = Math.max(...lit.map(r => r.x + r.w));
     const y1 = Math.max(...lit.map(r => r.y + r.h));
-    glow = { strength, blur: size * p.o.bloom.size * (0.45 + 0.55 * strength), x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    glow = { strength, blur: size * p.o.bloom.size * (0.45 + 0.55 * strength) * (turned ? LIGHT_BLUR : 1), x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
   return { rows, glow, turned, tone };
 };
 
-/** What the style draws at song time t, in frame pixels: one box a row that shows (full or faint); [] when none. */
+/** What the style draws at song time t, in frame pixels: one box a row that shows (also one fading out); [] when none. */
 export const boxesAt = (p: StylePlan, t: number): TextBox[] => poseAt(p, t).rows.map(r => ({ x: r.x, y: r.y, w: r.w, h: r.h, text: r.text }));
 
 /** The letters' colours at a pose: plain on the picture as it is, dark on the turned picture; a marked word's key colour. */

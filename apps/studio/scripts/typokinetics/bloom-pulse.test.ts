@@ -8,20 +8,24 @@ import {
   BEAT_PEAK,
   boxesAt,
   CHANGES,
-  contrast,
   EARLY,
   EDGE_CONTRAST,
   FLOOR,
-  GAIN,
-  GHOST,
+  edgeContrast,
+  glowAt,
   glowCap,
+  GO,
+  GROUNDS,
+  inksOf,
   KEY_PEAK,
+  LIGHT_BLUR,
   parseColour,
   pictureOf,
   plan,
   poseAt,
-  rampAt,
   REST,
+  REST_LIGHT,
+  RISE,
   settle,
   SWELL_GAP,
   TURN_GAP,
@@ -137,21 +141,34 @@ type Sweep = {
   readable: Map<number, number>;
   /** Per block: seconds drawn whole (every row at 0.9 or more, not faint). */
   whole: Map<number, number>;
-  /** Frames where rows of two blocks show at half strength or more. */
-  mixed: string[];
+  /** Frames where a row of a block that has been replaced is drawn above 0.05 later than GO and a frame after the next
+   * block was first drawn; frames that show only rows of replaced blocks; seconds with replaced rows drawn, the longest
+   * such stand. */
+  late: string[];
+  onlyOld: string[];
+  oldSeconds: number;
+  oldLongest: number;
   /** The moments the unit changes: a swell starting, the letters turning, a key-colour arrival (one a frame). */
   changes: number[];
   swellStarts: number[];
   keyArrivals: number[];
-  /** The steepest one-frame rise of the glow, and frames where the letters lose their edge on it. */
+  /** The steepest one-frame rise of the glow (frames where the picture turns aside: the change rides the turn), and
+   * frames where the letters lose their edge on it at its full alpha. */
   steepest: number;
   lowContrast: string[];
+  /** Frames on the turned picture whose glow rests weaker than REST_LIGHT less its breath, or narrower than LIGHT_BLUR
+   * times the plain picture's at that strength. */
+  faintRing: string[];
   /** Frames where the letters' turn and the picture's disagree. */
   disagree: string[];
   most: number;
 };
 const sweep = (p: StylePlan, lines: LyricLine[], fps: number, manifest: Manifest, poseOf: (t: number) => Pose = t => poseAt(p, t), from = 0, to = endOf(lines)): Sweep => {
-  const out: Sweep = { first: new Map(), readable: new Map(), whole: new Map(), mixed: [], changes: [], swellStarts: [], keyArrivals: [], steepest: 0, lowContrast: [], disagree: [], most: 0 };
+  const out: Sweep = { first: new Map(), readable: new Map(), whole: new Map(), late: [], onlyOld: [], oldSeconds: 0, oldLongest: 0, changes: [], swellStarts: [], keyArrivals: [], steepest: 0, lowContrast: [], faintRing: [], disagree: [], most: 0 };
+  const firstDrawn = new Map<number, number>();
+  let lastTurn = -Infinity;
+  let lastRise = -Infinity;
+  let stand = 0;
   const want = pictureOf(lines, p.o, manifest);
   let prev: Pose | null = null;
   let prevRise = false;
@@ -168,22 +185,36 @@ const sweep = (p: StylePlan, lines: LyricLine[], fps: number, manifest: Manifest
           if (!r.ghost && r.alpha >= 0.9 && !out.readable.has(k)) out.readable.set(k, t);
         }
       }
-      const blocks = new Set(pose.rows.filter(r => r.alpha >= 0.5).map(r => r.block));
-      if (blocks.size > 1) out.mixed.push(`${t.toFixed(3)} s: blocks ${[...blocks].join(', ')}`);
+      for (const r of pose.rows) if (!firstDrawn.has(r.block)) firstDrawn.set(r.block, t);
+      // a block is replaced once the next one is drawn; its rows go within GO and a frame
+      const replaced = (bi: number) => firstDrawn.has(bi + 1) && t >= firstDrawn.get(bi + 1)! - 1e-9;
+      const old = pose.rows.filter(r => replaced(r.block));
+      for (const r of old) if (r.alpha > 0.05 && t > firstDrawn.get(r.block + 1)! + GO + 1 / fps + 1e-9) out.late.push(`${t.toFixed(3)} s: "${r.text}" at ${r.alpha.toFixed(2)}`);
+      // by the plan: a block is replaced from the next block's first word on
+      const gone = pose.rows.filter(r => p.blocks[r.block + 1] && t >= p.blocks[r.block + 1].from - 1e-9);
+      if (gone.length && gone.length === pose.rows.length) out.onlyOld.push(`${t.toFixed(3)} s`);
+      stand = old.length ? stand + 1 / fps : 0;
+      if (old.length) out.oldSeconds += 1 / fps;
+      out.oldLongest = Math.max(out.oldLongest, stand);
       for (const bi of new Set(pose.rows.map(r => r.block))) {
         const b = p.blocks[bi];
         const mine = pose.rows.filter(r => r.block === bi && !r.ghost && r.alpha >= 0.9);
         if (mine.length === b.rows.length) out.whole.set(bi, (out.whole.get(bi) ?? 0) + 1 / fps);
       }
-      out.most = Math.max(out.most, 2 * pose.rows.length + (pose.glow ? 3 : 0));
-      // the letters' edge on the glow beside them, on the picture taken black (as it is) or white (turned)
+      out.most = Math.max(out.most, domNodes(pose));
+      // the letters' edge on the glow beside them at its full alpha, on the picture taken black (as it is) or white (turned)
       if (pose.glow) {
-        const ground = pose.turned ? [1, 1, 1] : [0, 0, 0];
-        const ring = rampAt(o, 0.5);
-        const a = Math.min(1, 0.5 * GAIN) * pose.glow.strength;
-        const at = [0, 1, 2].map(i => ground[i] + (ring[i] - ground[i]) * a) as [number, number, number];
-        const inks = pose.turned ? [o.rgb.dark, o.rgb.keyOnLight] : [o.rgb.ink, o.rgb.key];
-        for (const ink of inks) if (contrast(ink, at) < EDGE_CONTRAST - 1e-6) out.lowContrast.push(`${t.toFixed(3)} s: ${contrast(ink, at).toFixed(2)}`);
+        const ground = pose.turned ? GROUNDS.white : GROUNDS.black;
+        for (const ink of inksOf(o, pose.turned)) {
+          const c = edgeContrast(o, ink, ground, pose.glow.strength);
+          if (c < EDGE_CONTRAST - 1e-6) out.lowContrast.push(`${t.toFixed(3)} s: ${c.toFixed(2)}`);
+        }
+        if (pose.turned) {
+          const size = Math.max(...pose.rows.filter(r => !r.ghost).map(r => r.size));
+          const plainBlur = size * o.bloom.size * (0.45 + 0.55 * pose.glow.strength);
+          if (pose.glow.strength < Math.min(REST_LIGHT - 0.05, p.caps.turned) - 1e-6 || pose.glow.blur < LIGHT_BLUR * plainBlur - 1e-6)
+            out.faintRing.push(`${t.toFixed(3)} s: ${pose.glow.strength.toFixed(2)}`);
+        }
       }
       if ((want(t) === 'light') !== pose.turned) out.disagree.push(`${t.toFixed(3)} s`);
     }
@@ -196,19 +227,47 @@ const sweep = (p: StylePlan, lines: LyricLine[], fps: number, manifest: Manifest
       if (change.has('key')) out.keyArrivals.push(t);
       const g0 = prev.glow?.strength ?? 0;
       const g1 = pose.glow?.strength ?? 0;
-      const rise = pose.glow && prev.glow ? (g1 - g0) * fps > 1 : false;
-      if (pose.glow && prev.glow) out.steepest = Math.max(out.steepest, g1 - g0);
-      if (rise && !prevRise) {
+      const same = pose.turned === prev.turned;
+      const rise = pose.glow && prev.glow && same ? (g1 - g0) * fps > 1 : false;
+      if (pose.glow && prev.glow && same) out.steepest = Math.max(out.steepest, g1 - g0);
+      if (!same) lastTurn = t;
+      // a rise that goes on after a turn (a swell rising, held at the cap, when the picture turned) is the same swell
+      const resumed = lastTurn > lastRise && t - lastRise <= RISE + 2 / fps;
+      if (rise) lastRise = t;
+      if (rise && !prevRise && !resumed) {
         change.add('swell');
         out.swellStarts.push(t);
       }
-      prevRise = rise;
+      // a turn's frame neither starts nor ends a swell (the change rides the turn)
+      if (same) prevRise = rise;
     } else prevRise = false;
     // things that change together count once: within a couple of frames is the same moment to the eye
     if (change.size && !(out.changes.length && t - out.changes[out.changes.length - 1] < 2.5 / fps - 1e-9)) out.changes.push(t);
     prev = pose;
   }
   return out;
+};
+/** The page's elements for a pose as index.tsx draws it: the clip, the filter (svg, defs, filter, blur, matrix, transfer
+ * and its 4 functions), the glow layer and its copies of the lit rows, each row, and a span for each key word. */
+const domNodes = (pose: Pose) => {
+  const lit = pose.rows.filter(r => !r.ghost).length;
+  const spans = pose.rows.reduce((c, r) => c + r.words.filter(w => w.key).length, 0);
+  return 1 + (pose.glow && pose.glow.strength > 0.005 ? 10 + 1 + lit : 0) + pose.rows.length + spans;
+};
+/** bloom-pulse before fix round 1: the old rows the new block does not share waited at 0.16 until their place was taken,
+ * and a new row's first frame was drawn at nothing. For need tests. */
+const legacy = (p: StylePlan) => (t: number): Pose => {
+  const pose = poseAt(p, t);
+  const rows = pose.rows.filter(r => !r.ghost && (r.kept || Math.abs(t - p.blocks[r.block].rows[r.row].on) > 1e-6));
+  for (const a of p.blocks) {
+    const b = p.blocks[a.index + 1];
+    if (!a.swaps || !b || t < a.to - 1e-9) continue;
+    a.rows.forEach((r, q) => {
+      if (!r.leaves || t >= Math.max(b.from, b.rows[q].on) - 1e-9) return;
+      rows.push({ key: `${a.id}-${q}`, block: a.index, row: q, text: r.text, words: r.words.map(k => ({ text: p.words[k].text, key: false })), x: r.x, y: r.y, w: r.w, h: r.h, size: a.size, alpha: 0.16, ghost: true, kept: false });
+    });
+  }
+  return { ...pose, rows };
 };
 const perSecond = (times: number[]) => Math.max(0, ...times.map(a => times.filter(x => x >= a - 1e-9 && x < a + 1 - 1e-9).length));
 
@@ -249,7 +308,7 @@ test('bloom-pulse: the reading bars fail a plan whose rows all appear with their
   // every word its own block, each row as its word is sung
   const lone: StylePlan = {
     ...q,
-    blocks: q.words.map((w, k) => ({ ...q.blocks[0], id: `x${k}`, index: k, from: w.s, to: q.words[k + 1]?.s ?? w.s + 1, fadeOut: 0, swaps: false, rows: [{ ...q.blocks[0].rows[0], words: [k], keys: [false], on: w.s, kept: false, ghostTo: 0 }] })),
+    blocks: q.words.map((w, k) => ({ ...q.blocks[0], id: `x${k}`, index: k, from: w.s, to: q.words[k + 1]?.s ?? w.s + 1, fadeOut: 0, swaps: false, rows: [{ ...q.blocks[0].rows[0], words: [k], keys: [false], on: w.s, kept: false, leaves: false }] })),
   };
   assert.throws(() => checkReading(lone, fast, FPS, sweep(lone, fast, FPS, manifestOf()), 'lone'), /is whole for/);
 });
@@ -269,24 +328,32 @@ const demoSweep = (given: Record<string, unknown>, fps: number) => {
   return sweeps.get(key)!;
 };
 
-test('bloom-pulse: on the whole demo song (24, 30 and 60 fps, every look) the reading bars hold, the size floor is kept, rows of two blocks never show at half strength together', () => {
+test('bloom-pulse: on the whole demo song (24, 30 and 60 fps, every look) the reading bars hold, the size floor is kept; a replaced block\'s rows are gone (0.05 or less) by GO and a frame after the next block is first drawn, and no frame shows only replaced rows', () => {
   assert.ok(DEMO.length > 150, 'the demo song is there');
   for (const given of LOOKS)
     for (const fps of DEMO_FPS) {
       const { p, s, lines } = demoSweep(given, fps);
       checkReading(p, lines, fps, s, `${fps} fps ${name(given)}`);
-      assert.deepEqual(s.mixed.slice(0, 3), [], `${fps} fps ${name(given)}: two blocks at once`);
+      assert.deepEqual(s.late.slice(0, 3), [], `${fps} fps ${name(given)}: old rows stay`);
+      assert.deepEqual(s.onlyOld.slice(0, 3), [], `${fps} fps ${name(given)}: only replaced rows show`);
+      assert.ok(s.oldLongest <= GO + 1 / fps + 1e-6, `${fps} fps ${name(given)}: replaced rows stand ${s.oldLongest.toFixed(3)} s`);
+      if (fps === 30 && !Object.keys(given).length) console.log(`replaced rows drawn ${s.oldSeconds.toFixed(2)} s of the song, at most ${s.oldLongest.toFixed(3)} s at a time`);
       for (const b of p.blocks) assert.ok(b.size >= FLOOR * Math.min(DEMO_REGION.width, DEMO_REGION.height) - 1e-6, `a block at ${b.from} s is ${b.size.toFixed(1)} px`);
     }
 });
 
-test('bloom-pulse: the mixed-stack rule fails a plan whose waiting rows stay at full strength', () => {
-  const { p, lines } = demoSweep({}, 30);
-  const loud = (t: number): Pose => {
-    const pose = poseAt(p, t);
-    return { ...pose, rows: pose.rows.map(r => (r.ghost ? { ...r, alpha: 1 } : r)) };
-  };
-  assert.ok(sweep(p, lines, 30, manifestOf(200.5, lines), loud).mixed.length > 0, 'the count misses old rows at full strength beside new ones');
+test('bloom-pulse: the old rows waiting at 0.16 until replaced (before fix round 1) fail both counts: rows staying, and frames of replaced rows only', () => {
+  for (const fps of DEMO_FPS) {
+    const { p, lines } = demoSweep({}, fps);
+    const s = sweep(p, lines, fps, manifestOf(200.5, lines), legacy(p));
+    assert.ok(s.late.length > 0, `${fps} fps: the count misses old rows waiting faint`);
+    assert.ok(s.oldLongest > 0.5, `${fps} fps: the stand of waiting rows is only ${s.oldLongest.toFixed(2)} s`);
+  }
+  // word times on the frames: the new row's first frame drawn at nothing leaves only the waiting rows on screen
+  const lines = SONGS['an ordinary verse (lines 0.55-1.2 s apart)'];
+  const p = planOf(lines);
+  assert.ok(sweep(p, lines, 30, manifestOf(), legacy(p)).onlyOld.length > 0, 'the count misses frames of replaced rows only');
+  assert.deepEqual(sweep(p, lines, 30, manifestOf()).onlyOld, []);
 });
 
 test('bloom-pulse: on the whole demo song swells, turns and key-colour arrivals together come at most 3 times in any second (counted on the drawn frames); a swell rises over several frames', () => {
@@ -297,8 +364,11 @@ test('bloom-pulse: on the whole demo song swells, turns and key-colour arrivals 
       assert.ok(perSecond(s.keyArrivals) <= CHANGES, `${fps} fps ${name(given)}: ${perSecond(s.keyArrivals)} key arrivals in a second`);
       // no one-frame flash: a swell's rise is spread over several frames
       assert.ok(s.steepest <= 0.5 * (KEY_PEAK - REST) + 1e-6, `${fps} fps ${name(given)}: the glow rises ${s.steepest.toFixed(2)} in a frame`);
+      if (!Object.keys(given).length) console.log(`${fps} fps: the glow's largest one-frame rise is ${s.steepest.toFixed(3)} (the turns aside)`);
       assert.ok(s.swellStarts.length > 20, `${fps} fps ${name(given)}: only ${s.swellStarts.length} swells`);
-      for (let k = 1; k < s.swellStarts.length; k++) assert.ok(s.swellStarts[k] - s.swellStarts[k - 1] >= SWELL_GAP - 2 / fps, `${fps} fps: swells ${(s.swellStarts[k] - s.swellStarts[k - 1]).toFixed(2)} s apart`);
+      // on the light picture a beat's swell lifts the glow only a little (it rests near full there), so its drawn rise
+      // is found up to half way up: the starts are SWELL_GAP apart less half a rise and the frames' rounding
+      for (let k = 1; k < s.swellStarts.length; k++) assert.ok(s.swellStarts[k] - s.swellStarts[k - 1] >= SWELL_GAP - RISE / 2 - 2 / fps, `${fps} fps: swells ${(s.swellStarts[k] - s.swellStarts[k - 1]).toFixed(2)} s apart`);
     }
   // a need test: a swell on every beat, the picture turning on every one too, breaks the count
   const { p, lines } = demoSweep({}, 30);
@@ -306,7 +376,7 @@ test('bloom-pulse: on the whole demo song swells, turns and key-colour arrivals 
   assert.ok(perSecond(sweep(busy, lines, 30, manifestOf(200.5, lines), undefined, 15, 50).changes) > CHANGES, 'the count misses a swell on every beat');
 });
 
-test('bloom-pulse: on the whole demo song the letters keep their edge on the glow (contrast 1.8 or more beside it), the white glow too; an uncapped white glow fails', () => {
+test('bloom-pulse: on the whole demo song the letters keep their edge on the glow at its full alpha (contrast 1.8 or more beside it), the white glow too; an uncapped white glow fails; the ring reads at rest on the turned picture', () => {
   for (const given of LOOKS)
     for (const fps of [30]) {
       const { s } = demoSweep(given, fps);
@@ -316,8 +386,19 @@ test('bloom-pulse: on the whole demo song the letters keep their edge on the glo
   assert.ok(p.caps.plain < 1, 'the white glow is not capped');
   const uncapped: StylePlan = { ...p, caps: { plain: 1, turned: 1 } };
   assert.ok(sweep(uncapped, lines, 30, manifestOf(200.5, lines), undefined, 15, 50).lowContrast.length > 0, 'the count misses a white glow drowning white letters');
-  // the hot glow (the default) is strong enough to swell to its peak
-  assert.equal(glowCap(settle({}), false), 1);
+  // the hot glow (the default): a beat's swell reaches its peak on the dark picture, a marked word's is lowered to the
+  // cap there; on the turned picture nothing is lowered
+  const cap = glowCap(settle({}), false);
+  assert.ok(cap >= BEAT_PEAK && cap < KEY_PEAK, `the plain cap is ${cap.toFixed(3)}`);
+  assert.equal(glowCap(settle({}), true), 1);
+  // on the turned picture the ring rests strong and wide on every frame; one that rests as on the dark picture fails
+  for (const fps of DEMO_FPS) assert.deepEqual(demoSweep({}, fps).s.faintRing.slice(0, 3), [], `${fps} fps: a faint ring on the light picture`);
+  const { p: d, lines: dl } = demoSweep({}, 30);
+  const asDark = (t: number): Pose => {
+    const pose = poseAt(d, t);
+    return pose.glow && pose.turned ? { ...pose, glow: { ...pose.glow, strength: Math.min(glowAt(d, t, false), d.caps.turned), blur: pose.glow.blur / LIGHT_BLUR } } : pose;
+  };
+  assert.ok(sweep(d, dl, 30, manifestOf(200.5, dl), asDark).faintRing.length > 0, 'the count misses a ring as faint as on the dark picture');
 });
 
 test('bloom-pulse: on the whole demo song the picture turns at most once a second (calm), the letters turn with it, and it is never turned outside the lines', () => {
@@ -433,13 +514,14 @@ test('bloom-pulse: in a chant that changes one word only that row swaps: the oth
       assert.equal(r.y, a.rows[q].y, 'the rows keep their places');
       assert.equal(r.kept, q < 3, `row ${q} of block ${k}: kept ${r.kept}`);
     });
-    // at the handover the three kept rows show at full strength, the old word waits faint until the new one is sung
+    // at the handover the three kept rows show at full strength, the old word fades out over GO
     const at = poseAt(p, b.from + 0.1);
     assert.deepEqual(
       at.rows.filter(r => r.alpha >= 0.5).map(r => r.text),
       b.rows.slice(0, 3).map(r => r.text),
     );
-    assert.ok(at.rows.some(r => r.block === a.index && r.row === 3 && r.ghost), 'the old word waits faint');
+    assert.ok(at.rows.some(r => r.block === a.index && r.row === 3 && r.ghost && r.alpha < 0.5), 'the old word is going');
+    assert.ok(!poseAt(p, b.from + GO + 0.01).rows.some(r => r.block === a.index), 'the old word is gone after GO');
     const pose = poseAt(p, b.rows[3].on + 0.1);
     assert.deepEqual(
       pose.rows.filter(r => r.alpha >= 0.5).map(r => r.text),
@@ -461,7 +543,7 @@ test('bloom-pulse: in a chant that changes one word only that row swaps: the oth
   }
 });
 
-test('bloom-pulse: at an ordinary handover the old rows drop to a faint level as the new block lands and each goes as the new row takes its place', () => {
+test('bloom-pulse: at an ordinary handover the old rows fade out over GO from the new block\'s first word, none waiting faint; the glow lights only the new rows', () => {
   const lines = SONGS['an ordinary verse (lines 0.55-1.2 s apart)'];
   const p = planOf(lines);
   const swapping = p.blocks.filter(b => b.swaps);
@@ -469,12 +551,9 @@ test('bloom-pulse: at an ordinary handover the old rows drop to a faint level as
   for (const a of swapping) {
     const b = p.blocks[a.index + 1];
     const pose = poseAt(p, b.from + 0.01);
-    for (const r of pose.rows.filter(x => x.block === a.index)) assert.ok(r.ghost && r.alpha <= GHOST + 1e-9, `an old row at ${r.alpha} as the new block lands`);
-    a.rows.forEach((r, q) => {
-      if (!r.ghostTo) return;
-      const after = poseAt(p, b.rows[q].on + 0.01);
-      assert.ok(!after.rows.some(x => x.block === a.index && x.row === q), 'an old row stays after its replacement');
-    });
+    for (const r of pose.rows.filter(x => x.block === a.index)) assert.ok(r.ghost && r.alpha < 1, `an old row at ${r.alpha} as the new block lands`);
+    assert.ok(pose.rows.some(x => x.block === b.index), 'the new block is drawn from its first word');
+    assert.ok(!poseAt(p, b.from + GO + 0.001).rows.some(x => x.block === a.index), 'an old row stays past GO');
     // the glow lights only the new rows
     assert.ok(pose.glow, 'no glow at the handover');
   }
@@ -484,8 +563,8 @@ test('bloom-pulse: at an ordinary handover the old rows drop to a faint level as
 // Emphasis, glow, edge cases
 
 test('bloom-pulse: only a marked word takes the key colour, at most 3 key arrivals a second; a swell for a marked word is the biggest', () => {
-  for (const [song, lines] of Object.entries(SONGS)) {
-    const p = planOf(lines);
+  for (const [song, lines] of [...Object.entries(SONGS), ['the demo song', demoSong()] as const]) {
+    const p = planOf(lines, {}, REGION, manifestOf(220, lines));
     for (const b of p.blocks)
       for (const r of b.rows)
         r.keys.forEach((k, i) => {
@@ -531,8 +610,8 @@ test('bloom-pulse: edge cases: a one-word line, a 12-word line at 0.3 s a word, 
 
 test('bloom-pulse: the busiest frame of the demo song draws few elements; the looks give different plans; the same lines give the same plan', () => {
   const { s } = demoSweep({}, 30);
-  console.log(`busiest frame of the demo song: ${s.most} elements`);
-  assert.ok(s.most <= 20, `${s.most} elements on one frame`);
+  console.log(`busiest frame of the demo song: ${s.most} page elements (one filter)`);
+  assert.ok(s.most <= 32, `${s.most} elements on one frame`);
   const lines = demoSong();
   const shapes = LOOKS.map(g => JSON.stringify(planOf(lines, g, DEMO_REGION, manifestOf(200.5, lines)).turns.length + ':' + planOf(lines, g, DEMO_REGION, manifestOf(200.5, lines)).blocks.map(b => b.size.toFixed(0)).join(',')));
   assert.equal(new Set(shapes).size, LOOKS.length, 'the looks give the same plan');

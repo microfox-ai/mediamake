@@ -4,8 +4,9 @@ import { mergeOptions } from '../options.ts';
 /** The letters: a heavy rounded face (Rubik Black) or a heavy square one (Archivo Black). */
 export type Face = 'rounded' | 'block';
 /**
- * When the picture turns (inverts): 'calm' with a marked word as it lands (or a strong beat, now and then), at most
- * once a second; 'beats' on the beat, up to 3 times a second (fast: it can tire the eyes); 'off' never.
+ * When the picture is shown as its negative: 'calm' turns it with a marked word as it lands (or a strong beat), never
+ * faster than once a second, which on a song with a marked word in every line is about half the time, a stretch every
+ * second or two; 'beats' on the beat, up to 3 times a second (fast: it can tire the eyes); 'off' never.
  */
 export type Invert = 'calm' | 'beats' | 'off';
 

@@ -1,6 +1,7 @@
 // bloom-pulse: a held, centred stack of heavy capitals with a hot glow round the letters that swells on the beat and
-// breathes between beats; at a handover the new words take the old ones' places row by row, and the picture turns now
-// and then with a marked word (the video inverts it from `picture`), the letters turning with it. Everything about
+// breathes between beats; at a handover the new words take the old ones' places row by row, and the picture is shown as
+// its negative in stretches that turn with marked words (the video inverts it from `picture`), the letters turning
+// with it. Everything about
 // what is where and when is in plan.ts; this file draws the pose at the frame. The glow is one SVG filter over a copy
 // of the stack: the letters blurred, their strength coloured from the outer colour to the colour close to the
 // letters. The sharp letters lie on top, at full strength.
