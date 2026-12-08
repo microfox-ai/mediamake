@@ -12,7 +12,7 @@ import { artworkLayers } from '../artwork';
 import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, type Options } from './options';
-import { drawAt, edgeOf, glyphOrigin, pictureFit, pictureOf, plan, trusted, type DrawnCell } from './plan';
+import { drawAt, edgeOf, glyphRows, pictureFit, pictureOf, plan, trusted } from './plan';
 
 /** The one face: an even-width heavy face makes an even grid, and a plain copy. */
 const FONT = 'JetBrains Mono';
@@ -25,8 +25,12 @@ const KEY = '#ff4b3a';
 const PAPER = '#ffffff';
 /** The copy's outline: dark, a sixth of its size wide, under the fill. */
 const OUTLINE = 'rgba(8,8,10,0.92)';
-/** The picture inside the letters: lifted, a little more contrast, blended 'screen' over the floor tint. */
-const LIFT = 'brightness(1.5) contrast(1.1)';
+/**
+ * The picture inside the letters is lifted by a tone curve the browser applies (a gamma on each channel, in sRGB): it
+ * raises the shadows a lot and the lights a little, and keeps white at white, so a dark picture shows in the letters and
+ * a bright one never clips to a flat white. Then it is blended 'screen' over the floor tint.
+ */
+const GAMMA = 0.6;
 
 /** A colour's hue and saturation from #rgb or #rrggbb; undefined for another form. */
 const hueOf = (colour: string | undefined): { h: number; s: number } | undefined => {
@@ -62,8 +66,9 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const t = useSongTime();
   const id = `lm${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const p = useMemo(
-    () => (ready ? plan({ lines, region, options: o, manifest, fps, measure: (text, size) => measure(text, font.family, size, 0, false, WEIGHT) }) : null),
-    [ready, lines, region.x, region.y, region.width, region.height, o, manifest, fps, font.family],
+    () =>
+      ready ? plan({ lines, region, options: o, manifest, fps, aspect: width / height, measure: (text, size) => measure(text, font.family, size, 0, false, WEIGHT) }) : null,
+    [ready, lines, region.x, region.y, region.width, region.height, o, manifest, fps, font.family, width, height],
   );
   if (!p) return null;
   const d = drawAt(p, t);
@@ -73,52 +78,25 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const wanted = colours?.accent || colours?.hero || KEY;
   const key = wanted.trim().toLowerCase() === paper.trim().toLowerCase() ? KEY : wanted;
   const gs = p.glyphSize;
-  // the grid's letters, a <text> a row: each letter at its own place and turn, so the row is one element
-  const byRow = new Map<number, DrawnCell[]>();
-  for (const c of d.cells) {
-    const row = byRow.get(c.cell.r);
-    if (row) row.push(c);
-    else byRow.set(c.cell.r, [c]);
-  }
-  const glyphs: React.ReactNode[] = [];
-  for (const [r, cells] of byRow) {
-    const placed = cells.map(c => ({ c, at: glyphOrigin(c, gs, p.measure(c.ch, gs), CAP * gs) }));
-    if (cells.every(c => c.ch.length === 1)) {
-      glyphs.push(
-        <text
-          key={r}
-          x={placed.map(g => g.at.x.toFixed(1)).join(' ')}
-          y={placed.map(g => g.at.y.toFixed(1)).join(' ')}
-          rotate={placed.map(g => g.c.angle.toFixed(1)).join(' ')}
-          fontFamily={family}
-          fontWeight={WEIGHT}
-          fontSize={gs}
-          fill="#fff"
-          style={{ whiteSpace: 'pre' }}
-        >
-          {cells.map(c => c.ch).join('')}
-        </text>,
-      );
-    } else {
-      // a letter of more than one character (a cluster in Telugu, say) stays whole: one <text> a cell, turned as one
-      for (const g of placed)
-        glyphs.push(
-          <text
-            key={`${r}-${g.c.cell.c}`}
-            transform={`translate(${g.at.x.toFixed(1)} ${g.at.y.toFixed(1)}) rotate(${g.c.angle.toFixed(1)})`}
-            fontFamily={family}
-            fontWeight={WEIGHT}
-            fontSize={gs}
-            fill="#fff"
-          >
-            {g.c.ch}
-          </text>,
-        );
-    }
-  }
+  // the grid's letters, one <text> a row in any script: each letter at its own place and turn
+  const glyphs = glyphRows(p, d.cells, CAP).map(row =>
+    row.spans ? (
+      <text key={row.r} fontFamily={family} fontWeight={WEIGHT} fontSize={gs} fill="#fff" style={{ whiteSpace: 'pre' }}>
+        {row.spans.map((g, i) => (
+          <tspan key={i} x={g.x} y={g.y} rotate={g.rotate}>
+            {g.text}
+          </tspan>
+        ))}
+      </text>
+    ) : (
+      <text key={row.r} x={row.x} y={row.y} rotate={row.rotate} fontFamily={family} fontWeight={WEIGHT} fontSize={gs} fill="#fff" style={{ whiteSpace: 'pre' }}>
+        {row.text}
+      </text>
+    ),
+  );
   const fit = pictureFit(p, { width, height });
   const layers = artworkLayers(artwork);
-  const inner = { x: p.X0, y: p.Y0, width: p.W, height: p.H };
+  const inner = { x: p.picture.x, y: p.picture.y, width: p.picture.w, height: p.picture.h };
   const angle = (p.phases[0] * 180) / Math.PI;
   const u = d.unit;
   return (
@@ -129,6 +107,13 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             {glyphs}
           </mask>
           {/* with no picture: two tones of the palette along the field */}
+          <filter id={`${id}-lift`} colorInterpolationFilters="sRGB" filterUnits="userSpaceOnUse" {...inner}>
+            <feComponentTransfer>
+              <feFuncR type="gamma" amplitude={1} exponent={GAMMA} offset={0} />
+              <feFuncG type="gamma" amplitude={1} exponent={GAMMA} offset={0} />
+              <feFuncB type="gamma" amplitude={1} exponent={GAMMA} offset={0} />
+            </feComponentTransfer>
+          </filter>
           <linearGradient id={`${id}-two`} gradientUnits="objectBoundingBox" gradientTransform={`rotate(${angle.toFixed(0)} 0.5 0.5)`}>
             <stop offset="0" stopColor={paper} />
             <stop offset="1" stopColor={key} />
@@ -140,10 +125,14 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
               <rect {...inner} fill={floorOf(key)} />
               {layers.length > 0 ? (
                 // the plate and the cut-out subject over it, in the same box, fitted over the grid and lifted as one picture
-                <g transform={`translate(${fit.tx} ${fit.ty}) scale(${fit.scale})`} style={{ filter: LIFT, mixBlendMode: 'screen' }}>
-                  {layers.map(href => (
-                    <image key={href} href={href} x={0} y={0} width={width} height={height} preserveAspectRatio="xMidYMid slice" />
-                  ))}
+                <g style={{ mixBlendMode: 'screen' }}>
+                  <g filter={`url(#${id}-lift)`}>
+                    <g transform={`translate(${fit.tx} ${fit.ty}) scale(${fit.scale})`}>
+                      {layers.map(href => (
+                        <image key={href} href={href} x={0} y={0} width={width} height={height} preserveAspectRatio="xMidYMid slice" />
+                      ))}
+                    </g>
+                  </g>
                 </g>
               ) : (
                 <rect {...inner} fill={`url(#${id}-two)`} />

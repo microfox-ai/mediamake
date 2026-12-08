@@ -11,7 +11,7 @@ import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
 import type { Measure, PictureState, PlanInput, Region, TextBox } from '../types.ts';
-import { DEFAULTS, FITS, type Box, type Options } from './options.ts';
+import { DEFAULTS, type Box, type Options } from './options.ts';
 
 /** A unit is whole (drawn, at full strength, still) for at least this long when the song allows. */
 export const WHOLE = 0.25;
@@ -28,6 +28,8 @@ const BRIDGE = 0.5;
 /** Nothing stays longer than this after its line ends; a unit with nothing after it stays at least DWELL. */
 export const AFTER_LINE = 1.8;
 const DWELL = 1;
+/** Seconds a unit stays after its line ends when nothing comes next. */
+export const HOLD = 0.6;
 /** The margin before another part's next line, besides one frame: that part's first unit may start this early. */
 export const PART_MARGIN = 0.2;
 
@@ -79,9 +81,12 @@ const MARKS_PER_SECOND = 3;
 export const EASE_LEAST = 0.3;
 /** How far the picture's saturation drops with it, at the full dim. */
 const DIM_SATURATE = 0.3;
+/** The picture behind while the grid is up: its brightness (1 = as it is). */
+export const DIM = 0.4;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const within = (v: number, a: number, b: number, d: number) => (Number.isFinite(v) && v >= a && v <= b ? v : d);
+/** A number held to [a, b] (out of range takes the nearest bound); not a number gives d. */
+const within = (v: number, a: number, b: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : d);
 
 /** Grapheme clusters of a text: a cell holds a whole one, never a part. */
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
@@ -109,7 +114,7 @@ export const glyphOf = (g: unknown): string => {
   return c.length === 1 && !/^\s$/u.test(c[0]) ? c[0] : 'lyric';
 };
 
-/** Options as the plan trusts them: a value of the wrong kind, an unknown choice or one out of range gives the default. */
+/** Options as the plan trusts them: a value of the wrong kind gives the default, a number out of range the nearest bound. */
 export const trusted = (options: unknown): Options => {
   const o = likeDefaults(DEFAULTS, options);
   const d = DEFAULTS;
@@ -117,9 +122,7 @@ export const trusted = (options: unknown): Options => {
     glyph: glyphOf(o.glyph),
     cell: within(o.cell, CELL.least, CELL.most, d.cell),
     swirl: within(o.swirl, 0, SWIRL_MAX, d.swirl),
-    inside: { from: boxOf(o.inside.from), fit: FITS.includes(o.inside.fit) ? o.inside.fit : d.inside.fit },
-    dim: within(o.dim, 0.1, 1, d.dim),
-    hold: within(o.hold, 0, AFTER_LINE, d.hold),
+    inside: { from: boxOf(o.inside.from) },
   };
 };
 
@@ -244,7 +247,7 @@ export type UnitTime = { id: string; words: Word[]; from: number; to: number; le
 export type GridChange = { at: number; letters: string[]; unit: number; seed: number };
 /** A run of units with the grid up: it sweeps in from `inAt`, changes its letters, and blanks out from `outAt` to `end`. */
 export type GridRun = { units: number[]; inAt: number; inDur: number; outAt: number; outDur: number; end: number; changes: GridChange[]; seed: number };
-export type Timing = { o: Options; units: UnitTime[]; runs: GridRun[]; songEnd: number; lastLineEnd: number; firstLineStart: number; frame: number };
+export type Timing = { o: Options; units: UnitTime[]; runs: GridRun[]; songEnd: number; lastLineEnd: number; firstLineStart: number; frame: number; forbid: [number, number][] };
 
 /** WHOLE in the video's frames: the least whole time a unit is drawn for, as a count of frames (8 at 30 fps). */
 export const wholeTime = (frame: number) => Math.ceil(WHOLE / frame - 1e-9) * frame;
@@ -270,19 +273,38 @@ export const timingOf = (lines: LyricLine[], options: unknown, manifest: Pick<Ma
   const own = new Set(lines.map(l => l.id));
   const others = (manifest?.lyrics ?? []).filter(l => !own.has(l.id) && l.text?.trim()).map(l => l.start);
   const otherAfter = (lineStart: number) => Math.min(Infinity, ...others.filter(s => s > lineStart + 1e-6));
+  // the part bound, which has the last say: from PART_MARGIN and a frame before another part's next line after an own
+  // line until this part's next line, nothing of this part is drawn (the spans, in time order)
+  const ownStarts = [...new Set(lines.filter(l => l.text?.trim()).map(l => l.start))].sort((a, b) => a - b);
+  const otherStarts = [...others].sort((a, b) => a - b);
+  const forbid: [number, number][] = [];
+  if (otherStarts.length)
+    [-Infinity, ...ownStarts].forEach((own, k, all) => {
+      const next = k + 1 < all.length ? all[k + 1] : Infinity;
+      const s = otherStarts.find(x => x > own + 1e-6);
+      if (s !== undefined && s < next) forbid.push([s - PART_MARGIN - frame, next]);
+    });
+  /** The latest a unit drawn from `from` may still show: the start of the next span it would reach (at or before `from` when it starts in one). */
+  const capOf = (from: number) => {
+    for (const [a, b] of forbid) if (b > from + 1e-9) return a;
+    return Infinity;
+  };
+  /** Whether the part may be drawn all through [a, b). */
+  const clear = (a: number, b: number) => !forbid.some(([x, y]) => x < b - 1e-9 && y > a + 1e-9);
 
   const endOf = (i: number, j: number) => {
     const ws = words.slice(i, j);
     const from = words[i].start;
     const lineEnd = Math.max(...ws.map(w => w.lineEnd));
     const nextStart = j < n ? words[j].start : Infinity;
-    let to = Math.min(Math.max(lineEnd + o.hold, from + DWELL), lineEnd + AFTER_LINE);
+    let to = Math.min(Math.max(lineEnd + HOLD, from + DWELL), lineEnd + AFTER_LINE);
     if (nextStart - to < BRIDGE) to = nextStart;
     to = Math.min(to, nextStart);
     const other = otherAfter(Math.max(...ws.map(w => w.lineStart))) - PART_MARGIN - frame;
     if (Number.isFinite(other) && !(nextStart <= other + PART_MARGIN + frame - 1e-6)) to = Math.min(to, other);
     const least = Math.max(wholeTime(frame), ws[ws.length - 1].start - from + 2 * frame);
-    return Math.min(Math.max(to, from + least), songEnd, nextStart);
+    // the order where bars meet: the part bound, then the song's end and the next unit, then whole and kept while sung
+    return Math.min(Math.max(to, from + least), songEnd, nextStart, capOf(from));
   };
 
   const raw: { ws: Word[]; from: number; to: number }[] = [];
@@ -297,6 +319,19 @@ export const timingOf = (lines: LyricLine[], options: unknown, manifest: Pick<Ma
       continue;
     }
     raw.push({ ws, from, to });
+  }
+  // a unit cut by the part bound to less than a frame is drawn on the frame it is sung in (under a frame early), the one
+  // before it giving up that frame, so no word goes unread
+  for (let k = 0; k < raw.length; k++) {
+    const r = raw[k];
+    if (Math.ceil(r.from / frame - 1e-9) * frame < r.to - 1e-9) continue;
+    const at = Math.floor(r.from / frame + 1e-9) * frame;
+    const prev = raw[k - 1];
+    if (prev && prev.to > at + 1e-9) {
+      if (!(Math.ceil(prev.from / frame - 1e-9) * frame < at - 1e-9)) continue;
+      prev.to = at;
+    }
+    r.from = at;
   }
 
   // a marked word takes the key colour at most MARKS_PER_SECOND times in any second
@@ -317,7 +352,7 @@ export const timingOf = (lines: LyricLine[], options: unknown, manifest: Pick<Ma
       const a = units[k];
       const b = units[k + 1];
       const otherBetween = others.some(s => s > a.from + 1e-6 && s < b.from + PART_MARGIN + frame);
-      if (b.from - a.to >= GRID_BRIDGE || (b.from > a.to + 1e-6 && otherBetween)) break;
+      if (b.from - a.to >= GRID_BRIDGE || (b.from > a.to + 1e-6 && otherBetween) || !clear(a.to, b.from)) break;
       ids.push(++k);
     }
     k++;
@@ -358,6 +393,7 @@ export const timingOf = (lines: LyricLine[], options: unknown, manifest: Pick<Ma
     lastLineEnd: shown.length ? Math.max(...shown.map(l => l.end)) : 0,
     firstLineStart: shown.length ? Math.min(...shown.map(l => l.start)) : 0,
     frame,
+    forbid,
   };
 };
 
@@ -380,6 +416,9 @@ export type StylePlan = {
   units: Unit[];
   /** Each run with its clear window, and which cells lie in it (1) and are never drawn while the run is up. */
   runs: (GridRun & { window: Rect; hidden: Uint8Array })[];
+  /** The picture's box inside the grid, frame pixels, and the cells outside it (1), which are never drawn. */
+  picture: Rect;
+  outside: Uint8Array;
   /** The grid: its spacing, its letters' size, the cells, the rows and columns. */
   pitch: number;
   glyphSize: number;
@@ -435,7 +474,7 @@ const layCopy = (words: { text: string; key: boolean }[], W: number, H: number, 
  * The plan: the timing, the copy of each unit laid out once in its steady place, and the grid. An option of the wrong
  * kind falls back to its default.
  */
-export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
+export const plan = ({ lines, region, options, manifest, fps, measure, aspect }: PlanInput<Options> & { aspect?: number }): StylePlan => {
   const timing = timingOf(lines, options, manifest, fps);
   const o = timing.o;
   const edge = edgeOf(region);
@@ -474,10 +513,18 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     cols = Math.max(1, Math.floor(W / pitch + 1e-9));
     rowsN = Math.max(1, Math.floor(H / pitch + 1e-9));
   }
+  // the picture's box laid inside the grid (contain, centred); the grid is drawn only over it, so the box reads as the picture
+  const f = o.inside.from;
+  const frameAspect = typeof aspect === 'number' && Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+  const boxAspect = ((f.x1 - f.x0) * frameAspect) / (f.y1 - f.y0);
+  const pw = Math.min(W, H * boxAspect);
+  const ph = pw / boxAspect;
+  const picture = { x: X0 + (W - pw) / 2, y: Y0 + (H - ph) / 2, w: pw, h: ph };
   const gx = X0 + (W - cols * pitch) / 2 + pitch / 2;
   const gy = Y0 + (H - rowsN * pitch) / 2 + pitch / 2;
   const cells: Cell[] = [];
   for (let r = 0; r < rowsN; r++) for (let c = 0; c < cols; c++) cells.push({ r, c, x: gx + c * pitch, y: gy + r * pitch, i: cells.length });
+  const outside = Uint8Array.from(cells, c => (c.x < picture.x || c.x > picture.x + picture.w || c.y < picture.y || c.y > picture.y + picture.h ? 1 : 0));
   const seed = hash(`letter-mosaic|${lines.map(l => l.id).join(',')}`);
   const rand = rng(seed);
   const rowOffset = Array.from({ length: rowsN }, () => Math.floor(rand() * 1000));
@@ -538,6 +585,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     H,
     units,
     runs: withHidden,
+    picture,
+    outside,
     pitch,
     glyphSize,
     cells,
@@ -603,7 +652,7 @@ export const strideOf = (n: number): number => {
   return n >= 4 ? 2 : 0;
 };
 
-/** The letter a cell holds from a list of letters: down the columns in order, a row on along a row by the stride, each row from its own seeded place. */
+/** The letter a cell holds from a list of letters: along a row by the stride (never the next letter), each row from its own seeded place. */
 export const letterIndex = (p: StylePlan, cell: Cell, n: number): number => {
   const k = cell.c * strideOf(n) + cell.r + p.rowOffset[cell.r];
   return ((k % n) + n) % n;
@@ -642,7 +691,7 @@ export const drawAt = (p: StylePlan, t: number): Drawn => {
   const cells: DrawnCell[] = [];
   if (run)
     for (const cell of p.cells) {
-      if (run.hidden[cell.i] || !cellOn(p, run, cell, t)) continue;
+      if (p.outside[cell.i] || run.hidden[cell.i] || !cellOn(p, run, cell, t)) continue;
       const ch = letterOf(p, cell, lettersAt(p, run, cell, t));
       if (ch) cells.push({ cell, angle: angleOf(p, cell, t), ch });
     }
@@ -683,15 +732,48 @@ export const glyphOrigin = (d: DrawnCell, size: number, advance: number, capHeig
   return { x: d.cell.x - (vx * Math.cos(a) - vy * Math.sin(a)), y: d.cell.y - (vx * Math.sin(a) + vy * Math.cos(a)), size };
 };
 
+/**
+ * The grid's letters at a moment as the scene draws them: one row of cells is one SVG <text>, in any script. Each
+ * letter is placed and turned by its own values: as lists on the <text> when every letter of the row is one UTF-16
+ * character, else as one <tspan> a letter (a cluster of a few characters, in Telugu say, stays whole and turns as one).
+ */
+export type GlyphRow = { r: number; text: string; x: string; y: string; rotate: string; spans: { text: string; x: string; y: string; rotate: string }[] | null };
+export const glyphRows = (p: StylePlan, cells: DrawnCell[], capHeight: number): GlyphRow[] => {
+  const byRow = new Map<number, DrawnCell[]>();
+  for (const c of cells) {
+    const row = byRow.get(c.cell.r);
+    if (row) row.push(c);
+    else byRow.set(c.cell.r, [c]);
+  }
+  const gs = p.glyphSize;
+  const out: GlyphRow[] = [];
+  for (const [r, row] of byRow) {
+    const placed = row.map(c => ({ c, at: glyphOrigin(c, gs, p.measure(c.ch, gs), capHeight * gs) }));
+    const xs = placed.map(g => g.at.x.toFixed(1));
+    const ys = placed.map(g => g.at.y.toFixed(1));
+    const rs = placed.map(g => g.c.angle.toFixed(1));
+    const simple = row.every(c => c.ch.length === 1);
+    out.push({
+      r,
+      text: row.map(c => c.ch).join(''),
+      x: simple ? xs.join(' ') : '',
+      y: simple ? ys.join(' ') : '',
+      rotate: simple ? rs.join(' ') : '',
+      spans: simple ? null : placed.map((g, i) => ({ text: g.c.ch, x: xs[i], y: ys[i], rotate: rs[i] })),
+    });
+  }
+  return out;
+};
+
 /** Where the picture lies inside the letters: the frame-aligned picture scaled by `scale` from the frame's origin, then moved. */
 export type Copy = { scale: number; tx: number; ty: number };
 
-/** The `inside.from` box of the picture fitted over the grid's box: all of it inside, centred (contain), or covering it (cover). */
+/** The `inside.from` box of the picture fitted over the grid's box: all of it inside, centred (the plan's `picture`). */
 export const pictureFit = (p: StylePlan, frame: { width: number; height: number }): Copy => {
   const f = p.o.inside.from;
   const b = { x: f.x0 * frame.width, y: f.y0 * frame.height, w: (f.x1 - f.x0) * frame.width, h: (f.y1 - f.y0) * frame.height };
   const r = { x: p.X0, y: p.Y0, w: p.W, h: p.H };
-  const scale = p.o.inside.fit === 'cover' ? Math.max(r.w / b.w, r.h / b.h) : Math.min(r.w / b.w, r.h / b.h);
+  const scale = Math.min(r.w / b.w, r.h / b.h);
   return { scale, tx: r.x + r.w / 2 - scale * (b.x + b.w / 2), ty: r.y + r.h / 2 - scale * (b.y + b.h / 2) };
 };
 
@@ -709,7 +791,6 @@ export type Dim = { inA: number; inB: number; outA: number; outB: number };
  * and before the next run starts.
  */
 export const dimsOf = (timing: Timing): Dim[] => {
-  if (timing.o.dim >= 1) return [];
   const out: Dim[] = [];
   timing.runs.forEach((run, i) => {
     const next = timing.runs[i + 1];
@@ -750,7 +831,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 export const pictureOf = (lines: LyricLine[], options: unknown, manifest: Manifest) => {
   const timing = timingOf(lines, options, manifest, 30);
   const dims = dimsOf(timing);
-  const dim = timing.o.dim;
+  const dim = DIM;
   return (t: number): PictureState | null => {
     const d = dimAt(dims, t);
     if (d < 0.002) return null;

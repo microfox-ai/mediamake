@@ -1,44 +1,143 @@
 {
   "id": "letter-mosaic",
   "name": "Letter Mosaic",
-  "about": "The picture is seen again through a grid of small letters across the region, with the words being sung on it as one plain line to read. Each cell is a letter of the words on screen (or one character chosen with glyph, such as H or a dot), turned a little along a slow flowing field, and filled with the picture: a box of it (inside.from, the whole frame by default) fitted over the grid, lifted and laid over a deep tint so a dark part never gives black letters. Nothing is read from the picture's pixels: the picture is only drawn through the letters, and the turn of each letter comes from a seeded field, not from the picture. The grid sweeps in across the region as singing starts, swirls slowly while it holds (at most swirl degrees a second), changes its letters to each new group of words by a quick sweep (at most twice a second) and blanks out in a sweep before a pause. The letters run down the columns and skip along the rows, so no row of cells reads as a second line. The sung words stand low in the region as the line to read: two to four words on one or two rows, plain heavy capitals with a dark outline, still, in a clear window the grid leaves free, each group cut by the next. While the grid is up the picture behind is dimmed, eased in and out. A marked word in the line takes the key colour. Where a group of words has under a second to itself, as when parts of a song change every line, no grid comes and the line shows alone. Not drawn: the other picture treatments of a filter showcase (blocks, packed circles, stripes), a figure that moves or flaps, footage behind, a tiny vertical caption.",
+  "about": "The picture is seen again through a grid of small letters, with the words being sung on it as one plain line to read. Each cell is a letter of the words on screen (or one character chosen with glyph, such as H or a dot), turned a little along a slow flowing field, and filled with the picture. The grid is drawn only over the picture's box (inside.from, the whole frame by default), all of the box laid inside the region and centred, so the grid's outline is the picture's; the picture in the letters is lifted by a tone curve that raises its shadows and keeps its whites, over a deep tint, so a dark part never gives black letters. Nothing is read from the picture's pixels: the picture is only drawn through the letters, and the turn of each letter comes from a seeded field, not from the picture. The grid sweeps in across the region as singing starts, swirls slowly while it holds (at most swirl degrees a second), changes its letters to each new group of words by a quick sweep (at most twice a second) and blanks out in a sweep before a pause. Along a row the letters skip by a stride, and each row starts from its own random place, so no row of cells reads as a second line. The sung words stand low in the region as the line to read: two to four words on one or two rows, plain heavy capitals with a dark outline, still, in a clear window the grid leaves free, each group cut by the next. While the grid is up the picture behind is dimmed, eased in and out. A marked word in the line takes the key colour. In a score, nothing of this style is drawn from just before another part's line until this part's next line; where a group of words has under a second to itself, as when parts change every line, no grid comes and the line shows alone, and a group cut short by another part's line may show for under a quarter second. Not drawn: the other picture treatments of a filter showcase (blocks, packed circles, stripes), dots sized by the picture's brightness (a true halftone), a figure that moves or flaps, footage behind, a tiny vertical caption.",
   "from": "2026-12",
   "traits": {
     "unit": "phrase",
     "build": "replace",
     "lead": "material",
-    "layout": ["grid", "bottom caption", "two rows"],
-    "enter": ["wipe", "cut"],
-    "sustain": ["drift", "hold"],
-    "exit": ["wipe", "replaced by the next"],
-    "handover": ["hard cut", "wipe"],
-    "letterforms": ["monospace", "uppercase", "bold sans"],
-    "material": ["video fill", "halftone", "outline"],
-    "graphics": ["none"],
-    "frame": ["grid", "dark", "texture"],
-    "emphasis": ["colour"],
-    "picture": ["inside letters", "mask", "tinted", "halftone"],
+    "layout": [
+      "grid",
+      "bottom caption",
+      "two rows"
+    ],
+    "enter": [
+      "wipe",
+      "cut"
+    ],
+    "sustain": [
+      "drift",
+      "hold"
+    ],
+    "exit": [
+      "wipe",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "wipe"
+    ],
+    "letterforms": [
+      "monospace",
+      "uppercase",
+      "bold sans"
+    ],
+    "material": [
+      "video fill"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "frame": [
+      "grid",
+      "dark",
+      "texture"
+    ],
+    "emphasis": [
+      "colour"
+    ],
+    "picture": [
+      "inside letters",
+      "mask",
+      "tinted"
+    ],
     "drivenBy": "words"
   },
-  "tags": ["letter mosaic", "ascii art", "glyph grid", "picture in letters", "flow field", "halftone"],
-  "suits": ["verse", "chorus", "bridge", "intro", "outro"],
+  "tags": [
+    "letter mosaic",
+    "ascii art",
+    "glyph grid",
+    "picture in letters",
+    "flow field",
+    "dot grid"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "chant",
+    "bridge",
+    "intro",
+    "outro",
+    "whole sections"
+  ],
   "needs": [
-    "The video's still picture (artwork) to show in the letters; without it the cells take two tones of the palette along the field. Nothing is read from its pixels: on a picture that is dark in most places, set inside.from round its lit part (contain, the default, shows all of that box in the grid).",
-    "Whole sections: under a score that changes style every line the grid has no time to sweep in and the line shows alone.",
+    "The video's still picture (artwork) to show in the letters; without it the cells take two tones of the palette along the field. Nothing is read from its pixels, so the style cannot find the picture's subject: on a picture whose subject is small or off to one side, set inside.from round it and the grid shows that box larger.",
+    "Whole sections: the grid needs a second or more of singing in a row; under a score that changes style every line most lines show alone, with no grid.",
     "Word times, so each group of words shows as it is sung (without them a line's words are spread over its time).",
     "The picture only, until the last line's end: the video dims it while the grid is up, and the dim eases back before that end."
   ],
   "options": [
-    { "name": "glyph", "type": "text", "default": "lyric", "about": "What the cells are: lyric (the letters of the words on screen), or one character the whole grid is made of, such as H or a dot (●)" },
-    { "name": "cell", "type": "number", "default": 0.028, "min": 0.018, "max": 0.08, "about": "The cells' spacing, as a part of the region's shorter side: smaller shows the picture finer (never under 10 px, at most 2500 cells), bigger shows the letters plainer" },
-    { "name": "swirl", "type": "number", "default": 20, "min": 0, "max": 60, "about": "The fastest a cell turns while the grid holds, degrees a second; 0 is still" },
-    { "name": "inside.from.x0", "type": "number", "default": 0, "min": 0, "max": 1, "about": "The box of the picture the grid shows: its left edge, as a share of the frame's width, the picture lying as the video's cover lays it. Set the box round the picture's subject" },
-    { "name": "inside.from.y0", "type": "number", "default": 0, "min": 0, "max": 1, "about": "The box's top edge, as a share of the frame's height" },
-    { "name": "inside.from.x1", "type": "number", "default": 1, "min": 0, "max": 1, "about": "The box's right edge; a box under 0.05 of the frame wide or high is the whole frame" },
-    { "name": "inside.from.y1", "type": "number", "default": 1, "min": 0, "max": 1, "about": "The box's bottom edge" },
-    { "name": "inside.fit", "type": "choice", "default": "contain", "choices": ["contain", "cover"], "about": "How the box is laid over the grid: contain shows all of it, centred, the cells past it taking the floor tint; cover fills the grid with it, its edges cut off" },
-    { "name": "dim", "type": "number", "default": 0.4, "min": 0.1, "max": 1, "about": "The brightness of the picture behind while the grid is up (1 = as it is)" },
-    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 1.8, "about": "Seconds a group of words stays after its line ends when nothing comes next" }
+    {
+      "name": "glyph",
+      "type": "text",
+      "default": "lyric",
+      "about": "What the cells are: lyric (the letters of the words on screen), or one character the whole grid is made of, such as H or a dot (●)"
+    },
+    {
+      "name": "cell",
+      "type": "number",
+      "default": 0.028,
+      "min": 0.018,
+      "max": 0.08,
+      "about": "The cells' spacing, as a part of the region's shorter side: smaller shows the picture finer (never under 10 px, at most 2500 cells), bigger shows the letters plainer. A value past either end takes that end"
+    },
+    {
+      "name": "swirl",
+      "type": "number",
+      "default": 20,
+      "min": 0,
+      "max": 60,
+      "about": "The fastest a cell turns while the grid holds, degrees a second; 0 is still. A value past either end takes that end"
+    },
+    {
+      "name": "inside.from.x0",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "about": "The box of the picture the grid shows: its left edge, as a share of the frame's width, the picture lying as the video's cover lays it. Set the box round the picture's subject; all of the box is laid inside the region and the grid is drawn only over it"
+    },
+    {
+      "name": "inside.from.y0",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "about": "The box's top edge, as a share of the frame's height"
+    },
+    {
+      "name": "inside.from.x1",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "about": "The box's right edge; a box under 0.05 of the frame wide or high is the whole frame"
+    },
+    {
+      "name": "inside.from.y1",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "about": "The box's bottom edge"
+    }
   ],
-  "references": { "pins": ["26f442abf987", "c57626ff7e4c", "c7815b9e2a13"] }
+  "references": {
+    "pins": [
+      "26f442abf987",
+      "c57626ff7e4c",
+      "c7815b9e2a13"
+    ]
+  }
 }

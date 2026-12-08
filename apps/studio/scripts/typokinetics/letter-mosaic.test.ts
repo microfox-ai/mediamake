@@ -28,6 +28,7 @@ import {
   plan,
   PITCH_PX,
   strideOf,
+  glyphRows,
   pictureFit,
   SWIRL_MAX,
   trusted,
@@ -48,8 +49,8 @@ const VARIANTS: Record<string, unknown>[] = [
   { glyph: 'H', swirl: 30 },
   // 26f442abf987 (its dot halftone treatment only): a fine grid of dots coloured by the picture
   { glyph: '●', cell: 0.02 },
-  // c7815b9e2a13 (its dot grid only, no moving figure, no footage): the finest grid of small dots, the picture less dimmed
-  { glyph: '•', cell: 0.018, swirl: 0, dim: 0.6 },
+  // c7815b9e2a13 (its dot grid only, no moving figure, no footage): the finest grid of small dots, still
+  { glyph: '•', cell: 0.018, swirl: 0 },
 ];
 conform('letter-mosaic', { plan, boxesAt, optionsOf, DEFAULTS, picture: pictureOf }, { variants: VARIANTS });
 
@@ -111,8 +112,8 @@ const CASES: [string, LyricLine[]][] = [
 ];
 
 /** The demo's song, when this computer has it (the owner's workspace): its words are never copied here, only read. */
-const DEMO = path.join(os.homedir(), 'MediaMake', 'projects', 'typo-comet-streak', 'manifest.json');
-const demo = fs.existsSync(DEMO) ? (JSON.parse(fs.readFileSync(DEMO, 'utf8')) as Manifest) : null;
+const DEMO = [path.join(os.homedir(), 'MediaMake', 'projects', 'typo-letter-mosaic', 'manifest.json'), path.join(os.homedir(), 'MediaMake', 'projects', 'typo-comet-streak', 'manifest.json')].find(f => fs.existsSync(f)) ?? '';
+const demo = DEMO && fs.existsSync(DEMO) ? (JSON.parse(fs.readFileSync(DEMO, 'utf8')) as Manifest) : null;
 
 const mostInASecond = (times: number[]) => {
   const s = [...times].sort((a, b) => a - b);
@@ -409,8 +410,8 @@ test('letter-mosaic: the swirl turns no cell faster than swirl degrees a second,
     if (swirl === 0) assert.deepEqual(turned, later);
     else assert.ok(turned.some((a, i) => Math.abs(a - later[i]) > 0.5), `swirl ${swirl} does not turn`);
   }
-  // a swirl above the bound is the default; and the check fails on a plan that turns faster than it says
-  assert.equal(trusted({ swirl: 200 }).swirl, DEFAULTS.swirl);
+  // a swirl above the bound takes the bound; and the check fails on a plan that turns faster than it says
+  assert.equal(trusted({ swirl: 200 }).swirl, SWIRL_MAX);
   const p = planOf(lines, { swirl: 20 });
   p.swirlSwing = p.swirlSwing.map(v => 5 * v);
   assert.ok(swirlProblems(p, samples(1.5, 4, 20), FPS).length > 0);
@@ -486,31 +487,21 @@ test('letter-mosaic: nothing reads the picture: no pixel read, no image decode, 
   assert.ok(/artworkLayers\(artwork\)/.test(scene) && /layers\.map/.test(scene), 'the scene draws every layer of the artwork');
 });
 
-test('letter-mosaic: options fall back to the default look out of range, and each look draws differently', () => {
-  assert.equal(trusted({ cell: 0.001 }).cell, DEFAULTS.cell);
-  assert.equal(trusted({ cell: 0.5 }).cell, DEFAULTS.cell);
+test('letter-mosaic: a number out of range takes the nearest bound, a value of the wrong kind the default, and each look draws differently', () => {
+  assert.equal(trusted({ cell: 0.001 }).cell, CELL.least);
+  assert.equal(trusted({ cell: 0.5 }).cell, CELL.most);
+  assert.equal(trusted({ swirl: -3 }).swirl, 0);
+  assert.equal(trusted({ swirl: 500 }).swirl, SWIRL_MAX);
+  assert.equal(trusted({ cell: 'big' }).cell, DEFAULTS.cell);
+  assert.equal(trusted({ swirl: Number.NaN }).swirl, DEFAULTS.swirl);
   assert.equal(trusted({ glyph: 'HH' }).glyph, 'lyric');
   assert.equal(trusted({ glyph: ' ' }).glyph, 'lyric');
   assert.equal(trusted({ glyph: 'H' }).glyph, 'H');
   assert.equal(trusted({ glyph: 'పా' }).glyph, 'పా');
   assert.deepEqual(trusted({ inside: { from: { x0: 0.5, x1: 0.52 } } }).inside.from, DEFAULTS.inside.from);
   assert.deepEqual(trusted({ inside: { from: { x0: 0.5 } } }).inside.from, { x0: 0.5, y0: 0, x1: 1, y1: 1 });
-  assert.equal(trusted({ dim: 3 }).dim, DEFAULTS.dim);
-  assert.equal(trusted({ hold: -1 }).hold, DEFAULTS.hold);
-  assert.equal(trusted({ inside: { fit: 'stretch' as never } }).inside.fit, DEFAULTS.inside.fit);
-  assert.equal(trusted({ inside: { fit: 'cover' } }).inside.fit, 'cover');
+  assert.deepEqual(trusted({ inside: { from: { x0: -2, x1: 0.4 } } }).inside.from, { x0: 0, y0: 0, x1: 0.4, y1: 1 });
   const lines = verse(3, 3, 0.4, 0.6);
-  // contain keeps all of the box inside the grid; cover covers the grid with it
-  const frame = { width: 1920, height: 1080 };
-  const fitOf = (fit: 'contain' | 'cover') => {
-    const p = planOf(lines, { inside: { fit } });
-    const { scale, tx, ty } = pictureFit(p, frame); // the whole frame's box
-    return { x0: tx, y0: ty, x1: tx + scale * frame.width, y1: ty + scale * frame.height, p };
-  };
-  const inn = fitOf('contain');
-  assert.ok(inn.x0 >= inn.p.X0 - 1e-6 && inn.y0 >= inn.p.Y0 - 1e-6 && inn.x1 <= inn.p.X0 + inn.p.W + 1e-6 && inn.y1 <= inn.p.Y0 + inn.p.H + 1e-6, 'contain: the box lies inside the grid');
-  const out = fitOf('cover');
-  assert.ok(out.x0 <= out.p.X0 + 1e-6 && out.y0 <= out.p.Y0 + 1e-6 && out.x1 >= out.p.X0 + out.p.W - 1e-6 && out.y1 >= out.p.Y0 + out.p.H - 1e-6, 'cover: the box covers the grid');
   const sig = (p: StylePlan) => framesAt(10, 1, 6).map(t => JSON.stringify(drawAt(p, t).cells.slice(0, 40).map(c => [c.ch, Math.round(c.angle)])) + p.cells.length).join('|');
   const seen = new Set<string>();
   for (const look of [...LOOKS, { swirl: 0 }]) {
@@ -519,7 +510,74 @@ test('letter-mosaic: options fall back to the default look out of range, and eac
     seen.add(s);
   }
   const base = sig(planOf(lines));
-  for (const bad of [{ glyph: 12 }, { cell: 'big' }, { swirl: -3 }, { dim: 'x' }, { inside: 'x' }]) assert.equal(sig(planOf(lines, bad)), base, say(bad));
+  for (const bad of [{ glyph: 12 }, { cell: 'big' }, { swirl: 'x' }, { inside: 'x' }]) assert.equal(sig(planOf(lines, bad)), base, say(bad));
+});
+
+/** Cells drawn outside the picture's box: none should be, so the grid's outline is the picture's. */
+const pictureProblems = (p: StylePlan, times: number[]): string[] => {
+  const out: string[] = [];
+  const b = p.picture;
+  for (const t of times)
+    for (const c of drawAt(p, t).cells)
+      if (c.cell.x < b.x - 1e-6 || c.cell.x > b.x + b.w + 1e-6 || c.cell.y < b.y - 1e-6 || c.cell.y > b.y + b.h + 1e-6) out.push(`a cell at ${c.cell.x.toFixed(0)}, ${c.cell.y.toFixed(0)} outside the picture at ${t.toFixed(2)} s`);
+  return out;
+};
+
+test('letter-mosaic: the grid is drawn only over the picture box, all of the box laid inside the grid and centred, as pictureFit lays the picture (and the check fails on a cell outside it)', () => {
+  const lines = verse(3, 3, 0.4, 0.6);
+  const frame = { width: 1920, height: 1080 };
+  for (const region of [REGION, { x: 0, y: 0, width: 1920, height: 1080 }, SMALL, { x: 0, y: 0, width: 1080, height: 1920 }])
+    for (const look of [...LOOKS, { inside: { from: { x0: 0, y0: 0, x1: 0.42, y1: 1 } } }, { inside: { from: { x0: 0.1, y0: 0.6, x1: 0.9, y1: 0.8 } } }]) {
+      const p = plan({ lines, region, options: optionsOf(look), manifest: manifestOf(30), fps: FPS, measure: STAND_IN_MEASURE, aspect: frame.width / frame.height });
+      const b = p.picture;
+      assert.ok(b.x >= p.X0 - 1e-6 && b.y >= p.Y0 - 1e-6 && b.x + b.w <= p.X0 + p.W + 1e-6 && b.y + b.h <= p.Y0 + p.H + 1e-6, `${say(look)}: the box lies inside the grid`);
+      assert.ok(Math.abs(b.w - p.W) < 1e-6 || Math.abs(b.h - p.H) < 1e-6, `${say(look)}: the box fills the grid one way`);
+      // the picture as the scene lays it: the box's corners land on the plan's box
+      const f = p.o.inside.from;
+      const { scale, tx, ty } = pictureFit(p, frame);
+      assert.ok(Math.abs(tx + scale * f.x0 * frame.width - b.x) < 1e-6 && Math.abs(ty + scale * f.y1 * frame.height - (b.y + b.h)) < 1e-6, `${say(look)}: the picture lies on the box`);
+      assert.deepEqual(pictureProblems(p, samples(1, 6, 8)).slice(0, 3), [], `${say(look)} ${JSON.stringify(region)}`);
+    }
+  // the whole 16:9 frame in a tall region: a band across the middle, the cells above and below it are not drawn
+  const p = planOf(lines);
+  assert.ok(p.outside.some(Boolean) && p.outside.some(v => !v));
+  p.outside = p.outside.map(() => 0);
+  assert.ok(pictureProblems(p, samples(1, 6, 8)).length > 0);
+});
+
+/** The grid's letters as elements: one <text> a row with letters in it. */
+const rowElements = (p: StylePlan, t: number) => glyphRows(p, drawAt(p, t).cells, 0.73);
+
+test('letter-mosaic: a row of cells is one element in any script (Latin, Telugu, Japanese), at the demo region, at 300x200 and at the smallest cell (and the check fails on one element a cell)', () => {
+  const DEMO_REGION: Region = { x: 884, y: 0, width: 1012, height: 1080 };
+  const scripts: [string, LyricLine[]][] = [
+    ['Latin', [bare('a', 1, 4, 'every window holds')]],
+    ['Telugu', [bare('a', 1, 4, 'మనసు పాట పాడు')]],
+    ['Japanese', [bare('a', 1, 4, '心の歌を 歌おう')]],
+  ];
+  for (const [region, look] of [[DEMO_REGION, {}], [SMALL, {}], [DEMO_REGION, { cell: CELL.least }], [REGION, { cell: CELL.least }]] as [Region, Record<string, unknown>][]) {
+    const counts = scripts.map(([name, lines]) => {
+      const p = planOf(lines, look, manifestOf(12), region);
+      let most = 0;
+      for (const t of samples(1.5, 3.5, 8)) {
+        const rows = rowElements(p, t);
+        assert.ok(rows.length <= p.rows, `${name}: ${rows.length} elements, over ${p.rows} rows`);
+        assert.ok(new Set(rows.map(r => r.r)).size === rows.length, `${name}: a row drawn twice`);
+        // every cell of the row is in it, a cluster whole
+        const cells = drawAt(p, t).cells.length;
+        assert.equal(rows.reduce((n, r) => n + (r.spans ? r.spans.length : [...r.text].length), 0) >= cells, true);
+        most = Math.max(most, rows.length);
+      }
+      return most;
+    });
+    // the busiest frame's elements in each script: no more than the Latin count and 2 more
+    for (let i = 1; i < counts.length; i++) assert.ok(counts[i] <= counts[0] + 2, `${scripts[i][0]} ${counts[i]} elements, Latin ${counts[0]} (${JSON.stringify(region)} ${say(look)})`);
+  }
+  // need: drawn one element a cell (as a multi-character letter was before), the Telugu count is caught
+  const p = planOf(scripts[1][1], {}, manifestOf(12), DEMO_REGION);
+  const latin = rowElements(planOf(scripts[0][1], {}, manifestOf(12), DEMO_REGION), 2.5).length;
+  const perCell = rowElements(p, 2.5).reduce((n, r) => n + (r.spans ? r.spans.length : 1), 0);
+  assert.ok(perCell > latin + 2, `one element a cell gives ${perCell}`);
 });
 
 test('letter-mosaic: edge cases plan and draw inside the region; a cell holds a whole grapheme cluster', () => {
@@ -563,57 +621,86 @@ const SCORED = (() => {
 const alternate = (lines: LyricLine[], every: number) => lines.map((l, i) => ({ ...l, metadata: { ...(l.metadata ?? {}), section: Math.floor(i / every) % 2 ? 'b' : 'a' } }));
 
 /**
- * The part bound, read from drawn frames: nothing of a part (copy or grid) is drawn after another part's next line
- * less PART_MARGIN, unless the part's own next unit comes first or the unit could not be whole for WHOLE before it;
- * and how many of the part's own words never show.
+ * The part bound, read from drawn frames: at a frame t where a part draws anything (its copy, or its grid's run), let o
+ * be the part's latest line start at or before t and s the first line of any other part after o; then t is no later
+ * than s less PART_MARGIN and a frame. And no two parts draw their copy on one frame. Also counted: the part's own
+ * words that are in no unit (dropped), the words of units never drawn (never readable), and the units whole for under
+ * WHOLE (the bound's, with the smallest whole time).
  */
-const boundProblems = (parts: { lines: LyricLine[]; p: StylePlan }[], fps: number): { problems: string[]; dropped: number } => {
+type Bound = { problems: string[]; dropped: number; never: number; short: number; least: number };
+const boundProblems = (parts: { lines: LyricLine[]; p: StylePlan }[], fps: number): Bound => {
   const problems: string[] = [];
   let dropped = 0;
+  let never = 0;
+  let short = 0;
+  let least = Infinity;
+  const frame = 1 / fps;
+  const starts = parts.map(q => [...new Set(q.lines.filter(l => l.text.trim()).map(l => l.start))].sort((a, b) => a - b));
+  const end = Math.max(...parts.flatMap(q => q.lines.map(l => l.end))) + 2;
+  const shownFrames = parts.map(({ p }) => p.units.map(() => 0));
+  for (const t of framesAt(fps, 0, end)) {
+    let reading = 0;
+    parts.forEach(({ p }, i) => {
+      const u = unitAt(p, t);
+      const copy = !!u && u.rows.length > 0;
+      const grid = p.runs.some(r => t >= r.inAt - 1e-9 && t < r.end - 1e-9);
+      if (copy) {
+        reading++;
+        shownFrames[i][p.units.indexOf(u!)]++;
+      }
+      if (!copy && !grid) return;
+      const own = starts[i].filter(x => x <= t + 1e-9).at(-1) ?? -Infinity;
+      const s = Math.min(...starts.flatMap((o, j) => (j === i ? [] : o.filter(x => x > own + 1e-6))));
+      if (Number.isFinite(s) && t > s - PART_MARGIN - frame + 1e-6) problems.push(`part ${i} draws its ${copy ? 'copy' : 'grid'} at ${t.toFixed(3)} s; another part's line starts at ${s.toFixed(3)} s`);
+    });
+    if (reading > 1) problems.push(`${reading} parts' copies at ${t.toFixed(3)} s`);
+  }
   parts.forEach(({ lines, p }, i) => {
-    const others = parts.filter((_, j) => j !== i).flatMap(q => q.lines.filter(l => l.text.trim()).map(l => l.start));
     const sungWords = lines.reduce((n, l) => n + (l.text.trim() ? (l.words?.filter(w => w.text.trim()).length || l.text.split(/\s+/).filter(Boolean).length) : 0), 0);
     dropped += sungWords - p.units.reduce((n, u) => n + u.words.length, 0);
-    for (const u of p.units) {
-      const lastLine = Math.max(...u.words.map(w => w.lineStart));
-      const next = Math.min(...others.filter(t => t > lastLine + 1e-6));
-      if (!Number.isFinite(next)) continue;
-      const ownNext = p.units.find(r => r.from > u.from);
-      if (ownNext && ownNext.from <= next + 1e-6) continue;
-      if (next - PART_MARGIN - 1 / fps < u.from + WHOLE + 0.2) continue;
-      const drawn = framesAt(fps, u.from, next + 0.5).filter(t => {
-        const d = drawAt(p, t);
-        return d.unit === u || (d.run?.units.includes(p.units.indexOf(u)) && d.cells.length > 0);
-      });
-      const gone = (drawn.at(-1) ?? u.from) + 1 / fps;
-      if (gone > next - PART_MARGIN + 1e-6) problems.push(`a unit at ${u.from.toFixed(2)} s is drawn to ${gone.toFixed(3)} s; another part's line starts at ${next.toFixed(3)} s`);
-    }
+    p.units.forEach((u, k) => {
+      const n = shownFrames[i][k];
+      if (!n) never += u.words.length;
+      if (n && n < Math.ceil(WHOLE * fps - 1e-9)) {
+        short++;
+        least = Math.min(least, n / fps);
+      }
+    });
   });
-  return { problems, dropped };
+  return { problems, dropped, never, short, least };
 };
 
-test('letter-mosaic: in a score nothing of a part is drawn after the part bound (alternating every 1, 2, 3 lines and by section, at 24, 30 and 60 fps), no own word dropped; the check fails on a unit kept on', () => {
+/** Every line of `lines` in two halves, the first half one section, the second another. */
+const halves = (lines: LyricLine[]) => lines.map((l, i) => ({ ...l, metadata: { ...(l.metadata ?? {}), section: i < lines.length / 2 ? 'a' : 'b' } }));
+
+/** What the bound costs per split and fps (for the report). */
+export const BOUND_COUNTS: Record<string, Omit<Bound, 'problems'>> = {};
+
+test('letter-mosaic: in a score nothing of a part (copy or grid) is drawn past the part bound and no two parts share the reading place, alternating every 1, 2 and 3 lines, by halves and by section, at 24, 30 and 60 fps; no own word dropped or never readable; the check fails on a unit kept on', () => {
   const songs: [string, LyricLine[], Manifest][] = [['a two-part song', SCORED, manifestOf(40, SCORED)]];
-  if (demo) songs.push(['the demo song', demo.lyrics.slice(0, 60), demo]);
+  if (demo) songs.push(['the demo song', demo.lyrics.filter(l => l.text?.trim()), demo]);
+  const AB = { default: 'letter-mosaic', b: ['letter-mosaic', { glyph: 'H' }] } as unknown as Parameters<typeof splitByScore>[2];
+  const SECT = { default: 'letter-mosaic', verse: ['letter-mosaic', { glyph: 'H' }], chorus: ['letter-mosaic', { swirl: 0 }], chant: ['letter-mosaic', { cell: 0.05 }], bridge: ['letter-mosaic', { cell: 0.04 }] } as unknown as Parameters<typeof splitByScore>[2];
   for (const fps of [24, 30, 60])
     for (const [song, lines, manifest] of songs)
-      for (const [how, scored] of [
-        ['every line', alternate(lines, 1)],
-        ['every 2 lines', alternate(lines, 2)],
-        ['every 3 lines', alternate(lines, 3)],
-        ['by section', lines],
-      ] as [string, LyricLine[]][]) {
-        const score = { default: 'letter-mosaic', b: ['letter-mosaic', { glyph: 'H' }], chorus: ['letter-mosaic', { swirl: 0 }] } as unknown as Parameters<typeof splitByScore>[2];
+      for (const [how, scored, score] of [
+        ['every line', alternate(lines, 1), AB],
+        ['every 2 lines', alternate(lines, 2), AB],
+        ['every 3 lines', alternate(lines, 3), AB],
+        ['halves', halves(lines), AB],
+        ['by section', lines, SECT],
+      ] as [string, LyricLine[], Parameters<typeof splitByScore>[2]][]) {
         const parts = splitByScore(scored, manifest.sections ?? [], score, ['letter-mosaic']);
         if (parts.length < 2) continue;
         const planned = parts.map(part => ({ lines: part.lines, p: planOf(part.lines, part.options, { ...manifest, lyrics: scored } as Manifest, REGION, fps) }));
-        const { problems, dropped } = boundProblems(planned, fps);
-        assert.deepEqual(problems.slice(0, 3), [], `${song} alternating ${how} at ${fps} fps`);
-        assert.equal(dropped, 0, `${song} alternating ${how} at ${fps} fps: ${dropped} words dropped`);
+        const { problems, ...counts } = boundProblems(planned, fps);
+        BOUND_COUNTS[`${song} ${how} @${fps}`] = counts;
+        assert.deepEqual(problems.slice(0, 3), [], `${song} ${how} at ${fps} fps`);
+        assert.equal(counts.dropped, 0, `${song} ${how} at ${fps} fps: ${counts.dropped} words dropped`);
+        assert.equal(counts.never, 0, `${song} ${how} at ${fps} fps: ${counts.never} words never readable`);
       }
+  if (process.env.LM_BOUND_COUNTS) fs.writeFileSync(process.env.LM_BOUND_COUNTS, JSON.stringify(BOUND_COUNTS, null, 1));
   // need: a unit kept on past the bound is caught
-  const parts = splitByScore(alternate(SCORED, 2), [], { default: 'letter-mosaic' } as unknown as Parameters<typeof splitByScore>[2], ['letter-mosaic']);
-  assert.equal(parts.length, 1, 'one style: one part');
   const two = [SCORED.filter((_, i) => Math.floor(i / 2) % 2 === 0), SCORED.filter((_, i) => Math.floor(i / 2) % 2 === 1)];
   const planned = two.map(ls => ({ lines: ls, p: planOf(ls, {}, manifestOf(40, SCORED)) }));
   for (const u of planned[0].p.units) u.to += 1.5;
@@ -633,7 +720,6 @@ test('letter-mosaic: the picture is dimmed only while the grid is up, eased (nev
   assert.equal(want(lines.at(-1)!.end), null);
   assert.equal(want(0.5), null);
   assert.ok((want(5)?.grade?.brightness ?? 1) < 0.5, 'dimmed while the grid is up');
-  assert.equal(pictureOf(lines, { dim: 1 }, manifestOf(20))(5), null);
 });
 
 test('letter-mosaic: on the demo song the bars hold over the whole song, and the grid stands on the verse', { skip: !demo }, () => {
@@ -652,7 +738,8 @@ test('letter-mosaic: on the demo song the bars hold over the whole song, and the
     assert.ok(mostInASecond(planned) <= 2, `${say(look)}: ${mostInASecond(planned)} grid changes in a second`);
     // the grid stands on most frames of the verse, so the look shows at the demo's pace
     const verseFrames = framesAt(6, 15, 24);
-    const up = verseFrames.filter(t => drawAt(p, t).cells.length > 0.5 * p.cells.length).length;
+    const drawable = p.outside.filter(v => !v).length;
+    const up = verseFrames.filter(t => drawAt(p, t).cells.length > 0.5 * drawable).length;
     assert.ok(up >= 0.7 * verseFrames.length, `${say(look)}: the grid stands on ${up} of ${verseFrames.length} verse frames`);
   }
   assert.deepEqual(changeProblems(planOf(lines, {}, demo!), 14, 30), []);
