@@ -187,10 +187,14 @@ const inPoly = (pt: { x: number; y: number }, poly: { x: number; y: number }[]) 
   }
   return c;
 };
-/** The capitals' boxes of a screen (from the capitals' top to the baseline), and points spread over them. */
+/** The capitals' boxes of a screen (from the capitals' top to the baseline), and points spread over them (their corners too). */
 const lettersOf = (u: Unit) => {
   const boxes = u.words.flatMap(w => w.pieces.map(pc => ({ x0: pc.x, y0: pc.y + CAP_TOP * pc.size, x1: pc.x + pc.w, y1: pc.y + BASE * pc.size })));
-  const points = boxes.flatMap(b => Array.from({ length: 24 * 6 }, (_, i) => ({ x: b.x0 + ((b.x1 - b.x0) * ((i % 24) + 0.5)) / 24, y: b.y0 + ((b.y1 - b.y0) * (Math.floor(i / 24) + 0.5)) / 6 })));
+  // a grid over each box and its four corners
+  const points = boxes.flatMap(b => [
+    ...Array.from({ length: 24 * 6 }, (_, i) => ({ x: b.x0 + ((b.x1 - b.x0) * ((i % 24) + 0.5)) / 24, y: b.y0 + ((b.y1 - b.y0) * (Math.floor(i / 24) + 0.5)) / 6 })),
+    ...[b.x0 + 0.5, b.x1 - 0.5].flatMap(x => [b.y0 + 0.5, b.y1 - 0.5].map(y => ({ x, y }))),
+  ]);
   return { boxes, points };
 };
 /** Whether the burn's ragged edge is on the letters: part of them inside its holes and part outside, or the edge itself crossing a capital's box. */
@@ -276,6 +280,54 @@ test('fire-streak: a screen planned to stand whole 0.25 s is whole on that many 
   assert.equal(frames.length, 8, `whole on ${frames.length} frames`);
   // need: read strictly (t < whole is still arriving), the first of those frames is lost
   assert.equal(frames.filter(t => t >= u.whole && t < u.exit).length, 7);
+});
+
+test('fire-streak: a burn-in finishes on its last frame: at most 5 % of the letters still hidden on it, in `burn`, on the cases and the demo, at 24, 30 and 60 fps (need: the fix base\'s hole, a step short of the farthest corner, hides more)', () => {
+  let worst = 0;
+  let shown = 0;
+  for (const fps of [24, 30, 60]) {
+    const plans: [string, StylePlan][] = Object.entries(SONGS).map(([n, l]) => [n, planOf(l, { effect: 'burn' }, REGION, manifestOf(), fps)]);
+    if (demo) plans.push(['demo', plan({ lines: demo.lyrics, region: REGION, options: optionsOf({ effect: 'burn' }), manifest: demo, fps, measure: STAND_IN_MEASURE })]);
+    for (const [name, p] of plans)
+      for (const u of p.units)
+        for (const run of burnsOf(p, u, fps).filter(r => r.kind === 'in')) {
+          const t = run.frames[run.frames.length - 1];
+          const { points } = lettersOf(u);
+          const edges = burnAt(p, unitPose(p, u, t)!, t)!.edges;
+          const hidden = points.filter(q => !edges.some(e => inPoly(q, e))).length / points.length;
+          worst = Math.max(worst, hidden);
+          shown++;
+          assert.ok(hidden <= 0.05, `${name} @${fps}: "${textOf(u)}" has ${(100 * hidden).toFixed(0)} % still hidden on its last burn-in frame`);
+        }
+  }
+  console.log(`# fire-streak: ${shown} burn-ins; on the last frame at most ${(100 * worst).toFixed(1)} % of the letters still hidden`);
+  // need: the fix base's last burn-in frame was a step short (k = n/(n+1)) of a hole whose edge less its raggedness
+  // reached the farthest corner: an ellipse at n/(n+1) · √2 / 1.16 of the half-width leaves the ends of the word hidden
+  const n = 6;
+  const span = ((n / (n + 1)) * Math.SQRT2) / 1.16;
+  const grid = Array.from({ length: 24 * 6 }, (_, i) => ({ x: ((i % 24) + 0.5) / 12 - 1, y: (Math.floor(i / 24) + 0.5) / 3 - 1 }));
+  assert.ok(grid.filter(q => Math.hypot(q.x, q.y) > span).length / grid.length > 0.05);
+  // the edge is on a letter of every row on every burn-in frame (one hole a row; the burn test checks every frame).
+  // need: the fix base opened one hole on the middle piece; on a two-row screen whose middle piece is a short upper row
+  // ("A / BREATH,"), that hole swallows the upper row while it has not reached the lower one: its edge is on no letter
+  if (demo) {
+    const p = plan({ lines: demo.lyrics, region: REGION, options: optionsOf({ effect: 'burn' }), manifest: demo, fps: 30, measure: STAND_IN_MEASURE });
+    const u = p.units.find(x => textOf(x).toLowerCase() === 'a breath,' && new Set(x.words.flatMap(w => w.pieces.map(pc => Math.round(pc.y)))).size === 2)!;
+    assert.ok(u, 'no two-row screen with a short upper row');
+    const pcs = u.words.flatMap(w => w.pieces);
+    const mid = pcs[(pcs.length - 1) >> 1];
+    const o = { x: mid.x + mid.w / 2, y: mid.y + ((CAP_TOP + BASE) / 2) * mid.size };
+    const top = u.block.y + CAP_TOP * u.size;
+    const foot = u.block.y + u.block.h - (1 - BASE) * u.size;
+    const dx = Math.max(o.x - u.block.x, u.block.x + u.block.w - o.x);
+    const dy = Math.max(o.y - top, foot - o.y);
+    const { points } = lettersOf(u);
+    const upper = points.filter(q => q.y < mid.y + mid.size);
+    const lower = points.filter(q => q.y >= mid.y + mid.size);
+    const norm = (q: { x: number; y: number }) => Math.hypot((q.x - o.x) / dx, (q.y - o.y) / dy);
+    // a radius (in the ellipse's own units) past every upper letter and short of every lower one
+    assert.ok(Math.max(...upper.map(norm)) < Math.min(...lower.map(norm)), `"${textOf(u)}": the fix base's hole is always on a letter`);
+  }
 });
 
 // ---------------------------------------------------------------- the word's own change cap and the flames' flicker
@@ -389,7 +441,7 @@ const fireOf = (p: StylePlan, t: number) =>
     block: pose.unit.block,
   }));
 
-test('fire-streak: every effect draws something different round the same word (flames above, a burn edge and smoulder, copies on every side, copies fanned below); the words stay put', () => {
+test('fire-streak: every effect draws something different round the same word (flames above, a burn edge and smoulder, tapering copies out sideways, copies fanned below); the words stay put', () => {
   const lines = [line('a', 'ignite', 1, 4, [1])];
   const at = [1.05, 1.5, 3];
   const drawn = EFFECTS.map(effect => JSON.stringify(at.map(t => fireOf(planOf(lines, { effect }), t).map(f => ({ ...f, block: undefined })))));
@@ -403,7 +455,7 @@ test('fire-streak: every effect draws something different round the same word (f
   const sc = copiesAt(streak, sp, t);
   const cs = { x: sp.unit.block.x + sp.unit.block.w / 2, y: sp.unit.block.y + sp.unit.block.h / 2 };
   assert.ok(sc.length >= 10 && sc.every(c => Math.abs(c.cx - cs.x) < 1e-6 && Math.abs(c.cy - cs.y) < 1e-6), 'streaks fan from the word\'s centre');
-  assert.ok(sc[0].sx > 1.4 && sc[0].sy > 1.1, 'the longest streak reaches well out on every side');
+  assert.ok(sc[0].sx > 1.4 && sc[0].sy < 0.5, 'the longest streak reaches well out sideways, tapering');
   const shadow = planOf(lines, { effect: 'shadow' });
   const hp = posesAt(shadow, t)[0];
   const hc = copiesAt(shadow, hp, t);
@@ -480,6 +532,36 @@ test(`fire-streak: in \`streak\` and \`shadow\` the fan fits the room it has: on
       const outside = drawnFrames(0, demo.audio.duration, 10).filter(t => seenCopies(p, t).some(c => c.x0 < REGION.x || c.x1 > REGION.x + REGION.width || c.y1 > REGION.y + REGION.height)).length;
       assert.ok(outside > 100, `${effect}: the uncapped fan stays inside (${outside} frames out)`);
     }
+});
+
+test('fire-streak: a one-row streak tapers: on every drawn frame at 24, 30 and 60 fps, in three regions, the farthest copy seen on a one-row screen is at most half as tall as the letters, and the seen copies fall off in strength along the fan (need: the fix base\'s copies, taller as they go out, fail it)', () => {
+  const songs: [string, LyricLine[], Manifest][] = [
+    ...Object.entries(SONGS).map(([n, l]) => [n, l, manifestOf()] as [string, LyricLine[], Manifest]),
+    ...(demo ? [['demo', demo.lyrics, demo] as [string, LyricLine[], Manifest]] : []),
+  ];
+  let rows = 0;
+  for (const fps of [24, 30, 60])
+    for (const region of [REGION, SMALL, MID])
+      for (const [name, lines, manifest] of songs) {
+        const p = planOf(lines, { effect: 'streak' }, region, manifest, fps);
+        const to = name === 'demo' ? demo!.audio.duration : lines[lines.length - 1].end + 3;
+        for (const t of drawnFrames(0, to, name === 'demo' ? fps / 3 : fps))
+          for (const pose of posesAt(p, t)) {
+            const u = pose.unit;
+            if (new Set(u.words.flatMap(w => w.pieces.map(pc => Math.round(pc.y)))).size !== 1) continue;
+            const seen = copiesAt(p, pose, t).filter(c => c.alpha >= VISIBLE);
+            if (!seen.length) continue;
+            rows++;
+            // far to near: the farthest seen first
+            assert.ok(seen[0].sy <= 0.5 + 1e-9, `${name} @${fps}: the farthest streak of "${textOf(u)}" is ${seen[0].sy.toFixed(2)} of its height at ${t.toFixed(3)}`);
+            for (let i = 1; i < seen.length; i++) assert.ok(seen[i].alpha >= seen[i - 1].alpha - 1e-9 && seen[i].sy >= seen[i - 1].sy, `${name}: the streaks of "${textOf(u)}" do not taper`);
+          }
+      }
+  assert.ok(rows > 1000, `only ${rows} one-row frames`);
+  // need: the fix base drew each copy 1 + k·len·0.42 tall (taller going out): its farthest seen copy at full growth
+  const len = 0.025 * 1;
+  const k = Array.from({ length: 24 }, (_, i) => 24 - i).find(k => 0.36 * (1 - (k - 1) / 24) ** 1.3 >= VISIBLE)!;
+  assert.ok(1 + k * len * 0.42 > 0.5);
 });
 
 test('fire-streak: the streaks pulse on the beat at most twice a second, or every 0.6 s with no beats; the flames rise with the time alone', () => {

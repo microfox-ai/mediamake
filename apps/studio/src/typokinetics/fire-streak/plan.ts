@@ -69,15 +69,19 @@ export const BASE = 0.87;
 export const FLAME = { height: 0.62, copies: 11, shake: 0.3, noise: [2.4, 0.75] as [number, number], rise: 1.5, stroke: 0.05, soften: 0.012 };
 /** The flames' strength (their opacity) and how much it and their height flicker. */
 export const FLICKER = { base: 0.9, swing: 0.07, height: 0.14 };
-/** The streaks: copies scaled out from the word's centre, each this much bigger than the last (vertically by `squash` of that), blurred by `blur` sizes; each screen's copies reach only as far as the room it has (Unit.fan). */
-export const STREAK = { copies: 24, step: 0.025, squash: 0.42, blur: 0.012, alpha: 0.36 };
+/**
+ * The streaks: copies scaled out sideways from the word's centre, each this much wider than the last and, so the rays
+ * taper, shorter: the farthest is `taper` less tall than the word (at most half its height once it can be seen); blurred
+ * by `blur` sizes; each screen's copies reach only as far as the room it has (Unit.fan).
+ */
+export const STREAK = { copies: 24, step: 0.035, taper: 0.6, blur: 0.008, alpha: 0.36 };
 /** A streak pulse lifts the streaks' length by `lift` and their strength by `glow`, rising over `rise` s and dying over `fall` s; pulses come on beats at least `gap` s apart, else every `every` s. */
 export const PULSE = { lift: 0.22, glow: 0.18, rise: 0.06, fall: 0.2, gap: 0.5, every: 0.6 };
 /** The long shadow: copies scaled out from a point `vanish` sizes above the word's top, each this much bigger than the last. */
 export const SHADOW = { copies: 32, step: 0.028, vanish: 0.9, blur: 0.012, alpha: 0.3 };
 /** The burn's edge: how ragged it is (its radius swings by up to `ragged` of itself), the points round it, its bands' widths in sizes (hot to deep), how fast it crawls, and the fringe round the letters its glow shows in, in sizes. */
-export const BURN = { ragged: 0.16, points: 64, bands: [0.045, 0.09, 0.15] as [number, number, number], crawl: 1.2, fringe: 0.09, span: Math.SQRT2 };
-/** In `streak` and `shadow` a screen's words take at most this share of the region's width (less its edges), so at least 22.5 % of the width is left each side for the fan, which at the default strength reaches 0.37 (streak, at a pulse's top) or 0.45 (shadow) of the words' width beyond them. */
+export const BURN = { ragged: 0.16, points: 64, bands: [0.045, 0.09, 0.15] as [number, number, number], crawl: 1.2, fringe: 0.09, span: Math.SQRT2, finish: 0.95 };
+/** In `streak` and `shadow` a screen's words take at most this share of the region's width (less its edges), so at least 22.5 % of the width is left each side for the fan, which at the default strength reaches up to 0.51 (streak, at a pulse's top) or 0.45 (shadow) of the words' width beyond them where the room allows. */
 export const FAN_WIDTH = 0.55;
 /** A copy fainter than this is not counted as seen (the fan's far copies fade to nothing before the region's edge). */
 export const VISIBLE = 0.01;
@@ -587,7 +591,7 @@ const fullLength = (o: Options) => (o.effect === 'streak' ? STREAK.copies * STRE
 /** The longest copy's scale (at full growth and a pulse's top), x and y. */
 const farthest = (o: Options, fan = 1): [number, number] => {
   const l = fullLength(o) * fan;
-  return o.effect === 'streak' ? [1 + l, 1 + l * STREAK.squash] : [1 + l, 1 + l];
+  return o.effect === 'streak' ? [1 + l, 1] : [1 + l, 1 + l];
 };
 /**
  * The share of its full length a screen's fan takes so that its farthest copy, blur and all, ends inside the region less
@@ -602,8 +606,8 @@ export const fanOf = (o: Options, u: Unit, box: Box): number => {
   const L = fullLength(o);
   const side = (Math.min(c.x - box.x, box.x + box.w - c.x) - m) / Math.max(1e-6, b.w / 2) - 1;
   let fit = side / L;
-  if (o.effect === 'streak') fit = Math.min(fit, ((Math.min(c.y - box.y, box.y + box.h - c.y) - m) / Math.max(1e-6, b.h / 2) - 1) / (L * STREAK.squash));
-  else fit = Math.min(fit, ((box.y + box.h - m - c.y) / Math.max(1e-6, b.y + b.h - c.y) - 1) / L);
+  // (the streaks grow no taller than the word; the shadow grows down)
+  if (o.effect === 'shadow') fit = Math.min(fit, ((box.y + box.h - m - c.y) / Math.max(1e-6, b.y + b.h - c.y) - 1) / L);
   return clamp(fit);
 };
 /** The box the fire round a unit can reach at its fullest (the burn's edge must pass all of it). */
@@ -642,8 +646,18 @@ export const FLICKER_RATE = 6.283 * (0.5 * 1.7 + 0.3 * 2.9 + 0.2 * 4.3);
 export type UnitPose = { unit: Unit; phase: 'in' | 'rest' | 'out'; opacity: number; scale: number; grow: number; burn: { kind: 'in' | 'out'; k: number } | null };
 
 const TIE = 1e-7;
-/** How far a burn has gone on the frame `since` s into it, of `length` s: 1/(n+1) on its first frame to n/(n+1) on its last, for its n frames. */
-const stepOf = (since: number, length: number, frame: number) => clamp((Math.floor(since / frame + 1e-6) + 1) / (Math.ceil(length / frame - 1e-6) + 1));
+/**
+ * How far a burn has gone on the frame `since` s into it, of `length` s, for its n frames: from 1/(n+1) on its first frame
+ * to n/(n+1) on its last (a burn-away: its last bits go with the next frame), or with `after` 0 from 1/n to 1 (a burn-in:
+ * it has finished on its last frame).
+ */
+/** A burn-in's step on the frame at t: 1/n on the first of the n frames drawn from `from` to before `to`, 1 on the last. */
+const inStep = (t: number, from: number, to: number, frame: number) => {
+  const first = Math.ceil(from / frame - 1e-6);
+  const n = Math.max(1, Math.ceil(to / frame - 1e-6) - first);
+  return clamp((Math.floor(t / frame + 1e-6) - first + 1) / n);
+};
+const stepOf = (since: number, length: number, frame: number, after = 1) => clamp((Math.floor(since / frame + 1e-6) + 1) / (Math.ceil(length / frame - 1e-6) + after));
 /** A screen's pose at song time t (null when it is not drawn). */
 export const unitPose = (p: StylePlan, u: Unit, t: number): UnitPose | null => {
   // a frame on a plan time counts as after it (a sum of seconds may land a hair past the frame it is meant for)
@@ -655,7 +669,7 @@ export const unitPose = (p: StylePlan, u: Unit, t: number): UnitPose | null => {
     const e = easeOut(clamp((t - u.start + frame) / (u.whole - u.start + frame)));
     // the burn crawls across the letters at a steady pace, a step a frame: on the first frame it has bitten in, on the
     // last it is still on the letters
-    if (u.enter === 'burn') return { unit: u, phase: 'in', opacity: 1, scale: 1, grow, burn: { kind: 'in', k: stepOf(t - u.start, u.whole - u.start, frame) } };
+    if (u.enter === 'burn') return { unit: u, phase: 'in', opacity: 1, scale: 1, grow, burn: { kind: 'in', k: inStep(t, u.start, u.whole, frame) } };
     return { unit: u, phase: 'in', opacity: lerp(0.35, 1, e), scale: lerp(u.peak, 1, e), grow, burn: null };
   }
   if (t < u.exit - TIE || u.leave === 'cut') return { unit: u, phase: 'rest', opacity: 1, scale: 1, grow, burn: null };
@@ -749,7 +763,7 @@ export const copiesAt = (p: StylePlan, pose: UnitPose, t: number): Copy[] => {
     const glow = (1 + PULSE.glow * pulse) * Math.min(1, pose.opacity);
     for (let k = STREAK.copies; k >= 1; k--) {
       const s = 1 + k * len;
-      out.push({ cx: c.x, cy: c.y, sx: s, sy: 1 + k * len * STREAK.squash, colour: fireAt(pal, (k - 1) / (STREAK.copies - 1)), alpha: clamp(STREAK.alpha * (1 - (k - 1) / STREAK.copies) ** 1.3 * glow) });
+      out.push({ cx: c.x, cy: c.y, sx: s, sy: 1 - (STREAK.taper * k) / STREAK.copies, colour: fireAt(pal, (k - 1) / (STREAK.copies - 1)), alpha: clamp(STREAK.alpha * (1 - (k - 1) / STREAK.copies) ** 1.3 * glow) });
     }
   } else {
     const f = flicker(u.seed, t);
@@ -784,24 +798,30 @@ export const burnAt = (p: StylePlan, pose: UnitPose, t: number): Burn | null => 
   // the letters' own block: from the capitals' top to the baseline
   const top = b.y + CAP_TOP * u.size;
   const foot = b.y + b.h - (1 - BASE) * u.size;
-  // each hole: its centre and the half-width and half-height it covers (its half of the letters, burning away)
-  // burning in, the hole opens on the middle piece's letters (never in the gap between two rows)
-  const pieces = u.words.flatMap(w => w.pieces);
-  const mid = pieces[(pieces.length - 1) >> 1];
-  const o: Pt = { x: mid.x + mid.w / 2, y: mid.y + ((CAP_TOP + BASE) / 2) * mid.size };
-  // (its span: at k = 1 the mean edge reaches the farthest corner of the capitals it covers)
-  const holes: { o: Pt; dx: number; dy: number; span: number }[] =
-    kind === 'in'
-      ? [{ o, dx: Math.max(o.x - b.x, b.x + b.w - o.x), dy: Math.max(o.y - top, foot - o.y), span: 0 }]
-      : [rng(u.seed)(), rng(u.seed + 1)()].map((r, i) => {
-          const x = b.x + b.w * (0.35 + 0.3 * r);
-          return { o: { x, y: i ? foot : top }, dx: Math.max(x - b.x, b.x + b.w - x), dy: (foot - top) / 2, span: BURN.span };
-        });
+  // each hole: its centre, the half-width and half-height it covers, and its span (at k = 1 its edge is that many times
+  // its half-width and half-height out from the centre, before the raggedness)
+  const holes: { o: Pt; dx: number; dy: number; span: number }[] = [];
   if (kind === 'in') {
-    const h = holes[0];
-    // (less its raggedness, so the farthest letters are still being eaten on its last frame)
-    h.span = Math.max(1e-6, ...pieces.flatMap(pc => [pc.x, pc.x + pc.w].flatMap(x => [pc.y + CAP_TOP * pc.size, pc.y + BASE * pc.size].map(y => Math.hypot((x - h.o.x) / h.dx, (y - h.o.y) / h.dy))))) / (1 + BURN.ragged);
-  }
+    // burning in, one hole a row, opening on the row's widest piece, so its edge is on that row's letters from the first
+    // frame; on the last frame (k = 1) its edge is BURN.finish of the way to the row's corners, so only slivers of them are
+    // left to appear on the next frame
+    const rows = new Map<number, Piece[]>();
+    for (const pc of u.words.flatMap(w => w.pieces)) rows.set(Math.round(pc.y), [...(rows.get(Math.round(pc.y)) ?? []), pc]);
+    for (const row of rows.values()) {
+      const wide = row.reduce((a, c) => (c.w > a.w ? c : a));
+      const x0 = Math.min(...row.map(pc => pc.x));
+      const x1 = Math.max(...row.map(pc => pc.x + pc.w));
+      const y0 = Math.min(...row.map(pc => pc.y + CAP_TOP * pc.size));
+      const y1 = Math.max(...row.map(pc => pc.y + BASE * pc.size));
+      const o: Pt = { x: wide.x + wide.w / 2, y: (y0 + y1) / 2 };
+      holes.push({ o, dx: Math.max(o.x - x0, x1 - o.x), dy: (y1 - y0) / 2, span: Math.SQRT2 * BURN.finish });
+    }
+  } else
+    // burning away, two holes eating in from the capitals' top and the baseline, each covering its half
+    for (const [i, r] of [rng(u.seed)(), rng(u.seed + 1)()].entries()) {
+      const x = b.x + b.w * (0.35 + 0.3 * r);
+      holes.push({ o: { x, y: i ? foot : top }, dx: Math.max(x - b.x, b.x + b.w - x), dy: (foot - top) / 2, span: BURN.span });
+    }
   const rand = rng(u.seed ^ 0x2545f491);
   const waves = [3, 5, 8, 13].map((n, i) => ({ n, w: [0.42, 0.28, 0.18, 0.12][i], ph: rand() * 6.283, sp: (rand() - 0.5) * 2 * BURN.crawl }));
   const outline = (h: (typeof holes)[number], grow: number): Pt[] =>
@@ -810,7 +830,9 @@ export const burnAt = (p: StylePlan, pose: UnitPose, t: number): Burn | null => 
       const g = waves.reduce((s, v) => s + v.w * Math.sin(v.n * th + v.ph + v.sp * t), 0);
       // the ellipse's radius at this angle, grown with k
       const radius = (k * h.span) / Math.hypot(Math.cos(th) / h.dx, Math.sin(th) / h.dy);
-      const rr = Math.max(0, radius * (1 + BURN.ragged * g) + grow);
+      // burning in, the raggedness settles as the hole nears its end, so the edge closes on the row's corners on its last
+      // frame without passing them earlier anywhere
+      const rr = Math.max(0, radius * (1 + BURN.ragged * (kind === 'in' ? 1 - k : 1) * g) + grow);
       return { x: h.o.x + Math.cos(th) * rr, y: h.o.y + Math.sin(th) * rr };
     });
   const edges: Pt[][] = [];
