@@ -1,0 +1,35 @@
+{
+  "id": "word-shape",
+  "name": "Word Shape",
+  "about": "The words sung now stand still in the waist of a shape, big and solid, while small dim repeats of them fill rows above and below, each row's width and sideways place making a silhouette: an hourglass whose neck is the words themselves, a bulge, a wave, or a slim ribbon. The rows slide along their lines, alternate rows the other way, and the shape breathes and sways about the waist, so the words being read never move. Words sung close together share a block; a block cuts to the next. At a line break, once a shape has been up a little over a second, it cuts to the next shape and its rows grow out of the waist. The shape can also stay one of them, set every other row in italic, or be full rows cut to a giant letter (the line's first letter). The giant letter is an approximation: the rows run straight inside it, not round a spiral path, and no white letter is drawn behind them. No colour screen is drawn behind the words.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "replace",
+    "lead": "layout",
+    "layout": ["stacked rows", "centred"],
+    "enter": ["cut", "slide"],
+    "sustain": ["scroll", "breathe", "drift"],
+    "exit": ["cut", "replaced by the next"],
+    "handover": ["hard cut", "clear and rebuild"],
+    "letterforms": ["bold sans", "uppercase", "italic"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["none"],
+    "drivenBy": "words"
+  },
+  "tags": ["word shape", "repeated words", "silhouette", "hourglass", "wave", "ribbon", "texture"],
+  "suits": ["verse", "chorus", "chant"],
+  "needs": [],
+  "options": [
+    { "name": "shape", "type": "choice", "default": "cycle", "choices": ["cycle", "hourglass", "bulge", "wave", "ribbon", "glyph"], "about": "The silhouette the repeats make; cycle cuts through hourglass, wave, bulge and ribbon at line breaks; glyph cuts full rows to the line's first letter" },
+    { "name": "rows.size", "type": "number", "default": 0.05, "min": 0.045, "max": 0.1, "about": "Size of the repeats, as a part of the region's shorter side; the words in the middle are about 2.4 times it" },
+    { "name": "rows.slant", "type": "boolean", "default": false, "about": "Every other row of repeats in italic" },
+    { "name": "sway.speed", "type": "number", "default": 1, "min": 0, "max": 3, "about": "How fast the rows slide and the shape breathes and sways; 0 holds the shape still" },
+    { "name": "texture", "type": "number", "default": 0.4, "min": 0.15, "max": 0.7, "about": "Strength of the repeats; the words in the middle are always at full strength" },
+    { "name": "font", "type": "font", "default": "Archivo", "about": "A Google font, by its family name" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Set the words in capitals" },
+    { "name": "hold", "type": "number", "default": 0.8, "min": 0, "max": 1.8, "about": "Seconds a block stays after its line when nothing comes next" }
+  ],
+  "references": { "pins": ["fab06ed81f4a", "62d4c68942d7", "d6e08039e8c7", "47251ef9b234"] }
+}
