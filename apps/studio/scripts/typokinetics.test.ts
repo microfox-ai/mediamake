@@ -14,7 +14,9 @@ import { pickType } from '../src/typokinetics/storyboard.ts';
 import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
 import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumblePicture, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
 import { PICTURE_HOLD, scoreHits, scorePicture, scoreWantsPicture, styleIds, type StyleTable } from '../src/typokinetics/score.ts';
-import { pictureProblems } from './typokinetics/conformance.ts';
+import { allowsProblems, drawnInWindows, held, latenessOf, latenessProblems, partBound, pictureProblems, runProblems, RUNS, timingSongs, type Drawn } from './typokinetics/conformance.ts';
+import * as templateOptions from '../src/typokinetics/_template/options.ts';
+import * as templatePlan from '../src/typokinetics/_template/plan.ts';
 import { styleLoader } from '../src/typokinetics/load.ts';
 import { storyboardLook } from '../src/mediamake/look.ts';
 import { checkShelf, keepBeside, newStyle, readShelf, sampleFrames, shelfIndex, writeShelfIndex } from './typo-lib.ts';
@@ -1054,7 +1056,7 @@ test('conform runs the Review Focus again for each variant, named by it: a varia
   assert.equal(results[': two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap'], true);
   assert.equal(results[' (variant 1 {"hold":30}): two lines whose times overlap, then 20 seconds with no line: no crash, no word left over in the gap'], false);
   assert.ok(Object.entries(results).filter(([n]) => n.startsWith(' (variant 2 {"size":40})')).every(([, ok]) => ok));
-  assert.equal(Object.keys(results).filter(n => n.startsWith(' (variant 2')).length, 9);
+  assert.equal(Object.keys(results).filter(n => n.startsWith(' (variant 2')).length, 11);
 });
 
 test('conform: an option of the wrong kind must not make the plan throw; a throwing optionsOf fails tests by name, not the file', () => {
@@ -1063,6 +1065,72 @@ test('conform: an option of the wrong kind must not make the plan throw; a throw
   assert.ok(conformRun()[': every choice of every card option plans and draws, and a value of the wrong kind falls back without a throw']);
   const throwing = conformRun({ optionsOf: "() => { throw new Error('bad'); }" });
   assert.ok(Object.keys(throwing).length >= 12 && failedOf(throwing).length >= 10, JSON.stringify(throwing));
+});
+
+/** The template as the timing checks read a style. */
+const TEMPLATE: Drawn = { plan: templatePlan.plan, boxesAt: templatePlan.boxesAt, optionsOf: templateOptions.optionsOf };
+
+test('conform "lateness never grows": the template passes; a style that draws late fails on every song, one that gives each line a least time only on the two runs', () => {
+  assert.deepEqual(latenessProblems(TEMPLATE), []);
+  for (const fps of [24, 30, 60]) assert.deepEqual(runProblems(TEMPLATE, {}, fps), [], `${fps} fps`);
+  // every box 0.28 s late: over the cap on each of the five songs, and inside the room a named exception gives
+  const lagging: Drawn = { ...TEMPLATE, boxesAt: (p, t) => TEMPLATE.boxesAt(p, t - 0.28) };
+  const lag = latenessProblems(lagging);
+  assert.equal(lag.length, Object.keys(timingSongs()).length, lag.join(' | '));
+  // the template boxes a row at a time, so a line's later words are boxed with its first: one late word a line
+  assert.match(lag[0], /a tight verse: 8 of 32 words are first drawn over 0\.233 s after they are sung/);
+  assert.deepEqual(latenessProblems(lagging, {}, 0.1), []);
+  // each line waits for 0.4 s of the line before: on time on the verses and the chant, later and later on the runs
+  const queued = held(TEMPLATE, 0.4);
+  const grown = latenessProblems(queued);
+  assert.deepEqual(grown.map(g => g.split(':')[0]), [...RUNS], grown.join(' | '));
+  assert.ok(latenessOf(queued, {}, timingSongs()[RUNS[0]]).last > 3, 'the last of 20 lines 0.2 s apart is over 3 s late');
+  for (const fps of [24, 30, 60]) {
+    const problems = runProblems(queued, {}, fps);
+    assert.ok(problems.some(x => x.startsWith(RUNS[0]) && /the last word is first drawn/.test(x)), problems.join(' | '));
+    assert.ok(problems.some(x => x.startsWith(RUNS[1]) && /the last word is first drawn/.test(x)), problems.join(' | '));
+    assert.ok(problems.some(x => /still drawn .* after the singing ends/.test(x)), problems.join(' | '));
+  }
+  // a style that never draws the run's last word does not pass for being on time with the others
+  const dropped: Drawn = { ...TEMPLATE, boxesAt: (p, t) => TEMPLATE.boxesAt(p, t).filter(b => !/yonder|zenith/i.test(b.text)) };
+  assert.ok(runProblems(dropped).some(x => /the last word is never drawn/.test(x)));
+});
+
+test('conform runs the lateness check on a style and on each variant; a named exception gives its room and must say why', () => {
+  const lateness = ': lateness never grows: every word is first drawn by its start + 0.2 s and a frame, on a verse, a fast verse, a chant and two runs of 20 lines';
+  assert.equal(conformRun()[lateness], true);
+  const lagging = '(p, t) => real(p, t - 0.28)';
+  assert.equal(conformRun({ boxesAt: lagging })[lateness], false);
+  const why = 'every box of this stand-in is drawn 0.28 s late';
+  const allowed = conformRun({ boxesAt: lagging, options: `{ allows: { late: { why: '${why}', by: 0.1 } } }` });
+  assert.equal(allowed[`: lateness never grows: every word is first drawn by its start + 0.2 s and a frame (+ 0.1 s: ${why}), on a verse, a fast verse, a chant and two runs of 20 lines`], true, Object.keys(allowed).join(' | '));
+  assert.equal(allowed[': each named exception says why'], true);
+  // the room is the exception's, no more; and an exception with no reason is refused
+  const tooLate = conformRun({ boxesAt: '(p, t) => real(p, t - 0.5)', options: `{ allows: { late: { why: '${why}', by: 0.1 } } }` });
+  assert.ok(failedOf(tooLate).some(n => n.includes('lateness never grows')), failedOf(tooLate).join(' | '));
+  assert.equal(conformRun({ options: "{ allows: { late: { why: '', by: 1 } } }" })[': each named exception says why'], false);
+  assert.deepEqual(allowsProblems('x', { late: { why: 'short', by: 1 } }), ['x: the lateness exception needs its reason (allows.late.why)']);
+  assert.deepEqual(allowsProblems('x', undefined), []);
+});
+
+test("conform \"the part bound, through the shelf\": inside its windows a part draws as planned, outside nothing; a plan blind to the song's other lines breaks the bound without the windows", () => {
+  assert.deepEqual(partBound(TEMPLATE).problems, []);
+  // the template's own exit keeps the bound before the shelf's windows are applied
+  assert.deepEqual(partBound(TEMPLATE, {}, true).problems, []);
+  // a plan that does not look at manifest.lyrics holds its line into the other part's time
+  const blind: Drawn = { ...TEMPLATE, plan: input => TEMPLATE.plan({ ...input, manifest: { ...input.manifest, lyrics: [] } }) };
+  const ungated = partBound(blind, {}, true);
+  assert.ok(ungated.problems.length >= 6, ungated.problems.join(' | '));
+  assert.ok(ungated.over > 0.2, `${ungated.over}`);
+  assert.match(ungated.problems.join(' | '), /a chant, every line: boxed on \d+ frames of the other part's windows/);
+  // the shelf's windows cut it: the same plan, drawn only inside its part's windows
+  assert.deepEqual(partBound(blind).problems, []);
+  for (const fps of [24, 60]) assert.deepEqual(partBound(blind, {}, false, fps).problems, [], `${fps} fps`);
+  const boxes = [{ x: 0, y: 0, w: 10, h: 10, text: 'a' }];
+  const always: Drawn = { ...TEMPLATE, boxesAt: () => boxes };
+  assert.deepEqual(drawnInWindows(always, null, [{ from: 1, to: 2 }], 1.5), boxes);
+  assert.deepEqual(drawnInWindows(always, null, [{ from: 1, to: 2 }], 2.5), []);
+  assert.deepEqual(drawnInWindows(always, null, [], 1.5), []);
 });
 
 test('contact sheet: --burst starts the run at that song second, kept inside the clip', () => {

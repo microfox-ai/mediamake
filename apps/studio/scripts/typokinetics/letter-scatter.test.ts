@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/letter-scatter/options.ts';
 import { boxesAt, dwellOf, graphemes, hitsOf, lettersAt, linksAt, plan } from '../../src/typokinetics/letter-scatter/plan.ts';
-import { conform, STAND_IN_MEASURE } from './conformance.ts';
+import { conform, held, runProblems, STAND_IN_MEASURE } from './conformance.ts';
 
 // one a row of the member → setting table in the report (88125c458785, the example, is the default)
 export const VARIANTS = [
@@ -152,9 +152,15 @@ test('letter-scatter: lingering letters keep clear of the new rows where the reg
   assert.ok(out.length && crossing.length <= out.length * 0.2, `${crossing.length} of ${out.length} lingering letters sit on the new rows`);
 });
 
-test('letter-scatter: lines too close for a whole flight each: the new one lands late rather than wipe out the reading', () => {
+test('letter-scatter: lines too close for a whole flight each: the new one lands within 0.2 s of its start (the reading before it gives way), on a run as on a pair', () => {
   const [ha, hb] = hitsOf([timed('a', 10, 10.3, 'go'), timed('b', 10.3, 10.6, 'now')], {}, manifest());
-  assert.ok(hb.t - ha.t >= 0.33 + 0.18 - 1e-9, 'the second lands after the first has been read');
+  assert.ok(hb.t > ha.t, 'in order');
+  assert.ok(hb.t <= 10.3 + 0.2 + 1e-9, `the second lands ${(hb.t - 10.3).toFixed(3)} s after its start`);
+  // the wait never adds up: of twelve such lines each lands within the cap, the last as the second
+  const run = Array.from({ length: 12 }, (_, i) => timed(`r${i}`, 10 + 0.3 * i, 10.3 + 0.3 * i, i % 2 ? 'now' : 'go'));
+  const hits = hitsOf(run, {}, manifest());
+  assert.equal(hits.length, run.length);
+  hits.forEach((h, i) => assert.ok(h.t <= run[i].start + 0.2 + 1e-9, `r${i} lands ${(h.t - run[i].start).toFixed(3)} s after its start`));
 });
 
 test('letter-scatter: with room before it, a line idles scattered before it snaps', () => {
@@ -244,4 +250,12 @@ test('letter-scatter: the same lines give the same letters on every render, fram
     ts.map(t => key(p, t)),
     ts.map(t => key(planOf(lines), t)),
   );
+});
+
+test('letter-scatter: lateness never grows: on 20 one-word lines 0.2 s apart and 20 two-word lines 0.3 s apart the last word is drawn within 0.2 s and a frame, and nothing stays longer after the run than after its last line alone', () => {
+  const style = { plan, boxesAt, optionsOf };
+  for (const fps of [24, 30, 60]) assert.deepEqual(runProblems(style, {}, fps), [], `${fps} fps`);
+  // the check sees a queue: with every line held 0.4 s behind the one before, both runs fail it
+  const queued = runProblems(held(style, 0.4));
+  assert.ok(queued.some(x => x.startsWith('20 one-word')) && queued.some(x => x.startsWith('20 two-word')), queued.join(' | '));
 });

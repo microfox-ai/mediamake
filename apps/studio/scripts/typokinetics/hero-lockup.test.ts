@@ -19,7 +19,10 @@ const VARIANTS: Record<string, unknown>[] = [
   { place: 'beside' },
 ];
 
-conform('hero-lockup', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+// a lockup arrives within 0.2 s of its first word (tested below), then its pass in uncovers its pieces one after
+// another, so a lockup pushed to the cap has its last piece boxed a few frames past it
+const LATE = { why: 'a lockup arrives within 0.2 s of its first word, then its pass in (2 frames at least) uncovers its pieces one after another', by: 0.1 };
+conform('hero-lockup', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS, allows: { late: LATE } });
 
 // the style's own cases
 const REGION = { x: 960, y: 0, width: 960, height: 1080 };

@@ -25,7 +25,10 @@ export const VARIANTS: Record<string, unknown>[] = [
   { pen: 'marker', sustain: 'cycle' }, // 426ac87e02af
 ];
 
-conform('write-on', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+// a word is written letter by letter through its sung time: its first stroke comes on time (tested below), and the
+// lateness check, which reads a word as arrived once it is boxed whole, reads it near the word's end
+const LATE = { why: 'a word is written through its sung time: its first letter is on time, the whole word is boxed only near its end', by: 0.1 };
+conform('write-on', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS, allows: { late: LATE } });
 
 // the style's own cases
 const REGION = { x: 960, y: 0, width: 960, height: 1080 };

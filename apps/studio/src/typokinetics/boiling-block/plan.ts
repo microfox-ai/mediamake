@@ -46,8 +46,10 @@ const FIT_MOST = 1.6;
 const SCRAMBLE_DRAWINGS = 2;
 /** Seconds a scribbled exit lasts. */
 const SCRIBBLE = 0.3;
-/** The least time a line shows when the next starts with it or before it. */
+/** The time a line is given before the next takes its place, when lines come faster than that. */
 const LEAST = 0.4;
+/** A line is never cut in later than this after it starts to be sung, however fast the lines come: LEAST gives way. */
+export const LATE = 0.2;
 /** The most seconds a line stays after it is sung because of its length (a `hold` longer than this still wins). */
 const TAIL = 2;
 
@@ -149,8 +151,9 @@ export const layout = (text: string, box: { x: number; y: number; width: number;
 };
 
 /**
- * A screen a line. A line is whole from its start (or LEAST after the line before, when they start together) and
- * stays until it has been read: its dwell after its scrambled entrance, and `hold` after it is sung, but no more than
+ * A screen a line. A line is whole from its start, or up to LATE after it so the line before has its LEAST (lines that
+ * come faster than that each show for less: lateness never adds up over a run), and stays until it has been read: its
+ * dwell after its scrambled entrance, and `hold` after it is sung, but no more than
  * TAIL seconds after it is sung for its length alone. A scribbled exit comes after that. The next line's start cuts it
  * (a hard cut), and so does the song's end. A line with no text is left out; word times are not needed.
  */
@@ -163,7 +166,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1 / fps;
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const froms: number[] = [];
-  shown.forEach((line, i) => froms.push(Math.max(0, line.start, i ? froms[i - 1] + LEAST : 0)));
+  shown.forEach((line, i) => froms.push(Math.max(0, line.start, i ? Math.min(froms[i - 1] + LEAST, line.start + LATE) : 0)));
   const screens = shown.map((line: LyricLine, i): Screen => {
     const text = o.allCaps ? line.text.toUpperCase() : line.text;
     const rows = layout(text.trim(), box, cap, o, measure);

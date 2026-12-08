@@ -98,10 +98,15 @@ const FADE = 0.2;
 const RELAX = 0.35;
 /** Seconds the swell entrance takes. */
 const ENTER = 0.25;
-/** Seconds a line's last word takes to land, for its dwell; the least time a screen shows when the next starts with it. */
+/**
+ * Seconds a line's last word takes to land, for its dwell; the time a screen is given before the next takes its place
+ * when screens come faster than that (a line, a word); and the most a screen waits past its own first word for it:
+ * on a run of fast lines each shows for less, and lateness never adds up.
+ */
 const LAND = 0.3;
 const LEAST = 0.4;
 const LEAST_WORD = 0.15;
+export const LATE = 0.2;
 /** A hero word never thins below this much of the way to bold. */
 const HERO_FLOOR = 0.35;
 /** In a travelling wave, the word being sung never thins below this much of the way to bold. */
@@ -423,7 +428,7 @@ const timeline = (lines: LyricLine[], o: Options, songEnd: number): Timed[] => {
     .sort((a, b) => a.start - b.start);
   const lineFroms: number[] = [];
   shown.forEach((l, i) =>
-    lineFroms.push(Math.max(0, l.start, i ? lineFroms[i - 1] + LEAST : 0)),
+    lineFroms.push(Math.max(0, l.start, i ? Math.min(lineFroms[i - 1] + LEAST, l.start + LATE) : 0)),
   );
   const out: Timed[] = [];
   shown.forEach((line, i) => {
@@ -447,7 +452,7 @@ const timeline = (lines: LyricLine[], o: Options, songEnd: number): Timed[] => {
     const froms: number[] = [];
     words.forEach((w, k) =>
       froms.push(
-        Math.max(from, k ? Math.max(w.start, froms[k - 1] + LEAST_WORD) : from),
+        Math.max(from, k ? Math.max(w.start, Math.min(froms[k - 1] + LEAST_WORD, w.start + LATE)) : from),
       ),
     );
     words.forEach((w, k) => {

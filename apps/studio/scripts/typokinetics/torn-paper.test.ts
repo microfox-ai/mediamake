@@ -13,7 +13,10 @@ const VARIANTS = [
   // 3fbf161a7c2e's red strips and its stacks of repeated rows
   { strip: { second: '#d42a2a', direction: 'down' }, repeat: 'always' },
 ];
-conform('torn-paper', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+// a strip uncovers a row's words one after another: the row first shows within 0.2 s of its phrase (the plan's rule),
+// and the word the strip leaves last is boxed up to a frame later
+const LATE = { why: "a strip uncovers a row's words one after another: the row first shows within the cap, its last uncovered word a frame later", by: 0.04 };
+conform('torn-paper', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS, allows: { late: LATE } });
 
 // ---- the style's own cases
 const REGION = { x: 960, y: 0, width: 960, height: 1080 };

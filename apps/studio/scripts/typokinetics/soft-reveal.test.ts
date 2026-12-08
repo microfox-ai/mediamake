@@ -14,7 +14,11 @@ export const VARIANTS = [
   { direction: 'rtl' },
 ];
 
-conform('soft-reveal', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS });
+// a sweep uncovers a line's letters one after another and ends within 0.2 s of the last word's start (tested below),
+// so a word in the sweep's path is boxed whole later than the line first shows; with `direction: 'rtl'` the line's
+// first word is uncovered last
+const LATE = { why: "a sweep uncovers the line's letters one after another: the line first shows within the cap, a word whole up to the sweep's end (the first word last with direction rtl)", by: 0.18 };
+conform('soft-reveal', { plan, boxesAt, optionsOf, DEFAULTS }, { variants: VARIANTS, allows: { late: LATE } });
 
 // the style's own cases
 const REGION = { x: 960, y: 0, width: 960, height: 1080 };

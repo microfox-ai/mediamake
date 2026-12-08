@@ -83,6 +83,12 @@ const pitchOf = (o: Options) => (o.caps ? 0.96 : 1.14);
 const READ = 0.33;
 /** The shortest flight in, s (a line that has to land late still flies). */
 const LEAST_FLIGHT = 0.18;
+/**
+ * A line lands no later than this after it starts to be sung, however fast the lines come. On a run of lines faster
+ * than a reading and a flight, the flight gives way first (down to 2 frames), then the reading time of the line before:
+ * lateness never adds up.
+ */
+export const LATE = 0.2;
 /** Seconds the letters take to loosen when no next line comes. */
 const OUT = 0.5;
 /** Seconds a line's last word takes to land, for its dwell. */
@@ -208,9 +214,16 @@ const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps: numbe
   for (const line of shown) {
     const prev = out[out.length - 1];
     const snap = Math.max(0, snapOf(line.start, beats, o.beatLock));
-    // the flight in ends on the snap, never before the line before has been still long enough to read
-    const flight = Math.max(0, snap - o.flight, prev ? prev.land + READ : 0);
-    const land = Math.max(snap, flight + Math.min(o.flight, LEAST_FLIGHT));
+    // the flight in ends on the snap, or after it when the line before has not been still long enough to read
+    let flight = Math.max(0, snap - o.flight, prev ? prev.land + READ : 0);
+    let land = Math.max(snap, flight + Math.min(o.flight, LEAST_FLIGHT));
+    const latest = Math.max(snap, line.start + LATE);
+    if (land > latest) {
+      // too late: it lands at the cap, after a flight of 2 frames when the line before can keep its reading time,
+      // else straight after that line has landed
+      land = latest;
+      flight = Math.min(land, flight, Math.max(prev ? prev.land : 0, land - 2 / fps));
+    }
     out.push({ line, words: wordsOf(line), idle: flight, flight, land, exit: Infinity, loose: Infinity, gone: Infinity });
   }
   out.forEach((s, i) => {

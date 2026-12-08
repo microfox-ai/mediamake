@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/boiling-block/options.ts';
 import { blockOf, boxesAt, drawingAt, dwellOf, fontOf, jitterOf, piecesOf, plan, screensAt, trusted } from '../../src/typokinetics/boiling-block/plan.ts';
-import { conform, STAND_IN_MEASURE } from './conformance.ts';
+import { conform, held, runProblems, STAND_IN_MEASURE } from './conformance.ts';
 
 // one variant a member clip that differs from the default (the report's member → setting table)
 const MEMBERS: Record<string, Record<string, unknown>> = {
@@ -151,4 +151,12 @@ test('boiling-block: the texture picks its own font unless one is named; wrong v
 test('boiling-block: Latin words boil letter by letter, other scripts word by word', () => {
   assert.deepEqual(piecesOf('GO ON'), ['G', 'O', ' ', 'O', 'N']);
   assert.deepEqual(piecesOf('మనసు 心'), ['మనసు', ' ', '心']);
+});
+
+test('boiling-block: lateness never grows: on 20 one-word lines 0.2 s apart and 20 two-word lines 0.3 s apart the last word is drawn within 0.2 s and a frame, and nothing stays longer after the run than after its last line alone', () => {
+  const style = { plan, boxesAt, optionsOf };
+  for (const fps of [24, 30, 60]) assert.deepEqual(runProblems(style, {}, fps), [], `${fps} fps`);
+  // the check sees a queue: with every line held 0.4 s behind the one before, both runs fail it
+  const queued = runProblems(held(style, 0.4));
+  assert.ok(queued.some(x => x.startsWith('20 one-word')) && queued.some(x => x.startsWith('20 two-word')), queued.join(' | '));
 });

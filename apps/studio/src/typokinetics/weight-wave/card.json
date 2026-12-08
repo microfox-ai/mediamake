@@ -1,7 +1,7 @@
 {
   "id": "weight-wave",
   "name": "Weight Wave",
-  "about": "The line fills the width in big capitals, one row or a few stacked. A bold crest runs through its letters, thin to heavy and back, again and again for as long as the line shows, and the word being sung sits a little heavier. Each letter keeps its own place while the crest passes. When the line is over it relaxes to thin and goes, or the next line cuts in. It can also put the crest on the word being sung (the row then breathes a little about its middle), swell the whole line on the beat with stripes inside the letters (bands stepped from letter to letter), show one word at a time, lean the letters (a skew) or stretch their width (a horizontal stretch) instead.",
+  "about": "The line fills the width in big capitals, one row or a few stacked. A bold crest runs through its letters, thin to heavy and back, again and again for as long as the line shows, and the word being sung sits a little heavier. Each letter keeps its own place while the crest passes. When the line is over it relaxes to thin and goes, or the next line cuts in. A line (or a word, one word at a time) shows no more than 0.2 s after it starts to be sung: on a run of very fast lines each shows only until the next cuts in. It can also put the crest on the word being sung (the row then breathes a little about its middle), swell the whole line on the beat with stripes inside the letters (bands stepped from letter to letter), show one word at a time, lean the letters (a skew) or stretch their width (a horizontal stretch) instead.",
   "from": "2026-12",
   "traits": {
     "unit": "letter",

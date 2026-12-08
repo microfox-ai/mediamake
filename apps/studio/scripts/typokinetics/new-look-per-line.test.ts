@@ -5,7 +5,7 @@ import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { choose, setOf } from '../../src/typokinetics/new-look-per-line/choose.ts';
 import { COMPOSITIONS, DEFAULTS, optionsOf } from '../../src/typokinetics/new-look-per-line/options.ts';
 import { boxesAt, dwellOf, pictureOf, plan, timeline, type StylePlan } from '../../src/typokinetics/new-look-per-line/plan.ts';
-import { conform, STAND_IN_MEASURE } from './conformance.ts';
+import { conform, held, runProblems, STAND_IN_MEASURE } from './conformance.ts';
 
 // one variant a composition forced, the flip, and each member clip's set (the report's member → setting table)
 conform('new-look-per-line', { plan, boxesAt, optionsOf, DEFAULTS }, {
@@ -222,4 +222,12 @@ test('new-look-per-line: a hero mark picks the giant word', () => {
   const boxes = boxesAt(p, 2.9);
   const big = Math.max(...boxes.map(b => b.h));
   assert.equal(boxes.filter(b => b.h === big).map(b => b.text).join(''), 'FIRE');
+});
+
+test('new-look-per-line: lateness never grows: on 20 one-word lines 0.2 s apart and 20 two-word lines 0.3 s apart the last word is drawn within 0.2 s and a frame, and nothing stays longer after the run than after its last line alone', () => {
+  const style = { plan, boxesAt, optionsOf };
+  for (const fps of [24, 30, 60]) assert.deepEqual(runProblems(style, {}, fps), [], `${fps} fps`);
+  // the check sees a queue: with every line held 0.4 s behind the one before, both runs fail it
+  const queued = runProblems(held(style, 0.4));
+  assert.ok(queued.some(x => x.startsWith('20 one-word')) && queued.some(x => x.startsWith('20 two-word')), queued.join(' | '));
 });

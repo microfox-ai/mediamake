@@ -1,7 +1,7 @@
 {
   "id": "boiling-block",
   "name": "Boiling Block",
-  "about": "A whole line of lettering cuts in at once and holds still while its outlines are redrawn every few frames, so the letters boil, jitter and skew like stop-motion. A long line is stacked into rows that fill the region, a short one is one big row. It can jump in as a scrambled drawing, and it leaves on a hard cut, or is scribbled over.",
+  "about": "A whole line of lettering cuts in at once and holds still while its outlines are redrawn every few frames, so the letters boil, jitter and skew like stop-motion. A long line is stacked into rows that fill the region, a short one is one big row. It can jump in as a scrambled drawing, and it leaves on a hard cut, or is scribbled over. A line cuts in no more than 0.2 s after it starts to be sung: where lines come faster than 0.4 s apart, each shows only until the next takes its place.",
   "from": "2026-12",
   "traits": {
     "unit": "block",

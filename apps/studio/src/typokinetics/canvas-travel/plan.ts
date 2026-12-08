@@ -313,12 +313,46 @@ export const leaveAt = (whole: number, read: number, end: number, nextAt: number
  * up to five; a phrase too quick to be read joins its neighbour. Phrases follow each other at their first words; the
  * camera sets off up to LATITUDE before or after one to give it, or the one before, its reading time, travels for
  * `camera.travel` (at most a third of the time to the next, at least 3 frames, less where only that keeps the phrase
- * whole MIN_UP), and rests on it, drifting slightly, until it sets off to the next. Consecutive phrases share a canvas
+ * whole MIN_UP, or has it on screen within LATITUDE of its first word however fast the phrases come), and rests on it,
+ * drifting slightly, until it sets off to the next. Consecutive phrases share a canvas
  * (a run) until the singing stops for more than RUN_GAP after a phrase's line, or the section changes: then the canvas
  * clears (in CLEAR, or in the next run's arrival when that comes at once) and the next run is a new canvas. Nothing shows
  * before 0 s or on the song's last frame. An option of the wrong kind falls back to its default.
  */
-export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
+export const plan = (input: PlanInput<Options>): StylePlan => {
+  const first = planWith(input, null);
+  const caps = lateTravels(first);
+  return caps.size ? planWith(input, caps) : first;
+};
+
+/**
+ * The phrases the camera reaches too late: their first word not whole on screen LATITUDE after it is sung, because the camera set off
+ * late (held back behind the phrase before) or the travel to them takes that long. Each with the longest travel that
+ * has it there in time. A phrase the camera has on screen in time keeps its travel: on an ordinary song that is all
+ * of them, or nearly.
+ */
+const lateTravels = (p: StylePlan): Map<string, number> => {
+  const caps = new Map<string, number>();
+  for (const b of p.blocks) {
+    const latest = b.sung + LATITUDE;
+    let seen = false;
+    for (let f = Math.floor(b.at * p.fps); f / p.fps <= latest + 1e-6 && !seen; f++) {
+      const t = f / p.fps;
+      if (t < b.at) continue;
+      for (const frame of framesAt(p, t)) {
+        const own = frame.shown.find(x => x.block === b);
+        // its first word, whole inside the region (as one box, or every letter of it)
+        if (own && b.pieces[0] && blockBoxes(p, frame.camera, b, own.strength, t, b.pieces[0]).map(x => x.text).join('') === b.pieces[0].text) seen = true;
+      }
+    }
+    // (a phrase held back to the cap itself cuts in: no travel is short enough)
+    if (!seen) caps.set(b.id, latest - b.at >= 1 / p.fps ? latest - b.at : 0);
+  }
+  return caps;
+};
+
+/** The plan, with the travel to some phrases cut short (`caps`, by phrase id): see `plan`. */
+const planWith = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>, caps: Map<string, number> | null): StylePlan => {
   const o = resolve(options);
   const edge = edgeOf(region);
   const inset = edge * 1.5;
@@ -487,24 +521,26 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     } else prevDir = 90;
 
     // (a phrase before may have held this one's arrival back: its travel still leaves the time before the next MIN_UP)
-    const len = i + 1 < kept.length ? Math.max(1 / fps, Math.min(lens[i], at[i + 1] - at[i] - MIN_UP)) : lens[i];
+    const len = Math.min(caps?.get(d.id) ?? Infinity, i + 1 < kept.length ? Math.max(1 / fps, Math.min(lens[i], at[i + 1] - at[i] - MIN_UP)) : lens[i]);
     let whole = at[i] + len;
     const nextAt = i + 1 < kept.length ? at[i + 1] : Infinity;
     // the words' entrances, as sung (only in slide and flip): each starts AHEAD before its word, or up to LATITUDE ahead
-    // where that keeps the phrase whole MIN_UP before the camera leaves; past that the next phrase is held back (up to
-    // LATITUDE after its own first word)
+    // where that keeps the phrase whole MIN_UP before the camera leaves; past that the next phrase is held back, and
+    // the ones after it in turn, each never more than LATITUDE after its own first word: on a run faster than that
+    // the time a phrase is whole gives way, and lateness never adds up
     const pieces: Piece[] = fitted.pieces.map(p => ({ ...p, from: at[i], len: 0 }));
     if (o.words !== 'none') {
       const done = Math.max(...d.sungs.map(t => Math.max(at[i], t - AHEAD) + ENTER));
       const shift = clamp(done - (nextAt - MIN_UP), 0, LATITUDE - AHEAD);
       pieces.forEach((p, k) => {
         p.from = Math.max(at[i], d.sungs[k] - AHEAD - shift);
-        p.len = ENTER;
+        // a word already sung when the camera reaches a phrase it is late for comes with the camera, not after it
+        p.len = caps?.has(d.id) && d.sungs[k] <= at[i] ? 0 : ENTER;
       });
       whole = Math.max(whole, ...pieces.map(p => p.from + p.len));
       if (i + 1 < kept.length && at[i + 1] < whole + MIN_UP) {
         at[i + 1] = Math.max(at[i + 1], Math.min(hi[i + 1], whole + MIN_UP));
-        for (let j = i + 2; j < at.length; j++) at[j] = Math.max(at[j], at[j - 1] + MIN_UP);
+        for (let j = i + 2; j < at.length; j++) at[j] = Math.max(at[j], Math.min(hi[j], at[j - 1] + MIN_UP));
       }
     }
 
@@ -671,7 +707,11 @@ export const drawnCopy = (p: StylePlan, cam: Camera, c: Copy, alpha: number): Dr
  * instead, as the upright box round a slanted word reaches far past its letters. The copies of the key word are
  * decoration and have no box.
  */
-export const boxesAt = (p: StylePlan, t: number): TextBox[] => {
+export const boxesAt = (p: StylePlan, t: number): TextBox[] =>
+  framesAt(p, t).flatMap(f => f.shown.flatMap(({ block, strength }) => blockBoxes(p, f.camera, block, strength, t)));
+
+/** The boxes of one phrase (or of one word of it, `only`) at song time t through the camera, with the phrase's strength (see `boxesAt`). */
+const blockBoxes = (p: StylePlan, camera: Camera, block: Block, strength: number, t: number, only?: Piece): TextBox[] => {
   const r = p.region;
   const out: TextBox[] = [];
   const push = (cx: number, cy: number, w: number, h: number, a: number, text: string) => {
@@ -683,22 +723,20 @@ export const boxesAt = (p: StylePlan, t: number): TextBox[] => {
     const y1 = Math.min(cy + H / 2, r.y + r.height);
     if (x1 - x0 >= 1 && y1 - y0 >= 1) out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, text });
   };
-  for (const f of framesAt(p, t))
-    for (const { block, strength } of f.shown)
-      for (const piece of block.pieces) {
-        const d = drawnPiece(p, f.camera, block, piece, strength, t);
-        if (!d) continue;
-        const a = d.angle * DEG;
-        if (Math.abs(Math.sin(2 * a)) < 0.05) {
-          push(d.x, d.y, d.w, d.h, a, piece.text);
-          continue;
-        }
-        const chars = [...piece.text];
-        const scale = d.w / Math.max(piece.w, 1e-9);
-        chars.forEach((ch, c) => {
-          const mid = ((piece.letters[c] + piece.letters[c + 1]) / 2) * scale - d.w / 2;
-          push(d.x + mid * Math.cos(a), d.y + mid * Math.sin(a), (piece.letters[c + 1] - piece.letters[c]) * scale, d.h, a, ch);
-        });
-      }
+  for (const piece of only ? [only] : block.pieces) {
+    const d = drawnPiece(p, camera, block, piece, strength, t);
+    if (!d) continue;
+    const a = d.angle * DEG;
+    if (Math.abs(Math.sin(2 * a)) < 0.05) {
+      push(d.x, d.y, d.w, d.h, a, piece.text);
+      continue;
+    }
+    const chars = [...piece.text];
+    const scale = d.w / Math.max(piece.w, 1e-9);
+    chars.forEach((ch, c) => {
+      const mid = ((piece.letters[c] + piece.letters[c + 1]) / 2) * scale - d.w / 2;
+      push(d.x + mid * Math.cos(a), d.y + mid * Math.sin(a), (piece.letters[c + 1] - piece.letters[c]) * scale, d.h, a, ch);
+    });
+  }
   return out;
 };

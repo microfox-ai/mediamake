@@ -13,7 +13,7 @@ import {
   plan,
   trusted,
 } from '../../src/typokinetics/weight-wave/plan.ts';
-import { conform, STAND_IN_MEASURE } from './conformance.ts';
+import { conform, held, runProblems, STAND_IN_MEASURE } from './conformance.ts';
 
 // one a row of the member → setting table in the report
 export const VARIANTS = [
@@ -320,4 +320,13 @@ test('weight-wave: on the beat, a travelling crest starts on each beat', () => {
   // just before a beat's crest has entered the row, only the sung word is above thin
   const ls = lettersAt(p, 2.4 + 0.01);
   assert.ok(ls[0].weight > 300, 'the crest has started on the beat');
+});
+
+test('weight-wave: lateness never grows (the default, unit word): on 20 one-word lines 0.2 s apart and 20 two-word lines 0.3 s apart the last word is drawn within 0.2 s and a frame, and nothing stays longer after the run than after its last line alone', () => {
+  const style = { plan, boxesAt, optionsOf };
+  for (const given of [{}, { unit: 'word' }])
+    for (const fps of [24, 30, 60]) assert.deepEqual(runProblems(style, given, fps), [], `${JSON.stringify(given)} at ${fps} fps`);
+  // the check sees a queue: with every line held 0.4 s behind the one before, both runs fail it
+  const queued = runProblems(held(style, 0.4));
+  assert.ok(queued.some(x => x.startsWith('20 one-word')) && queued.some(x => x.startsWith('20 two-word')), queued.join(' | '));
 });

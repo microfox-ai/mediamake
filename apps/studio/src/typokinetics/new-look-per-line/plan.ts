@@ -57,13 +57,18 @@ export const dwellOf = (words: number, hold: number) => Math.max(hold, words <= 
 
 /** Seconds a line's last word takes to land, for planning its screen before it is laid out. */
 const LAND = 0.3;
-/** The least time a line shows when a line with the same start follows it. */
+/** The time a line is given before the next takes its place, when lines come faster than that. */
 const LEAST = 0.4;
+/** A line never shows later than this after it starts to be sung, however fast the lines come: LEAST gives way. */
+export const LATE = 0.2;
+/** Seconds the pieces of a line that was held back take to land, all together. */
+const HELD_LAND = 0.05;
 
 /**
  * The lines that are drawn, in order, with when each shows: from its start until it has stayed whole and still for its
  * dwell after its last word (dwellOf, never less than `hold`), then fades out over FADE; the next line's start cuts it
- * (a hard cut), and the song's end too. A line starting with or before the one before it waits LEAST after it.
+ * (a hard cut), and the song's end too. A line that starts under LEAST after the one before waits for it, but never
+ * more than LATE after its own start: on a run of fast lines each shows for less, and lateness never adds up.
  */
 export const timeline = (lines: LyricLine[], options: Options, manifest: Manifest, fps: number) => {
   const o = trusted(options);
@@ -71,7 +76,7 @@ export const timeline = (lines: LyricLine[], options: Options, manifest: Manifes
   const shown = [...lines].filter(l => l.text.trim()).sort((a, b) => a.start - b.start);
   const picks = choose(shown, o, manifest);
   const froms: number[] = [];
-  shown.forEach((line, i) => froms.push(Math.max(0, line.start, i ? froms[i - 1] + LEAST : 0)));
+  shown.forEach((line, i) => froms.push(Math.max(0, line.start, i ? Math.min(froms[i - 1] + LEAST, line.start + LATE) : 0)));
   return shown
     .map((line, i) => {
       const words = wordsOf(line);
@@ -212,7 +217,9 @@ export const plan = ({ lines, region, options, manifest, fps, measure, measureBo
       const { pieces, deco } = LAYOUTS[comp](ctx);
       const fadeOut = cut ? 0 : Math.min(FADE, (to - from) / 3);
       const still = stillAt(from, to, fadeOut, dwell, cut);
-      return { id: line.id, comp, tone, from, to, cut, fadeOut, still, pieces: pieces.map(p => settle(landBy(p, from, still), region)), deco };
+      // a line held back behind the one before (a run of fast lines) is already being sung: its pieces come at once
+      const by = from > line.start + 1e-6 ? Math.min(still, from + HELD_LAND) : still;
+      return { id: line.id, comp, tone, from, to, cut, fadeOut, still, pieces: pieces.map(p => settle(landBy(p, from, by), region)), deco };
     }),
   };
 };

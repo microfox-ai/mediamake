@@ -1,7 +1,7 @@
 {
   "id": "letter-scatter",
   "name": "Letter Scatter",
-  "about": "The line breaks into single letters. Its letters fly into tidy stacked rows as it starts (on the beat when the song has beats) and sit there whole and still to be read. As the next line flies in, they loosen out to a loose grid and stay there, dim and joined by thin lines, behind the new line until the next change. The scatter can also be a slow ring the letters turn on, letters close by that tumble half a turn as they land, or the whole block flipping edge-on and back as one; or the letters can stay scattered in reading order and never form rows. A hero word is in place first, in a warm yellow (#ffc83d) when the video gives no hero colour; the thin lines are coral (#ff6a3d) when it gives no accent.",
+  "about": "The line breaks into single letters. Its letters fly into tidy stacked rows as it starts (on the beat when the song has beats) and sit there whole and still to be read. A line lands no more than 0.2 s after it starts to be sung: where lines come faster than a flight and a read (about half a second), the flight shortens to two frames and the line before is read for less. As the next line flies in, they loosen out to a loose grid and stay there, dim and joined by thin lines, behind the new line until the next change. The scatter can also be a slow ring the letters turn on, letters close by that tumble half a turn as they land, or the whole block flipping edge-on and back as one; or the letters can stay scattered in reading order and never form rows. A hero word is in place first, in a warm yellow (#ffc83d) when the video gives no hero colour; the thin lines are coral (#ff6a3d) when it gives no accent.",
   "from": "2026-12",
   "traits": {
     "unit": "letter",

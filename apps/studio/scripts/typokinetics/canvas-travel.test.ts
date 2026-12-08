@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/canvas-travel/options.ts';
 import { boxesAt, drawnCopy, drawnPiece, framesAt, HERO, LATITUDE, MIN_UP, plan, readOf, resolve, type Block, type StylePlan } from '../../src/typokinetics/canvas-travel/plan.ts';
-import { conform, STAND_IN_MEASURE } from './conformance.ts';
+import { conform, held, runProblems, STAND_IN_MEASURE } from './conformance.ts';
 
 // 448a1d36ebbc (the poster the camera slides over) is the default look. One entry a row of the member → setting table,
 // then the other camera moves and layouts the card offers; the Review Focus tests run on each.
@@ -276,4 +276,13 @@ test('canvas-travel: wrong option values fall back to the default look', () => {
   const good = JSON.stringify(planOf(verse()).blocks.map(b => [b.cx, b.cy, b.angle, b.k]));
   for (const bad of [{ layout: 'nope' }, { camera: { move: 'tilt', travel: 'x' } }, { keep: 'many' }, { words: 7 }])
     assert.equal(JSON.stringify(planOf(verse(), bad).blocks.map(b => [b.cx, b.cy, b.angle, b.k])), good, JSON.stringify(bad));
+});
+
+test('canvas-travel: lateness never grows (the default, words slide, words flip): on 20 one-word lines 0.2 s apart and 20 two-word lines 0.3 s apart the last word is drawn within 0.2 s and a frame, and nothing stays longer after the run than after its last line alone', () => {
+  const style = { plan, boxesAt, optionsOf };
+  for (const given of [{}, { words: 'slide' }, { words: 'flip' }])
+    for (const fps of [24, 30, 60]) assert.deepEqual(runProblems(style, given, fps), [], `${JSON.stringify(given)} at ${fps} fps`);
+  // the check sees a queue: with every line held 0.4 s behind the one before, both runs fail it
+  const queued = runProblems(held(style, 0.4));
+  assert.ok(queued.some(x => x.startsWith('20 one-word')) && queued.some(x => x.startsWith('20 two-word')), queued.join(' | '));
 });

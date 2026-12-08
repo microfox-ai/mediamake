@@ -176,7 +176,7 @@ const widthOf = (text: string, size: number, heroFace: boolean, measure: Measure
  * come in up to `lead` before they are sung (never before 0 s); with `build: 'row'` a row comes in together when its
  * first word is sung. A line stays whole for its reading time (about 0.3 s plus 0.12 s a word, at least 0.9 s, and
  * `hold` more) after its last word is in, then clears in a quick fade or a cut. When the next line comes soon after, it
- * holds until that line's first word comes and the pass clears it (never more than 0.2 s into the next line's time:
+ * holds until that line's first word comes and the pass clears it (never more than 0.2 s, less a frame, into the next line's time:
  * the next line's first word then comes late, with the words already sung by then); it is whole at least 0.25 s
  * when the next line allows. It has gone by the song's last frame. A line with no text is left out; word times are
  * used when the line has them, else its words are spread evenly over its time.
@@ -266,7 +266,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
         const comes = Math.max(0, nextAt - o.lead);
         // the next line is close: hold to its first word, so one pass clears this line and brings that one
         if (comes > to && comes - to <= BRIDGE) to = comes;
-        to = Math.min(Math.max(to, settled + MIN_WHOLE + 0.9 * f), nextAt + LATE);
+        // a frame short of the cap: the next line's first word is drawn on the frame after this one clears
+        to = Math.min(Math.max(to, settled + MIN_WHOLE + 0.9 * f), nextAt + LATE - 1 / fps);
       }
       to = Math.min(Math.max(to, last + 0.05 + f), songEnd);
       return { froms, e, f, to, whole: to - 0.9 * f - settled };
