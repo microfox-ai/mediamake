@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ManifestSchema } from '../../../studio/src/kit/manifest';
 import type { ShelfCard } from './shelf';
-import { bareManifest, covers, linesFromTranscript, scriptsOf, sectionStarts, type Line } from './transcript';
+import { bareManifest, covers, coveringFirst, linesFromTranscript, scriptsOf, sectionStarts, type Line } from './transcript';
 
 const w = (text: string, start: number, end: number, extra: Record<string, unknown> = {}) => ({ text, start, end, ...extra });
 const line = (text: string): Line => ({ id: 'x', text, start: 0, end: 1, words: [] });
@@ -57,4 +57,12 @@ test('sectionStarts gives the manifest sections in song order', () => {
   assert.deepEqual(sectionStarts(base), []);
   const m = { ...base, sections: [{ label: 'chorus', from: 5, to: 9 }, { label: 'verse', from: 1, to: 5 }] };
   assert.deepEqual(sectionStarts(m), [{ label: 'verse', from: 1 }, { label: 'chorus', from: 5 }]);
+});
+
+test('coveringFirst: the styles that cover the scripts first, then the others, each in its own order', () => {
+  const card = (id: string, scripts: string[]) => ({ id, scripts }) as ShelfCard;
+  const list = [card('a', ['latin']), card('b', ['latin', 'telugu']), card('c', ['latin']), card('d', ['latin', 'telugu'])];
+  assert.deepEqual(coveringFirst(list, ['telugu']).map(c => c.id), ['b', 'd', 'a', 'c']);
+  assert.deepEqual(coveringFirst(list, ['latin']).map(c => c.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(coveringFirst(list, []).map(c => c.id), ['a', 'b', 'c', 'd']);
 });

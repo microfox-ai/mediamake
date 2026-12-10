@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { audioPresent, clockOf, coverThumb, fallbackPicture, latest, lineAt, parseTranscript, playable, sortDropped, songNameOf } from './pick';
+import { audioPresent, clockOf, coverThumb, imageUrl, fallbackPicture, latest, lineAt, parseTranscript, playable, sortDropped, songNameOf } from './pick';
 
 /* Invented lines only: no real project's words. */
 const lines = [
@@ -138,15 +138,32 @@ test('sortDropped: a plain .json is taken as the transcript when no .transcript.
   assert.equal(sortDropped([j]).transcript, j);
 });
 
-test('coverThumb: the cover image by asset name, URL or path; else the first picture asset', () => {
-  const assets = { 'cover.png': 'blob:x/1', 'song.wav': 'blob:x/2' };
-  const url = (p: string) => `/raw/${p}`;
-  assert.equal(coverThumb({ image: 'cover.png' }, assets, url), 'blob:x/1');
-  assert.equal(coverThumb({ image: 'blob:x/9' }, assets, url), 'blob:x/9');
-  assert.equal(coverThumb({ image: 'a/input/poster.jpg' }, assets, url), '/raw/a/input/poster.jpg');
-  assert.equal(coverThumb({}, assets, url), 'blob:x/1');
-  assert.equal(coverThumb({ image: 'a/input/loop.mp4' }, assets, url), null);
-  assert.equal(coverThumb(undefined, assets, url), null);
+const url = (p: string) => `http://h/raw/${p}`;
+const at = { slug: 'a', assets: { 'cover.png': 'http://h/raw/a/input/cover.png', 'cutout/plate.png': 'http://h/raw/a/input/cutout/plate.png' }, assetUrl: url };
+
+test('imageUrl: an image named as the kit names it, as a URL the page can load', () => {
+  // a manifest asset name (relative to input/): the manifest's assets are URLs already
+  assert.equal(imageUrl('cutout/plate.png', at), 'http://h/raw/a/input/cutout/plate.png');
+  // a URL, as staticFile() gave it when the project's code ran
+  assert.equal(imageUrl('blob:http://localhost/9', at), 'blob:http://localhost/9');
+  assert.equal(imageUrl('http://localhost:3014/api/dev-lyrics/raw/projects/a/input/x.png', at), 'http://localhost:3014/api/dev-lyrics/raw/projects/a/input/x.png');
+  // a path as staticFile() takes it
+  assert.equal(imageUrl('a/input/poster.jpg', at), 'http://h/raw/a/input/poster.jpg');
+  assert.equal(imageUrl('/a/input/poster.jpg', at), 'http://h/raw/a/input/poster.jpg');
+  assert.equal(imageUrl('projects/a/input/poster.jpg', at), 'http://h/raw/a/input/poster.jpg');
+  // a path relative to the project's input/ the manifest doesn't list
+  assert.equal(imageUrl('art/new.png', at), 'http://h/raw/a/input/art/new.png');
+  assert.equal(imageUrl('input/art/new.png', at), 'http://h/raw/a/input/art/new.png');
+});
+
+test('coverThumb: the cover still (its first stage, its image, else the first picture asset); null for a clip or none', () => {
+  assert.equal(coverThumb({ image: 'cover.png' }, at), 'http://h/raw/a/input/cover.png');
+  assert.equal(coverThumb({ image: 'cutout/plate.png' }, at), 'http://h/raw/a/input/cutout/plate.png');
+  assert.equal(coverThumb({ stages: { images: ['a/input/stage1.png', 'a/input/stage2.png'] } }, at), 'http://h/raw/a/input/stage1.png');
+  assert.equal(coverThumb({}, at), 'http://h/raw/a/input/cover.png');
+  assert.equal(coverThumb({ image: 'a/input/loop.mp4' }, at), null);
+  assert.equal(coverThumb(undefined, at), null);
+  assert.equal(coverThumb({}, { ...at, assets: {} }), null);
 });
 
 test('playable: asset paths become URLs; a song not on this computer leaves no path to load', () => {

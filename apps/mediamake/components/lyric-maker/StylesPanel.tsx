@@ -6,14 +6,14 @@ import { Button } from '@/components/ui/button';
 import { styleOf } from '@/lib/lyric-maker/score';
 import { searchStyles } from '@/lib/lyric-maker/search';
 import { shelf, type ShelfCard } from '@/lib/lyric-maker/shelf';
-import { covers, scriptsOf } from '@/lib/lyric-maker/transcript';
+import { covers, coveringFirst, scriptsOf } from '@/lib/lyric-maker/transcript';
 import { useLivePane } from './live-cards';
 import { StyleCard } from './StyleCard';
 import { useLyricMaker } from './store';
 
 /*
  * The styles the search and the filters leave, a card each, each drawing its own style. A style the
- * picked song's script needs and it can't write stays, dimmed.
+ * picked song's script needs and it can't write stays, dimmed, after the ones that can.
  */
 
 export const cards: ShelfCard[] = shelf?.styles ?? [];
@@ -52,7 +52,7 @@ export function StylesPanel() {
   const chosen = useFocusedStyle();
   const usedBy = useUsedBy();
   const scripts = useSongScripts();
-  const shown = useMemo(() => searchStyles(cards, filters), [filters]);
+  const shown = useMemo(() => coveringFirst(searchStyles(cards, filters), scripts), [filters, scripts]);
   const list = useRef<HTMLDivElement>(null);
   useLivePane(list);
 

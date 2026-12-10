@@ -117,18 +117,32 @@ export const sortDropped = <F extends Named>(files: F[]): { transcript: F | null
   image: files.find(f => f.type.startsWith('image/') || IMAGE.test(f.name)) ?? null,
 });
 
+/** Where a project's images are: its slug, its manifest's assets (name → URL, or a path) and the source's URL for a path. */
+export type ImagePlace = { slug: string; assets: Record<string, string>; assetUrl: (path: string) => string };
+
 /**
- * A still of the cover for a thumbnail, as CoverBackdrop finds its picture: its `image` (a manifest
- * asset name, a URL or a path), else the first picture among the manifest's assets. Null for a clip or none.
+ * An image named as the kit names it, as a URL: a URL as it is (staticFile() gives one when the project's
+ * code runs), a manifest asset name (relative to input/), a path as staticFile() takes it (<slug>/input/…,
+ * also with a leading / or projects/), else a path relative to the project's input/.
  */
-export const coverThumb = (
-  cover: Record<string, unknown> | undefined,
-  assets: Record<string, string>,
-  assetUrl: (path: string) => string,
-): string | null => {
+export const imageUrl = (image: string, { slug, assets, assetUrl }: ImagePlace): string => {
+  if (URL_LIKE.test(image)) return image;
+  const named = assets[image];
+  if (named) return URL_LIKE.test(named) ? named : assetUrl(named);
+  const path = image.replace(/^\/+/, '').replace(/^projects\//, '');
+  if (path.startsWith(`${slug}/`)) return assetUrl(path);
+  return assetUrl(`${slug}/input/${path.replace(/^input\//, '')}`);
+};
+
+/**
+ * A still of the cover for a thumbnail, as CoverBackdrop finds its picture: its first stage, else its
+ * `image`, else the first picture among the manifest's assets. Null for a clip or none.
+ */
+export const coverThumb = (cover: Record<string, unknown> | undefined, place: ImagePlace): string | null => {
   if (!cover) return null;
-  const image = typeof cover.image === 'string' && cover.image ? cover.image : Object.keys(assets).find(k => IMAGE.test(k));
+  const stages = (cover.stages as { images?: unknown } | undefined)?.images;
+  const stage = Array.isArray(stages) && typeof stages[0] === 'string' ? stages[0] : undefined;
+  const image = stage ?? (typeof cover.image === 'string' && cover.image ? cover.image : Object.keys(place.assets).find(k => IMAGE.test(k)));
   if (!image || CLIP.test(image)) return null;
-  if (assets[image]) return assets[image];
-  return URL_LIKE.test(image) ? image : assetUrl(image);
+  return imageUrl(image, place);
 };

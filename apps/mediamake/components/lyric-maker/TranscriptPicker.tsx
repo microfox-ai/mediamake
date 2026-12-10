@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { clockOf, coverThumb, lineAt, sortDropped } from '@/lib/lyric-maker/pick';
+import { clockOf, lineAt, sortDropped } from '@/lib/lyric-maker/pick';
 import type { ProjectEntry } from '@/lib/remotion-editor/types';
 import { cn } from '@/lib/utils';
 import { SAMPLE_NOTE, useLyricMaker } from './store';
@@ -49,11 +49,38 @@ function Line({ children, className }: { children: React.ReactNode; className?: 
   return <p className={cn('text-xs text-muted-foreground', className)}>{children}</p>;
 }
 
+/** The one picked row a list closes to: its name, a line under it, a check, and "Change" to open the list again. */
+function PickedRow({ title, line, onChange }: { title: string; line?: string; onChange: () => void }) {
+  return (
+    <div className="flex min-h-12 items-center gap-2 rounded-xl border px-3 py-2">
+      <CheckIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm">{title}</span>
+        {line && <span className="truncate text-xs text-muted-foreground">{line}</span>}
+      </div>
+      <Button variant="outline" size="sm" className="h-8 shrink-0" onClick={onChange}>
+        Change
+      </Button>
+    </div>
+  );
+}
+
+/** Whether a list shows in full: closed to its picked row once something of it is picked, open again on "Change". */
+function useBrowsing(picked: string | null): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(!picked);
+  // a new pick closes it
+  useEffect(() => setOpen(!picked), [picked]);
+  return [open || !picked, setOpen];
+}
+
 /* ---------- A project ---------- */
 
 function Projects() {
   const workspace = useLyricMaker(s => s.workspace);
-  const picked = useLyricMaker(s => (s.picked.kind === 'project' ? s.picked.slug : null));
+  // the project on screen, once its pick has landed
+  const picked = useLyricMaker(s => (s.picked.kind === 'project' && s.song ? s.picked.slug : null));
+  const song = useLyricMaker(s => s.song);
+  const [browsing, setBrowsing] = useBrowsing(picked);
   const pickProject = useLyricMaker(s => s.pickProject);
   const openWorkspace = useLyricMaker(s => s.openWorkspace);
   const folderPicker = useFolderPicker();
@@ -102,6 +129,9 @@ function Projects() {
           </Button>
         </div>
       )}
+      {!browsing && picked ? (
+        <PickedRow title={song?.title ?? picked} line={song?.artist ?? picked} onChange={() => setBrowsing(true)} />
+      ) : (
       <Command className="rounded-xl border" loop>
         <CommandInput placeholder="Search your projects" aria-label="Search your projects" />
         <CommandList className="max-h-64">
@@ -141,6 +171,7 @@ function Projects() {
           )}
         </CommandList>
       </Command>
+      )}
     </div>
   );
 }
@@ -149,7 +180,10 @@ function Projects() {
 
 function Files({ onFiles }: { onFiles: (files: File[]) => void }) {
   const songFolder = useLyricMaker(s => s.songFolder);
-  const picked = useLyricMaker(s => (s.picked.kind === 'file' ? s.picked.name : null));
+  const picked = useLyricMaker(s => (s.picked.kind === 'file' && s.song ? s.picked.name : null));
+  // a long list closes to the picked song; five or fewer stay open, with the check
+  const pickedInFolder = songFolder && songFolder.songs.length > 5 ? (songFolder.songs.find(song => song.title === picked) ?? null) : null;
+  const [browsing, setBrowsing] = useBrowsing(pickedInFolder?.id ?? null);
   const openSongFolder = useLyricMaker(s => s.openSongFolder);
   const pickSong = useLyricMaker(s => s.pickSong);
   const folderPicker = useFolderPicker();
@@ -182,7 +216,14 @@ function Files({ onFiles }: { onFiles: (files: File[]) => void }) {
           }}
         />
       </div>
-      {songFolder && (
+      {songFolder && !browsing && pickedInFolder && (
+        <PickedRow
+          title={pickedInFolder.title}
+          line={[songFolder.name, pickedInFolder.audio ?? 'no audio beside it'].join(' · ')}
+          onChange={() => setBrowsing(true)}
+        />
+      )}
+      {songFolder && (browsing || !pickedInFolder) && (
         <Command className="rounded-xl border" loop>
           <CommandInput placeholder={`Search ${songFolder.name}`} aria-label={`Search the songs of ${songFolder.name}`} />
           <CommandList className="max-h-64">
@@ -272,22 +313,29 @@ function PictureControls() {
   );
 }
 
+/** The picture's still at 16:9; with none, or one that doesn't load, the song's name on its own colour. */
+function Thumb({ id, title, src }: { id: string; title: string; src: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const shown = src && failed !== src ? src : null;
+  return shown ? (
+    <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-md border bg-muted">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={shown} alt="" className="absolute inset-0 size-full object-cover" onError={() => setFailed(shown)} />
+    </div>
+  ) : (
+    <VideoThumb id={id} title={title} size="sm" className="w-28 shrink-0 rounded-md border" />
+  );
+}
+
 function SongCard() {
   const song = useLyricMaker(s => s.song);
   const picture = useLyricMaker(s => s.picture);
-  const assets = useLyricMaker(s => s.manifest?.assets);
-  const workspace = useLyricMaker(s => s.workspace);
-  const thumb = useMemo(() => {
-    const url = coverThumb(picture.cover, assets ?? {}, path => workspace?.assetUrl(path) ?? path);
-    if (url) return url;
-    const subject = picture.subject?.image;
-    return typeof subject === 'string' && /^(https?:|data:|blob:)/.test(subject) ? subject : undefined;
-  }, [picture, assets, workspace]);
+  const id = useLyricMaker(s => (s.picked.kind === 'project' ? s.picked.slug : s.picked.kind === 'file' ? s.picked.name : 'song'));
   if (!song) return null;
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-3">
       <div className="flex gap-3">
-        <VideoThumb id={song.title} title={song.title} src={thumb} size="sm" className="w-28 shrink-0 rounded-md border" />
+        <Thumb id={id} title={song.title} src={picture.thumb} />
         <div className="flex min-w-0 flex-col justify-center gap-0.5">
           <span className="truncate text-sm font-medium" title={song.title}>
             {song.title}
@@ -343,20 +391,23 @@ function Moment() {
 /* ---------- The picker ---------- */
 
 export function TranscriptPicker() {
-  const pickedKind = useLyricMaker(s => s.picked.kind);
+  const picked = useLyricMaker(s => s.picked);
+  const pickedKind = picked.kind;
+  const hasFolder = useLyricMaker(s => !!s.songFolder);
   const picking = useLyricMaker(s => s.picking);
   const pickError = useLyricMaker(s => s.pickError);
   const pickSample = useLyricMaker(s => s.pickSample);
   const pickFile = useLyricMaker(s => s.pickFile);
   const addPicture = useLyricMaker(s => s.addPicture);
-  const [kind, setKind] = useState<Kind>(pickedKind === 'library' ? 'file' : pickedKind);
+  // the open tab follows what is picked (an open folder of songs, when nothing else is), unless the person switched it
+  const follows: Kind = pickedKind === 'library' ? 'file' : pickedKind === 'sample' && hasFolder ? 'file' : pickedKind;
+  const [chosenKind, setKind] = useState<Kind | null>(null);
+  const kind = chosenKind ?? follows;
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
 
-  // a pick made elsewhere (the link, a dropped file) shows its own choice
-  useEffect(() => {
-    if (pickedKind !== 'library') setKind(pickedKind);
-  }, [pickedKind]);
+  // a new pick, or a folder opened, takes the tab back
+  useEffect(() => setKind(null), [picked, hasFolder]);
 
   const onFiles = (files: File[]) => {
     const { transcript, audio, image } = sortDropped(files);
@@ -395,7 +446,8 @@ export function TranscriptPicker() {
         onValueChange={value => {
           const next = value as Kind;
           setKind(next);
-          if (next === 'sample' && pickedKind !== 'sample') pickSample();
+          // a pick still loading is overtaken by this one, so it never lands over the person's choice
+          if (next === 'sample' && (pickedKind !== 'sample' || picking)) pickSample();
         }}
         className="gap-3"
       >

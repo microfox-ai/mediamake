@@ -5,7 +5,7 @@ import { isAbortError } from '@/lib/local-media/file-access';
 import { hostedSource, loadEngineIndex } from '@/lib/lyric-maker/hosted-source';
 import { compilePreview, pictureOf, withEngine, type Preview } from '@/lib/lyric-maker/preview';
 import { linkWith } from '@/lib/lyric-maker/link';
-import { audioPresent, fallbackPicture, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
+import { audioPresent, coverThumb, fallbackPicture, imageUrl, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
 import { NO_STYLE, setStyle, styleOf } from '@/lib/lyric-maker/score';
 import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
 import { bareManifest, linesFromTranscript, type Picked } from '@/lib/lyric-maker/transcript';
@@ -49,6 +49,8 @@ export type Picture = {
   choices: { path: string; url: string }[];
   /** the picture in use when it is one of the choices; null for the project's own, or none */
   chosen: string | null;
+  /** a still of it for the song's card, as a URL; null when there is none (the card shows the song's name) */
+  thumb: string | null;
 };
 /** A folder of transcripts opened on this computer, each with whether its audio is beside it. */
 export type SongFolder = { name: string; handle: FileSystemDirectoryHandle; songs: SongEntry[] };
@@ -71,6 +73,12 @@ type State = {
   pickError: string | null;
   /** a folder of transcripts the person opened */
   songFolder: SongFolder | null;
+  /**
+   * What the picked project's files are read through: the URLs in `manifest`, `song` and `picture` are
+   * its own, and a path the project's code hands staticFile() resolves through its assetUrl. Null when
+   * no project is picked.
+   */
+  pickSource: ProjectSource | null;
   /** where the song is playing, in seconds: the player moves it */
   time: number;
   /** a request to jump there; `n` grows with every request, so the same time can be asked twice */
@@ -138,52 +146,56 @@ export const SAMPLE_NOTE = 'Each style plays its own sample lines, silent, on a 
 export const NOT_TRANSCRIPT = "This isn't a transcript file (.transcript.json).";
 const plainNote = (mode: PictureMode) => `No picture: a plain ${mode} backdrop.`;
 const noAudioNote = 'No audio file: the words play without sound.';
-const plainPicture = (mode: PictureMode, note = plainNote(mode)): Picture => ({ mode, note, choices: [], chosen: null });
+const plainPicture = (mode: PictureMode, note = plainNote(mode)): Picture => ({ mode, note, choices: [], chosen: null, thumb: null });
 
 /** A pick, ready to land: the state it sets. */
-type Landing = Pick<State, 'picked' | 'manifest' | 'song' | 'frame' | 'picture'>;
+type Landing = Pick<State, 'picked' | 'manifest' | 'song' | 'frame' | 'picture' | 'pickSource'>;
 /** Only the newest pick lands: a slow earlier one never overwrites it. */
 const picks = latest<Landing>();
 /** Blob URLs the page made for the pick on screen (its audio, a picture added to it): revoked when replaced. */
 let blobs: string[] = [];
+/** The folder view the pick on screen reads its project through: released when another pick lands. */
+let landedView: FolderSource | null = null;
 /** A project's own picture, put back by setPicture(null). */
 let projectOwn: Picture | null = null;
 /** A project the link names, opened once the site's workspace is. */
 let linkProject: string | null = null;
-/**
- * A folder's prepare() maps one project's files at a time, and the last to finish owns the map: they run
- * one after another, in the order they were asked, so the newest pick's project is the one mapped.
- */
-let preparing: Promise<unknown> = Promise.resolve();
-const prepareInTurn = (source: ProjectSource, slug: string) => {
-  const next = preparing.then(() => source.prepare?.(slug));
-  preparing = next.catch(() => undefined);
-  return next;
-};
-
 const revoke = (urls: string[]) => urls.forEach(url => URL.revokeObjectURL(url));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A path under the project, as a person reads it: input/cover.png. */
 const inProject = (path: string) => path.split('/').slice(1).join('/');
 
-/** An audio file's length, read by an <audio> element. */
-const audioLength = (url: string) =>
-  new Promise<number>((resolve, reject) => {
-    const audio = new Audio();
-    const timer = setTimeout(() => reject(new Error('timed out')), 15_000);
-    audio.preload = 'metadata';
-    audio.onloadedmetadata = () => {
-      clearTimeout(timer);
-      if (Number.isFinite(audio.duration) && audio.duration > 0) resolve(audio.duration);
-      else reject(new Error('no length'));
-    };
-    audio.onerror = () => {
-      clearTimeout(timer);
-      reject(new Error("can't be played"));
-    };
-    audio.src = url;
-  });
+/** An audio file's length, read by an <audio> element, which is let go of once it has answered. */
+const audioLength = async (url: string): Promise<number> => {
+  const audio = new Audio();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<number>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('timed out')), 15_000);
+      audio.preload = 'metadata';
+      audio.onloadedmetadata = () =>
+        Number.isFinite(audio.duration) && audio.duration > 0 ? resolve(audio.duration) : reject(new Error('no length'));
+      audio.onerror = () => reject(new Error("can't be played"));
+      audio.src = url;
+    });
+  } finally {
+    clearTimeout(timer);
+    audio.onloadedmetadata = null;
+    audio.onerror = null;
+    audio.removeAttribute('src');
+    audio.load();
+  }
+};
+
+/**
+ * A project's own view of a folder: FolderSource.prepare() keeps one map of a project's files (blob
+ * URLs) and lets the last one go when it maps another, so each project pick maps its files into a view
+ * of its own. A pick that fails or is overtaken releases its view; the one on screen keeps its URLs
+ * until another pick lands. The repo's source needs no map.
+ */
+const viewOf = (source: ProjectSource): ProjectSource =>
+  source instanceof FolderSource ? new FolderSource(source.root, source.picked, source.engine) : source;
 
 const folderPickerHere = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
@@ -213,6 +225,7 @@ export const useLyricMaker = create<State>((set, get) => ({
   picking: false,
   pickError: null,
   songFolder: null,
+  pickSource: null,
   time: 0,
   seek: null,
   score: { default: NO_STYLE },
@@ -311,6 +324,7 @@ export const useLyricMaker = create<State>((set, get) => ({
       song: null,
       frame: PLAIN_FRAME,
       picture: plainPicture('dark', SAMPLE_NOTE),
+      pickSource: null,
     }));
   },
 
@@ -323,8 +337,8 @@ export const useLyricMaker = create<State>((set, get) => ({
       return;
     }
     linkProject = null;
-    await landPick(async () => {
-      await prepareInTurn(workspace, slug);
+    await landPick(async keep => {
+      // the manifest first, read with no file map: a project that can't be picked touches nothing
       const path = `projects/${slug}/manifest.json`;
       const text = (await workspace.readTexts([path]))[path];
       if (text == null) throw new Error(`This project isn't prepared yet. Run mm prepare ${slug} first.`);
@@ -335,13 +349,17 @@ export const useLyricMaker = create<State>((set, get) => ({
         throw new Error(`This project's words can't be read. Run mm prepare ${slug} again.`);
       }
       if (!Array.isArray(raw.lyrics) || !raw.audio) throw new Error(`This project's words can't be read. Run mm prepare ${slug} again.`);
+
+      const view = keep.view(viewOf(workspace));
+      await view.prepare?.(slug);
       // the song file may have been moved off this computer: check it is there before playing it
-      const media = workspace.listMedia
-        ? await workspace.listMedia(slug).catch(() => [])
-        : (await workspace.listFiles(slug)).map(f => ({ path: f.path.replace(/^projects\//, ''), kind: null }));
+      const media = view.listMedia
+        ? await view.listMedia(slug).catch(() => [])
+        : (await view.listFiles(slug)).map(f => ({ path: f.path.replace(/^projects\//, ''), kind: null }));
       const paths = media.map(m => m.path);
       const hasAudio = audioPresent(raw, paths);
-      const manifest = playable(raw, p => workspace.assetUrl(p), hasAudio);
+      const manifest = playable(raw, p => view.assetUrl(p), hasAudio);
+      const place = { slug, assets: manifest.assets, assetUrl: (p: string) => view.assetUrl(p) };
 
       // the project's own picture, from its own video compiled over the page's engine
       let frame = PLAIN_FRAME;
@@ -349,7 +367,7 @@ export const useLyricMaker = create<State>((set, get) => ({
       let opened = false;
       try {
         if (!engine) throw new Error('no engine');
-        const compiled = await compileProject(withEngine(engine, workspace), slug);
+        const compiled = await compileProject(withEngine(engine, view), slug);
         frame = { width: compiled.project.width, height: compiled.project.height, fps: compiled.project.fps };
         own = pictureOf(compiled.project);
         opened = true;
@@ -357,18 +375,21 @@ export const useLyricMaker = create<State>((set, get) => ({
         // an old project, or a package this page lacks: its words still play, with a picture of it
       }
       const images = media.filter(m => m.kind === 'image' || /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(m.path));
-      const choices = images.map(m => ({ path: m.path, url: workspace.assetUrl(m.path) }));
+      const choices = images.map(m => ({ path: m.path, url: view.assetUrl(m.path) }));
       const fallback = fallbackPicture(paths);
       let picture: Picture;
       if (own.cover || own.subject) {
         const note = own.cover && own.subject ? "The project's own picture and cut-out." : own.cover ? "The project's own picture." : "The project's own cut-out, on a plain dark backdrop.";
-        picture = { ...own, mode: 'dark', note, choices, chosen: null };
+        const subjectImage = typeof own.subject?.image === 'string' ? own.subject.image : null;
+        const thumb = coverThumb(own.cover, place) ?? (subjectImage ? imageUrl(subjectImage, place) : null);
+        picture = { ...own, mode: 'dark', note, choices, chosen: null, thumb };
       } else if (fallback) {
         const why = opened ? "The project's video has no picture" : "The project's video didn't open here";
-        picture = { cover: { image: workspace.assetUrl(fallback) }, mode: 'dark', note: `${why}, so this is its cover image (${inProject(fallback)}).`, choices, chosen: fallback };
+        const url = view.assetUrl(fallback);
+        picture = { cover: { image: url }, mode: 'dark', note: `${why}, so this is its cover image (${inProject(fallback)}).`, choices, chosen: fallback, thumb: url };
       } else {
         const note = opened ? 'No picture found: a plain dark backdrop.' : "The project's video didn't open here, and it has no cover image: a plain dark backdrop.";
-        picture = { mode: 'dark', note, choices, chosen: null };
+        picture = { mode: 'dark', note, choices, chosen: null, thumb: null };
       }
       return {
         picked: { kind: 'project', slug },
@@ -382,45 +403,14 @@ export const useLyricMaker = create<State>((set, get) => ({
         },
         frame,
         picture,
+        pickSource: view,
       };
     });
   },
 
   pickFile: async (transcript, audio) => {
-    const doc = parseTranscript(await transcript.text().catch(() => ''));
-    if (!doc) {
-      set({ pickError: NOT_TRANSCRIPT });
-      return;
-    }
-    const lines = linesFromTranscript(doc);
-    if (!lines.length) {
-      set({ pickError: 'This transcript has no words.' });
-      return;
-    }
-    await landPick(async made => {
-      const title = songNameOf(transcript.name);
-      const end = Math.max(...lines.map(l => l.end));
-      let audioUrl: string | null = null;
-      let duration = end + 2;
-      let audioNote: string | undefined = noAudioNote;
-      if (audio) {
-        const url = made(audio);
-        try {
-          duration = Math.max(await audioLength(url), end);
-          audioUrl = url;
-          audioNote = undefined;
-        } catch {
-          audioNote = `${audio.name} can't be played here: the words play without sound.`;
-        }
-      }
-      return {
-        picked: { kind: 'file', name: title },
-        manifest: bareManifest({ slug: 'transcript', title, lines, duration, audio: audioUrl ?? '' }),
-        song: { title, duration, audioUrl, ...(audioNote && { audioNote }) },
-        frame: PLAIN_FRAME,
-        picture: plainPicture('dark'),
-      };
-    });
+    // in line before reading anything: a slow read never lands over a later pick
+    await landPick(keep => fileLanding(transcript, audio, keep));
   },
 
   openWorkspace: async (another = false) => {
@@ -468,15 +458,13 @@ export const useLyricMaker = create<State>((set, get) => ({
   pickSong: async entry => {
     const folder = get().songFolder;
     if (!folder) return;
-    try {
+    await landPick(async keep => {
       const dir = entry.folder ? await getSubdir(folder.handle, entry.folder, false) : folder.handle;
       const transcript = dir && (await readFileIn(dir, entry.transcript));
       if (!dir || !transcript) throw new Error(`${entry.transcript} isn't in the folder any more.`);
       const audio = entry.audio ? await readFileIn(dir, entry.audio) : null;
-      await get().pickFile(transcript, audio);
-    } catch (e) {
-      set({ pickError: message(e) });
-    }
+      return fileLanding(transcript, audio, keep);
+    });
   },
 
   setPicture: path => {
@@ -494,7 +482,7 @@ export const useLyricMaker = create<State>((set, get) => ({
     if (!choice) return;
     const name = picked.kind === 'project' ? inProject(path) : path;
     // another picture of the project: the cut-out belongs to its own, so it goes
-    set({ picture: { ...picture, cover: { image: choice.url }, subject: undefined, chosen: path, note: `Your pick: ${name}.` } });
+    set({ picture: { ...picture, cover: { image: choice.url }, subject: undefined, chosen: path, note: `Your pick: ${name}.`, thumb: choice.url } });
   },
 
   setPictureMode: mode => {
@@ -511,40 +499,91 @@ export const useLyricMaker = create<State>((set, get) => ({
     revoke(picture.choices.map(c => c.url));
     blobs = [...blobs.filter(b => !picture.choices.some(c => c.url === b)), url];
     set({
-      picture: { mode: picture.mode, cover: { image: url }, choices: [{ path: file.name, url }], chosen: file.name, note: `Your picture (${file.name}), shown only on this page.` },
+      picture: { mode: picture.mode, cover: { image: url }, choices: [{ path: file.name, url }], chosen: file.name, note: `Your picture (${file.name}), shown only on this page.`, thumb: url },
     });
   },
 
   jumpTo: t => set(s => ({ time: t, seek: { t, n: (s.seek?.n ?? 0) + 1 } })),
 }));
 
+/** What a pick's job makes that must be let go of if the pick doesn't land: blob URLs, a folder view. */
+type Keep = { blob: (blob: Blob) => string; view: (source: ProjectSource) => ProjectSource };
+
 /**
- * Runs a pick: only the newest lands, and the blob URLs it made (`made`) are its own: revoked if it
- * fails or a newer pick overtakes it, and those of the pick it replaces revoked when it lands.
+ * Runs a pick: only the newest lands. Its place in line is taken before anything is awaited. What the job
+ * made (`keep`) is its own: released if it fails or a newer pick overtakes it; what the pick it replaces
+ * made is released when it lands.
  */
-async function landPick(job: (made: (blob: Blob) => string) => Promise<Landing>): Promise<void> {
+function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
   const mine: string[] = [];
-  const made = (blob: Blob) => {
-    const url = URL.createObjectURL(blob);
-    mine.push(url);
-    return url;
+  let view: FolderSource | null = null;
+  const keep: Keep = {
+    blob: blob => {
+      const url = URL.createObjectURL(blob);
+      mine.push(url);
+      return url;
+    },
+    view: source => {
+      if (source instanceof FolderSource) view = source;
+      return source;
+    },
+  };
+  const release = () => {
+    revoke(mine);
+    view?.dispose();
   };
   useLyricMaker.setState({ picking: true, pickError: null });
-  try {
-    const out = await picks.run(() => job(made));
-    if ('stale' in out) {
-      revoke(mine);
-      return;
+  // run() takes the ticket now, synchronously
+  const running = picks.run(() => job(keep));
+  return running.then(
+    out => {
+      if ('stale' in out) return release();
+      revoke(blobs);
+      blobs = mine;
+      // the view on screen lets its files go a little later, after the player has moved to the new ones
+      const previous = landedView;
+      if (previous && previous !== view) setTimeout(() => previous.dispose(), 10_000);
+      landedView = view;
+      projectOwn = out.value.picked.kind === 'project' ? out.value.picture : null;
+      useLyricMaker.setState({ ...out.value, picking: false, pickError: null, time: 0, seek: null });
+      writeLink(useLyricMaker.getState());
+    },
+    e => {
+      release();
+      useLyricMaker.setState({ picking: false, pickError: message(e) });
+    },
+  );
+}
+
+/** A transcript file and its audio, ready to land: not a transcript throws, and the pick on screen stays. */
+async function fileLanding(transcript: File, audio: File | null, keep: Keep): Promise<Landing> {
+  const doc = parseTranscript(await transcript.text().catch(() => ''));
+  if (!doc) throw new Error(NOT_TRANSCRIPT);
+  const lines = linesFromTranscript(doc);
+  if (!lines.length) throw new Error('This transcript has no words.');
+  const title = songNameOf(transcript.name);
+  const end = Math.max(...lines.map(l => l.end));
+  let audioUrl: string | null = null;
+  let duration = end + 2;
+  let audioNote: string | undefined = noAudioNote;
+  if (audio) {
+    const url = keep.blob(audio);
+    try {
+      duration = Math.max(await audioLength(url), end);
+      audioUrl = url;
+      audioNote = undefined;
+    } catch {
+      audioNote = `${audio.name} can't be played here: the words play without sound.`;
     }
-    revoke(blobs);
-    blobs = mine;
-    projectOwn = out.value.picked.kind === 'project' ? out.value.picture : null;
-    useLyricMaker.setState({ ...out.value, picking: false, pickError: null, time: 0, seek: null });
-    writeLink(useLyricMaker.getState());
-  } catch (e) {
-    revoke(mine);
-    useLyricMaker.setState({ picking: false, pickError: message(e) });
   }
+  return {
+    picked: { kind: 'file', name: title },
+    manifest: bareManifest({ slug: 'transcript', title, lines, duration, audio: audioUrl ?? '' }),
+    song: { title, duration, audioUrl, ...(audioNote && { audioNote }) },
+    frame: PLAIN_FRAME,
+    picture: plainPicture('dark'),
+    pickSource: null,
+  };
 }
 
 /** A folder of transcripts: its songs, each with whether its audio is beside it. */

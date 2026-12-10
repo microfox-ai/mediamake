@@ -74,6 +74,13 @@ export const scriptsOf = (lines: Pick<Line, 'text'>[]): string[] => {
 /** A card covers the scripts when it has every one of them. */
 export const covers = (card: ShelfCard, scripts: string[]): boolean => scripts.every(s => card.scripts.includes(s));
 
+/** The styles that cover the scripts first, then the others, each part in its own order. */
+export const coveringFirst = <C extends ShelfCard>(cards: C[], scripts: string[]): C[] => {
+  if (!scripts.length) return cards;
+  const yes = cards.filter(c => covers(c, scripts));
+  return yes.length === cards.length ? cards : [...yes, ...cards.filter(c => !covers(c, scripts))];
+};
+
 /** The manifest's own sections, in song order. */
 export const sectionStarts = (m: LyricManifest): { label: string; from: number }[] =>
   [...m.sections].sort((a, b) => a.from - b.from).map(s => ({ label: s.label, from: s.from }));
