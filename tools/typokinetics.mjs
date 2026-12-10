@@ -15,7 +15,9 @@
  * `engine` copies the studio's engine files (every .ts, .tsx and .json under src/ and catalog/, never a
  * test, and engine.json) to public/engine/<id>/ and lists them in public/engine/index.json, so the site
  * serves them and the page needs no folder picked. The id is a hash of the files: the same engine keeps
- * every browser's cache. The folder is built, never committed.
+ * every browser's cache. The folder is built, never committed. The studio's generated files (its
+ * mediamake presets, which the kinetic style imports) are built first (`mm sync-presets`), and the
+ * command stops, naming the file, when one is still missing: the site would serve a style that can't load.
  *
  * `references` writes the reference study's records (notes/all.json of the study folder) as
  * references.json, which IS committed (a build machine has no study folder): run it by hand when the
@@ -28,7 +30,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SCHEMA = 'mediamake.typokinetics/v1';
@@ -71,11 +73,16 @@ const engineFilesIn = (dir, folder) => {
   return found;
 };
 
+/** What stops the engine's build when a generated file it needs (`needs`, relative to the studio) is missing. */
+export const missingGenerated = file => `${file} is missing from the studio, so a style that uses it would not load on the site: run mm sync-presets in apps/studio, then build the engine again.`;
+
 /**
  * The engine's files of a studio folder, copied to <outDir>/<id>/ with <outDir>/index.json beside.
- * The folders of other ids in outDir are removed.
+ * The folders of other ids in outDir are removed. A file of `needs` missing stops it, before anything is written.
  */
-export const buildEngine = (studioDir, outDir) => {
+export const buildEngine = (studioDir, outDir, { needs = [] } = {}) => {
+  const missing = needs.find(file => !fs.existsSync(path.join(studioDir, ...file.split('/'))));
+  if (missing) throw new Error(missingGenerated(missing));
   const paths = [...engineFilesIn(studioDir, 'src'), ...engineFilesIn(studioDir, 'catalog')];
   if (fs.existsSync(path.join(studioDir, 'engine.json'))) paths.push('engine.json');
   if (!paths.length) throw new Error(`no engine files found in ${studioDir}`);
@@ -222,15 +229,24 @@ const index = () => {
   if (!process.argv.includes('--quiet')) console.log(`typokinetics.json: ${shelf.styles.length} styles`);
 };
 
-const engine = () => {
-  const built = buildEngine(path.join(ROOT, 'apps', 'studio'), path.join(ROOT, 'apps', 'mediamake', 'public', 'engine'));
+const engine = async () => {
+  const studio = path.join(ROOT, 'apps', 'studio');
+  // the studio's generated files, built now when missing or stale (the postinstall only tries, quietly)
+  const generated = await import(pathToFileURL(path.join(studio, 'scripts', 'generated.mjs')).href);
+  generated.ensurePresets(studio, { quiet: process.argv.includes('--quiet') });
+  const built = buildEngine(studio, path.join(ROOT, 'apps', 'mediamake', 'public', 'engine'), { needs: generated.PRESETS_OUT });
   if (!process.argv.includes('--quiet')) console.log(`public/engine/${built.id}: ${built.files} files, ${(built.bytes / 1e6).toFixed(1)} MB`);
 };
 
 // a command (node tools/typokinetics.mjs index); importing this file runs nothing
 if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  const failed = err => {
+    console.error(`✖ ${err.message}`);
+    process.exit(1);
+  };
   try {
-    if (process.argv[2] === 'engine') engine();
+    // a promise, not a top-level await: the app's tests load this file through a CommonJS transform
+    if (process.argv[2] === 'engine') engine().catch(failed);
     else if (process.argv[2] === 'references') references();
     else if (process.argv[2] !== 'index') {
       console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').match(/\/\*\*([\s\S]*?)\*\//)[1].replace(/^ \* ?/gm, ''));
@@ -238,7 +254,6 @@ if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) === fs.rea
     }
     else index();
   } catch (err) {
-    console.error(`✖ ${err.message}`);
-    process.exit(1);
+    failed(err);
   }
 }

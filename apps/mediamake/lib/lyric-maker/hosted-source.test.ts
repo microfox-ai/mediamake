@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildEngine } from '../../../../tools/typokinetics.mjs';
+import { buildEngine, missingGenerated } from '../../../../tools/typokinetics.mjs';
 import { compileProject } from '../remotion-editor/compile';
 import { memorySource } from '../remotion-editor/memory-source';
 import type { ProjectSource } from '../remotion-editor/source';
@@ -89,6 +89,20 @@ test('buildEngine: a link in src is not followed', t => {
   const index = JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8'));
   assert.ok(!('src/link.ts' in index.files));
   for (const dir of [studio, outside, out]) fs.rmSync(dir, { recursive: true });
+});
+
+test('buildEngine: a generated file it needs that is missing stops it, naming the file, and nothing is written', () => {
+  const studio = makeStudio();
+  const out = tempDir('engine-out');
+  put(studio, { 'src/mediamake/presets.json': '{}' });
+  const needs = ['src/mediamake/presets.json', 'src/mediamake/html-text.ts'];
+  assert.throws(() => buildEngine(studio, out, { needs }), { message: missingGenerated('src/mediamake/html-text.ts') });
+  assert.match(missingGenerated('src/mediamake/html-text.ts'), /^src\/mediamake\/html-text\.ts is missing/);
+  assert.deepEqual(fs.readdirSync(out), []);
+  put(studio, { 'src/mediamake/html-text.ts': 'export const h = 1;' });
+  assert.ok(buildEngine(studio, out, { needs }).files > 0);
+  fs.rmSync(studio, { recursive: true });
+  fs.rmSync(out, { recursive: true });
 });
 
 test('buildEngine: a studio with no engine files stops', () => {
