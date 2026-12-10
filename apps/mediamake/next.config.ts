@@ -55,8 +55,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Cache-Control', value: 'no-cache' }],
       },
       {
-        source: '/engine/:id/:path*',
-        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+        source: '/engine/:id/:path+',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          { key: 'Content-Type', value: 'text/plain; charset=utf-8' },
+        ],
       },
     ];
   },
