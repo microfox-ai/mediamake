@@ -13,7 +13,7 @@
  * `mm typo check` in the studio checks the rest of each card.
  *
  * `engine` copies the studio's engine files (every .ts, .tsx and .json under src/ and catalog/, never a
- * test, and engine.json) to public/engine/<id>/ and lists them in public/engine/index.json, so the site
+ * test, node_modules, a dot-folder or a dot-file, and engine.json) to public/engine/<id>/ and lists them in public/engine/index.json, so the site
  * serves them and the page needs no folder picked. The id is a hash of the files: the same engine keeps
  * every browser's cache. The folder is built, never committed. The studio's generated files (its
  * mediamake presets, which the kinetic style imports) are built first (`mm sync-presets`), and the
@@ -64,9 +64,10 @@ const engineFilesIn = (dir, folder) => {
   const walk = rel => {
     for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
       const next = `${rel}/${entry.name}`;
+      // a dot-folder or a dot-file is a tool's own (src/mediamake/.presets.inputs.json), never the engine's
       if (entry.isDirectory()) {
         if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) walk(next);
-      } else if (entry.isFile() && /\.(tsx?|json)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) found.push(next);
+      } else if (entry.isFile() && !entry.name.startsWith('.') && /\.(tsx?|json)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) found.push(next);
     }
   };
   if (fs.existsSync(path.join(dir, folder))) walk(folder);

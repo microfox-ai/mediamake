@@ -36,10 +36,12 @@ account). "Save as a look" and "My looks" need the same. Everything else works f
 - **The engine** (the styles' code). On the dev server it is the repo's own `apps/studio`
   (`NODE_ENV=development`). Everywhere else it is the site's static copy at `/engine/<id>/…`, listed by
   `/engine/index.json`; `lib/lyric-maker/hosted-source.ts` reads it and cannot write. It is built by
-  `node tools/typokinetics.mjs engine` (the app's `dev` and `build` run it): every `.ts`, `.tsx` and
-  `.json` under `src/` and `catalog/` (never a test) plus `engine.json`, copied to `public/engine/<id>/`,
-  where `<id>` is a hash of the files, so the same engine keeps every browser's cache. Built, never
-  committed. Only the public repo's own files go there, never a project or a workspace. On the dev
+  `node tools/typokinetics.mjs engine` at the repo root (the app's `dev` and `build` run it): every
+  `.ts`, `.tsx` and `.json` under `src/` and `catalog/` (never a test, `node_modules`, a dot-folder or a
+  dot-file) plus `engine.json`, copied to `public/engine/<id>/`, where `<id>` is a hash of the files, so
+  the same engine keeps every browser's cache. It first builds the studio's generated files (its
+  mediamake presets, which the kinetic style imports) and stops, naming the file, when one is still
+  missing. Built, never committed. Only the public repo's own files go there, never a project or a workspace. On the dev
   server, `?engine=site` tries the site's copy instead. If the site has no index the page says so.
 - **The shelf**, `typokinetics.json` at the repo root: every style's card, built by
   `node tools/typokinetics.mjs index` (the app's `dev`, `build`, `type-check` and `test` run it first).

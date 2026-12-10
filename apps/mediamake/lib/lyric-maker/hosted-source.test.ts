@@ -35,12 +35,14 @@ const makeStudio = () => {
     'src/notes.md': '# notes',
     'src/deep/b.tsx': 'export const b = 2;',
     'catalog/c.json': '{"c":3}',
+    'src/gen/.inputs.json': '{"a":"hash"}',
+    'src/.hidden/d.ts': 'export const d = 4;',
     'projects/x/video/index.tsx': 'export default {};',
   });
   return dir;
 };
 
-test('buildEngine: copies src, catalog and engine.json, leaves out tests, notes and projects', () => {
+test('buildEngine: copies src, catalog and engine.json, leaves out tests, notes, dot-files, dot-folders and projects', () => {
   const studio = makeStudio();
   const out = tempDir('engine-out');
   const built = buildEngine(studio, out);
