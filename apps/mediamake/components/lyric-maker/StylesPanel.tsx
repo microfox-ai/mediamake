@@ -3,13 +3,14 @@
 import { useMemo, useRef } from 'react';
 import { XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { songLabels } from '@/lib/lyric-maker/playhead';
 import { styleOf } from '@/lib/lyric-maker/score';
 import { searchStyles } from '@/lib/lyric-maker/search';
 import { shelf, type ShelfCard } from '@/lib/lyric-maker/shelf';
-import { covers, coveringFirst, scriptsOf } from '@/lib/lyric-maker/transcript';
+import { covers, coveringFirst, scriptsOf, type Line } from '@/lib/lyric-maker/transcript';
 import { useLivePane } from './live-cards';
 import { StyleCard } from './StyleCard';
-import { useLyricMaker } from './store';
+import { baseOf, useLyricMaker } from './store';
 
 /*
  * The styles the search and the filters leave, a card each, each drawing its own style. A style the
@@ -26,17 +27,24 @@ export function useFocusedStyle(): string | null {
   return useLyricMaker(s => styleOf(s.score[s.focus] ?? s.score.default)?.id ?? null);
 }
 
-/** For each style the score uses: the first section that uses it ("whole song" for the default), and "+n" for the rest. */
+/**
+ * For each style the score uses: the first section that uses it ("whole song" for the default), and "+n"
+ * for the rest. Only the sections the picked song has: a style kept for another song's section shows nothing.
+ */
 function useUsedBy(): Map<string, string> {
   const score = useLyricMaker(s => s.score);
+  const manifest = useLyricMaker(s => s.manifest);
+  const base = useLyricMaker(s => baseOf(s));
+  const labels = useMemo(() => (manifest ? songLabels(manifest.sections ?? [], manifest.lyrics as Line[], base) : new Set<string>()), [manifest, base]);
   return useMemo(() => {
     const by = new Map<string, string[]>();
     for (const [section, ref] of Object.entries(score)) {
+      if (section !== 'default' && !labels.has(section)) continue;
       const id = styleOf(ref)?.id;
       if (id) by.set(id, [...(by.get(id) ?? []), section === 'default' ? 'whole song' : section]);
     }
     return new Map([...by].map(([id, names]) => [id, names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]]));
-  }, [score]);
+  }, [score, labels]);
 }
 
 /** The picked song's scripts. */

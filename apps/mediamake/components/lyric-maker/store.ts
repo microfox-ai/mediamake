@@ -4,7 +4,8 @@ import { create } from 'zustand';
 import { isAbortError } from '@/lib/local-media/file-access';
 import { hostedSource, loadEngineIndex } from '@/lib/lyric-maker/hosted-source';
 import { cardDuration } from '@/lib/lyric-maker/card-frames';
-import { framesOf, sampleScore } from '@/lib/lyric-maker/playhead';
+import { diskWatch } from '@/lib/lyric-maker/disk-watch';
+import { framesOf, keepFocus, sampleScore, songLabels } from '@/lib/lyric-maker/playhead';
 import { compilePreview, pictureOf, PREVIEW_SLUG, withEngine, type Preview } from '@/lib/lyric-maker/preview';
 import { linkWith } from '@/lib/lyric-maker/link';
 import { audioPresent, coverThumb, fallbackPicture, imageUrl, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
@@ -658,7 +659,7 @@ export const useLyricMaker = create<State>((set, get) => ({
           const id = styleOf(toShow.default)!.id;
           lines = await sampleLines(s.engine!, id);
           const fps = stage.preview.fps;
-          const end = Math.max(...lines.map(l => l.end));
+          const end = Math.max(0, ...lines.map(l => l.end));
           sample = {
             manifest: bareManifest({ slug: `sample-${id}`, title: cardOf(id)?.name ?? id, lines, duration: end, audio: '' }),
             durationInFrames: cardDuration(lines, fps),
@@ -710,18 +711,27 @@ export const useLyricMaker = create<State>((set, get) => ({
   },
 
   checkDisk: async () => {
-    const { stage, engineFrom } = get();
-    if (engineFrom !== 'repo' || !stage) return;
-    const files = await stage.source.listFiles(PREVIEW_SLUG).catch(() => null);
-    if (!files || get().stage !== stage) return;
-    const now = new Map(files.map(f => [f.path, f.mtime]));
-    // the preview's own entry lives only in memory: the styles' code is what is watched
-    const changed = Object.entries(stage.preview.files).some(([file, mtime]) => !file.startsWith('projects/') && now.get(file) !== mtime);
-    if (!changed) return;
-    filesVersion++;
-    await get().refreshPlayer();
+    if (get().engineFrom !== 'repo') return;
+    await checkStyleCode();
   },
 }));
+
+/**
+ * The styles' code against what the playing preview was compiled from: one check at a time, none while
+ * the player loads, and a recompile it starts is waited for (lib/lyric-maker/disk-watch.ts).
+ */
+const checkStyleCode = diskWatch({
+  compiled: () => useLyricMaker.getState().stage?.preview.files ?? null,
+  compiling: () => loadsRunning > 0,
+  list: async () => {
+    const stage = useLyricMaker.getState().stage;
+    return stage ? stage.source.listFiles(PREVIEW_SLUG).catch(() => null) : null;
+  },
+  recompile: () => {
+    filesVersion++;
+    return useLyricMaker.getState().refreshPlayer();
+  },
+});
 
 /** Compiles the big player's preview for `target`; a load started meanwhile for the same thing waits on this one. */
 function compileStage(target: NonNullable<ReturnType<typeof playerTarget>>): Promise<Stage> {
@@ -789,7 +799,17 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
       if (previous && previous !== view) setTimeout(() => previous.dispose(), 10_000);
       landedView = view;
       projectOwn = out.value.picked.kind === 'project' ? out.value.picture : null;
-      useLyricMaker.setState(s => ({ ...out.value, folderSong: out.value.folderSong ?? null, landed: s.landed + 1, picking: false, pickError: null, time: 0, seek: null }));
+      useLyricMaker.setState(s => ({
+        ...out.value,
+        folderSong: out.value.folderSong ?? null,
+        landed: s.landed + 1,
+        // a section the new song lacks is no longer in focus (its style stays in the score, for going back)
+        focus: focusAfter(s, out.value),
+        picking: false,
+        pickError: null,
+        time: 0,
+        seek: null,
+      }));
       writeLink(useLyricMaker.getState());
     },
     e => {
@@ -797,6 +817,17 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
       useLyricMaker.setState({ picking: false, pickError: message(e) });
     },
   );
+}
+
+/** The shelf's baseLabel rule in short, for before any preview has compiled. */
+const plainBase = (label: string) => label.trim().toLowerCase().replace(/-\d+$/, '');
+/** The shelf's baseLabel, from a compiled preview (the same function each time, so a selector can return it). */
+export const baseOf = (s: Pick<State, 'cards' | 'preview'>): ((label: string) => string) => s.cards?.shelf.baseLabel ?? s.preview?.shelf.baseLabel ?? plainBase;
+
+/** The focus once a pick lands: sample lines have no sections; a song keeps a section it has. */
+function focusAfter(s: State, landing: Landing): string {
+  if (landing.picked.kind === 'sample' || !landing.manifest) return 'default';
+  return keepFocus(s.focus, songLabels(landing.manifest.sections ?? [], landing.manifest.lyrics as Line[], baseOf(s)));
 }
 
 /** A transcript file and its audio, ready to land: not a transcript throws, and the pick on screen stays. */

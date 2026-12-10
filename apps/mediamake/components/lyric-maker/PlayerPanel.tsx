@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { clockOf } from '@/lib/lyric-maker/pick';
 import {
   bandsOf,
-  focusSpan,
+  cueStart,
   framesOf,
   loopTarget,
   loopWindow,
@@ -16,11 +16,12 @@ import {
   prevStart,
   sampleScore,
   secondsOf,
-  sectionAt,
   sectionSpans,
+  spaceActs,
   stepFrame,
   styleAt,
   type Band,
+  type Focused,
   type Loop,
   type Span,
 } from '@/lib/lyric-maker/playhead';
@@ -46,8 +47,10 @@ const memory = {
   playing: false,
   /** the pick the player last played (`landed`) */
   landed: -1,
-  /** the last style pick it played from its section (`cue`) */
+  /** the last style pick it answered (`cue`) */
   cue: 0,
+  /** the song (`landed`) of the last style pick it answered */
+  cueLanded: -1,
   /** the last jump it made (`seek`) */
   seek: null as object | null,
   loop: null as Looping | null,
@@ -68,6 +71,19 @@ const styleIn = (score: TypeScore, focus: string) => styleOf(score[focus] ?? sco
 /** The link's ?at= has served once the person plays, moves the playhead or picks a style. */
 const forgetLink = () => {
   if (useLyricMaker.getState().linkAt !== null) useLyricMaker.setState({ linkAt: null });
+};
+
+/** What holds the focus now, as spaceActs reads it: a control the keyboard reached shows :focus-visible. */
+const focusedNow = (): Focused => {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement)) return null;
+  return {
+    tag: el.tagName,
+    role: el.getAttribute('role'),
+    type: el instanceof HTMLInputElement ? el.type : null,
+    editable: el.isContentEditable,
+    keyboard: el.matches(':focus-visible'),
+  };
 };
 
 /** Keys belong to a menu, a dialog or a select while one is open. */
@@ -307,8 +323,8 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
     moveTo(framesOf(seek.t, fps));
   }, [player, seek, fps, moveTo]);
 
-  // a style picked: with a song, play the section in focus from its start (or the link's ?at=), looping it;
-  // with sample lines, the new style's sample from its start, once it is the one showing
+  // a style picked: with a section in focus, play it from its start, looping it; with the whole song, play
+  // on (the first pick starts the song); with sample lines, the new style's sample from its start, once it shows
   useEffect(() => {
     if (!player || cue === memory.cue) return;
     const s = useLyricMaker.getState();
@@ -320,21 +336,15 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
       return;
     }
     memory.cue = cue;
-    let from: number;
-    let span: Span | null;
-    if (s.linkAt !== null) {
-      from = s.linkAt;
-      span = sectionAt(spans, from);
-      forgetLink();
-    } else {
-      const now = secondsOf(memory.frame, fps);
-      span = focusSpan(spans, s.focus, now);
-      from = span?.from ?? now;
-    }
-    setLooping(span ? { ...loopWindow(span, fps, durationInFrames), label: span.label } : null);
-    player.seekTo(Math.min(last, Math.max(0, framesOf(from, fps))));
+    // the first pick since this song landed starts it; later whole-song picks keep the playhead (lib/lyric-maker/playhead.ts)
+    const first = memory.cueLanded !== stage.landed;
+    memory.cueLanded = stage.landed;
+    const { from, loop } = cueStart({ focus: s.focus, first, linkAt: s.linkAt, lines, spans, now: secondsOf(player.getCurrentFrame(), fps) });
+    if (s.linkAt !== null && from === s.linkAt) forgetLink();
+    setLooping(loop ? { ...loopWindow(loop, fps, durationInFrames), label: loop.label } : null);
+    if (from !== null) player.seekTo(Math.min(last, Math.max(0, framesOf(from, fps))));
     player.play();
-  }, [player, cue, sample, showing, spans, fps, durationInFrames, last, setLooping]);
+  }, [player, cue, sample, showing, spans, lines, stage.landed, fps, durationInFrames, last, setLooping]);
 
   const toggle = useCallback(() => {
     if (!player) return;
@@ -354,15 +364,20 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
   // the page's keys: Space plays, the arrows step a frame (Shift a second), [ and ] the sections
   useEffect(() => {
     if (!player) return;
+    // a Space the page took: its keyup must not click the card or button that holds the focus
+    let tookSpace = false;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTextField(e.target) || overlayOpen()) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === ' ') {
-        // a focused control answers Space itself
-        if (target?.closest('button, a[href], summary, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]')) return;
+        if (!spaceActs(focusedNow(), overlayOpen())) return;
         e.preventDefault();
-        toggle();
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        tookSpace = true;
+        if (!e.repeat) toggle();
+        return;
+      }
+      if (isTextField(e.target) || overlayOpen()) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         // tabs, sliders, lists and the panes' handles use the arrows themselves
         if (target?.closest('[role="slider"], [role="tablist"], [role="radiogroup"], [role="listbox"], [role="menu"], [role="separator"], [cmdk-root]')) return;
         e.preventDefault();
@@ -375,8 +390,17 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
         moveTo(framesOf(e.key === '[' ? prevStart(spans, now) : nextStart(spans, now), fps));
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || !tookSpace) return;
+      tookSpace = false;
+      e.preventDefault();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [player, toggle, moveTo, fps, durationInFrames, spans]);
 
   // a page in the background plays no sound

@@ -137,3 +137,82 @@ export const styleAt = (bands: Band[], t: number): string | null =>
 
 /** Sample lines play one style: the focused section's (the default's when it has none), as the whole score. */
 export const sampleScore = (score: TypeScore, focus: string): TypeScore => ({ default: (score[focus] ?? score.default) as StyleRef });
+
+/* ---------- Space ---------- */
+
+/** What holds the focus when a key is pressed: its tag, role and input type, whether it is editable, and whether the keyboard put it there (:focus-visible). */
+export type Focused = { tag: string; role: string | null; type?: string | null; editable: boolean; keyboard: boolean } | null;
+
+/** Input types a person types into (the search field among them). */
+const NOT_TYPED = new Set(['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'color', 'file', 'image']);
+const CONTROL_TAGS = new Set(['BUTTON', 'A', 'SUMMARY', 'INPUT']);
+const CONTROL_ROLES = new Set(['button', 'link', 'checkbox', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio']);
+
+/**
+ * Whether the page's Space plays and pauses: never while typing or while a menu or dialog is open; on
+ * the strip always; on a control (a style card, a button, a tab…) only when a pointer put the focus
+ * there, so a control reached with the keyboard keeps its own Space; with nothing focused, always.
+ */
+export const spaceActs = (focused: Focused, overlayOpen: boolean): boolean => {
+  if (overlayOpen) return false;
+  if (!focused || focused.tag === 'BODY' || focused.tag === 'HTML') return true;
+  if (focused.editable || focused.tag === 'TEXTAREA' || focused.tag === 'SELECT') return false;
+  if (focused.tag === 'INPUT' && !NOT_TYPED.has((focused.type ?? 'text').toLowerCase())) return false;
+  if (focused.role === 'slider') return true;
+  if (CONTROL_TAGS.has(focused.tag) || (focused.role && CONTROL_ROLES.has(focused.role))) return !focused.keyboard;
+  return true;
+};
+
+/* ---------- Where a pick plays from ---------- */
+
+/** The whole song's first pick starts this long before the first sung line (seconds). */
+const LEAD_IN = 0.5;
+
+/**
+ * Where a style pick plays from, and what it loops. With the whole song in focus: the first pick after a
+ * song lands starts at the link's ?at=, else half a second before the first sung line; a later pick keeps
+ * the playhead where it is (`from` null); neither loops. With a section in focus: its start (the link's
+ * ?at= when given, in the section there), looped; a section the song lacks plays on from `now`.
+ */
+export const cueStart = (i: { focus: string; first: boolean; linkAt: number | null; lines: { start: number }[]; spans: Span[]; now: number }): { from: number | null; loop: Span | null } => {
+  if (i.focus === 'default') {
+    if (!i.first) return { from: null, loop: null };
+    if (i.linkAt !== null) return { from: i.linkAt, loop: null };
+    const first = i.lines.length ? Math.min(...i.lines.map(l => l.start)) : 0;
+    return { from: Math.max(0, first - LEAD_IN), loop: null };
+  }
+  if (i.linkAt !== null) return { from: i.linkAt, loop: sectionAt(i.spans, i.linkAt) };
+  const span = focusSpan(i.spans, i.focus, i.now);
+  return { from: span?.from ?? i.now, loop: span };
+};
+
+/* ---------- The focus after a pick ---------- */
+
+/** The base names of the song's sections: the manifest's, and those its lines name themselves. */
+export const songLabels = (sections: SectionLike[], lines: LineLike[], base: (label: string) => string): Set<string> => {
+  const labels = new Set(sections.map(s => base(s.label)));
+  for (const line of lines) {
+    const own = line.metadata?.section;
+    if (typeof own === 'string' && own.trim() !== '') labels.add(base(own));
+  }
+  return labels;
+};
+
+/** The focus once a new song lands: a section it has stays, any other goes back to the whole song. */
+export const keepFocus = (focus: string, labels: Set<string>): string => (focus === 'default' || labels.has(focus) ? focus : 'default');
+
+/* ---------- The bands' colours ---------- */
+
+/** The theme's chart colours, ordered so that neighbours differ in light and in dark. */
+const CHART_ORDER = [1, 2, 4, 3, 5];
+
+/** Each style's colour slot, in the order the styles first draw. */
+export const colourSlots = (bands: Band[]): Map<string, number> =>
+  new Map(
+    [...bands]
+      .sort((a, b) => (a.windows[0]?.from ?? Infinity) - (b.windows[0]?.from ?? Infinity))
+      .map((band, i) => [band.id, i]),
+  );
+
+/** A slot's colour, from the theme's chart colours; after five they come round again. */
+export const bandColour = (slot: number): string => `var(--chart-${CHART_ORDER[slot % CHART_ORDER.length]})`;

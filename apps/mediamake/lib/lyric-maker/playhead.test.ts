@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  bandColour,
   bandsOf,
+  colourSlots,
+  cueStart,
   focusSpan,
+  keepFocus,
+  songLabels,
+  spaceActs,
+  type Focused,
   framesOf,
   loopTarget,
   loopWindow,
@@ -190,4 +197,97 @@ test('sampleScore: sample lines play the focused section\'s style (the default\'
   assert.deepEqual(sampleScore({ default: 'kinetic', chorus: 'rumble' }, 'chorus'), { default: 'rumble' });
   assert.deepEqual(sampleScore({ default: ['kinetic', { size: 2 }] }, 'chorus'), { default: ['kinetic', { size: 2 }] });
   assert.deepEqual(sampleScore({ default: 'kinetic' }, 'default'), { default: 'kinetic' });
+});
+
+/* ---------- Space: does the page's Space act here ---------- */
+
+const el = (tag: string, more: Partial<NonNullable<Focused>> = {}): Focused => ({ tag, role: null, type: null, editable: false, keyboard: false, ...more });
+
+test('spaceActs: never while typing (a text field, the search, a textarea, a select, an editable block)', () => {
+  assert.equal(spaceActs(el('INPUT', { type: 'text' }), false), false);
+  assert.equal(spaceActs(el('INPUT', { type: 'search' }), false), false, 'the search field');
+  assert.equal(spaceActs(el('TEXTAREA'), false), false);
+  assert.equal(spaceActs(el('SELECT'), false), false);
+  assert.equal(spaceActs(el('DIV', { editable: true }), false), false);
+});
+
+test('spaceActs: never while a menu or a dialog is open', () => {
+  assert.equal(spaceActs(null, true), false, 'an open menu');
+  assert.equal(spaceActs(el('BUTTON', { role: 'menuitem' }), true), false);
+  assert.equal(spaceActs(el('DIV', { role: 'dialog' }), true), false, 'a dialog');
+});
+
+test('spaceActs: on the strip, on a card or a button clicked with the pointer, and with nothing focused, it plays', () => {
+  assert.equal(spaceActs(el('DIV', { role: 'slider' }), false), true, 'the strip, after a click');
+  assert.equal(spaceActs(el('DIV', { role: 'slider', keyboard: true }), false), true, 'the strip, reached with Tab');
+  assert.equal(spaceActs(el('BUTTON'), false), true, 'a card picked with the pointer');
+  assert.equal(spaceActs(el('BODY'), false), true, 'nothing focused');
+  assert.equal(spaceActs(null, false), true);
+});
+
+test('spaceActs: a card or another control reached with the keyboard keeps its own Space', () => {
+  assert.equal(spaceActs(el('BUTTON', { keyboard: true }), false), false, 'a card focused with Tab');
+  assert.equal(spaceActs(el('A', { keyboard: true }), false), false);
+  assert.equal(spaceActs(el('BUTTON', { role: 'tab', keyboard: true }), false), false);
+  assert.equal(spaceActs(el('INPUT', { type: 'checkbox', keyboard: true }), false), false);
+  assert.equal(spaceActs(el('BUTTON', { role: 'switch' }), false), true, 'another button, clicked');
+});
+
+/* ---------- Where a pick plays from ---------- */
+
+const sung = [{ start: 3 }, { start: 6 }];
+const song = sectionSpans([{ label: 'intro', from: 0, to: 2 }, { label: 'chorus', from: 20, to: 30 }], [], base, 60);
+
+test('cueStart: whole song, first pick after a song lands: half a second before the first sung line, no loop', () => {
+  assert.deepEqual(cueStart({ focus: 'default', first: true, linkAt: null, lines: sung, spans: song, now: 40 }), { from: 2.5, loop: null });
+  assert.deepEqual(cueStart({ focus: 'default', first: true, linkAt: null, lines: [{ start: 0.2 }], spans: song, now: 0 }), { from: 0, loop: null }, 'never before 0');
+  assert.deepEqual(cueStart({ focus: 'default', first: true, linkAt: null, lines: [], spans: song, now: 9 }), { from: 0, loop: null });
+});
+
+test('cueStart: whole song, first pick with the link\'s ?at=: there, no loop', () => {
+  assert.deepEqual(cueStart({ focus: 'default', first: true, linkAt: 42, lines: sung, spans: song, now: 0 }), { from: 42, loop: null });
+});
+
+test('cueStart: whole song, a later pick keeps the playhead where it is (null), no loop', () => {
+  assert.deepEqual(cueStart({ focus: 'default', first: false, linkAt: null, lines: sung, spans: song, now: 25 }), { from: null, loop: null });
+});
+
+test('cueStart: a section in focus: its start, looped (or the link\'s ?at= and the section there)', () => {
+  const chorus = song.find(s => s.base === 'chorus')!;
+  assert.deepEqual(cueStart({ focus: 'chorus', first: false, linkAt: null, lines: sung, spans: song, now: 5 }), { from: 20, loop: chorus });
+  assert.deepEqual(cueStart({ focus: 'chorus', first: true, linkAt: 25, lines: sung, spans: song, now: 5 }), { from: 25, loop: chorus });
+  assert.deepEqual(cueStart({ focus: 'bridge', first: false, linkAt: null, lines: sung, spans: song, now: 5 }), { from: 5, loop: null }, 'a section the song lacks: plays on');
+});
+
+/* ---------- The focus after a pick, and the song's section names ---------- */
+
+test('songLabels: the base names of the manifest\'s sections and of the lines\' own', () => {
+  const labels = songLabels([{ label: 'Verse-2', from: 0, to: 5 }], [{ start: 1, end: 2, metadata: { section: 'chant' } }, { start: 3, end: 4 }], base);
+  assert.deepEqual([...labels].sort(), ['chant', 'verse']);
+  assert.equal(songLabels([], [], base).size, 0);
+});
+
+test('keepFocus: a section the new song has stays; one it lacks goes back to the whole song', () => {
+  assert.equal(keepFocus('chant', new Set(['chant', 'verse'])), 'chant');
+  assert.equal(keepFocus('chant', new Set(['verse'])), 'default');
+  assert.equal(keepFocus('chant', new Set()), 'default', 'sample lines have no sections');
+  assert.equal(keepFocus('default', new Set()), 'default');
+});
+
+/* ---------- The bands' colours ---------- */
+
+test('colourSlots: one colour a style, in the order the styles first draw; neighbours differ; after five it cycles', () => {
+  const bands = [
+    { id: 'rumble', windows: [{ from: 20, to: 30 }] },
+    { id: 'soft-fade', windows: [{ from: 0, to: 20 }, { from: 30, to: 40 }] },
+    { id: 'kinetic', windows: [{ from: 40, to: 50 }] },
+  ];
+  const slots = colourSlots(bands);
+  assert.deepEqual([...slots], [['soft-fade', 0], ['rumble', 1], ['kinetic', 2]]);
+  assert.deepEqual([...colourSlots(bands)], [...slots], 'the same score, the same colours');
+  const colours = ['soft-fade', 'rumble', 'kinetic'].map(id => bandColour(slots.get(id)!));
+  assert.equal(new Set(colours).size, 3);
+  assert.match(colours[0], /^var\(--chart-\d\)$/);
+  assert.equal(bandColour(5), bandColour(0), 'the sixth style takes the first colour again');
+  for (let i = 0; i < 5; i++) assert.notEqual(bandColour(i), bandColour(i + 1), `colour ${i} and ${i + 1}`);
 });

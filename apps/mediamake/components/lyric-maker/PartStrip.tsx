@@ -1,16 +1,15 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { placeholderBackground } from '@/lib/catalog/video';
+import { useMemo, useRef, useState } from 'react';
 import { clockOf } from '@/lib/lyric-maker/pick';
-import { positionOf, timeAt, type Band, type Span } from '@/lib/lyric-maker/playhead';
+import { bandColour, colourSlots, positionOf, timeAt, type Band, type Span } from '@/lib/lyric-maker/playhead';
 import { cardOf } from '@/lib/lyric-maker/shelf';
 import { cn } from '@/lib/utils';
 
 /*
  * The whole song as a bar under the player: its sections named on it (the one in focus marked), and
  * above it one coloured band a style, showing when that style draws (the same windows the video
- * draws by). Click or drag to move the playhead; for the keyboard it is a slider. Sample lines are
+ * draws by), each style a chart colour of the theme in the order the styles first draw. Click or drag to move the playhead; for the keyboard it is a slider. Sample lines are
  * one plain bar.
  */
 
@@ -42,6 +41,8 @@ export function PartStrip({
   // while a drag is on, the strip shows where the pointer is, not the player's (slower) clock
   const [dragAt, setDragAt] = useState<number | null>(null);
   const shown = dragAt ?? time;
+  const slots = useMemo(() => colourSlots(bands), [bands]);
+  const colourOf = (id: string) => bandColour(slots.get(id) ?? 0);
   const at = positionOf(shown, duration);
 
   const timeOf = (clientX: number) => {
@@ -110,7 +111,7 @@ export function PartStrip({
                 <span
                   key={`${band.id}:${w.from}`}
                   className="absolute inset-y-0"
-                  style={{ left: pct(positionOf(w.from, duration)), width: pct(positionOf(w.to, duration) - positionOf(w.from, duration)), background: placeholderBackground(band.id) }}
+                  style={{ left: pct(positionOf(w.from, duration)), width: pct(positionOf(w.to, duration) - positionOf(w.from, duration)), background: colourOf(band.id) }}
                   title={nameOf(band.id)}
                 />
               )),
@@ -149,9 +150,9 @@ export function PartStrip({
       </div>
       {legend && (
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground" aria-label="Styles in the score">
-          {bands.map(band => (
+          {[...bands].sort((a, b) => (slots.get(a.id) ?? 0) - (slots.get(b.id) ?? 0)).map(band => (
             <li key={band.id} className="flex min-w-0 items-center gap-1.5">
-              <span className="size-2 shrink-0 rounded-full" style={{ background: placeholderBackground(band.id) }} aria-hidden />
+              <span className="size-2 shrink-0 rounded-full" style={{ background: colourOf(band.id) }} aria-hidden />
               <span className="truncate">{nameOf(band.id)}</span>
             </li>
           ))}
