@@ -5,6 +5,8 @@
  * Claude or another tab saved meanwhile is never written over unseen.
  */
 import type { ProjectSource } from '../remotion-editor/source';
+import { tidy } from './score';
+import type { ShelfCard } from './shelf';
 import type { Region, StyleRef, TypeScore } from './types';
 
 export const TYPE_SCHEMA = 'mediamake.type-score/v1';
@@ -116,23 +118,37 @@ export const typeFileText = (file: TypeFile): string => `${JSON.stringify(file, 
 
 /* ---------- A project landing ---------- */
 
+/** What a person sees of a score on the page, as type.json keeps it: the score, the region, dark or light. */
+export type PageLook = { score: TypeScore; region: Region | null; picture: 'dark' | 'light' };
+
+/** Whether two looks are the same once their scores are tidy (an option at its card's default, or [id, {}], is no difference). */
+export const sameLook = (a: PageLook, b: PageLook, cards: ShelfCard[]): boolean =>
+  sameScore(tidy(a.score, cards), tidy(b.score, cards)) && stable(a.region) === stable(b.region) && a.picture === b.picture;
+
 /**
- * What a project's landing pick does with its type.json: `load` its score; `keep` the page's (the same
- * project picked again with a score changed since the page read or wrote the file: only "Load the saved
- * one" replaces it); `none` (no file: the score stays, as before); `unreadable` (said; the score stays).
- * `score` is the page's, tidy; `seen` the file as the page last read or wrote it for this project.
+ * What a project's landing pick does with its type.json:
+ * - never landed in this visit (the first pick, with or without ?style=; or another project): `load` the
+ *   file when there is one, `none` when there is none, `unreadable` when it can't be read;
+ * - landed before, the page changed since that landing or the last save (`left`): `keep` the page's,
+ *   when there is a file (only "Load the saved one" replaces it);
+ * - landed before, the page unchanged: `stay` (nothing changes, nothing is said) when the file's text is
+ *   what was last read or written (`tracked`), else `load` it (someone changed it on disk).
+ * With no file on disk, or one that can't be read, a project landed before keeps the page as it is.
  */
 export const landingChoice = (i: {
-  sameProject: boolean;
-  score: TypeScore;
-  seen: TypeFile | null;
-  file: TypeFile | null;
+  landedBefore: boolean;
+  page: PageLook;
+  left: PageLook | null;
+  tracked: string | null;
   text: string | null;
-}): 'load' | 'keep' | 'none' | 'unreadable' => {
+  file: TypeFile | null;
+  cards: ShelfCard[];
+}): 'load' | 'keep' | 'stay' | 'none' | 'unreadable' => {
   if (!i.text) return 'none';
   if (!i.file) return 'unreadable';
-  if (!i.sameProject) return 'load';
-  return sameScore(i.score, i.seen?.score ?? { default: '' }) ? 'load' : 'keep';
+  if (!i.landedBefore) return 'load';
+  if (!i.left || !sameLook(i.page, i.left, i.cards)) return 'keep';
+  return i.text === i.tracked ? 'stay' : 'load';
 };
 
 /* ---------- The reread and the write ---------- */

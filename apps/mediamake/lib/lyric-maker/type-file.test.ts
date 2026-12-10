@@ -277,24 +277,56 @@ test('the dev route refuses every path but a project’s type.json and edits.jso
   }
 });
 
-/* ---------- a project landing: load its score, or keep the page's ---------- */
+/* ---------- a project landing: load its score, keep the page's, or change nothing ---------- */
 
-test('landingChoice: a re-pick of the same project keeps a score changed since it was read; otherwise the file loads', () => {
-  const onDisk = nextTypeFile(null, now(A, 1));
-  const text = typeFileText(onDisk);
-  const fresh = nextTypeFile(onDisk, now(B, 2));
-  // the same project, the score changed since the page read the file: keep the page's
-  assert.equal(landingChoice({ sameProject: true, score: B, seen: onDisk, file: fresh, text: typeFileText(fresh) }), 'keep');
-  // the same project, nothing changed here: the file loads (it may be newer)
-  assert.equal(landingChoice({ sameProject: true, score: A, seen: onDisk, file: fresh, text: typeFileText(fresh) }), 'load');
-  // the same project, picked when it had no file, a style picked since: kept too
-  assert.equal(landingChoice({ sameProject: true, score: B, seen: null, file: onDisk, text }), 'keep');
-  // the same project, nothing picked at all: load
-  assert.equal(landingChoice({ sameProject: true, score: { default: '' }, seen: null, file: onDisk, text }), 'load');
-  // another project: its file loads, whatever the page has
-  assert.equal(landingChoice({ sameProject: false, score: B, seen: onDisk, file: onDisk, text }), 'load');
-  // no file: as before (the score stays); a file that can't be read: said, the score stays
-  assert.equal(landingChoice({ sameProject: true, score: B, seen: onDisk, file: null, text: null }), 'none');
-  assert.equal(landingChoice({ sameProject: false, score: B, seen: null, file: null, text: null }), 'none');
-  assert.equal(landingChoice({ sameProject: false, score: B, seen: null, file: null, text: '{ nope' }), 'unreadable');
+const shelfCards = [{ id: 'kinetic', name: 'Kinetic', about: '', scripts: ['latin'], options: [{ name: 'size', type: 'number' as const, default: 120 }] }];
+const look = (score: TypeScore, extra: { region?: { x: number; y: number; width: number; height: number } | null; picture?: 'dark' | 'light' } = {}) => ({
+  score,
+  region: extra.region ?? null,
+  picture: extra.picture ?? ('dark' as const),
+});
+const choose = (i: Partial<Parameters<typeof landingChoice>[0]>) =>
+  landingChoice({ landedBefore: false, page: look({ default: '' }), left: null, tracked: null, text: null, file: null, cards: shelfCards, ...i });
+
+test('landingChoice, never landed (the first pick, with or without ?style=): the file loads; no file, nothing to load', () => {
+  const file = nextTypeFile(null, now(A, 1));
+  const text = typeFileText(file);
+  // the link's style is already the page's score: still a first landing, so the file loads (the store lays the style on it)
+  assert.equal(choose({ page: look({ default: 'beat-flip' }), file, text }), 'load');
+  assert.equal(choose({ page: look({ default: '' }), file, text }), 'load');
+  assert.equal(choose({ page: look({ default: 'beat-flip' }) }), 'none');
+  assert.equal(choose({ text: '{ nope' }), 'unreadable');
+});
+
+test('landingChoice, landed before when the project had no file: a style picked since is a change, kept', () => {
+  const left = look({ default: '' });
+  // the file appeared (Claude saved one) while the person picked a style here
+  const file = nextTypeFile(null, now(A, 1));
+  assert.equal(choose({ landedBefore: true, page: look(B), left, tracked: null, file, text: typeFileText(file) }), 'keep');
+  // nothing picked here since: the new file loads
+  assert.equal(choose({ landedBefore: true, page: left, left, tracked: null, file, text: typeFileText(file) }), 'load');
+  // still no file: nothing to load, nothing to say
+  assert.equal(choose({ landedBefore: true, page: look(B), left, tracked: null }), 'none');
+});
+
+test('landingChoice, landed before: unchanged page and file stay as they are; a file changed on disk loads; a changed page is kept', () => {
+  const file = nextTypeFile(null, now(A, 1));
+  const text = typeFileText(file);
+  const left = look(A);
+  assert.equal(choose({ landedBefore: true, page: look(A), left, tracked: text, file, text }), 'stay');
+  const theirs = nextTypeFile(file, now(B, 2));
+  assert.equal(choose({ landedBefore: true, page: look(A), left, tracked: text, file: theirs, text: typeFileText(theirs) }), 'load');
+  // the score, the region or the picture changed here: kept, whatever is on disk
+  assert.equal(choose({ landedBefore: true, page: look(B), left, tracked: text, file, text }), 'keep');
+  assert.equal(choose({ landedBefore: true, page: look(A, { region: { x: 1, y: 2, width: 3, height: 4 } }), left, tracked: text, file: theirs, text: typeFileText(theirs) }), 'keep');
+  assert.equal(choose({ landedBefore: true, page: look(A, { picture: 'light' }), left, tracked: text, file, text }), 'keep');
+});
+
+test('landingChoice compares tidy scores: options at their defaults or a bare [id, {}] are no change', () => {
+  // a hand-written file that repeats a default, loaded as it was: the page holds it raw, the landing left it tidy
+  const raw: TypeScore = { default: ['kinetic', { size: 120 }] };
+  const file = nextTypeFile(null, now(raw, 1));
+  const text = typeFileText(file);
+  assert.equal(choose({ landedBefore: true, page: look(raw), left: look({ default: 'kinetic' }), tracked: text, file, text }), 'stay');
+  assert.equal(choose({ landedBefore: true, page: look({ default: ['kinetic', {}] }), left: look({ default: 'kinetic' }), tracked: text, file, text }), 'stay');
 });
