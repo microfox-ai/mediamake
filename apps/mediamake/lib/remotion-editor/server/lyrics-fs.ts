@@ -193,8 +193,8 @@ export const contentTypeFor = (file: string) =>
 
 /** Only a project's own edits file may be written… */
 export const EDITS_PATH = /^projects\/([^/]+)\/video\/edits\.json$/;
-/** …and its type.json, the Lyric Maker's score (one pattern for every guard, in lib/lyric-maker/type-file.ts). */
-export { TYPE_PATH } from '@/lib/lyric-maker/type-file';
+/** …and its type.json, the Typokinetics page's score (one pattern for every guard, in lib/typokinetics/type-file.ts). */
+export { TYPE_PATH } from '@/lib/typokinetics/type-file';
 /** Files the user swaps in from the editor: new files in a project's input/swaps/, never over another. */
 export const SWAP_PATH = /^projects\/([^/]+)\/input\/swaps\/[^/]+\.(png|jpe?g|webp|gif|avif|svg|mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg|oga|flac)$/i;
 

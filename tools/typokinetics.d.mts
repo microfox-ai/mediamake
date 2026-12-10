@@ -1,4 +1,4 @@
-/** Types for what the app imports from typokinetics.mjs (lib/lyric-maker/shelf.test.ts, references.test.ts). */
+/** Types for what the app imports from typokinetics.mjs (lib/typokinetics/shelf.test.ts, references.test.ts). */
 export const SCHEMA: 'mediamake.typokinetics/v1';
 export function buildShelf(studioDir: string): {
   schema: 'mediamake.typokinetics/v1';

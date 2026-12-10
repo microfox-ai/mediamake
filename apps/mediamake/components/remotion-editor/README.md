@@ -39,8 +39,8 @@ window regains focus. The page is public (`app/(public)/`), like
 1. **Files.** A `ProjectSource` (`lib/remotion-editor/source.ts`) lists projects and files, reads
    code, writes `edits.json` and turns `staticFile()` paths into URLs. The dev-lyrics routes behind
    the repo source 404 outside `next dev`, stay inside the lyrics folder, skip `node_modules` and
-   dotfiles, and write nothing but `video/edits.json`, `video/type.json` (the score the Lyric Maker
-   at `/lyric-maker` saves; the slug one plain folder name, the `video` folder there already) and new
+   dotfiles, and write nothing but `video/edits.json`, `video/type.json` (the score Typokinetics
+   at `/typokinetics` saves; the slug one plain folder name, the `video` folder there already) and new
    files under `input/swaps/` (never over one that exists); the folder source writes the same three.
    `listMedia` lists the project's
    pictures, clips and sounds (`GET /api/dev-lyrics/media?slug=`; the folder source lists what

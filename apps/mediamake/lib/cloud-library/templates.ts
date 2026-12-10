@@ -299,9 +299,9 @@ export const BACKGROUND_MUSIC: Template = {
 
 const LYRIC_LOOKS_GUIDE = `# The Lyric looks collection
 
-One entry is one look: a score a person liked on the Lyric Maker page (https://mediamake.microfox.app/lyric-maker), a style for each part of a song with every option they moved, saved by name to use again on any song. Nothing is required.
+One entry is one look: a score a person liked on the Typokinetics page (https://mediamake.microfox.app/typokinetics), a style for each part of a song with every option they moved, saved by name to use again on any song. Nothing is required.
 
-## A look is saved from the Lyric Maker, never written by hand
+## A look is saved from Typokinetics, never written by hand
 
 The page writes every field and the file: "Save as a look" under the score. Before it saves, the page shows the person the sentence the Library asks, and its Save button is their yes:
 
@@ -333,7 +333,7 @@ export const LYRIC_LOOKS: Template = {
   version: 1,
   name: 'Lyric looks',
   noun: 'look',
-  about: 'Scores liked on the Lyric Maker: a typography style for each part of a song, with its settings, saved by name to use again on any song.',
+  about: 'Scores liked on Typokinetics: a typography style for each part of a song, with its settings, saved by name to use again on any song.',
   titleField: 'name',
   fields: [
     { key: 'name', label: 'Name', kind: 'text', group: 'Look', hint: 'What the person calls it: "Neon chant"' },
@@ -344,7 +344,7 @@ export const LYRIC_LOOKS: Template = {
     { key: 'madeOn', label: 'Made on', kind: 'text', group: 'Where from', hint: 'The song or project it was tuned on, when there was one' },
     { key: 'engine', label: 'Engine', kind: 'text', group: 'Where from', hint: 'The engine version it was tried on, filled by the page' },
   ],
-  slots: [{ key: 'look', label: 'Look', accepts: ['json'], many: false, hint: 'The look itself, in a project’s video/type.json shape: saved by the Lyric Maker' }],
+  slots: [{ key: 'look', label: 'Look', accepts: ['json'], many: false, hint: 'The look itself, in a project’s video/type.json shape: saved by Typokinetics' }],
   guide: LYRIC_LOOKS_GUIDE,
 };
 
