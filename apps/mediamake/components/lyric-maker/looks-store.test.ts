@@ -625,3 +625,14 @@ test('"Tuned on" is sent only as the dialog gave it: cleared, it is not sent', a
     assert.equal(body.fields.madeOn, sent, String(madeOn));
   }
 });
+
+test('a score with a section name a look can\'t carry is not saved: one sentence names it, nothing is called', async () => {
+  const f = fake();
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().loadSpaces();
+  f.setScore({ default: 'kinetic', 'chorus!': 'balloon-letters' });
+  const out = await looks.getState().save({ space: PERSONAL, name: 'Paper rain' });
+  assert.equal(out.kind, 'failed');
+  assert.match((out as { message: string }).message, /^The section "chorus!" can't be shared/);
+  assert.deepEqual(saveCalls(f.calls), []);
+});

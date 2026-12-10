@@ -99,8 +99,8 @@ const fromBase64url = (value: string): string | null => {
 
 /** Keys that would reach an object's prototype. */
 const PROTO = new Set(['__proto__', 'constructor', 'prototype']);
-/** A section label: letters (any script), digits, spaces, `-` and `_`, starting with a letter or digit. */
-const SECTION = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$/u;
+/** A section label: letters (any script, with their marks), digits, spaces, `-` and `_`, starting with a letter or digit. */
+const SECTION = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]{0,39}$/u;
 /** A style's id, as the shelf writes them: no slash, no dot. */
 export const STYLE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** An option's name, one part of a dotted name. */
@@ -129,6 +129,13 @@ export const isSafeScore = (value: unknown): value is TypeScore =>
   'default' in value &&
   Object.keys(value).length <= 60 &&
   Object.entries(value).every(([key, ref]) => !PROTO.has(key) && (key === 'default' || SECTION.test(key)) && isSafeRef(ref));
+
+/** The first section whose name a link or a look can't carry (isSafeScore would refuse the score on the way in); null when all can. */
+export const unsharableSection = (score: TypeScore): string | null => Object.keys(score).find(key => key !== 'default' && !SECTION.test(key)) ?? null;
+
+/** What "Copy share link" and "Save as a look" say instead of writing a score with that section. */
+export const unsharableSentence = (section: string): string =>
+  `The section "${section}" can't be shared: a section's name can hold only letters, digits, spaces, - and _, up to 40 characters.`;
 
 /** A score packed into a link (base64url of its JSON), for a share that needs no account. Null when it is over 4,000 characters. */
 export const scoreToParam = (score: TypeScore): string | null => {

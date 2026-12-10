@@ -14,6 +14,8 @@ import {
   LOOKS,
   LOOKS_NAME,
   nameOfFile,
+  unsharableSection,
+  unsharableSentence,
   type LookRow,
 } from '@/lib/lyric-maker/looks';
 import { sameScore, parseTypeFile } from '@/lib/lyric-maker/type-file';
@@ -339,6 +341,9 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
         if (!space) return { kind: 'failed', message: 'Pick a space to save it in.' };
         const now = page.now();
         if (!styleOf(now.score.default)) return { kind: 'failed', message: 'Pick a style first.' };
+        // a look no one could open again is never written
+        const unsharable = unsharableSection(now.score);
+        if (unsharable !== null) return { kind: 'failed', message: unsharableSentence(unsharable) };
         const where = `the ${space.name} space`;
         if (!space.hasLooks && space.heldBy !== undefined) return { kind: 'failed', message: heldSentence(space.name, space.heldBy) };
         const key = JSON.stringify({ space: space.id, name, replace: !!ask.replace, score: now.score, region: now.region, picture: now.picture ?? null });

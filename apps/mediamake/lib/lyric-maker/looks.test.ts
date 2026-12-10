@@ -16,6 +16,8 @@ import {
   saveSentence,
   scoreFromParam,
   scoreToParam,
+  unsharableSection,
+  unsharableSentence,
   type LookRow,
 } from './looks';
 import { parseTypeFile, TYPE_SCHEMA, type TypeFile } from './type-file';
@@ -207,4 +209,16 @@ test('isSafeScore: a string option is at most 500 characters', () => {
   assert.equal(isSafeScore({ default: ['kinetic', { words: 'a'.repeat(500) }] }), true);
   assert.equal(isSafeScore({ default: ['kinetic', { words: 'a'.repeat(501) }] }), false);
   assert.equal(isSafeScore({ default: ['kinetic', { group: { words: 'a'.repeat(501) } }] }), false);
+});
+
+test('a section a link or a look can\'t carry is named before anything is written', () => {
+  assert.equal(unsharableSection({ default: 'kinetic', chorus: 'kinetic', 'pre chorus_2': 'kinetic', 'నీలి-ఆకాశం': 'kinetic' }), null);
+  for (const bad of ['chorus!', 'verse (2)', '-lead', 'a'.repeat(41)]) {
+    const score: TypeScore = { default: 'kinetic', verse: 'kinetic', [bad]: 'kinetic' };
+    assert.equal(unsharableSection(score), bad);
+    // the same score is what a link or a look would refuse on the way in
+    assert.equal(isSafeScore(score), false);
+    assert.equal(scoreFromParam(scoreToParam(score)), null);
+  }
+  assert.equal(unsharableSentence('chorus!'), 'The section "chorus!" can\'t be shared: a section\'s name can hold only letters, digits, spaces, - and _, up to 40 characters.');
 });

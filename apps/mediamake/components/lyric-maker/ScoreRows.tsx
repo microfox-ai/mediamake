@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { signedOutLinks } from '@/lib/app-shell/item-shell';
-import { lookRef, scoreToParam } from '@/lib/lyric-maker/looks';
+import { lookRef, scoreToParam, unsharableSection, unsharableSentence } from '@/lib/lyric-maker/looks';
 import { sectionRows, songLabels } from '@/lib/lyric-maker/playhead';
 import { styleOf, tidy } from '@/lib/lyric-maker/score';
 import { cardOf } from '@/lib/lyric-maker/shelf';
@@ -188,7 +188,14 @@ function Out() {
   const savedLook = applied?.space && applied.entry && stillShows(applied, score) ? lookRef(applied.space, applied.entry) : null;
 
   const copyShare = () => {
-    const param = scoreToParam(tidy(score, cards));
+    const tidied = tidy(score, cards);
+    // a link no one could open is never copied
+    const unsharable = unsharableSection(tidied);
+    if (unsharable !== null) {
+      setSaid({ text: unsharableSentence(unsharable), saved: false });
+      return;
+    }
+    const param = scoreToParam(tidied);
     if (!param) {
       setSaid({ text: 'This score is too long for a link. Save it as a look to share it.', saved: false });
       return;
