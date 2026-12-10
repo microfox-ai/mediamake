@@ -122,7 +122,8 @@ const isSafeRef = (value: unknown): boolean =>
   (typeof value === 'string' && STYLE_ID.test(value)) || (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && STYLE_ID.test(value[0]) && isOptions(value[1]));
 
 /** Only a score: a default, section labels of safe characters, each a style id or [id, options]. */
-const isSafeScore = (value: unknown): value is TypeScore =>
+/** A score safe to take from someone else (a link, another person's look): safe ids and keys, scalar values, no prototype key. */
+export const isSafeScore = (value: unknown): value is TypeScore =>
   isPlain(value) &&
   'default' in value &&
   Object.keys(value).length <= 60 &&
@@ -212,6 +213,8 @@ export type LookRow = {
   card: string;
   /** a collection another space shares, by whom */
   sharedBy?: string;
+  /** listed from a collection shared with the space, not its own: used, never saved into */
+  shared?: boolean;
 };
 
 const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);

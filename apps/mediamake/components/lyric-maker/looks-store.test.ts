@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { NEEDS_COHORT } from '@/lib/cloud-library';
 import type { EntryRow, SpaceOverview } from '@/lib/cloud-library/view';
 import { lookRef, readLink } from '@/lib/lyric-maker/looks';
+import { playable } from '@/lib/lyric-maker/score';
+import type { ShelfCard } from '@/lib/lyric-maker/shelf';
 import { TYPE_SCHEMA } from '@/lib/lyric-maker/type-file';
 import type { TypeScore } from '@/lib/lyric-maker/types';
 import { atMost, makeLooks, problemOf, stillShows, type LooksApi, type LooksPage } from './looks-store';
@@ -276,7 +278,7 @@ test('a look whose file is not a score is said, and the page is left as it was',
   const looks = makeLooks(f.api, f.page);
   await looks.getState().use({ ref: 'lyric-looks/x', space: PERSONAL, spaceName: 'Personal', entry: 'x', name: 'X', styles: [], sections: [], card: '' });
   assert.deepEqual(f.laid, []);
-  assert.match(looks.getState().lastError!, /can't be read/);
+  assert.match(looks.getState().lastError!, /isn't one the page can read, so it was left alone/);
 });
 
 /* ---------- ?look= ---------- */
@@ -435,4 +437,164 @@ test('nothing is saved without a name, a space the person can add to, or a style
   f.setScore({ default: '' });
   assert.deepEqual(await looks.getState().save({ space: PERSONAL, name: 'X' }), { kind: 'failed', message: 'Pick a style first.' });
   assert.deepEqual(names(saveCalls(f.calls)), []);
+});
+
+/* ---------- The Library says it exists (409) ---------- */
+
+const conflict = (message: string) => new Refusal(message, 409);
+
+test('a name taken after the list: the save\'s 409 lists the space again and asks; nothing is written until the person chooses', async () => {
+  let saves = 0;
+  const rows: Record<string, EntryRow[]> = { [PERSONAL]: [] };
+  const f = fake(
+    {
+      save: async body => {
+        saves++;
+        f.calls.push(['save', body]);
+        // someone saved "Paper rain" after the list
+        rows[PERSONAL] = [entryRow(PERSONAL, 'Personal', 'Paper rain')];
+        if (!body.slug) throw conflict('The Lyric looks collection already has "Paper rain" (lyric-looks/paper-rain).');
+        return { ref: `lyric-looks/${body.slug}`, created: false };
+      },
+    },
+    { rows },
+  );
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().loadSpaces();
+  const out = await looks.getState().save({ space: PERSONAL, name: 'Paper rain' });
+  assert.deepEqual(out, { kind: 'exists', name: 'Paper rain', suggestion: 'Paper rain 2' });
+  assert.equal(saves, 1);
+  // list (names), upload, save (409), list again; and no second save
+  assert.deepEqual(names(saveCalls(f.calls)), ['list', 'upload', 'save', 'list']);
+  assert.equal(looks.getState().applied, null);
+  // the person chooses: "Replace" writes over that entry, with its own yes
+  const replaced = await looks.getState().save({ space: PERSONAL, name: 'Paper rain', replace: true });
+  assert.equal(replaced.kind, 'saved');
+  assert.equal((saveCalls(f.calls).filter(c => c[0] === 'save').at(-1) as [string, { slug?: string }])[1].slug, 'paper-rain');
+});
+
+test('a name only a trashed look holds: said plainly, a new look under the next free name, never Replace', async () => {
+  const f = fake({
+    save: async body => {
+      if (body.fields.name === 'Neon rain') throw conflict('A look with the id lyric-looks/neon-rain is in the trash: restore it, or save this one under another id (slug)');
+      return { ref: `lyric-looks/${String(body.fields.name).toLowerCase().replace(/ /g, '-')}`, created: true };
+    },
+  });
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().loadSpaces();
+  const out = await looks.getState().save({ space: PERSONAL, name: 'Neon rain' });
+  assert.deepEqual(out, { kind: 'exists', name: 'Neon rain', suggestion: 'Neon rain 2', trashed: true });
+  // asked again with that name, the page knows: no call at all
+  const before = f.calls.length;
+  assert.deepEqual(await looks.getState().save({ space: PERSONAL, name: 'neon rain' }), { kind: 'exists', name: 'neon rain', suggestion: 'neon rain 2', trashed: true });
+  assert.equal(f.calls.length, before);
+  const asNew = await looks.getState().save({ space: PERSONAL, name: 'Neon rain 2' });
+  assert.equal(asNew.kind, 'saved');
+});
+
+test('the collection made meanwhile: newCollection\'s 409 reads the spaces again, then the file and the entry, never a second newCollection', async () => {
+  let spacesRead = 0;
+  const f = fake({
+    spaces: async () => {
+      spacesRead++;
+      f.calls.push(['spaces']);
+      return { spaces: [overview(PERSONAL, 'Personal', 'owner', true, true), overview(BAND, 'Blue Sky Band', 'editor', spacesRead > 1)] };
+    },
+    newCollection: async (space, template) => {
+      f.calls.push(['newCollection', space, template]);
+      throw conflict('The Blue Sky Band space already has a collection called Lyric looks (lyric-looks)');
+    },
+  });
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().loadSpaces();
+  const out = await looks.getState().save({ space: BAND, name: 'Paper rain' });
+  assert.equal(out.kind, 'saved');
+  assert.deepEqual(
+    names(f.calls.filter(c => ['newCollection', 'spaces', 'upload', 'save', 'list'].includes(c[0]))),
+    ['spaces', 'newCollection', 'spaces', 'list', 'upload', 'save', 'list'],
+  );
+  assert.equal(looks.getState().spaces?.find(s => s.id === BAND)?.hasLooks, true);
+});
+
+const sharedOverview = (id: string, name: string, by?: string): SpaceOverview =>
+  ({
+    space: { id, name, personal: true, role: 'owner' },
+    collections: [{ slug: 'lyric-looks', name: 'Lyric looks', template: 'lyric-looks', shared: { ...(by && { by }), from: BAND, collection: 'lyric-looks', role: 'viewer' } }],
+  }) as unknown as SpaceOverview;
+
+test('a shared collection holding the id lyric-looks: no collection is made, a plain sentence; its looks are listed, marked shared, used, never a place to save', async () => {
+  const f = fake({}, { spaces: [sharedOverview(PERSONAL, 'Personal', 'Ravi')], rows: { [PERSONAL]: [entryRow(PERSONAL, 'Personal', 'Neon chant')] } });
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().ask();
+  await looks.getState().open();
+  const listed = looks.getState().looks;
+  assert.deepEqual(
+    listed.map(l => [l.name, l.shared, l.sharedBy]),
+    [['Neon chant', true, 'Ravi']],
+  );
+  assert.deepEqual(looks.getState().spaces, [{ id: PERSONAL, name: 'Personal', personal: true, hasLooks: false, heldBy: 'Ravi' }]);
+  const out = await looks.getState().save({ space: PERSONAL, name: 'Neon chant' });
+  assert.equal(out.kind, 'failed');
+  assert.match((out as { message: string }).message, /shared with it by Ravi, and it holds the id lyric-looks, so the space's own Lyric looks collection can't be made here.*Library page/);
+  // no newCollection, no upload, no save, and the shared look is not taken for an own one of that name
+  assert.deepEqual(names(saveCalls(f.calls)), ['list']);
+  // used: laid, but it has no link of its own
+  await looks.getState().use(listed[0]);
+  assert.equal(f.laid.length, 1);
+  assert.equal(looks.getState().applied?.entry, undefined);
+});
+
+test('a shared alias found only by the 409: the spaces are read once more and the sentence says only what the Library says', async () => {
+  let spacesRead = 0;
+  const f = fake({
+    spaces: async () => {
+      spacesRead++;
+      f.calls.push(['spaces']);
+      return { spaces: spacesRead === 1 ? [overview(PERSONAL, 'Personal', 'owner', false, true)] : [sharedOverview(PERSONAL, 'Personal')] };
+    },
+    newCollection: async (space, template) => {
+      f.calls.push(['newCollection', space, template]);
+      throw conflict('The Personal space already has a shared collection with the id lyric-looks: give this one another name');
+    },
+  });
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().loadSpaces();
+  const out = await looks.getState().save({ space: PERSONAL, name: 'Paper rain' });
+  assert.equal(out.kind, 'failed');
+  assert.match((out as { message: string }).message, /^The Personal space has a Lyric looks collection shared with it, and it holds/);
+  assert.deepEqual(names(f.calls.filter(c => ['newCollection', 'spaces', 'upload', 'save'].includes(c[0]))), ['spaces', 'newCollection', 'spaces']);
+  // Save again: the sentence, with no call
+  const before = f.calls.length;
+  assert.equal((await looks.getState().save({ space: PERSONAL, name: 'Paper rain' })).kind, 'failed');
+  assert.equal(f.calls.length, before);
+});
+
+/* ---------- Another person's look is not trusted ---------- */
+
+const reading = (score: unknown) => ({ read: async () => ({ text: JSON.stringify({ schema: TYPE_SCHEMA, score, savedAt: '2026-12-10T10:00:00.000Z' }), file: { name: 'X.json' } }) });
+const row = { ref: 'lyric-looks/x', space: PERSONAL, spaceName: 'Personal', entry: 'x', name: 'X', styles: [], sections: [], card: '' };
+
+test('a look file with a __proto__ section or a path for a style id is never laid, said in one sentence', async () => {
+  for (const text of [
+    `{"schema":"${TYPE_SCHEMA}","score":{"default":"kinetic","__proto__":"balloon-letters"},"savedAt":"2026-12-10T10:00:00.000Z"}`,
+    JSON.stringify({ schema: TYPE_SCHEMA, score: { default: '../../secrets' }, savedAt: '2026-12-10T10:00:00.000Z' }),
+  ]) {
+    const f = fake({ read: async () => ({ text }) });
+    const looks = makeLooks(f.api, f.page);
+    await looks.getState().use(row);
+    assert.deepEqual(f.laid, []);
+    assert.equal(looks.getState().lastError, "This look's file isn't one the page can read, so it was left alone.");
+    assert.equal(await looks.getState().openLinked({ space: PERSONAL, entry: 'x' }), false);
+    assert.equal(looks.getState().linkProblem?.message, "This look's file isn't one the page can read, so it was left alone.");
+    assert.deepEqual(f.laid, []);
+  }
+});
+
+test('a safe look with an out-of-range value is laid as saved; the player is given the card\'s default', async () => {
+  const f = fake(reading({ default: ['kinetic', { size: 99999 }] }));
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().use(row);
+  assert.deepEqual(f.laid[0].score, { default: ['kinetic', { size: 99999 }] });
+  const card: ShelfCard = { id: 'kinetic', name: 'kinetic', about: '', scripts: ['latin'], options: [{ name: 'size', type: 'number', default: 120, min: 40, max: 300 }] };
+  assert.deepEqual(playable(f.laid[0].score, [card]), { default: 'kinetic' });
 });

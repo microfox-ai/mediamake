@@ -10,6 +10,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { saveSentence } from '@/lib/lyric-maker/looks';
+import { heldSentence } from './looks-store';
 import { useLooks, looks } from './use-looks';
 
 /*
@@ -19,7 +20,12 @@ import { useLooks, looks } from './use-looks';
  * name (the default), or "Replace <name>", with its own sentence and its own button.
  */
 
-type Clash = { name: string; suggestion: string; choice: 'new' | 'replace' };
+type Clash = {
+  name: string;
+  suggestion: string;
+  choice: 'new' | 'replace';
+  trashed?: boolean;
+};
 
 export function SaveLookDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenChange: (open: boolean) => void; onSaved: (message: string) => void }) {
   const spaces = useLooks(s => s.spaces);
@@ -47,16 +53,36 @@ export function SaveLookDialog({ open, onOpenChange, onSaved }: { open: boolean;
 
   const replacing = clash?.choice === 'replace' ? clash.name : null;
   const shownName = replacing ?? name.trim();
-  const sentence = space && shownName ? saveSentence({ name: shownName, space: space.name, made: !space.hasLooks, replace: !!replacing }) : null;
+  const held = space && !space.hasLooks && space.heldBy !== undefined ? heldSentence(space.name, space.heldBy) : null;
+  const sentence =
+    space && shownName && !held
+      ? saveSentence({
+          name: shownName,
+          space: space.name,
+          made: !space.hasLooks,
+          replace: !!replacing,
+        })
+      : null;
 
   const save = async () => {
     if (!space) return;
     setBusy(true);
     setSaid(null);
     try {
-      const out = await looks.getState().save({ space: space.id, name: replacing ?? name, suits, notes, replace: !!replacing });
+      const out = await looks.getState().save({
+        space: space.id,
+        name: replacing ?? name,
+        suits,
+        notes,
+        replace: !!replacing,
+      });
       if (out.kind === 'exists') {
-        setClash({ name: out.name, suggestion: out.suggestion, choice: 'new' });
+        setClash({
+          name: out.name,
+          suggestion: out.suggestion,
+          choice: 'new',
+          trashed: out.trashed,
+        });
         setName(out.suggestion);
       } else if (out.kind === 'saved') {
         onSaved(out.message);
@@ -115,17 +141,29 @@ export function SaveLookDialog({ open, onOpenChange, onSaved }: { open: boolean;
 
             {clash && (
               <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm" role="status">
-                <p>
-                  The {space?.name} space already has a look called &ldquo;{clash.name}&rdquo;.
-                </p>
-                <RadioGroup value={clash.choice} onValueChange={choice => setClash({ ...clash, choice: choice as Clash['choice'] })} className="gap-2" aria-label="What to do">
-                  <Label className="flex min-h-9 cursor-pointer items-center gap-2 font-normal">
-                    <RadioGroupItem value="new" /> Save as a new look, &ldquo;{name.trim() || clash.suggestion}&rdquo;
-                  </Label>
-                  <Label className="flex min-h-9 cursor-pointer items-center gap-2 font-normal">
-                    <RadioGroupItem value="replace" /> Replace &ldquo;{clash.name}&rdquo;
-                  </Label>
-                </RadioGroup>
+                {clash.trashed ? (
+                  <p>
+                    A look called &ldquo;{clash.name}&rdquo; is in the {space?.name} space&apos;s trash in the Library, so this one can&apos;t take its name. It will be saved as a new look, &ldquo;
+                    {name.trim() || clash.suggestion}&rdquo;. The old one can be restored or deleted on the Library page.
+                  </p>
+                ) : (
+                  <p>
+                    The {space?.name} space already has a look called &ldquo;
+                    {clash.name}&rdquo;.
+                  </p>
+                )}
+                {!clash.trashed && (
+                  <RadioGroup value={clash.choice} onValueChange={choice => setClash({ ...clash, choice: choice as Clash['choice'] })} className="gap-2" aria-label="What to do">
+                    <Label className="flex min-h-9 cursor-pointer items-center gap-2 font-normal">
+                      <RadioGroupItem value="new" /> Save as a new look, &ldquo;
+                      {name.trim() || clash.suggestion}&rdquo;
+                    </Label>
+                    <Label className="flex min-h-9 cursor-pointer items-center gap-2 font-normal">
+                      <RadioGroupItem value="replace" /> Replace &ldquo;
+                      {clash.name}&rdquo;
+                    </Label>
+                  </RadioGroup>
+                )}
               </div>
             )}
 
@@ -160,6 +198,11 @@ export function SaveLookDialog({ open, onOpenChange, onSaved }: { open: boolean;
             </div>
 
             {sentence && <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">{sentence}</p>}
+            {held && (
+              <p className="text-sm" role="status">
+                {held}
+              </p>
+            )}
             {said && (
               <p className="text-sm" role="alert">
                 {said}

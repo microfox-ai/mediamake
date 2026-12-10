@@ -179,3 +179,18 @@ test('changeOption refuses a value its card\'s option does not allow', () => {
   assert.equal(changeOption(score, 'default', ranged, 'shout', 'no'), score);
   assert.deepEqual(changeOption(score, 'default', ranged, 'size', 200), { default: ['ranged', { size: 200 }] });
 });
+
+test('playable and tidy never copy a prototype key, whoever wrote the score', () => {
+  // an own __proto__ key, as JSON.parse makes from a hand-written type.json or a look's file
+  const score = JSON.parse('{"default":["kinetic",{"size":90,"__proto__":{"polluted":true}}],"__proto__":"balloon-letters","constructor":"kinetic","chorus":"balloon-letters"}') as TypeScore;
+  for (const out of [playable(score, cards), tidy(score, cards)]) {
+    assert.equal(Object.getPrototypeOf(out), Object.prototype);
+    assert.deepEqual(Object.keys(out).sort(), ['chorus', 'default']);
+    assert.equal((out as Record<string, unknown>).polluted, undefined);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    const options = (out.default as [string, Record<string, unknown>])[1];
+    assert.equal(Object.getPrototypeOf(options), Object.prototype);
+    assert.equal(options.polluted, undefined);
+  }
+  assert.deepEqual(tidy(score, cards), { default: ['kinetic', { size: 90 }], chorus: 'balloon-letters' });
+});

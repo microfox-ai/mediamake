@@ -55,7 +55,7 @@ function LookCard({ look }: { look: LookRow }) {
   const applied = useLooks(s => s.applied);
   const score = useLyricMaker(s => s.score);
   const chosen = !!applied && applied.space === look.space && applied.entry === look.entry && stillShows(applied, score);
-  const where = look.sharedBy ? `Shared by ${look.sharedBy}` : `In ${look.spaceName}`;
+  const where = look.sharedBy ? `Shared by ${look.sharedBy}` : look.shared ? `Shared with ${look.spaceName}` : `In ${look.spaceName}`;
   const about = look.suits ?? (look.sections.length ? `Sets ${look.sections.length === 1 ? '1 part' : `${look.sections.length} parts`} and the whole song` : 'One style for the whole song');
 
   return (

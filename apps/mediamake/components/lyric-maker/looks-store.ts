@@ -4,6 +4,7 @@ import type { EntryRow, SpaceOverview } from '@/lib/cloud-library/view';
 import {
   applyLook,
   freeName,
+  isSafeScore,
   LOOK_SLOT,
   lookFields,
   lookFileName,
@@ -63,8 +64,12 @@ export type Who = 'asking' | 'out' | 'below' | 'can';
 /** A refusal (sign in, the cohort, not given to you) told apart from a failure to reach the Library ("Try again"). */
 export type Problem = { kind: 'signin' | 'cohort' | 'refused' | 'failed'; message: string };
 
-/** A space a look can be saved in: the personal one first, then each project the person can add to. */
-export type SaveSpace = { id: string; name: string; personal: boolean; hasLooks: boolean };
+/**
+ * A space a look can be saved in: the personal one first, then each project the person can add to.
+ * `hasLooks`: it has a Lyric looks collection of its own. `heldBy`: a collection shared with it holds the
+ * id lyric-looks, so its own can't be made (who shares it, as far as the Library says; null when it doesn't).
+ */
+export type SaveSpace = { id: string; name: string; personal: boolean; hasLooks: boolean; heldBy?: string | null };
 
 /** The look laid on the page: its name, where it is saved (none for a link's score), its score as laid, the styles the shelf lacks. */
 export type Applied = { name: string; space?: string; entry?: string; score: TypeScore; missing: string[] };
@@ -74,7 +79,7 @@ export type SaveAsk = { space: string; name: string; suits?: string; notes?: str
 export type SaveAnswer =
   | { kind: 'saved'; message: string }
   /** a look has that name in the space: the dialog asks "Save as a new look" (the suggestion) or "Replace <name>" */
-  | { kind: 'exists'; name: string; suggestion: string }
+  | { kind: 'exists'; name: string; suggestion: string; trashed?: boolean }
   | { kind: 'failed'; message: string };
 
 /** A save that stopped part-way: what exists now, so Save again finishes it instead of making a second copy. */
@@ -124,11 +129,14 @@ export type LooksState = {
   use: (look: LookRow) => Promise<void>;
   /** a ?look= link: one read; true when it was laid on the page */
   openLinked: (look: { space: string; entry: string }) => Promise<boolean>;
-  save: (ask: SaveAsk) => Promise<SaveAnswer>;
+  /** `again`: after the Library said the collection exists, the save is tried once more with the spaces read again */
+  save: (ask: SaveAsk, again?: boolean) => Promise<SaveAnswer>;
 };
 
 /** A look whose file is not a score this page can read: trying again won't help. */
 class Unreadable extends Error {}
+
+export const UNREADABLE = "This look's file isn't one the page can read, so it was left alone.";
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const statusOf = (e: unknown) => (typeof e === 'object' && e !== null && typeof (e as { status?: unknown }).status === 'number' ? (e as { status: number }).status : 0);
@@ -168,7 +176,22 @@ const listQuery = (space: string, collection: string) => `space=${space}&collect
 const saveSpacesOf = (spaces: SpaceOverview[]): SaveSpace[] =>
   spaces
     .filter(o => o.space.role === 'owner' || o.space.role === 'editor')
-    .map(o => ({ id: o.space.id, name: o.space.name, personal: o.space.personal, hasLooks: o.collections.some(c => c.slug === LOOKS && !c.shared) }));
+    .map(o => {
+      const hasLooks = o.collections.some(c => c.slug === LOOKS && !c.shared);
+      const alias = o.collections.find(c => c.slug === LOOKS && c.shared);
+      return { id: o.space.id, name: o.space.name, personal: o.space.personal, hasLooks, ...(!hasLooks && alias && { heldBy: alias.shared?.by ?? null }) };
+    });
+
+/** Why a look can't be saved in a space whose id lyric-looks a shared collection holds. */
+export const heldSentence = (space: string, by: string | null | undefined) =>
+  `The ${space} space has a Lyric looks collection shared with it${by ? ` by ${by}` : ''}, and it holds the id lyric-looks, so the space's own Lyric looks collection can't be made here. Its looks are listed under My looks, marked as shared. To save looks of your own in this space, leave that shared collection on the Library page (/app/library) first, or save in another space.`;
+
+/** An own look's row, or a shared one's (marked, and by whom as far as the Library says). */
+const rowsOf = (results: EntryRow[], shared: { by: string } | undefined): LookRow[] =>
+  results
+    .map(lookRowOf)
+    .filter((l): l is LookRow => !!l)
+    .map(l => (shared ? { ...l, shared: true, sharedBy: l.sharedBy ?? shared.by } : l));
 
 export function makeLooks(api: LooksApi, page: LooksPage) {
   const store = createStore<LooksState>()((set, get) => {
@@ -178,12 +201,12 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
       try {
         const { spaces } = await api.spaces();
         set({ spaces: saveSpacesOf(spaces) });
-        const targets = spaces.flatMap(o => o.collections.filter(c => c.template === LOOKS).map(c => ({ space: o.space, collection: c.slug })));
+        const targets = spaces.flatMap(o => o.collections.filter(c => c.template === LOOKS).map(c => ({ space: o.space, collection: c.slug, shared: c.shared })));
         const lists = await atMost(3, targets, t => api.list(listQuery(t.space.id, t.collection)));
         const looks: LookRow[] = [];
         const failed = new Set<string>();
         lists.forEach((result, i) => {
-          if (result.status === 'fulfilled') looks.push(...result.value.results.map(lookRowOf).filter((l): l is LookRow => !!l));
+          if (result.status === 'fulfilled') looks.push(...rowsOf(result.value.results, targets[i].shared));
           else failed.add(targets[i].space.name);
         });
         const failedIds = new Set(targets.filter(t => failed.has(t.space.name)).map(t => t.space.id));
@@ -195,18 +218,30 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
       }
     };
 
-    /** One space's looks again (after a save), in place of what was listed of it. */
+    /** One space's own looks again (its own Lyric looks collection), in place of what was listed of them. */
     const listSpace = async (space: string): Promise<LookRow[]> => {
-      const rows = (await api.list(listQuery(space, LOOKS))).results.map(lookRowOf).filter((l): l is LookRow => !!l);
-      set(s => ({ looks: [...s.looks.filter(l => l.space !== space || !l.ref.startsWith(`${LOOKS}/`)), ...rows], known: [...new Set([...s.known, space])] }));
+      const rows = rowsOf((await api.list(listQuery(space, LOOKS))).results, undefined);
+      set(s => ({ looks: [...s.looks.filter(l => l.space !== space || l.shared || !l.ref.startsWith(`${LOOKS}/`)), ...rows], known: [...new Set([...s.known, space])] }));
       return rows;
+    };
+
+    /** Names a space's trash holds (the Library said so on a save): no look of the page's can take them. */
+    const trashed = new Map<string, string[]>();
+    const trashedIn = (space: string) => trashed.get(space) ?? [];
+
+    /** The spaces again, after the Library said a collection exists that the page didn't know of. */
+    const rereadSpaces = async (): Promise<SaveSpace[]> => {
+      const fresh = saveSpacesOf((await api.spaces()).spaces);
+      set({ spaces: fresh });
+      return fresh;
     };
 
     /** Reads a look's file and lays it on the page. */
     const readAndLay = async (space: string, ref: string, name: string | null): Promise<Applied> => {
       const read = await api.read(space, ref, LOOK_SLOT);
       const file = parseTypeFile(read.text);
-      if (!file || !styleOf(file.score.default)) throw new Unreadable("This look's file can't be read.");
+      // another person's look is not trusted: a score that isn't safe (a prototype key, a path for an id) is never laid
+      if (!file || !isSafeScore(file.score) || !styleOf(file.score.default)) throw new Unreadable(UNREADABLE);
       const { score, missing } = applyLook(file, page.shelfIds, page.songSections());
       page.lay(score, file.picture);
       const entry = ref.split('/')[1];
@@ -273,11 +308,11 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
         set({ reading: look.ref, lastError: null });
         try {
           const applied = await readAndLay(look.space, look.ref, look.name);
-          // only a look in this space's own collection has a link of its own
-          set({ applied: look.ref.startsWith(`${LOOKS}/`) ? applied : { ...applied, space: undefined, entry: undefined } });
+          // only a look in the space's own Lyric looks collection has a link of its own
+          set({ applied: !look.shared && look.ref.startsWith(`${LOOKS}/`) ? applied : { ...applied, space: undefined, entry: undefined } });
         } catch (e) {
           const problem = problemOf(e);
-          set({ lastError: problem.kind === 'failed' ? `Couldn't open the look ${look.name}: ${problem.message}` : problem.message });
+          set({ lastError: e instanceof Unreadable ? problem.message : problem.kind === 'failed' ? `Couldn't open the look ${look.name}: ${problem.message}` : problem.message });
         } finally {
           set({ reading: null });
         }
@@ -294,7 +329,7 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
         }
       },
 
-      save: async ask => {
+      save: async (ask, again = true) => {
         const name = ask.name.trim();
         const space = get().spaces?.find(s => s.id === ask.space);
         if (!name) return { kind: 'failed', message: 'Give the look a name.' };
@@ -302,6 +337,7 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
         const now = page.now();
         if (!styleOf(now.score.default)) return { kind: 'failed', message: 'Pick a style first.' };
         const where = `the ${space.name} space`;
+        if (!space.hasLooks && space.heldBy !== undefined) return { kind: 'failed', message: heldSentence(space.name, space.heldBy) };
         const key = JSON.stringify({ space: space.id, name, replace: !!ask.replace, score: now.score, region: now.region, picture: now.picture ?? null });
         const pending = get().pending?.key === key ? get().pending : null;
 
@@ -309,14 +345,16 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
         let inSpace: LookRow[] = [];
         if (space.hasLooks) {
           try {
-            inSpace = get().known.includes(space.id) ? get().looks.filter(l => l.space === space.id && l.ref.startsWith(`${LOOKS}/`)) : await listSpace(space.id);
+            inSpace = get().known.includes(space.id) ? get().looks.filter(l => l.space === space.id && !l.shared && l.ref.startsWith(`${LOOKS}/`)) : await listSpace(space.id);
           } catch (e) {
             set({ lastError: why(e) });
             return { kind: 'failed', message: `Couldn't check the names in ${where}, so nothing was saved: ${why(e)}` };
           }
         }
+        const taken = () => [...inSpace.map(l => l.name), ...trashedIn(space.id)];
         const existing = lookNamed(inSpace, name);
-        if (existing && !ask.replace) return { kind: 'exists', name: existing.name, suggestion: freeName(name, inSpace.map(l => l.name)) };
+        if (existing && !ask.replace) return { kind: 'exists', name: existing.name, suggestion: freeName(name, taken()) };
+        if (!existing && lookNamed(trashedIn(space.id).map(n => ({ name: n })), name)) return { kind: 'exists', name, suggestion: freeName(name, taken()), trashed: true };
 
         // 1. the collection, made from the template when the space has none
         let made = pending?.made ?? false;
@@ -325,6 +363,17 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
             await api.newCollection(space.id, LOOKS);
           } catch (e) {
             set({ lastError: why(e) });
+            // the Library has one by that id already: made meanwhile (then it is used, and its names checked), or a shared one holding the id
+            if (statusOf(e) === 409 && again) {
+              let now: SaveSpace | undefined;
+              try {
+                now = (await rereadSpaces()).find(s => s.id === space.id);
+              } catch (e2) {
+                return { kind: 'failed', message: `Couldn't make the ${LOOKS_NAME} collection in ${where}, so nothing was saved: ${why(e2)}` };
+              }
+              if (now?.hasLooks) return get().save(ask, false);
+              if (now && now.heldBy !== undefined) return { kind: 'failed', message: heldSentence(now.name, now.heldBy) };
+            }
             return { kind: 'failed', message: `Couldn't make the ${LOOKS_NAME} collection in ${where}, so nothing was saved: ${why(e)}` };
           }
           made = true;
@@ -361,6 +410,19 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
           });
         } catch (e) {
           set({ lastError: why(e) });
+          // a look with that id exists after all (saved meanwhile, or in the trash): nothing was written, and nothing is replaced until the person chooses again
+          if (statusOf(e) === 409 && !existing) {
+            let fresh = inSpace;
+            try {
+              fresh = await listSpace(space.id);
+            } catch {
+              // the names as known
+            }
+            const now = lookNamed(fresh, name);
+            if (now) return { kind: 'exists', name: now.name, suggestion: freeName(name, [...fresh.map(l => l.name), ...trashedIn(space.id)]) };
+            trashed.set(space.id, [...trashedIn(space.id), name]);
+            return { kind: 'exists', name, suggestion: freeName(name, [...fresh.map(l => l.name), ...trashedIn(space.id)]), trashed: true };
+          }
           return { kind: 'failed', message: `The look's file is in ${where}${made ? ` (and its ${LOOKS_NAME} collection is made)` : ''}, but the look wasn't written (${why(e)}). Press Save again to finish.` };
         }
         const entry = saved.ref.split('/')[1];

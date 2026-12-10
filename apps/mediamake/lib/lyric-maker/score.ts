@@ -112,9 +112,13 @@ export const changeOption = (score: TypeScore, section: string, card: ShelfCard,
 };
 
 /** Options without those equal to the card's defaults (compared by dotted name), and without groups left empty. */
+/** Keys that would reach an object's prototype: never copied from a score, whoever wrote it (a link, a look, a hand-written type.json). */
+const PROTO = new Set(['__proto__', 'constructor', 'prototype']);
+const ownEntries = <T>(value: Record<string, T>): [string, T][] => Object.entries(value).filter(([key]) => !PROTO.has(key));
+
 const withoutDefaults = (options: Options, defaults: Map<string, unknown>, prefix = ''): Options => {
   const out: Options = {};
-  for (const [key, value] of Object.entries(options)) {
+  for (const [key, value] of ownEntries(options)) {
     const name = prefix + key;
     if (value === undefined) continue;
     if (isObject(value)) {
@@ -137,7 +141,7 @@ export const tidy = (score: TypeScore, cards: ShelfCard[]): TypeScore => {
     return refOf(style.id, card ? withoutDefaults(style.options, defaults) : style.options);
   };
   const out: TypeScore = { default: tidyRef(score.default) };
-  for (const [section, ref] of Object.entries(score)) {
+  for (const [section, ref] of ownEntries(score)) {
     if (section === 'default' || ref === undefined) continue;
     const tidied = tidyRef(ref);
     if (!same(tidied, out.default)) out[section] = tidied;
@@ -147,7 +151,7 @@ export const tidy = (score: TypeScore, cards: ShelfCard[]): TypeScore => {
 
 /** A style's options as dotted names and their values ({ comet: { speed } } → ['comet.speed', speed]). */
 const flat = (options: Options, prefix = ''): [string, unknown][] =>
-  Object.entries(options).flatMap(([key, value]) => (isObject(value) ? flat(value, `${prefix}${key}.`) : [[`${prefix}${key}`, value] as [string, unknown]]));
+  ownEntries(options).flatMap(([key, value]) => (isObject(value) ? flat(value, `${prefix}${key}.`) : [[`${prefix}${key}`, value] as [string, unknown]]));
 
 /**
  * The score the player is given, wherever it came from (the page, a project's type.json, a look, a link):
@@ -168,7 +172,7 @@ export const playable = (score: TypeScore, cards: ShelfCard[]): TypeScore => {
     return refOf(style.id, options);
   };
   const out: TypeScore = { default: safeRef(score.default) };
-  for (const [section, ref] of Object.entries(score)) if (section !== 'default' && ref !== undefined) out[section] = safeRef(ref);
+  for (const [section, ref] of ownEntries(score)) if (section !== 'default' && ref !== undefined) out[section] = safeRef(ref);
   return out;
 };
 
