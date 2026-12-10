@@ -66,6 +66,9 @@ apps/mediamake/docs/random/*
 # presets come from apps/mediamake (mm builds them when their sources change:
 # apps/studio/scripts/generated.mjs). SKILLS.md was the old committed index.
 /skills.json
+# typokinetics.json is the typography shelf (node tools/typokinetics.mjs index; the app's dev, build,
+# type-check and test scripts write it, and turbo's uncached typokinetics-index task before every build)
+/typokinetics.json
 /SKILLS.md
 /apps/studio/src/mediamake/presets.json
 /apps/studio/src/mediamake/html-text.ts
