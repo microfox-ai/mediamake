@@ -5,3 +5,5 @@ export function buildShelf(studioDir: string): {
   traits: Record<string, string[]>;
   styles: { id: string; name: string; about: string; scripts: string[]; [field: string]: unknown }[];
 };
+export const ENGINE_SCHEMA: 'mediamake.engine-files/v1';
+export function buildEngine(studioDir: string, outDir: string): { id: string; files: number; bytes: number };

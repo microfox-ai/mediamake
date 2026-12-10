@@ -22,6 +22,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build", "skills-index", "typokinetics-index"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/studio/src/**", "$TURBO_ROOT$/apps/studio/catalog/**", "$TURBO_ROOT$/apps/studio/engine.json"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
       "env": [
         "NODE_ENV",

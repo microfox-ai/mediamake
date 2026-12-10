@@ -69,6 +69,9 @@ apps/mediamake/docs/random/*
 # typokinetics.json is the typography shelf (node tools/typokinetics.mjs index; the app's dev, build,
 # type-check and test scripts write it, and turbo's uncached typokinetics-index task before every build)
 /typokinetics.json
+# public/engine is the studio's engine files as the site serves them (node tools/typokinetics.mjs engine;
+# the app's dev and build scripts write it)
+/apps/mediamake/public/engine/
 /SKILLS.md
 /apps/studio/src/mediamake/presets.json
 /apps/studio/src/mediamake/html-text.ts
