@@ -372,15 +372,23 @@ const WHY: Record<NonNullable<LineMove['by']> | 'push', string> = { push: 'pushe
 /** What to paste in chat for Claude: every mark, moved, deleted, rewritten and re-lined word, with the exact times. */
 export function instructionsOf(rev: TranscriptRevision): string {
   const where = rev.path ? `${rev.path}/${rev.transcript}` : `${rev.folder ? rev.folder + '/' : ''}${rev.transcript}`;
+  const lib = rev.library;
   const lines = [
     `Transcript revision ${rev.id} · ${rev.song}`,
-    `Transcript: ${where}`,
+    ...(lib
+      ? [
+          `Transcript: ${rev.transcript}, the transcript of ${lib.collection}/${lib.entry} in the ${lib.spaceName} space's Cloud Library (this revision is kept in the user's browser, not in a folder).`,
+          `Take it with \`mm library fetch ${lib.collection}/${lib.entry} transcript --to=<folder>\`, apply the changes below to that file, and save it back with \`mm library save ${lib.collection} ${lib.entry} --file transcript=<file>\` (without --yes it only prints the sentence to ask): show the user that sentence and add --yes only after they agree. Keep what the transcript was made from (--made-from, as \`mm library made-from\` gives it).`,
+        ]
+      : [`Transcript: ${where}`]),
     `Words were shown ${rev.lead.toFixed(2)} s ahead of the sound while reviewing (display only; times below are audio times).`,
     `Word numbers (#) count the transcript's words (type "word") from 0, as the file is now: apply every change below by those numbers, and delete words last.`,
     ...(rev.basedOn
       ? [`The numbers are for the transcript with ${rev.basedOn.words} words. If it has another count, it changed since: find each word by its text and time instead, and skip any that isn't there.`]
       : []),
-    `Once it is applied, set "status": "done" in ${rev.id}.json: the screen then leaves this file as it is, and new edits go in the next revision.`,
+    lib
+      ? `Once it is saved, the screen takes the new transcript from the Library when the song is opened again.`
+      : `Once it is applied, set "status": "done" in ${rev.id}.json: the screen then leaves this file as it is, and new edits go in the next revision.`,
     '',
   ];
   const marks = [...rev.marks].sort((a, b) => a.at - b.at);
@@ -388,7 +396,8 @@ export function instructionsOf(rev: TranscriptRevision): string {
     lines.push(`Marks (${marks.length}):`);
     marks.forEach((m, n) => {
       const word = m.word ? ` · word #${m.word.i} "${m.word.text}" (${m.word.start.toFixed(2)}–${m.word.end.toFixed(2)} s)` : '';
-      const line = m.line ? ` · line "${m.line.text}"` : '';
+      const span = m.line?.end !== undefined ? ` (${(m.line.start ?? m.at).toFixed(2)}–${m.line.end.toFixed(2)} s)` : '';
+      const line = m.line ? (m.line.whole && !m.word ? ` · the whole line "${m.line.text}"${span}` : ` · line "${m.line.text}"`) : '';
       lines.push(`${n + 1}. ${clock(m.at)} · ${MARK_LABELS[m.kind]}${word}${line}${m.note.trim() ? ` · ${m.note.trim()}` : ''}`);
     });
     lines.push('');

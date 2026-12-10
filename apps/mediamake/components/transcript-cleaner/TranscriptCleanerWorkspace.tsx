@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowLeftIcon, CheckIcon, CircleCheckIcon, FolderOpenIcon, KeyboardIcon, LoaderIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
+import { ArrowLeftIcon, CheckIcon, CircleCheckIcon, CloudIcon, CloudUploadIcon, FolderOpenIcon, KeyboardIcon, LoaderIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -11,6 +11,10 @@ import { Hint, isTextField, useKeys } from '@/components/revisions/keyboard';
 import { cn } from '@/lib/utils';
 import { LONG_WORD, momentAt } from '@/lib/transcript-cleaner/transcript';
 import type { MarkKind } from '@/lib/transcript-cleaner/types';
+import { songName } from '@/lib/transcript-cleaner/library';
+import { writableCount } from '@/lib/transcript-cleaner/apply';
+import { CloudDialog } from './CloudDialog';
+import { LibraryPicker } from './LibraryPicker';
 import { MarksPanel } from './MarksPanel';
 import { SongsPanel } from './SongsPanel';
 import { LinesEditor } from './LinesEditor';
@@ -29,6 +33,11 @@ import { RATES, useTranscriptStore } from './store';
  * check in the song list). Beside the revision, the song's written lyrics and its captions (when its folder has them)
  * show to check heard words against, the line being sung lit. In development the folder can be named in the link:
  * ?path=/Users/…/Downloads/GIZ&song=<song folder>.
+ *
+ * Cloud Library members (the cohort and admins) can also open a Songs collection (Open library, ?library=<space>/
+ * <collection>&song=<entry>): the song's transcript and master come from its entry, revisions are kept in this browser,
+ * and Save to Library writes the revision into the transcript and replaces the entry's, on a click that says what
+ * changes. A folder's songs show whether each transcript is the one in its entry (lib/transcript-cleaner/library).
  */
 
 const SHORTCUTS: [string, string][] = [
@@ -47,6 +56,7 @@ const SHORTCUTS: [string, string][] = [
   ['M', 'Mark a missing word'],
   ['X', 'Mark an extra word (not sung)'],
   ['N', 'Write a note'],
+  ['⇧ W T M X N', 'The same mark on the whole line: the selected word’s line, else the one on screen'],
   ['S / E', 'Selected word starts / ends at the playhead'],
   ['⌥ ← →', 'Move the selected word 0.02 s (⇧: 0.1 s)'],
   ['Drag a word', 'Its edges: start or end; its middle: move it (⇧ the rest of the line too); it may overlap others'],
@@ -73,6 +83,8 @@ const LINE_SHORTCUTS: [string, string][] = [
   ['← → ↑ ↓', 'Move the caret (Home, End or Mod ← →: the line’s ends)'],
   ['⇧ ↵', 'Rewrite the word at the caret'],
   ['W T M X N S E P', 'As everywhere, on the word at the caret; Space still plays'],
+  ['⇧ W T M X N', 'Mark the caret’s whole line'],
+  ['Hover a line', 'Its actions on the right: play it, mark its timing (T), words missing (M), a note (N)'],
   ['Esc', 'Leave the lines'],
 ];
 
@@ -136,6 +148,12 @@ function useShortcuts() {
         // M with a stretch selected marks the stretch: words sung there that the transcript lacks
         if (key === 'm' && s.range) s.addMissingRange();
         else s.addMark(MARK_BY_KEY[key]);
+        return;
+      }
+      if (MARK_BY_KEY[key] && e.shiftKey) {
+        // ⇧ and a mark's key: the same mark on the whole line
+        e.preventDefault();
+        s.markLine(MARK_BY_KEY[key]);
         return;
       }
       switch (e.key) {
@@ -252,6 +270,7 @@ function useShortcuts() {
 
 function SaveIndicator() {
   const saveState = useTranscriptStore(s => s.saveState);
+  const inBrowser = useTranscriptStore(s => !!s.song?.entry.library);
   if (saveState === 'error')
     return (
       <span className="flex items-center gap-1 text-xs text-destructive">
@@ -267,7 +286,7 @@ function SaveIndicator() {
   if (saveState === 'saved')
     return (
       <span className="flex items-center gap-1 text-xs text-muted-foreground">
-        <CheckIcon className="size-3.5" /> Saved to disk
+        <CheckIcon className="size-3.5" /> {inBrowser ? 'Saved in this browser' : 'Saved to disk'}
       </span>
     );
   return null;
@@ -275,9 +294,17 @@ function SaveIndicator() {
 
 function CleanButton() {
   const clean = useTranscriptStore(s => !!s.song?.entry.clean);
+  const inLibrary = useTranscriptStore(s => !!s.song?.entry.library);
   const toggleClean = useTranscriptStore(s => s.toggleClean);
+  const label = inLibrary
+    ? clean
+      ? 'Marked clean in the Library: click to take the mark off (asked first)'
+      : 'Mark the transcript clean in the Library, for everyone on the space (asked first)'
+    : clean
+      ? 'Marked clean: click to unmark'
+      : 'Mark this transcript clean: you went through it and it is right';
   return (
-    <Hint label={clean ? 'Marked clean: click to unmark' : 'Mark this transcript clean: you went through it and it is right'} keys="⇧ C" side="bottom">
+    <Hint label={label} keys="⇧ C" side="bottom">
       <Button
         variant={clean ? 'secondary' : 'outline'}
         size="sm"
@@ -291,8 +318,31 @@ function CleanButton() {
   );
 }
 
+/** Save to Library: the open revision written into the entry's transcript, asked first (CloudDialog). */
+function SaveToLibraryButton() {
+  const place = useTranscriptStore(s => s.root?.library ?? null);
+  const inLibrary = useTranscriptStore(s => !!s.song?.entry.library);
+  const pending = useTranscriptStore(s => writableCount(s.revision));
+  const askSave = useTranscriptStore(s => s.askSave);
+  if (!place || !inLibrary) return null;
+  const label = !place.mayWrite
+    ? `You can read ${place.name} but not change it`
+    : pending
+      ? `Write this revision's ${pending} change${pending === 1 ? '' : 's'} into the transcript and replace the entry's in ${place.name}: you see what changes first`
+      : 'Nothing to save yet: move, rewrite, delete or re-line words first';
+  return (
+    <Hint label={label} side="bottom">
+      <Button variant={pending ? 'default' : 'outline'} size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => void askSave()} disabled={!place.mayWrite}>
+        <CloudUploadIcon className="size-3.5" />
+        Save to Library{pending ? ` (${pending})` : ''}
+      </Button>
+    </Hint>
+  );
+}
+
 function Header() {
   const song = useTranscriptStore(s => s.song);
+  const inLibrary = useTranscriptStore(s => !!s.song?.entry.library);
   const words = useTranscriptStore(s => s.words.length);
   const long = useTranscriptStore(s => s.words.filter(isLong).length);
   const unheard = useTranscriptStore(s => s.words.filter(w => w.verified && w.verified !== 'heard').length);
@@ -312,13 +362,14 @@ function Header() {
       <span className="text-sm font-semibold">Transcript Cleaner</span>
       {song && (
         <span className="min-w-0 truncate text-xs text-muted-foreground">
-          <span className="text-foreground">{song.entry.folder || song.entry.title}</span> · {words} words
+          <span className="text-foreground">{songName(song.entry)}</span> · {words} words
           {unheard ? ` · ${unheard} not heard by a transcription` : ''}
           {checks ? ` · ${checks} lines to check` : ''}
           {long ? <span className="text-amber-300" title={`Words ${LONG_WORD} s or longer: the aligner may have stretched them across a gap`}>{` · ${long} long words`}</span> : ''}
         </span>
       )}
       {song && <CleanButton />}
+      {song && <SaveToLibraryButton />}
       <div className="ml-auto flex items-center gap-3">
         <Hint label="Songs are mastered and compared here" side="bottom">
           <Link href="/stem-player" className="text-xs text-muted-foreground hover:text-foreground">
@@ -332,7 +383,7 @@ function Header() {
         </Hint>
         <SaveIndicator />
         {song && (
-          <Hint label="Read the transcript again (after Claude changed it)" side="bottom">
+          <Hint label={inLibrary ? 'Read the entry again from the Library' : 'Read the transcript again (after Claude changed it)'} side="bottom">
             <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => void reloadSong()}>
               <RefreshCwIcon className="size-4" />
             </Button>
@@ -375,6 +426,9 @@ function Header() {
 function Empty() {
   const support = useTranscriptStore(s => s.support);
   const pickRoot = useTranscriptStore(s => s.pickRoot);
+  const openLibrary = useTranscriptStore(s => s.openLibrary);
+  const member = useTranscriptStore(s => !!s.me?.library);
+  const canPick = useTranscriptStore(s => s.canPick);
   const error = useTranscriptStore(s => s.error);
   const loading = useTranscriptStore(s => s.loading);
   const root = useTranscriptStore(s => s.root);
@@ -398,10 +452,25 @@ function Empty() {
             Open a folder of songs: a channel folder whose song folders each hold <code>&lt;audio&gt;.transcript.json</code> beside the audio, or one song's folder. Play a song with its words lit as
             they're sung, mark what's wrong and fix word times on the timeline. Your marks are saved beside the transcript for Claude; nothing is uploaded.
           </p>
+          {member && (
+            <p className="max-w-md text-sm text-muted-foreground">
+              Or open a Songs collection from the Cloud Library: clean its transcripts here and save each back to its entry when you say so.
+            </p>
+          )}
+          {!canPick && <p className="max-w-md text-xs text-amber-300">This browser has no folder picker: open a folder in Chrome, Edge or another Chromium browser.</p>}
           {error && <p className="max-w-md text-xs text-destructive">{error}</p>}
-          <Button onClick={() => void pickRoot()}>
-            <FolderOpenIcon className="size-4" /> Open a folder
-          </Button>
+          <div className="flex gap-2">
+            <Button onClick={() => void pickRoot()} disabled={!canPick}>
+              <FolderOpenIcon className="size-4" /> Open a folder
+            </Button>
+            {member && (
+              <LibraryPicker title="Open a Songs collection" onPick={c => void openLibrary(c)} align="center">
+                <Button variant="outline">
+                  <CloudIcon className="size-4" /> Open library
+                </Button>
+              </LibraryPicker>
+            )}
+          </div>
         </>
       )}
     </div>
@@ -467,6 +536,7 @@ export function TranscriptCleanerWorkspace() {
   return (
     <div className="relative flex h-screen flex-col overflow-hidden bg-background">
       <Header />
+      <CloudDialog />
       <ResizablePanelGroup direction="horizontal" autoSaveId="transcript-cleaner" className="min-h-0 flex-1">
         <ResizablePanel defaultSize={17} minSize={10} maxSize={30}>
           <SongsPanel />

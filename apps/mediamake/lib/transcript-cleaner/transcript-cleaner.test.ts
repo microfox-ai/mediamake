@@ -176,6 +176,21 @@ test('a stretch with words missing names the words around it and lands in the in
   assert.match(text, /between two lines/);
 });
 
+test('a mark on a whole line says so for Claude, with the line\'s span; a word\'s mark names its word', () => {
+  const rev: TranscriptRevision = {
+    ...emptyRev(),
+    marks: [
+      { id: 'm1', kind: 'note', at: 1.5, line: { stanza: 1, line: 2, text: 'd e', whole: true, start: 1.5, end: 2.25 }, note: 'sung an octave up', createdAt: '' },
+      { id: 'm2', kind: 'wrong-word', at: 0.5, word: { i: 1, text: 'b', start: 0.5, end: 0.75 }, line: { stanza: 1, line: 1, text: 'a b c' }, note: 'bee', createdAt: '' },
+    ],
+  };
+  assert.equal(changeCount(rev), 2);
+  const text = instructionsOf(rev);
+  assert.match(text, /Note · the whole line "d e" \(1\.50–2\.25 s\) · sung an octave up/);
+  assert.match(text, /Wrong word · word #1 "b" \(0\.50–0\.75 s\) · line "a b c" · bee/);
+  assert.doesNotMatch(text, /the whole line "a b c"/);
+});
+
 test('a revision only saved again, or read back from its file, says the same: it is not written again', () => {
   const rev: TranscriptRevision = {
     ...emptyRev(),
