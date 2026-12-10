@@ -237,7 +237,9 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
   const lines = useMemo(() => (manifest?.lyrics ?? []) as Line[], [manifest]);
 
   const Video = useMemo(() => guarded(preview.Video), [preview.Video]);
-  const inputProps = useMemo(() => ({ manifest, edits: scoreEdits(preview, showing.score) }), [manifest, preview, showing.score]);
+  // a region comes only from a project's type.json: kept as it was, never set here
+  const region = useLyricMaker(s => s.region);
+  const inputProps = useMemo(() => ({ manifest, edits: scoreEdits(preview, showing.score, region ?? undefined) }), [manifest, preview, showing.score, region]);
 
   const spans: Span[] = useMemo(
     () => (manifest && !sample ? sectionSpans(manifest.sections ?? [], lines, shelf.baseLabel, duration) : []),

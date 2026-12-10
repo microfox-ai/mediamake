@@ -9,16 +9,17 @@ import { framesOf, keepFocus, sampleScore, songLabels } from '@/lib/lyric-maker/
 import { compilePreview, pictureOf, PREVIEW_SLUG, withEngine, type Preview } from '@/lib/lyric-maker/preview';
 import { linkWith } from '@/lib/lyric-maker/link';
 import { audioPresent, coverThumb, fallbackPicture, imageUrl, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
-import { NO_STYLE, setStyle, styleOf } from '@/lib/lyric-maker/score';
+import { changeOption, NO_STYLE, setStyle, styleOf, unsetOption } from '@/lib/lyric-maker/score';
 import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
 import { bareManifest, linesFromTranscript, type Line, type Picked } from '@/lib/lyric-maker/transcript';
-import type { PreviewInputJson, TypeScore } from '@/lib/lyric-maker/types';
+import { parseTypeFile, typePath, type TypeFile } from '@/lib/lyric-maker/type-file';
+import type { PreviewInputJson, Region, TypeScore } from '@/lib/lyric-maker/types';
 import { compileProject } from '@/lib/remotion-editor/compile';
 import { loadFolders, rememberedEngine, rememberFolder } from '@/lib/remotion-editor/folder-history';
 import { FolderSource, pickDirectory, studioFolders } from '@/lib/remotion-editor/folder-source';
 import { repoSource, type ProjectSource } from '@/lib/remotion-editor/source';
 import type { LyricManifest } from '@/lib/remotion-editor/types';
-import { getSubdir, pickFolder, readFileIn, requestReadWrite } from '@/lib/revisions/fs';
+import { getSubdir, pickFolder, readFileIn, requestRead } from '@/lib/revisions/fs';
 import { openDevFolder } from '@/lib/stem-player/dev-folder';
 import { scanSongs } from '@/lib/transcript-cleaner/transcript';
 import type { SongEntry } from '@/lib/transcript-cleaner/types';
@@ -77,6 +78,11 @@ export type Showing = { score: TypeScore; sample: { manifest: LyricManifest; dur
 /** A style that couldn't be loaded or threw while it drew, and the score "Back to …" puts back. */
 export type StyleError = { message: string; back: TypeScore };
 
+/** A project's video/type.json as the page last read or wrote it: its text (null when there is none) and the score in it (null when it can't be read). */
+export type TypeSeen = { slug: string; text: string | null; file: TypeFile | null };
+/** The quiet line under the score about the project's type.json: its score was loaded, or it couldn't be read. */
+export type TypeNote = { kind: 'loaded'; savedAt: string } | { kind: 'unreadable' };
+
 /** A folder of transcripts opened on this computer, each with whether its audio is beside it. */
 export type SongFolder = { name: string; handle: FileSystemDirectoryHandle; songs: SongEntry[] };
 
@@ -115,6 +121,13 @@ type State = {
   score: TypeScore;
   /** the section whose style the cards set */
   focus: string;
+  /** where the styles draw, in the picture's pixels: only from a project's type.json, kept as it was */
+  region: Region | null;
+  /** the picked project's video/type.json as the page last read or wrote it; null with no project picked */
+  typeFile: TypeSeen | null;
+  typeNote: TypeNote | null;
+  /** dark or light as the pick gave it: type.json records the picture only when the person changed it */
+  pictureGiven: PictureMode;
   /** the big player's compiled preview (the stage's); `phase` and `error` say how its compile went */
   preview: Preview | null;
   stage: Stage | null;
@@ -149,8 +162,22 @@ type State = {
   loadCards: () => Promise<void>;
   setFilters: (filters: StyleFilters) => void;
   setFocus: (section: string) => void;
+  /** A row of the score clicked: it is in focus, and a section's row plays that section, looped. */
+  focusRow: (section: string) => void;
   /** Sets the style of the section in focus. */
   pickStyle: (id: string) => void;
+  /** A row's menu: its section in focus, with this style. */
+  pickStyleFor: (section: string, id: string) => void;
+  /** A section's row back to the default's style. */
+  asDefault: (section: string) => void;
+  /** One option of the style the row in focus plays (its own, else the default's), by its dotted name; the card's default takes it out. */
+  setOption: (path: string, value: unknown) => void;
+  /** Options back to the card's defaults: those named, or all. */
+  resetOptions: (paths?: string[]) => void;
+  /** "Start fresh": an empty score in place of the one loaded from the project (the file is untouched). */
+  startFresh: () => void;
+  /** After a save: what is on disk now. */
+  typeSaved: (seen: TypeSeen) => void;
   /** Each style plays its own sample lines, silent, on the plain backdrop. */
   pickSample: () => void;
   /** A project of the workspace: its manifest, its song and its picture. Never writes to it. */
@@ -253,7 +280,7 @@ const noAudioNote = 'No audio file: the words play without sound.';
 const plainPicture = (mode: PictureMode, note = plainNote(mode)): Picture => ({ mode, note, choices: [], chosen: null, thumb: null });
 
 /** A pick, ready to land: the state it sets. */
-type Landing = Pick<State, 'picked' | 'manifest' | 'song' | 'frame' | 'picture' | 'pickSource'> & { folderSong?: string };
+type Landing = Pick<State, 'picked' | 'manifest' | 'song' | 'frame' | 'picture' | 'pickSource'> & { folderSong?: string; typeSeen?: TypeSeen };
 /** Only the newest pick lands: a slow earlier one never overwrites it. */
 const picks = latest<Landing>();
 /** Blob URLs the page made for the pick on screen (its audio, a picture added to it): revoked when replaced. */
@@ -264,6 +291,8 @@ let landedView: FolderSource | null = null;
 let projectOwn: Picture | null = null;
 /** A project the link names, opened once the site's workspace is. */
 let linkProject: string | null = null;
+/** The style the link names with a project: laid as the default over a score loaded from the project, once. */
+let linkStyle: { slug: string; id: string } | null = null;
 const revoke = (urls: string[]) => urls.forEach(url => URL.revokeObjectURL(url));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -336,6 +365,10 @@ export const useLyricMaker = create<State>((set, get) => ({
   seek: null,
   score: { default: NO_STYLE },
   focus: 'default',
+  region: null,
+  typeFile: null,
+  typeNote: null,
+  pictureGiven: 'dark',
   preview: null,
   stage: null,
   showing: null,
@@ -362,6 +395,11 @@ export const useLyricMaker = create<State>((set, get) => ({
         store: useLyricMaker,
         live: liveCounts,
         player: () => ({ frame: 0, playing: false, durationInFrames: 0, style: null, ...(playerProbe?.() as object | undefined), compiled: compiles }),
+        // the picked project's type.json as the page last read or wrote it: { slug, text, file }, or null
+        typeFile: () => {
+          const s = useLyricMaker.getState();
+          return s.picked.kind === 'project' && s.typeFile?.slug === s.picked.slug ? s.typeFile : null;
+        },
       };
     }
     const params = new URLSearchParams(window.location.search);
@@ -375,6 +413,7 @@ export const useLyricMaker = create<State>((set, get) => ({
         ? { kind: 'file', name: song }
         : { kind: 'sample', styleId: style };
     const fromRepo = REPO_AVAILABLE && params.get('engine') !== 'site';
+    linkStyle = project && style ? { slug: project, id: style } : null;
     set({
       phase: 'loading',
       filters: readFilters(params),
@@ -425,6 +464,8 @@ export const useLyricMaker = create<State>((set, get) => ({
 
   setFocus: section => set({ focus: section }),
 
+  focusRow: section => set(s => ({ focus: section, ...(section !== 'default' && { cue: s.cue + 1 }) })),
+
   pickStyle: id => {
     const { score, focus, picked } = get();
     let next = setStyle(score, focus, id);
@@ -439,6 +480,37 @@ export const useLyricMaker = create<State>((set, get) => ({
     }));
     if (focus === 'default' || noDefault) writeLink(get());
   },
+
+  pickStyleFor: (section, id) => {
+    set({ focus: section });
+    get().pickStyle(id);
+  },
+
+  asDefault: section => {
+    if (section === 'default') return;
+    set(s => ({ score: setStyle(s.score, section, null), focus: section }));
+  },
+
+  setOption: (path, value) => {
+    const { score, focus } = get();
+    const section = optionsSection(score, focus);
+    const card = cardOf(styleOf(score[section])?.id ?? '');
+    if (card) set({ score: changeOption(score, section, card, path, value) });
+  },
+
+  resetOptions: paths => {
+    const { score, focus } = get();
+    const section = optionsSection(score, focus);
+    const all = paths ?? (cardOf(styleOf(score[section])?.id ?? '')?.options ?? []).map(o => o.name);
+    set({ score: all.reduce((next, path) => unsetOption(next, section, path), score) });
+  },
+
+  startFresh: () => {
+    set({ score: { default: NO_STYLE }, focus: 'default', region: null, typeNote: null });
+    writeLink(get());
+  },
+
+  typeSaved: seen => set({ typeFile: seen, typeNote: null }),
 
   pickSample: () => {
     void landPick(async () => ({
@@ -463,7 +535,10 @@ export const useLyricMaker = create<State>((set, get) => ({
     await landPick(async keep => {
       // the manifest first, read with no file map: a project that can't be picked touches nothing
       const path = `projects/${slug}/manifest.json`;
-      const text = (await workspace.readTexts([path]))[path];
+      // its saved score too, read in the same turn, so it lands with this pick or not at all
+      const read = await workspace.readTexts([path, typePath(slug)]);
+      const text = read[path];
+      const typeText = read[typePath(slug)] ?? null;
       if (text == null) throw new Error(`This project isn't prepared yet. Run mm prepare ${slug} first.`);
       let raw: LyricManifest;
       try {
@@ -527,6 +602,7 @@ export const useLyricMaker = create<State>((set, get) => ({
         frame,
         picture,
         pickSource: view,
+        typeSeen: { slug, text: typeText, file: parseTypeFile(typeText) },
       };
     });
   },
@@ -546,10 +622,11 @@ export const useLyricMaker = create<State>((set, get) => ({
       if (!another) {
         // a folder opened before, here or in the Remotion editor, needs only Chrome's one click
         const [last] = await loadFolders().catch(() => []);
-        if (last && (await requestReadWrite(last.handle)) === 'granted') handle = last.handle;
+        if (last && (await requestRead(last.handle)) === 'granted') handle = last.handle;
       }
-      handle ??= await pickDirectory();
-      if ((await requestReadWrite(handle)) !== 'granted') {
+      // read only: write access is asked for with the first "Save to project"
+      handle ??= await pickDirectory('read');
+      if ((await requestRead(handle)) !== 'granted') {
         set({ pickError: 'The page needs access to the folder to read your projects.' });
         return;
       }
@@ -571,7 +648,7 @@ export const useLyricMaker = create<State>((set, get) => ({
 
   openSongFolder: async () => {
     try {
-      const handle = await pickFolder();
+      const handle = await pickFolder(undefined, 'read');
       await openFolderOfSongs(handle, handle.name);
     } catch (e) {
       if (!isAbortError(e)) set({ pickError: `Couldn't open the folder: ${message(e)}` });
@@ -799,8 +876,11 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
       if (previous && previous !== view) setTimeout(() => previous.dispose(), 10_000);
       landedView = view;
       projectOwn = out.value.picked.kind === 'project' ? out.value.picture : null;
+      const { typeSeen, ...landing } = out.value;
+      const typed = typeLanding(landing, typeSeen);
       useLyricMaker.setState(s => ({
-        ...out.value,
+        ...landing,
+        ...typed,
         folderSong: out.value.folderSong ?? null,
         landed: s.landed + 1,
         // a section the new song lacks is no longer in focus (its style stays in the score, for going back)
@@ -817,6 +897,32 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
       useLyricMaker.setState({ picking: false, pickError: message(e) });
     },
   );
+}
+
+/** The section whose style the options change: the row in focus when it has a style of its own, else the default. */
+export const optionsSection = (score: TypeScore, focus: string): string => (styleOf(score[focus]) ? focus : 'default');
+
+/**
+ * What a landing pick sets of the score: a project's type.json, when it can be read, becomes the score
+ * (with its region and picture), and the link's style is laid on it as the default, once. Any other
+ * pick keeps the score and lets go of the last project's region.
+ */
+function typeLanding(landing: Landing, seen: TypeSeen | undefined): Partial<State> {
+  const given = landing.picture.mode;
+  const fromLink = linkStyle && landing.picked.kind === 'project' && landing.picked.slug === linkStyle.slug ? linkStyle.id : null;
+  if (landing.picked.kind === 'project') linkStyle = null;
+  const base = { typeFile: seen ?? null, region: null, pictureGiven: given, typeNote: null };
+  if (!seen?.text) return base;
+  if (!seen.file) return { ...base, typeNote: { kind: 'unreadable' } };
+  const { file } = seen;
+  const score = fromLink ? setStyle(file.score, 'default', fromLink) : file.score;
+  return {
+    ...base,
+    score,
+    region: file.region ?? null,
+    ...(file.picture && file.picture !== landing.picture.mode && { picture: { ...landing.picture, mode: file.picture } }),
+    typeNote: { kind: 'loaded', savedAt: file.savedAt },
+  };
 }
 
 /** The shelf's baseLabel rule in short, for before any preview has compiled. */

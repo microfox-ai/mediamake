@@ -21,6 +21,7 @@ import {
   sampleScore,
   secondsOf,
   sectionAt,
+  sectionRows,
   sectionSpans,
   stepFrame,
   styleAt,
@@ -368,4 +369,32 @@ test('overlayOpen: a menu, a dialog, a listbox in a popup, or a popup holding th
   assert.equal(overlayOpen([{ role: 'listbox', popper: true, holdsFocus: false }]), true, 'a select\'s list');
   assert.equal(overlayOpen([{ role: 'listbox', popper: false, holdsFocus: false }]), false, 'a search list always on the page');
   assert.equal(overlayOpen([{ role: null, popper: true, holdsFocus: true }]), true, 'a popover that took the focus');
+});
+
+test('sectionRows: each base label once, in song order, with the lines it holds (a line\'s own section first)', () => {
+  const lines = [
+    { start: 1, end: 2 },
+    { start: 12, end: 13 },
+    { start: 22, end: 23 },
+    { start: 24, end: 25, metadata: { section: 'Bridge' } },
+    { start: 32, end: 33 },
+    { start: 52, end: 53 },
+    { start: 70, end: 71 },
+  ];
+  assert.deepEqual(sectionRows(sections, lines, base), [
+    { label: 'intro', lines: 1 },
+    { label: 'verse', lines: 2 },
+    { label: 'chorus', lines: 2 },
+    { label: 'bridge', lines: 1 },
+  ]);
+  // no sections at all: no rows
+  assert.deepEqual(sectionRows([], [{ start: 1, end: 2 }], base), []);
+  // a bare transcript whose lines name their own sections
+  assert.deepEqual(
+    sectionRows([], [{ start: 5, end: 6, metadata: { section: 'chant' } }, { start: 1, end: 2, metadata: { section: 'Verse-1' } }, { start: 7, end: 8, metadata: { section: 'chant' } }], base),
+    [
+      { label: 'verse', lines: 1 },
+      { label: 'chant', lines: 2 },
+    ],
+  );
 });

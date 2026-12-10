@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { parseTypeFile, TYPE_SCHEMA } from '@/lib/lyric-maker/type-file';
 import {
   contentTypeFor,
   EDITS_PATH,
@@ -9,6 +10,7 @@ import {
   notFound,
   resolveLyricsPath,
   SWAP_PATH,
+  TYPE_PATH,
 } from '@/lib/remotion-editor/server/lyrics-fs';
 
 export const dynamic = 'force-dynamic';
@@ -74,26 +76,36 @@ export function HEAD(request: Request, { params }: Params) {
 }
 
 /**
- * Writes projects/<slug>/video/edits.json, the only file the editor changes, or saves a new file the
- * user swaps in under projects/<slug>/input/swaps/ (never over another).
+ * Writes projects/<slug>/video/edits.json (the editor's changes) or projects/<slug>/video/type.json (the
+ * Lyric Maker's score), the only files written over, into a video folder that is there already; or
+ * saves a new file the user swaps in under projects/<slug>/input/swaps/ (never over another).
  */
 export async function PUT(request: Request, { params }: Params) {
   if (!isDevFilesEnabled()) return notFound();
   const rel = await relFrom(params);
   if (SWAP_PATH.test(rel)) return saveSwap(request, rel);
-  const abs = EDITS_PATH.test(rel) ? resolveLyricsPath(rel) : null;
+  const kind = EDITS_PATH.test(rel) ? 'edits' : TYPE_PATH.test(rel) ? 'type' : null;
+  const abs = kind ? resolveLyricsPath(rel) : null;
   if (!abs) {
-    return Response.json({ message: 'Only video/edits.json can be written' }, { status: 403 });
+    return Response.json({ message: 'Only video/edits.json and video/type.json can be written' }, { status: 403 });
   }
   const videoDir = path.dirname(abs);
-  if (!(await fs.stat(videoDir).catch(() => null))?.isDirectory()) return notFound();
+  if (!(await fs.stat(videoDir).catch(() => null))?.isDirectory()) {
+    return kind === 'type'
+      ? Response.json({ message: `${path.posix.dirname(rel)} is missing` }, { status: 404 })
+      : notFound();
+  }
 
   const text = await request.text();
-  try {
-    const parsed = JSON.parse(text) as { schema?: unknown };
-    if (parsed.schema !== 'lyrics_videos.edits/v1') throw new Error('wrong schema');
-  } catch {
-    return Response.json({ message: 'Not a lyrics_videos.edits/v1 document' }, { status: 400 });
+  if (kind === 'type') {
+    if (!parseTypeFile(text)) return Response.json({ message: `Not a ${TYPE_SCHEMA} document` }, { status: 400 });
+  } else {
+    try {
+      const parsed = JSON.parse(text) as { schema?: unknown };
+      if (parsed.schema !== 'lyrics_videos.edits/v1') throw new Error('wrong schema');
+    } catch {
+      return Response.json({ message: 'Not a lyrics_videos.edits/v1 document' }, { status: 400 });
+    }
   }
   // write beside, then rename, so a render never reads half a file
   const tmp = `${abs}.${process.pid}.tmp`;

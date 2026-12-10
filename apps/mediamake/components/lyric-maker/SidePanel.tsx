@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { OptionControls } from './OptionControls';
 import { TranscriptPicker } from './TranscriptPicker';
 
 /*
@@ -26,7 +27,9 @@ export function SidePanel() {
         <Section title="Transcript" className="gap-3">
           <TranscriptPicker />
         </Section>
-        <Section title="Options" line="Pick a style to change its size, colours, font and timing here." />
+        <Section title="Options" className="gap-3">
+          <OptionControls />
+        </Section>
         <Section title="Example references" line="Pick a style to see the videos it was made from." />
       </div>
     </div>

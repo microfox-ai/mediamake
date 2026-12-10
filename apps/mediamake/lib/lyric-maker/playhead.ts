@@ -198,6 +198,37 @@ export const songLabels = (sections: SectionLike[], lines: LineLike[], base: (la
   return labels;
 };
 
+/** One row of the score under the player: a section's base label and how many lines it holds. */
+export type SectionRow = { label: string; lines: number };
+
+/**
+ * The song's sections as the score's rows: each base label once, in song order (where it is first
+ * heard), with its lines counted as the shelf assigns them (a line's own section word, else the
+ * manifest section it starts in). None for a song with no sections.
+ */
+export const sectionRows = (sections: SectionLike[], lines: LineLike[], base: (label: string) => string): SectionRow[] => {
+  const first = new Map<string, number>();
+  const counts = new Map<string, number>();
+  const seen = (label: string, at: number) => first.set(label, Math.min(first.get(label) ?? Infinity, at));
+  for (const s of sections) seen(base(s.label), s.from);
+  for (const line of lines) {
+    const own = line.metadata?.section;
+    const label =
+      typeof own === 'string' && own.trim() !== ''
+        ? base(own)
+        : (() => {
+            const found = sections.find(s => s.from <= line.start && line.start < s.to);
+            return found ? base(found.label) : null;
+          })();
+    if (label === null) continue;
+    seen(label, line.start);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...first]
+    .sort((a, b) => a[1] - b[1])
+    .map(([label]) => ({ label, lines: counts.get(label) ?? 0 }));
+};
+
 /** The focus once a new song lands: a section it has stays, any other goes back to the whole song. */
 export const keepFocus = (focus: string, labels: Set<string>): string => (focus === 'default' || labels.has(focus) ? focus : 'default');
 

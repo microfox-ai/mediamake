@@ -47,6 +47,45 @@ export const setOption = (score: TypeScore, section: string, path: string, value
   return { ...score, [section]: [style.id, withPath(style.options, path.split('.'), value)] };
 };
 
+/** An option's value in a style, by its dotted name; `fallback` (the card's default) when the style doesn't set it. */
+export const optionValue = (ref: StyleRef | undefined, path: string, fallback: unknown): unknown => {
+  let value: unknown = styleOf(ref)?.options;
+  for (const key of path.split('.')) value = isObject(value) ? value[key] : undefined;
+  return value === undefined ? fallback : value;
+};
+
+const withoutPath = (options: Options, path: string[]): Options => {
+  const [head, ...rest] = path;
+  if (!(head in options)) return options;
+  const out = { ...options };
+  if (!rest.length) delete out[head];
+  else if (isObject(out[head])) {
+    const inner = withoutPath(out[head], rest);
+    if (Object.keys(inner).length) out[head] = inner;
+    else delete out[head];
+  }
+  return out;
+};
+
+/** Takes one option out of the section's own style (back to the card's default): a group left empty goes, a style left with none is its bare id. */
+export const unsetOption = (score: TypeScore, section: string, path: string): TypeScore => {
+  const style = styleOf(score[section]);
+  if (!style) return score;
+  const options = withoutPath(style.options, path.split('.'));
+  if (options === style.options) return score;
+  return { ...score, [section]: refOf(style.id, options) };
+};
+
+/**
+ * A person's change to one option of the section's own style: only an option its card lists, and a value
+ * equal to the card's default is taken out rather than stored (as tidy would).
+ */
+export const changeOption = (score: TypeScore, section: string, card: ShelfCard, path: string, value: unknown): TypeScore => {
+  const option = card.options?.find(o => o.name === path);
+  if (!option || styleOf(score[section])?.id !== card.id) return score;
+  return value === option.default ? unsetOption(score, section, path) : setOption(score, section, path, value);
+};
+
 /** Options without those equal to the card's defaults (compared by dotted name), and without groups left empty. */
 const withoutDefaults = (options: Options, defaults: Map<string, unknown>, prefix = ''): Options => {
   const out: Options = {};

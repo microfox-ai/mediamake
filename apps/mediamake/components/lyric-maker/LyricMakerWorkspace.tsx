@@ -14,6 +14,7 @@ import { shelf } from '@/lib/lyric-maker/shelf';
 import { cn } from '@/lib/utils';
 import { Filters } from './Filters';
 import { PlayerPanel } from './PlayerPanel';
+import { ScoreRows } from './ScoreRows';
 import { Section, SidePanel } from './SidePanel';
 import { useLyricMaker } from './store';
 import { cards, StylesPanel } from './StylesPanel';
@@ -163,7 +164,9 @@ function PlayerPane() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
         <PlayerPanel />
-        <Section title="Score" line="The style for the whole song, and one for each part of it (verse, chorus…) once you pick a song." />
+        <Section title="Score" className="gap-3">
+          <ScoreRows />
+        </Section>
       </div>
     </div>
   );

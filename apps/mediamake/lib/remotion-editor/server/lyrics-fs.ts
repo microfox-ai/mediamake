@@ -5,7 +5,7 @@ import { allowedRoots, fromStudioPath, toStudioPath, workspaceDir } from './work
 /*
  * File access to apps/studio for /remotion-editor, development only (`next dev`). The
  * browser compiles the project itself; these routes only list, read and serve files, and write a
- * project's video/edits.json. Paths are named as the studio names them (projects/<slug>/…, src/…):
+ * project's video/edits.json and video/type.json. Paths are named as the studio names them (projects/<slug>/…, src/…):
  * projects/ and the other work folders are wherever the workspace keeps them (./workspace.ts), the
  * engine is in the studio. Nothing outside those folders, under node_modules or starting with a dot
  * is reachable.
@@ -153,8 +153,10 @@ const CONTENT_TYPES: Record<string, string> = {
 export const contentTypeFor = (file: string) =>
   CONTENT_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 
-/** Only a project's own edits file may be written. */
+/** Only a project's own edits file may be written… */
 export const EDITS_PATH = /^projects\/([^/]+)\/video\/edits\.json$/;
+/** …and its type.json, the Lyric Maker's score (one pattern for every guard, in lib/lyric-maker/type-file.ts). */
+export { TYPE_PATH } from '@/lib/lyric-maker/type-file';
 /** Files the user swaps in from the editor: new files in a project's input/swaps/, never over another. */
 export const SWAP_PATH = /^projects\/([^/]+)\/input\/swaps\/[^/]+\.(png|jpe?g|webp|gif|avif|svg|mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg|oga|flac)$/i;
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ShelfCard } from './shelf';
 import type { TypeScore } from './types';
-import { NO_STYLE, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles } from './score';
+import { changeOption, NO_STYLE, optionValue, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles, unsetOption } from './score';
 
 const card = (id: string, options: ShelfCard['options'] = []): ShelfCard => ({ id, name: id, about: '', scripts: ['latin'], options });
 
@@ -87,4 +87,34 @@ test('the empty id is no style', () => {
   // tidy leaves an empty default as it is
   assert.deepEqual(tidy(empty, cards), { default: NO_STYLE });
   assert.deepEqual(tidy({ default: NO_STYLE, chorus: ['kinetic', { size: 120 }] }, cards), { default: NO_STYLE, chorus: 'kinetic' });
+});
+
+test('optionValue reads an option by its dotted name, else the card default', () => {
+  const ref: TypeScore['default'] = ['kinetic', { size: 90, comet: { speed: 9000 } }];
+  assert.equal(optionValue(ref, 'size', 120), 90);
+  assert.equal(optionValue(ref, 'comet.speed', 4000), 9000);
+  assert.equal(optionValue(ref, 'comet.size', 2), 2);
+  assert.equal(optionValue('kinetic', 'size', 120), 120);
+});
+
+test('unsetOption takes an option out, drops a group left empty, and a style left with none is a bare id', () => {
+  const score: TypeScore = { default: ['kinetic', { size: 90, comet: { speed: 9000 } }], chorus: ['kinetic', { size: 60 }] };
+  assert.deepEqual(unsetOption(score, 'default', 'comet.speed'), { default: ['kinetic', { size: 90 }], chorus: ['kinetic', { size: 60 }] });
+  assert.deepEqual(unsetOption(score, 'chorus', 'size'), { default: score.default, chorus: 'kinetic' });
+  // an option it doesn't have: the same score back
+  assert.equal(unsetOption(score, 'chorus', 'comet.speed'), score);
+  // a section with no style of its own is left alone
+  assert.equal(unsetOption(score, 'verse', 'size'), score);
+});
+
+test('changeOption stores only options the card lists, and none equal to its default', () => {
+  const kinetic = cards[0];
+  const score: TypeScore = { default: 'kinetic' };
+  assert.deepEqual(changeOption(score, 'default', kinetic, 'size', 90), { default: ['kinetic', { size: 90 }] });
+  // back to the default: taken out, not stored
+  assert.deepEqual(changeOption({ default: ['kinetic', { size: 90 }] }, 'default', kinetic, 'size', 120), { default: 'kinetic' });
+  // an option the card does not list is never written
+  assert.equal(changeOption(score, 'default', kinetic, 'colour', '#ff0000'), score);
+  // the card must be the section's own style's
+  assert.equal(changeOption(score, 'default', cards[1], 'face', 'Modak'), score);
 });
