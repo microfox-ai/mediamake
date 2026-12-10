@@ -3,8 +3,9 @@
 import { create } from 'zustand';
 import { hostedSource, loadEngineIndex } from '@/lib/lyric-maker/hosted-source';
 import type { Preview } from '@/lib/lyric-maker/preview';
-import { setStyle, styleOf } from '@/lib/lyric-maker/score';
-import { readFilters, writeFilters, type StyleFilters } from '@/lib/lyric-maker/search';
+import { linkWith } from '@/lib/lyric-maker/link';
+import { NO_STYLE, setStyle, styleOf } from '@/lib/lyric-maker/score';
+import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
 import type { Picked } from '@/lib/lyric-maker/transcript';
 import type { TypeScore } from '@/lib/lyric-maker/types';
 import { repoSource, type ProjectSource } from '@/lib/remotion-editor/source';
@@ -24,9 +25,6 @@ export const REPO_AVAILABLE = process.env.NODE_ENV === 'development';
 
 /** What the line in the player says when the site has no copy of the styles' code. */
 export const NO_ENGINE = "The styles can't be played right now.";
-
-/** The default's id while no style is picked yet. */
-export const NO_STYLE = '';
 
 type State = {
   /** where the styles' code is read from; null while loading, or when the site has none */
@@ -61,17 +59,12 @@ type State = {
   pickStyle: (id: string) => void;
 };
 
-/** The keys of the link this store writes; every other key is left as it is. */
-const OWN_KEYS = new Set(['q', 'unit', 'star', 'suits', 'script', 'mix', 'style', 'project']);
-
 const writeLink = (s: Pick<State, 'filters' | 'score' | 'picked'>) => {
-  const params = new URLSearchParams(window.location.search);
-  for (const key of [...params.keys()]) if (OWN_KEYS.has(key) || key.startsWith('t.')) params.delete(key);
-  for (const [key, value] of writeFilters(s.filters)) params.set(key, value);
-  const style = styleOf(s.score.default)?.id;
-  if (style) params.set('style', style);
-  if (s.picked.kind === 'project') params.set('project', s.picked.slug);
-  const query = params.toString();
+  const query = linkWith(window.location.search, {
+    filters: s.filters,
+    style: styleOf(s.score.default)?.id ?? null,
+    project: s.picked.kind === 'project' ? s.picked.slug : null,
+  });
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
 };
 

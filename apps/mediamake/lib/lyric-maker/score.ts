@@ -9,9 +9,15 @@ type Options = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Options => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A style's id and its options (none for a bare id), or null for no style. */
-export const styleOf = (ref: StyleRef | undefined): { id: string; options: Options } | null =>
-  ref === undefined ? null : typeof ref === 'string' ? { id: ref, options: {} } : { id: ref[0], options: ref[1] ?? {} };
+/** The default's id while no style is picked yet: it is no style. */
+export const NO_STYLE = '';
+
+/** A style's id and its options (none for a bare id), or null for no style (none given, or the empty id). */
+export const styleOf = (ref: StyleRef | undefined): { id: string; options: Options } | null => {
+  if (ref === undefined) return null;
+  const style = typeof ref === 'string' ? { id: ref, options: {} } : { id: ref[0], options: ref[1] ?? {} };
+  return style.id === NO_STYLE ? null : style;
+};
 
 const refOf = (id: string, options: Options): StyleRef => (Object.keys(options).length ? [id, options] : id);
 
@@ -34,7 +40,7 @@ const withPath = (options: Options, path: string[], value: unknown): Options => 
   return { ...options, [head]: withPath(inner, rest, value) };
 };
 
-/** One option of the section's style, by its dotted name ('comet.speed' → { comet: { speed } }). A section with no style of its own starts from the default's. */
+/** One option of the section's style, by its dotted name ('comet.speed' → { comet: { speed } }). A section with no style of its own starts from the default's; with no style picked, nothing changes. */
 export const setOption = (score: TypeScore, section: string, path: string, value: unknown): TypeScore => {
   const style = styleOf(score[section] ?? score.default);
   if (!style) return score;
@@ -60,7 +66,8 @@ const same = (a: StyleRef | undefined, b: StyleRef | undefined) => JSON.stringif
 /** The score as it is saved: no option equal to its card's default, no section the same as the default, [id, {}] as id. */
 export const tidy = (score: TypeScore, cards: ShelfCard[]): TypeScore => {
   const tidyRef = (ref: StyleRef): StyleRef => {
-    const style = styleOf(ref)!;
+    const style = styleOf(ref);
+    if (!style) return ref; // no style picked: left as it is
     const card = cards.find(c => c.id === style.id);
     const defaults = new Map<string, unknown>((card?.options ?? []).map(option => [option.name, option.default]));
     return refOf(style.id, card ? withoutDefaults(style.options, defaults) : style.options);

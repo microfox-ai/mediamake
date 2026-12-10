@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftIcon, SearchIcon, XIcon } from 'lucide-react';
-import { Chip, TagRow } from '@/components/app-shell/explore';
+import { Chip } from '@/components/app-shell/explore';
 import { VideoThumb } from '@/components/catalog/video';
 import { Hint, isTextField } from '@/components/revisions/keyboard';
 import { Button } from '@/components/ui/button';
@@ -44,7 +44,7 @@ const filtersOn = (f: StyleFilters) => !!(f.q?.trim() || f.unit || f.lead || f.s
 
 /** The style the section in focus plays (the default's when it has none of its own). */
 function useFocusedStyle(): string | null {
-  return useLyricMaker(s => styleOf(s.score[s.focus] ?? s.score.default)?.id || null);
+  return useLyricMaker(s => styleOf(s.score[s.focus] ?? s.score.default)?.id ?? null);
 }
 
 /* ---------- The header ---------- */
@@ -140,6 +140,33 @@ function Section({ title, line, children, className }: { title: string; line?: s
 
 const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
+/**
+ * Chips on one line: those that don't fit are hidden (and out of the tab order), never wrapped to a
+ * second line or scrolled; measured again whenever the card's width changes.
+ */
+function OneLine({ children }: { children: React.ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const measure = () => {
+      const chips = [...el.children] as HTMLElement[];
+      for (const chip of chips) chip.style.visibility = '';
+      const top = chips[0]?.offsetTop ?? 0;
+      for (const chip of chips) if (chip.offsetTop > top) chip.style.visibility = 'hidden';
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [children]);
+  return (
+    <div ref={row} role="group" aria-label="Tags" className="flex h-6 min-w-0 flex-wrap items-center gap-1.5 overflow-hidden">
+      {children}
+    </div>
+  );
+}
+
 /** One style: its picture (for now its name on its own colour), what it is, and chips that filter by its words. Clicking it sets the style of the section in focus. */
 function StyleCard({ card, chosen }: { card: ShelfCard; chosen: boolean }) {
   const filters = useLyricMaker(s => s.filters);
@@ -170,8 +197,8 @@ function StyleCard({ card, chosen }: { card: ShelfCard; chosen: boolean }) {
         </h3>
         <p className="line-clamp-2 text-xs text-muted-foreground">{card.about}</p>
         {/* above the card's own button, so a chip filters instead of picking */}
-        <div className="relative z-10 -my-1">
-          <TagRow>
+        <div className="relative z-10">
+          <OneLine>
             {chips.map(({ group, label, word }) => (
               <Chip
                 key={`${group}:${word}`}
@@ -183,7 +210,7 @@ function StyleCard({ card, chosen }: { card: ShelfCard; chosen: boolean }) {
                 {word}
               </Chip>
             ))}
-          </TagRow>
+          </OneLine>
         </div>
       </div>
     </article>
@@ -207,7 +234,7 @@ function StylesList() {
       </div>
     );
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-x-4 gap-y-6">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-6">
       {shown.map(card => (
         <StyleCard key={card.id} card={card} chosen={card.id === chosen} />
       ))}
@@ -215,15 +242,26 @@ function StylesList() {
   );
 }
 
+/** On a phone the pane's own tabs are a second level under the page's: plain words, the open one underlined. */
+const SUB_LIST = 'h-9 w-full justify-start gap-5 rounded-none border-b bg-transparent p-0';
+const SUB_TRIGGER =
+  'h-9 flex-none rounded-none border-0 border-b-2 border-transparent px-0 text-xs text-muted-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:text-muted-foreground dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent';
+
 /** Styles, My looks and References. */
-function LeftPane() {
+function LeftPane({ narrow = false }: { narrow?: boolean }) {
   return (
     <Tabs defaultValue="styles" className="h-full min-h-0 gap-0">
-      <div className="shrink-0 p-4 pb-3">
-        <TabsList className="w-full">
-          <TabsTrigger value="styles">Styles</TabsTrigger>
-          <TabsTrigger value="looks">My looks</TabsTrigger>
-          <TabsTrigger value="references">References</TabsTrigger>
+      <div className={cn('shrink-0', narrow ? 'px-4 pb-1 pt-1' : 'p-4 pb-3')}>
+        <TabsList className={cn('w-full', narrow && SUB_LIST)}>
+          {[
+            ['styles', 'Styles'],
+            ['looks', 'My looks'],
+            ['references', 'References'],
+          ].map(([value, label]) => (
+            <TabsTrigger key={value} value={value} className={cn(narrow && SUB_TRIGGER)}>
+              {label}
+            </TabsTrigger>
+          ))}
         </TabsList>
       </div>
       <TabsContent value="styles" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
@@ -278,7 +316,7 @@ function DetailsPane() {
 export function LyricMakerWorkspace() {
   const init = useLyricMaker(s => s.init);
   const narrow = useNarrow();
-  const picked = useLyricMaker(s => styleOf(s.score.default)?.id || null);
+  const picked = useLyricMaker(s => styleOf(s.score.default)?.id ?? null);
   const [tab, setTab] = useState(() => (picked ? 'player' : 'styles'));
   const showStyles = useCallback(() => setTab('styles'), []);
 
@@ -298,16 +336,16 @@ export function LyricMakerWorkspace() {
       <Header onSearch={showStyles} />
       {narrow === null ? null : narrow ? (
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-          <div className="shrink-0 border-b px-4 py-2">
+          <div className="shrink-0 px-4 py-2">
             <TabsList className="w-full">
-              <TabsTrigger value="styles">Styles</TabsTrigger>
+              <TabsTrigger value="styles">Browse</TabsTrigger>
               <TabsTrigger value="player">Player</TabsTrigger>
               <TabsTrigger value="details">Details</TabsTrigger>
             </TabsList>
           </div>
           <TabsContent value="styles" className="relative min-h-0">
             <div className="absolute inset-0">
-              <LeftPane />
+              <LeftPane narrow />
             </div>
           </TabsContent>
           <TabsContent value="player" className="relative min-h-0">
@@ -323,11 +361,11 @@ export function LyricMakerWorkspace() {
         </Tabs>
       ) : (
         <ResizablePanelGroup direction="horizontal" autoSaveId="lyric-maker" className="min-h-0 flex-1">
-          <ResizablePanel defaultSize={30} minSize={20} maxSize={45}>
+          <ResizablePanel defaultSize={35} minSize={20} maxSize={45}>
             <LeftPane />
           </ResizablePanel>
           <ResizableHandle />
-          <ResizablePanel defaultSize={45} minSize={30}>
+          <ResizablePanel defaultSize={40} minSize={30}>
             <PlayerPane />
           </ResizablePanel>
           <ResizableHandle />

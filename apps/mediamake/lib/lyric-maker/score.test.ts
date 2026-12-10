@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ShelfCard } from './shelf';
 import type { TypeScore } from './types';
-import { scoreText, setOption, setStyle, styleOf, tidy, unknownStyles } from './score';
+import { NO_STYLE, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles } from './score';
 
 const card = (id: string, options: ShelfCard['options'] = []): ShelfCard => ({ id, name: id, about: '', scripts: ['latin'], options });
 
@@ -74,4 +74,17 @@ test('scoreText holds the score as valid JSON between its fences, then one line 
   assert.deepEqual(JSON.parse(block[1]), { type: score });
   assert.match(text, /Use this type score for ishida-aim: add it as a `type` candidate in video\/storyboard\.ts and pick it/);
   assert.match(scoreText(score), /Use this type score for your project:/);
+});
+
+test('the empty id is no style', () => {
+  assert.equal(NO_STYLE, '');
+  assert.equal(styleOf(NO_STYLE), null);
+  assert.equal(styleOf([NO_STYLE, { size: 1 }]), null);
+  // an option on a section whose style is not picked changes nothing
+  const empty: TypeScore = { default: NO_STYLE };
+  assert.equal(setOption(empty, 'default', 'size', 90), empty);
+  assert.equal(setOption(empty, 'chorus', 'size', 90), empty);
+  // tidy leaves an empty default as it is
+  assert.deepEqual(tidy(empty, cards), { default: NO_STYLE });
+  assert.deepEqual(tidy({ default: NO_STYLE, chorus: ['kinetic', { size: 120 }] }, cards), { default: NO_STYLE, chorus: 'kinetic' });
 });
