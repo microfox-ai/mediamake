@@ -71,6 +71,26 @@ test('buildEngine: the same files give the same id, a changed file a new one, ol
   fs.rmSync(out, { recursive: true });
 });
 
+test('buildEngine: a link in src is not followed', t => {
+  const studio = makeStudio();
+  const outside = tempDir('outside');
+  put(outside, { 'secret.ts': 'export const secret = 1;' });
+  try {
+    fs.symlinkSync(path.join(outside, 'secret.ts'), path.join(studio, 'src/link.ts'));
+  } catch {
+    fs.rmSync(studio, { recursive: true });
+    fs.rmSync(outside, { recursive: true });
+    t.skip('this platform cannot make a symlink');
+    return;
+  }
+  const out = tempDir('engine-out');
+  const built = buildEngine(studio, out);
+  assert.ok(!fs.existsSync(path.join(out, built.id, 'src/link.ts')));
+  const index = JSON.parse(fs.readFileSync(path.join(out, 'index.json'), 'utf8'));
+  assert.ok(!('src/link.ts' in index.files));
+  for (const dir of [studio, outside, out]) fs.rmSync(dir, { recursive: true });
+});
+
 test('buildEngine: a studio with no engine files stops', () => {
   const studio = tempDir('studio');
   const out = tempDir('engine-out');

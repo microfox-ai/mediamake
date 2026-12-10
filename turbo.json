@@ -23,7 +23,7 @@
     "build": {
       "dependsOn": ["^build", "skills-index", "typokinetics-index"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/studio/src/**", "$TURBO_ROOT$/apps/studio/catalog/**", "$TURBO_ROOT$/apps/studio/engine.json"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "public/engine/**"],
       "env": [
         "NODE_ENV",
         "WORKER_BASE_URL",

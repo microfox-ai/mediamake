@@ -54,7 +54,7 @@ const engineFilesIn = (dir, folder) => {
       const next = `${rel}/${entry.name}`;
       if (entry.isDirectory()) {
         if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) walk(next);
-      } else if (/\.(tsx?|json)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) found.push(next);
+      } else if (entry.isFile() && /\.(tsx?|json)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) found.push(next);
     }
   };
   if (fs.existsSync(path.join(dir, folder))) walk(folder);
