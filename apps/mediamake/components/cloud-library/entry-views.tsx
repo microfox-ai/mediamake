@@ -153,7 +153,7 @@ export interface GridColumns {
 }
 
 /** The column picker: every field, slot and the day, ticked when shown, moved up and down; the title stays first. A field with parts (a group's keys, a list of links' platforms) offers each of them as a column of its own. */
-function ColumnPicker({ collection, grid }: { collection: CollectionView; grid: GridColumns }) {
+export function ColumnPicker({ collection, grid }: { collection: CollectionView; grid: GridColumns }) {
   const choices = React.useMemo(() => columnChoices(collection), [collection]);
   const shown = grid.columns.map(c => c.key);
   const keys = shown.filter(key => key !== collection.titleField);
@@ -372,10 +372,7 @@ function Sheet({ rows, collection, hrefOf, grid, edit }: ViewProps & { collectio
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-end gap-2">
-        {edit && <p className="text-xs text-muted-foreground">Double-click a cell to change it.</p>}
-        <ColumnPicker collection={collection} grid={grid} />
-      </div>
+      {edit && <p className="text-right text-xs text-muted-foreground">Double-click a cell to change it.</p>}
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full border-collapse text-sm">
           <thead>

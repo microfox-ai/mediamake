@@ -21,7 +21,7 @@ import { CollectionSettings } from './collection-settings';
 import { DeviceLibrary, computersHref } from './device-library';
 import { EntryDialog } from './entry-dialog';
 import { EntryView } from './entry-view';
-import { EntryViews, ViewSwitch } from './entry-views';
+import { ColumnPicker, EntryViews, ViewSwitch, type GridColumns } from './entry-views';
 import { Invitations, ShareDialog, SharedInfo } from './share-dialog';
 
 /**
@@ -423,6 +423,20 @@ export function LibraryPage() {
     return `/app/library?${query}`;
   };
   const may = canChange(space);
+  // the grid's columns, shown and chosen (the Columns picker sits in the tabs' bar)
+  const grid: GridColumns | undefined =
+    collection
+      ? {
+          columns: gridColumns,
+          // kept for everyone in the space when this space may change its own collection; a shared one's stay on this page
+          saved: may && !collection.shared,
+          onChange: keys => {
+            setChosen(current => ({ ...current, [gridKey]: keys }));
+            if (may && !collection.shared && spaceId)
+              libraryApi.setColumns(spaceId, collection.slug, keys).catch(error => toast.error(error instanceof Error ? error.message : String(error)));
+          },
+        }
+      : undefined;
   // in a collection another space shares, what this space may do is what its owner allowed
   const here = space ? spaceFor(space, collection) : null;
   const mayHere = canChange(here);
@@ -610,7 +624,7 @@ export function LibraryPage() {
             )}
 
             {collection && !entrySlug && (
-              <Tabs value={settings ? 'settings' : configTab ? 'config' : 'entries'} onValueChange={value => router.push(`${libraryHref({ space: space.id, collection: collection.slug })}${value === 'entries' ? '' : `&t=${value}`}`)}>
+              <Tabs className="flex-row flex-wrap items-center justify-between" value={settings ? 'settings' : configTab ? 'config' : 'entries'} onValueChange={value => router.push(`${libraryHref({ space: space.id, collection: collection.slug })}${value === 'entries' ? '' : `&t=${value}`}`)}>
                 <TabsList>
                   <TabsTrigger value="entries" className="capitalize">
                     {collection.noun}s
@@ -618,6 +632,7 @@ export function LibraryPage() {
                   <TabsTrigger value="config">Config</TabsTrigger>
                   {maySettings && <TabsTrigger value="settings">Settings</TabsTrigger>}
                 </TabsList>
+                {listing && view === 'sheet' && grid && !!rows?.results.length && <ColumnPicker collection={collection} grid={grid} />}
               </Tabs>
             )}
             {collection && configTab && <CollectionConfig space={space} collection={collection} onSaved={reload} />}
@@ -639,20 +654,7 @@ export function LibraryPage() {
                   folderField={folderField}
                   folder={view === 'folders' ? folder : null}
                   folderHref={name => withFolder(name)}
-                  grid={
-                    collection
-                      ? {
-                          columns: gridColumns,
-                          // kept for everyone in the space when this space may change its own collection; a shared one's stay on this page
-                          saved: may && !collection.shared,
-                          onChange: keys => {
-                            setChosen(current => ({ ...current, [gridKey]: keys }));
-                            if (may && !collection.shared && spaceId)
-                              libraryApi.setColumns(spaceId, collection.slug, keys).catch(error => toast.error(error instanceof Error ? error.message : String(error)));
-                          },
-                        }
-                      : undefined
-                  }
+                  grid={grid}
                   edit={mayHere && here ? { spaceId: here.id, onSaved: reload } : undefined}
                 />
                 {rows.total > rows.results.length && (
