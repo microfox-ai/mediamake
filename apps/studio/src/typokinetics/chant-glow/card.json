@@ -1,0 +1,293 @@
+{
+  "id": "chant-glow",
+  "name": "Chant Glow",
+  "about": "A line at a time, set whole and centred at half opacity, in rows (the line's own breaks, else as many as fit). As each word is sung it fades up to full and a warm glow swells on it and settles, while dust condenses into its letters left to right through a soft heat haze, a few grains drifting off after: comet-streak's dust and glow, with no comet head, tail or lens flare. After the last word the line stays lit a moment, then eases back to half, so the next line starts as this one did. A line the same as the one before (a chant's next cycle) takes over with a cut that does not show; another line replaces it with a short fade; with a gap after it, a line stays at half for a while and fades away. A soft dark shadow keeps the words readable on a bright sky. Made for a devotional chant; any song works.",
+  "from": "a devotional chant lyric video, 2026-12",
+  "traits": {
+    "unit": "sentence",
+    "build": "replace",
+    "lead": "sustain",
+    "layout": [
+      "centred",
+      "stacked rows",
+      "two rows"
+    ],
+    "enter": [
+      "fade"
+    ],
+    "sustain": [
+      "glow",
+      "hold"
+    ],
+    "exit": [
+      "fade",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "cross-fade"
+    ],
+    "letterforms": [
+      "bold sans"
+    ],
+    "material": [
+      "glow",
+      "particles"
+    ],
+    "graphics": [
+      "particles"
+    ],
+    "emphasis": [
+      "none"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "chant",
+    "mantra",
+    "devotional",
+    "dust",
+    "glow",
+    "half opacity",
+    "word by word"
+  ],
+  "suits": [
+    "chant",
+    "verse",
+    "intro",
+    "outro",
+    "bridge"
+  ],
+  "scripts": [
+    "latin",
+    "devanagari"
+  ],
+  "needs": [],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 92,
+      "min": 24,
+      "max": 200,
+      "about": "Size of the words, px; a long line or a small region makes them smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Mukta",
+      "about": "A Google font, by its family name (Mukta has Latin and Devanagari)"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 700,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "leading",
+      "type": "number",
+      "default": 1.3,
+      "min": 0.8,
+      "max": 2.5,
+      "about": "Row pitch, as a multiple of the size"
+    },
+    {
+      "name": "rest",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "about": "A word's opacity before it is sung and after the line eases back"
+    },
+    {
+      "name": "fade",
+      "type": "number",
+      "default": 0.3,
+      "min": 0,
+      "max": 2,
+      "about": "Seconds a word takes to light up as it is sung"
+    },
+    {
+      "name": "screen.lead",
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds a line stands at half before its first word"
+    },
+    {
+      "name": "screen.hold",
+      "type": "number",
+      "default": 2,
+      "min": 0,
+      "max": 20,
+      "about": "Seconds a line stays after it ends, unless the next comes first"
+    },
+    {
+      "name": "screen.fadeIn",
+      "type": "number",
+      "default": 0.4,
+      "min": 0,
+      "max": 2,
+      "about": "Seconds a line takes to come up out of a gap"
+    },
+    {
+      "name": "screen.fadeOut",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 2,
+      "about": "Seconds a line takes to go into a gap"
+    },
+    {
+      "name": "screen.swap",
+      "type": "number",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "about": "Seconds the old line takes to go and the new to come when a different line replaces it"
+    },
+    {
+      "name": "dim.after",
+      "type": "number",
+      "default": 1.4,
+      "min": 0,
+      "max": 10,
+      "about": "Seconds the line stays lit after its last word"
+    },
+    {
+      "name": "dim.time",
+      "type": "number",
+      "default": 0.4,
+      "min": 0,
+      "max": 2,
+      "about": "Seconds the line takes to ease back to half"
+    },
+    {
+      "name": "glow.lit",
+      "type": "number",
+      "default": 0.45,
+      "min": 0,
+      "max": 1,
+      "about": "The glow on a lit word"
+    },
+    {
+      "name": "glow.swell",
+      "type": "number",
+      "default": 0.45,
+      "min": 0,
+      "max": 1,
+      "about": "How much more it glows as it is sung"
+    },
+    {
+      "name": "glow.radius",
+      "type": "number",
+      "default": 9,
+      "min": 0,
+      "max": 40,
+      "about": "The glow's radius, px"
+    },
+    {
+      "name": "dust.on",
+      "type": "boolean",
+      "default": true,
+      "about": "Dust condensing into each word as it is sung"
+    },
+    {
+      "name": "dust.sweep",
+      "type": "number",
+      "default": 0.22,
+      "min": 0,
+      "max": 1,
+      "about": "Seconds the dust takes to sweep across a word"
+    },
+    {
+      "name": "dust.settle",
+      "type": "number",
+      "default": 0.3,
+      "min": 0.05,
+      "max": 1.5,
+      "about": "Seconds a grain takes to fall into its letter"
+    },
+    {
+      "name": "dust.haze",
+      "type": "number",
+      "default": 24,
+      "min": 0,
+      "max": 80,
+      "about": "How far the heat haze pushes the grains, px (0 for none)"
+    },
+    {
+      "name": "dust.blur",
+      "type": "number",
+      "default": 3.4,
+      "min": 0,
+      "max": 12,
+      "about": "The haze's sideways blur, px"
+    },
+    {
+      "name": "dust.grain",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 12,
+      "about": "Grain spacing in the letters, px; 0 sets it from the size, smaller is more dust"
+    },
+    {
+      "name": "dust.stray",
+      "type": "number",
+      "default": 0.2,
+      "min": 0,
+      "max": 1,
+      "about": "The share of grains that drift off after they land"
+    },
+    {
+      "name": "colour.word",
+      "type": "colour",
+      "default": "#FFF2DE",
+      "about": "The words' colour"
+    },
+    {
+      "name": "colour.glow",
+      "type": "colour",
+      "default": "#FF8A2A",
+      "about": "The glow's colour"
+    },
+    {
+      "name": "colour.spark",
+      "type": "colour",
+      "default": "#FFE3B8",
+      "about": "The warm sparks in the dust"
+    },
+    {
+      "name": "shadow.y",
+      "type": "number",
+      "default": 3,
+      "min": 0,
+      "max": 20,
+      "about": "How far the dark shadow drops, px"
+    },
+    {
+      "name": "shadow.blur",
+      "type": "number",
+      "default": 5,
+      "min": 0,
+      "max": 30,
+      "about": "The dark shadow's blur, px"
+    },
+    {
+      "name": "shadow.opacity",
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "about": "The dark shadow's opacity (0 for none)"
+    }
+  ],
+  "references": {
+    "pins": []
+  }
+}
