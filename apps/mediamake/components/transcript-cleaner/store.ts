@@ -269,6 +269,8 @@ interface State {
   restoreWord: (i: number) => void;
   toggleClean: () => Promise<void>;
   addMark: (kind: MarkKind) => void;
+  /** A mark on a whole line, with no word: the line with that key, else the selected word's, else the one on screen. */
+  markLine: (kind: MarkKind, key?: string) => void;
   updateMark: (id: string, note: string) => void;
   setMarkKind: (id: string, kind: MarkKind) => void;
   removeMark: (id: string) => void;
@@ -1555,6 +1557,30 @@ export const useTranscriptStore = create<State>((set, get) => {
         at: round3(selected !== null && w ? w.start : time),
         ...(w ? { word: { i: w.i, text: w.text, start: w.start, end: w.end } } : {}),
         ...(l ? { line: { stanza: l.stanza, line: l.line, text: l.text } } : {}),
+        note: '',
+        createdAt: now(),
+      };
+      set({ revision: withTimings({ ...base, status: 'open', marks: [...base.marks, mark] }), focusMark: mark.id });
+      scheduleSave();
+    },
+
+    markLine: (kind, key) => {
+      const { words, lines, time, lead, selected } = get();
+      const l =
+        key !== undefined
+          ? lines.find(x => x.key === key)
+          : selected !== null
+            ? lines.find(x => x.words.some(y => y.i === selected))
+            : lines[momentAt(words, lines, time + lead).line];
+      if (!l) return;
+      const base = ensureRevision();
+      if (!base) return;
+      if (audio && !audio.paused) audio.pause();
+      const mark: Mark = {
+        id: uid(),
+        kind,
+        at: round3(l.start),
+        line: { stanza: l.stanza, line: l.line, text: l.text, whole: true, start: round3(l.start), end: round3(l.end) },
         note: '',
         createdAt: now(),
       };

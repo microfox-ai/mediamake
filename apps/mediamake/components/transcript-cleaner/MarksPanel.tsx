@@ -51,6 +51,8 @@ function MarkCard({ mark }: { mark: Mark }) {
     setFocusMark(null);
   }, [focusMark, mark.id, setFocusMark]);
   const from = mark.word ? mark.word.start : mark.at;
+  // a mark on a whole line plays the line, a word's mark the moments around it
+  const wholeLine = !mark.word && mark.line?.whole && mark.line.end !== undefined ? { start: mark.at, end: mark.line.end } : null;
   return (
     <div className={cn('space-y-1.5 rounded-md border bg-card/40 p-2', KIND_COLORS[mark.kind].split(' ')[1])}>
       <div className="flex items-center gap-1.5">
@@ -65,12 +67,13 @@ function MarkCard({ mark }: { mark: Mark }) {
             </option>
           ))}
         </select>
-        <Hint label="Play from just before it">
+        <Hint label={wholeLine ? 'Play the line' : 'Play from just before it'}>
           <button
             className="flex items-center gap-1 rounded px-1 font-mono text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
             onClick={() => {
               if (mark.word) selectWord(mark.word.i);
-              playRange(from - 1.5, (mark.word?.end ?? mark.at) + 1.5);
+              if (wholeLine) playRange(wholeLine.start - 0.3, wholeLine.end + 0.3);
+              else playRange(from - 1.5, (mark.word?.end ?? mark.at) + 1.5);
             }}
           >
             <PlayIcon className="size-3" /> {clock(mark.at)}
@@ -89,7 +92,15 @@ function MarkCard({ mark }: { mark: Mark }) {
               “{mark.word.text}” <span className="font-mono text-[10px] text-muted-foreground">#{mark.word.i}</span>
             </span>
           )}
-          {mark.line && <div className="text-muted-foreground">{mark.line.text}</div>}
+          {mark.line &&
+            (mark.line.whole && !mark.word ? (
+              <div>
+                <span className="mr-1 rounded bg-muted px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Whole line</span>
+                {mark.line.text}
+              </div>
+            ) : (
+              <div className="text-muted-foreground">{mark.line.text}</div>
+            ))}
         </div>
       )}
       <Textarea

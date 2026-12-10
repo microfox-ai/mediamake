@@ -396,7 +396,8 @@ export function instructionsOf(rev: TranscriptRevision): string {
     lines.push(`Marks (${marks.length}):`);
     marks.forEach((m, n) => {
       const word = m.word ? ` · word #${m.word.i} "${m.word.text}" (${m.word.start.toFixed(2)}–${m.word.end.toFixed(2)} s)` : '';
-      const line = m.line ? ` · line "${m.line.text}"` : '';
+      const span = m.line?.end !== undefined ? ` (${(m.line.start ?? m.at).toFixed(2)}–${m.line.end.toFixed(2)} s)` : '';
+      const line = m.line ? (m.line.whole && !m.word ? ` · the whole line "${m.line.text}"${span}` : ` · line "${m.line.text}"`) : '';
       lines.push(`${n + 1}. ${clock(m.at)} · ${MARK_LABELS[m.kind]}${word}${line}${m.note.trim() ? ` · ${m.note.trim()}` : ''}`);
     });
     lines.push('');

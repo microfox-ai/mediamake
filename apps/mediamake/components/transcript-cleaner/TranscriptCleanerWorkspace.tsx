@@ -56,6 +56,7 @@ const SHORTCUTS: [string, string][] = [
   ['M', 'Mark a missing word'],
   ['X', 'Mark an extra word (not sung)'],
   ['N', 'Write a note'],
+  ['⇧ W T M X N', 'The same mark on the whole line: the selected word’s line, else the one on screen'],
   ['S / E', 'Selected word starts / ends at the playhead'],
   ['⌥ ← →', 'Move the selected word 0.02 s (⇧: 0.1 s)'],
   ['Drag a word', 'Its edges: start or end; its middle: move it (⇧ the rest of the line too); it may overlap others'],
@@ -82,6 +83,8 @@ const LINE_SHORTCUTS: [string, string][] = [
   ['← → ↑ ↓', 'Move the caret (Home, End or Mod ← →: the line’s ends)'],
   ['⇧ ↵', 'Rewrite the word at the caret'],
   ['W T M X N S E P', 'As everywhere, on the word at the caret; Space still plays'],
+  ['⇧ W T M X N', 'Mark the caret’s whole line'],
+  ['Hover a line', 'Its actions on the right: play it, mark its timing (T), words missing (M), a note (N)'],
   ['Esc', 'Leave the lines'],
 ];
 
@@ -145,6 +148,12 @@ function useShortcuts() {
         // M with a stretch selected marks the stretch: words sung there that the transcript lacks
         if (key === 'm' && s.range) s.addMissingRange();
         else s.addMark(MARK_BY_KEY[key]);
+        return;
+      }
+      if (MARK_BY_KEY[key] && e.shiftKey) {
+        // ⇧ and a mark's key: the same mark on the whole line
+        e.preventDefault();
+        s.markLine(MARK_BY_KEY[key]);
         return;
       }
       switch (e.key) {

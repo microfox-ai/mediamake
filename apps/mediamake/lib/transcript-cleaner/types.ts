@@ -94,7 +94,11 @@ export interface Mark {
   /** The second of the song the mark is about (audio time). */
   at: number;
   word?: { i: number; text: string; start: number; end: number };
-  line?: { stanza?: number; line?: number; text: string };
+  /**
+   * The line it is on. `whole`: the mark is about the whole line, with no word (its timing, words missing from it, a
+   * note on it), and `start` and `end` are the line's time span when it was marked.
+   */
+  line?: { stanza?: number; line?: number; text: string; whole?: boolean; start?: number; end?: number };
   /** What is sung instead, what to do: the user's words. */
   note: string;
   createdAt: string;
