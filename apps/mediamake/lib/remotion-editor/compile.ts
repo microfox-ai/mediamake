@@ -181,8 +181,9 @@ export async function compileProject(
         return host.get(spec)!;
       }
       await addHost(await walk(graph, [target]));
-      const exports = load(target);
+      // watched before it runs, so a fix on disk recompiles even when its code throws
       noteFiles();
+      const exports = load(target);
       return target.endsWith('.json') ? { default: exports } : exports;
     } catch (e) {
       if (e instanceof CompileError) throw e;

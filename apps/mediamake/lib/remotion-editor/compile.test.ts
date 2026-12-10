@@ -21,6 +21,7 @@ const project = () =>
         a: () => import('./a/index.tsx'),
         missing: () => import('./missing/index.tsx'),
         broken: () => import("./broken"),
+        throws: () => import('./throws'),
         glyphs: () => import('./glyphs.json'),
       };`,
     'src/shelf/a/index.tsx': `
@@ -29,6 +30,9 @@ const project = () =>
       export default function A() { return helper; }`,
     'src/shelf/a/helper.ts': `export const helper = 'from a helper';`,
     'src/shelf/broken.ts': `export const = ;`,
+    'src/shelf/throws.ts': `
+      import { helper } from './a/helper';
+      throw new Error('style failed ' + helper);`,
     'src/shelf/glyphs.json': `{ "A": [1, 2] }`,
   });
 
@@ -103,4 +107,16 @@ test("compileProject: entry holds the entry file's other exports", async () => {
 test('compileProject: a lazy .json file resolves to { default: <the parsed JSON> }', async () => {
   const compiled = await compileProject(project(), 'demo');
   assert.deepEqual(await shelfOf(compiled).glyphs(), { default: { A: [1, 2] } });
+});
+
+test('compileProject: a lazy file whose code throws rejects, and it and its helper are still watched', async () => {
+  const compiled = await compileProject(project(), 'demo');
+  await assert.rejects(shelfOf(compiled).throws(), (e: unknown) => {
+    assert.ok(e instanceof CompileError);
+    assert.equal(e.file, 'src/shelf/throws.ts');
+    assert.match(e.message, /style failed from a helper/);
+    return true;
+  });
+  assert.equal(compiled.files['src/shelf/throws.ts'], 1);
+  assert.equal(compiled.files['src/shelf/a/helper.ts'], 1);
 });
