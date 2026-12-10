@@ -3,7 +3,7 @@ name: make-music-remaster-loudness
 description: Remaster a finished song (a Suno track or any stereo mix) for YouTube and streaming the way the user likes it — keep the song's own mix exactly as it is and only make it louder. It measures the original, builds a loudness ladder (a gain-only copy with peaks at -1 dBTP, then -11, -10, -9 and -8 LUFS through one limiter and nothing else) with SoundCraft's Maximizer (the default: it needs nothing open and runs in a cloud session) or REAPER's ReaLimit, or both side by side to compare, measures what each step costs (deep bass, build-up, punch), lets the user pick by ear, and copies the pick next to the mix as "<title> - final master (-N LUFS).wav". No EQ, compression, clipping, stem remixing or noise cleanup unless the user asks for that one thing. Explains each step in plain words for someone new to mastering. Use when the user says "remaster <song>", "master this track", "make it louder", "louder for YouTube / Spotify / the gym", "loudness options", "/make-music-remaster-loudness", or gives a song folder (a Suno mix with or without its stems) to master. New user feedback goes in your notes (mm notes add), never in this file.
 metadata:
   category: make
-  version: 0.3.1
+  version: 0.3.2
 ---
 
 # make-music-remaster-loudness
@@ -133,14 +133,9 @@ RPY="$(uv tool dir)/reaper-mcp-server/bin/python"         # only for --engine=re
 
    From then on that file is the song's audio (lyric video, uploads, DistroKid). Note it in the
    song's memory or notes, answer each note in the revision JSON (`reply`, `status: "done"`) and
-   set the revision's `status` to `resolved`, the way revise-image does.
-6. **Into the library.** The song's mix, its stems and the final master belong to the song's folder
-   in the media library (`apps/studio/scripts/library/README.md`), where every later
-   production finds them:
-   `mm media ingest "<mix>.wav" "<song folder>/<Title> - final master (-9 LUFS).wav" --channel=<brand id>`.
-   This clones them into `music/<channel>/<song>/`; the originals stay where the user keeps them.
-   The master the user approved is a deliverable too: `media deliver <slug> --what=master --from="<master>"`
-   (a dry run, then `--yes`) when there's a production for the song.
+   set the revision's `status` to `resolved`, the way revise-image does. That is the end: the
+   master, the mix and the ladder stay in the song's folder. The media library on the computer is
+   for stock and assets, not a song's own files, so nothing here goes into it.
 
 ## Things to know
 
@@ -195,7 +190,6 @@ RPY="$(uv tool dir)/reaper-mcp-server/bin/python"         # only for --engine=re
 | 3b. Build the ladder with REAPER | `app:reaper` | no | yes | a to-do for a place with SoundCraft or REAPER |
 | 4. Measure the ladder | nothing | no | yes | - |
 | 5. The user picks on the review screen | nothing | yes | yes | - |
-| 6. Into the library | `media:library` | yes | yes | a to-do: file the master on the user's computer |
 
 3a is the default and comes first on every song; 3b is only for when the user asks for REAPER (or
 both, to compare) or the place has no SoundCraft, never for a step SoundCraft landed short of. `mcp:soundcraft` is
@@ -260,3 +254,8 @@ When the user wants them shared, `mm notes promote make-music-remaster-loudness`
   it or where SoundCraft can't run. The ladder now tries the Maximizer at 10 and 5 ms too before it
   gives a step up, which reached both steps there, the -9 with less drive and more build-up kept
   than a slower release needed.
+- 2026-12-11 (Ram Siya Ram, picked -9): offered step 6, filing the mix and master into the media
+  library. User: "remove the last step from this skill, it is stupid and not needed, the local media
+  library is for stock and assets not the project based works" → step 6 is gone (0.3.2): the skill
+  ends when the pick is copied next to the mix, and a song's own files never go into the media
+  library.
