@@ -344,6 +344,12 @@ maker); name the maker when you tell them about it, and show `notes` if set.
     and reopen Claude Desktop.
   - The Claude app on the web or a phone: only `remote` (its `connectorUrl`,
     else `url`) as a custom connector.
+  - A `remote` at a loopback address (`http://127.0.0.1:…`, `localhost`) is an
+    app's own server on this computer, not a hosted one: only Claude Code on
+    this computer reaches it, so add it there with
+    `claude mcp add --scope user --transport http <name> <url>` and never as a
+    custom connector, which connects from Claude's servers. In Claude Desktop,
+    use its Code tab.
   - Then do the `setup` steps in order, and use `guide`, its maker's own
     setup guide, for anything these don't cover.
 

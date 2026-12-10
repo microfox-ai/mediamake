@@ -5,7 +5,7 @@ import { getStaticRecords, staticRecord, thirdPartyRecords } from './items';
 import { withListing } from './listing';
 import { UNAVAILABLE, planInstall } from './plan';
 import { updatePromptFor } from './install-prompt';
-import { MCP_HEALTH, directoryUrlOf, isAlwaysPublic, isInstallable, mcpRunsOf, parseCatalogItemId, withHealth, type ItemHealth } from './types';
+import { MCP_HEALTH, directoryUrlOf, isAlwaysPublic, isInstallable, isLoopbackUrl, mcpRunsOf, parseCatalogItemId, withHealth, type ItemHealth } from './types';
 
 /** Our MCPs, released through the catalog database rather than defined in the repo. */
 const OURS = new Set(['mcp/browse-hack', 'mcp/mac-recorder', 'mcp/mediamake', 'mcp/mm-release', 'mcp/mm-use', 'mcp/projectsync']);
@@ -76,6 +76,10 @@ describe('third-party.json', () => {
     assert.deepEqual(mcpRunsOf(staticRecord('mcp/elevenlabs-connector')!), ['web']);
     assert.deepEqual(mcpRunsOf(staticRecord('mcp/elevenlabs')!), ['computer']);
     assert.deepEqual(mcpRunsOf(staticRecord('mcp/mediamake')!), ['web']);
+    // an app's own server at a loopback address runs on the computer, not the web
+    assert.deepEqual(mcpRunsOf(staticRecord('mcp/yue2-studio')!), ['computer']);
+    for (const url of ['http://127.0.0.1:8791/mcp', 'http://localhost:3000/mcp', 'http://[::1]:9000/mcp']) assert.ok(isLoopbackUrl(url), url);
+    for (const url of ['https://api.elevenlabs.io/v1/mcp', 'https://127.0.0.1.example.com/mcp', 'not a url']) assert.ok(!isLoopbackUrl(url), url);
     const bundle = { kind: 'mcp' as const, versions: [{ version: '0.1.0', storageKey: 'k', sha256: 's', bytes: 1, publishedAt: '2026-11-03' }], install: { entry: 'x.mcpb' } };
     assert.deepEqual(mcpRunsOf(bundle), ['computer']);
     assert.deepEqual(mcpRunsOf({ ...bundle, kind: 'skill' }), []);
