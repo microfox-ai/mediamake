@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { audioPresent, clockOf, coverThumb, imageUrl, fallbackPicture, latest, lineAt, parseTranscript, playable, sortDropped, songNameOf } from './pick';
+import { audioPresent, clockOf, openTab, tabAfter, type TabMemory, coverThumb, imageUrl, fallbackPicture, latest, lineAt, parseTranscript, playable, sortDropped, songNameOf } from './pick';
 
 /* Invented lines only: no real project's words. */
 const lines = [
@@ -177,4 +177,38 @@ test('playable: asset paths become URLs; a song not on this computer leaves no p
   assert.equal(gone.audio.src, '');
   assert.equal(gone.audio.duration, 30);
   assert.equal(m.audio.src, 'a/input/song.wav');
+});
+
+/** The tab open after these steps, from a fresh page. */
+const tabs = (folder: boolean, steps: Parameters<typeof tabAfter>[1][], picked: Parameters<typeof openTab>[1]) =>
+  openTab(steps.reduce<TabMemory>(tabAfter, { chosen: null }), picked, folder);
+
+test('openTab: a folder open with nothing picked shows the transcript files', () => {
+  assert.equal(tabs(true, [], 'sample'), 'file');
+  assert.equal(tabs(true, [{ folder: true }], 'sample'), 'file');
+  assert.equal(tabs(false, [], 'sample'), 'sample');
+});
+
+test('openTab: Sample lines chosen by hand stays, the folder open, before and after pickSample lands', () => {
+  // from a project pick
+  assert.equal(tabs(true, [{ landed: 'project' }, { chose: 'sample' }], 'project'), 'sample');
+  assert.equal(tabs(true, [{ landed: 'project' }, { chose: 'sample' }, { landed: 'sample' }], 'sample'), 'sample');
+  // from a file pick
+  assert.equal(tabs(true, [{ landed: 'file' }, { chose: 'sample' }, { landed: 'sample' }], 'sample'), 'sample');
+  // with nothing picked
+  assert.equal(tabs(true, [{ chose: 'sample' }], 'sample'), 'sample');
+  assert.equal(tabs(true, [{ chose: 'sample' }, { landed: 'sample' }], 'sample'), 'sample');
+});
+
+test('openTab: a tab chosen by hand stays until a pick of another kind lands', () => {
+  assert.equal(tabs(false, [{ landed: 'file' }, { chose: 'project' }], 'file'), 'project');
+  assert.equal(tabs(false, [{ landed: 'file' }, { chose: 'project' }, { landed: 'project' }], 'project'), 'project');
+  assert.equal(tabs(false, [{ landed: 'file' }, { chose: 'project' }, { landed: 'file' }], 'file'), 'file');
+});
+
+test('openTab: a project landing from the link shows the project; a new folder takes the tab back', () => {
+  assert.equal(tabs(false, [{ landed: 'project' }], 'project'), 'project');
+  assert.equal(tabs(true, [{ landed: 'project' }], 'project'), 'project');
+  assert.equal(tabs(true, [{ chose: 'sample' }, { folder: true }], 'sample'), 'file');
+  assert.equal(tabs(false, [{ landed: 'library' }], 'library'), 'file');
 });

@@ -73,6 +73,10 @@ type State = {
   pickError: string | null;
   /** a folder of transcripts the person opened */
   songFolder: SongFolder | null;
+  /** the id of the folder's song on screen; null when what plays didn't come from the folder */
+  folderSong: string | null;
+  /** how many picks have landed: grows by one with each, the same pick again included */
+  landed: number;
   /**
    * What the picked project's files are read through: the URLs in `manifest`, `song` and `picture` are
    * its own, and a path the project's code hands staticFile() resolves through its assetUrl. Null when
@@ -149,7 +153,7 @@ const noAudioNote = 'No audio file: the words play without sound.';
 const plainPicture = (mode: PictureMode, note = plainNote(mode)): Picture => ({ mode, note, choices: [], chosen: null, thumb: null });
 
 /** A pick, ready to land: the state it sets. */
-type Landing = Pick<State, 'picked' | 'manifest' | 'song' | 'frame' | 'picture' | 'pickSource'>;
+type Landing = Pick<State, 'picked' | 'manifest' | 'song' | 'frame' | 'picture' | 'pickSource'> & { folderSong?: string };
 /** Only the newest pick lands: a slow earlier one never overwrites it. */
 const picks = latest<Landing>();
 /** Blob URLs the page made for the pick on screen (its audio, a picture added to it): revoked when replaced. */
@@ -225,6 +229,8 @@ export const useLyricMaker = create<State>((set, get) => ({
   picking: false,
   pickError: null,
   songFolder: null,
+  folderSong: null,
+  landed: 0,
   pickSource: null,
   time: 0,
   seek: null,
@@ -463,7 +469,7 @@ export const useLyricMaker = create<State>((set, get) => ({
       const transcript = dir && (await readFileIn(dir, entry.transcript));
       if (!dir || !transcript) throw new Error(`${entry.transcript} isn't in the folder any more.`);
       const audio = entry.audio ? await readFileIn(dir, entry.audio) : null;
-      return fileLanding(transcript, audio, keep);
+      return { ...(await fileLanding(transcript, audio, keep)), folderSong: entry.id };
     });
   },
 
@@ -545,7 +551,7 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
       if (previous && previous !== view) setTimeout(() => previous.dispose(), 10_000);
       landedView = view;
       projectOwn = out.value.picked.kind === 'project' ? out.value.picture : null;
-      useLyricMaker.setState({ ...out.value, picking: false, pickError: null, time: 0, seek: null });
+      useLyricMaker.setState(s => ({ ...out.value, folderSong: out.value.folderSong ?? null, landed: s.landed + 1, picking: false, pickError: null, time: 0, seek: null }));
       writeLink(useLyricMaker.getState());
     },
     e => {

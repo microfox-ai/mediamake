@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { clockOf, lineAt, sortDropped } from '@/lib/lyric-maker/pick';
+import { clockOf, lineAt, openTab, sortDropped, tabAfter, type PickTab, type TabEvent, type TabMemory } from '@/lib/lyric-maker/pick';
 import type { ProjectEntry } from '@/lib/remotion-editor/types';
 import { cn } from '@/lib/utils';
 import { SAMPLE_NOTE, useLyricMaker } from './store';
@@ -29,7 +29,7 @@ import { SAMPLE_NOTE, useLyricMaker } from './store';
  * anywhere on the picker open them.
  */
 
-type Kind = 'sample' | 'project' | 'file';
+type Kind = PickTab;
 
 const KINDS: [Kind, string][] = [
   ['sample', 'Sample lines'],
@@ -65,11 +65,12 @@ function PickedRow({ title, line, onChange }: { title: string; line?: string; on
   );
 }
 
-/** Whether a list shows in full: closed to its picked row once something of it is picked, open again on "Change". */
+/** Whether a list shows in full: closed to its picked row once something of it lands (the same again too), open again on "Change". */
 function useBrowsing(picked: string | null): [boolean, (open: boolean) => void] {
+  const landed = useLyricMaker(s => s.landed);
   const [open, setOpen] = useState(!picked);
-  // a new pick closes it
-  useEffect(() => setOpen(!picked), [picked]);
+  // a pick landing closes it
+  useEffect(() => setOpen(!picked), [picked, landed]);
   return [open || !picked, setOpen];
 }
 
@@ -180,9 +181,9 @@ function Projects() {
 
 function Files({ onFiles }: { onFiles: (files: File[]) => void }) {
   const songFolder = useLyricMaker(s => s.songFolder);
-  const picked = useLyricMaker(s => (s.picked.kind === 'file' && s.song ? s.picked.name : null));
   // a long list closes to the picked song; five or fewer stay open, with the check
-  const pickedInFolder = songFolder && songFolder.songs.length > 5 ? (songFolder.songs.find(song => song.title === picked) ?? null) : null;
+  const folderSong = useLyricMaker(s => s.folderSong);
+  const pickedInFolder = songFolder && songFolder.songs.length > 5 ? (songFolder.songs.find(song => song.id === folderSong) ?? null) : null;
   const [browsing, setBrowsing] = useBrowsing(pickedInFolder?.id ?? null);
   const openSongFolder = useLyricMaker(s => s.openSongFolder);
   const pickSong = useLyricMaker(s => s.pickSong);
@@ -236,7 +237,7 @@ function Files({ onFiles }: { onFiles: (files: File[]) => void }) {
                     {[song.folder, song.audio ? song.audio : 'no audio beside it'].filter(Boolean).join(' · ')}
                   </span>
                 </div>
-                {picked === song.title && <CheckIcon className="size-4" aria-label="Playing" />}
+                {folderSong === song.id && <CheckIcon className="size-4" aria-label="Playing" />}
               </CommandItem>
             ))}
           </CommandList>
@@ -391,28 +392,33 @@ function Moment() {
 /* ---------- The picker ---------- */
 
 export function TranscriptPicker() {
-  const picked = useLyricMaker(s => s.picked);
-  const pickedKind = picked.kind;
-  const hasFolder = useLyricMaker(s => !!s.songFolder);
+  const pickedKind = useLyricMaker(s => s.picked.kind);
+  const landed = useLyricMaker(s => s.landed);
+  const folder = useLyricMaker(s => s.songFolder?.handle ?? null);
   const picking = useLyricMaker(s => s.picking);
   const pickError = useLyricMaker(s => s.pickError);
   const pickSample = useLyricMaker(s => s.pickSample);
   const pickFile = useLyricMaker(s => s.pickFile);
   const addPicture = useLyricMaker(s => s.addPicture);
-  // the open tab follows what is picked (an open folder of songs, when nothing else is), unless the person switched it
-  const follows: Kind = pickedKind === 'library' ? 'file' : pickedKind === 'sample' && hasFolder ? 'file' : pickedKind;
-  const [chosenKind, setKind] = useState<Kind | null>(null);
-  const kind = chosenKind ?? follows;
+  // the open tab: one the person chose by hand, while it holds; else what is picked (lib/lyric-maker/pick.ts)
+  const [memory, setMemory] = useState<TabMemory>({ chosen: null });
+  const tell = (event: TabEvent) => setMemory(m => tabAfter(m, event));
+  const kind = openTab(memory, pickedKind, !!folder);
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
 
-  // a new pick, or a folder opened, takes the tab back
-  useEffect(() => setKind(null), [picked, hasFolder]);
+  // a pick landing, or a new folder opened, may take the tab back
+  useEffect(() => {
+    if (landed) setMemory(m => tabAfter(m, { landed: useLyricMaker.getState().picked.kind }));
+  }, [landed]);
+  useEffect(() => {
+    if (folder) setMemory(m => tabAfter(m, { folder: true }));
+  }, [folder]);
 
   const onFiles = (files: File[]) => {
     const { transcript, audio, image } = sortDropped(files);
     if (transcript) {
-      setKind('file');
+      tell({ chose: 'file' });
       void pickFile(transcript, audio);
     } else if (image && useLyricMaker.getState().picked.kind === 'file') addPicture(image);
     else if (files.length) toast.error('Drop a .transcript.json and its audio (or a picture, once a transcript plays).');
@@ -445,7 +451,7 @@ export function TranscriptPicker() {
         value={kind}
         onValueChange={value => {
           const next = value as Kind;
-          setKind(next);
+          tell({ chose: next });
           // a pick still loading is overtaken by this one, so it never lands over the person's choice
           if (next === 'sample' && (pickedKind !== 'sample' || picking)) pickSample();
         }}

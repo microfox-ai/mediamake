@@ -146,3 +146,21 @@ export const coverThumb = (cover: Record<string, unknown> | undefined, place: Im
   if (!image || CLIP.test(image)) return null;
   return imageUrl(image, place);
 };
+
+/** The picker's tabs. */
+export type PickTab = 'sample' | 'project' | 'file';
+/** What the picker remembers: the tab the person last chose by hand, while it still holds. */
+export type TabMemory = { chosen: PickTab | null };
+/** What happens to the picker: the person chose a tab, a pick of a kind landed, a folder of songs was opened. */
+export type TabEvent = { chose: PickTab } | { landed: PickTab | 'library' } | { folder: true };
+
+/** A tab chosen by hand holds until a pick of another kind lands or a new folder is opened. */
+export const tabAfter = (memory: TabMemory, event: TabEvent): TabMemory => {
+  if ('chose' in event) return { chosen: event.chose };
+  if ('folder' in event) return { chosen: null };
+  return memory.chosen && memory.chosen !== event.landed ? { chosen: null } : memory;
+};
+
+/** The open tab: the one chosen by hand; else what is picked, an open folder's songs when nothing is. */
+export const openTab = (memory: TabMemory, picked: PickTab | 'library', folderOpen: boolean): PickTab =>
+  memory.chosen ?? (picked === 'library' ? 'file' : picked === 'sample' && folderOpen ? 'file' : picked);
