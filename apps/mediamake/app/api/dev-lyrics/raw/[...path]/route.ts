@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { parseTypeFile, TYPE_SCHEMA, typeFileText } from '@/lib/lyric-maker/type-file';
+import { parseTypeFile, TYPE_SCHEMA, typeFileText } from '@/lib/typokinetics/type-file';
 import {
   contentTypeFor,
   EDITS_PATH,
@@ -83,7 +83,7 @@ export function HEAD(request: Request, { params }: Params) {
 
 /**
  * Writes projects/<slug>/video/edits.json (the editor's changes) or projects/<slug>/video/type.json (the
- * Lyric Maker's score), the only files written over, into a video folder that is there already; or
+ * the Typokinetics page's score), the only files written over, into a video folder that is there already; or
  * saves a new file the user swaps in under projects/<slug>/input/swaps/ (never over another).
  */
 export async function PUT(request: Request, { params }: Params) {

@@ -288,7 +288,7 @@ layer's props too (`subject`), so the artwork has her over the plate.
 
 ### The preview project
 
-`preview.tsx` is a small project that shows any score over one picture. The Lyric Maker page compiles it in the
+`preview.tsx` is a small project that shows any score over one picture. The Typokinetics page compiles it in the
 browser and plays it, so the page runs the same scene code as a video. A video never imports it.
 
 ```ts

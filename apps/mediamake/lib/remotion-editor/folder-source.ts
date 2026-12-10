@@ -1,4 +1,4 @@
-import { TYPE_PATH } from '@/lib/lyric-maker/type-file';
+import { TYPE_PATH } from '@/lib/typokinetics/type-file';
 import { getSubdir, readFileIn, writeFileIn } from '@/lib/revisions/fs';
 import { swapPathFor, type ProjectSource } from './source';
 import { mediaKindOf, type CodeFile, type MediaFile, type ProjectEntry } from './types';

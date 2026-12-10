@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
         })),
       ),
       { source: '/app/projects/:path*', destination: '/app/spaces/:path*', permanent: false },
+      // the Lyric Maker became Typokinetics (2026-12-10); a link's query (?style=, ?s=, ?look=) goes with it
+      { source: '/lyric-maker', destination: '/typokinetics', permanent: false },
       ...CORE_PAGES.map((page) => ({
         source: `/${page}/:path*`,
         destination: `/core/${page}/:path*`,

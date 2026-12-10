@@ -4,11 +4,11 @@
  *   node tools/typokinetics.mjs index [--quiet]    write <repo>/typokinetics.json
  *   node tools/typokinetics.mjs engine [--quiet]   write apps/mediamake/public/engine/
  *   node tools/typokinetics.mjs references --from=<study folder> [--sources=<folder>]
- *                                                  write apps/mediamake/lib/lyric-maker/references.json
+ *                                                  write apps/mediamake/lib/typokinetics/references.json
  *
  * Every style on the shelf is a folder of apps/studio/src/typokinetics with a card.json. This reads
- * them all (and traits.json) into typokinetics.json, which the Lyric Maker page imports
- * (apps/mediamake/lib/lyric-maker/shelf.ts). The file is built, never committed. A folder whose name
+ * them all (and traits.json) into typokinetics.json, which the Typokinetics page imports
+ * (apps/mediamake/lib/typokinetics/shelf.ts). The file is built, never committed. A folder whose name
  * starts with _ is a template, not a style. A card's sample is left out: the page has no sample videos.
  * `mm typo check` in the studio checks the rest of each card.
  *
@@ -218,7 +218,7 @@ const references = () => {
   const sources = argOf('sources');
   const shelf = buildShelf(path.join(ROOT, 'apps', 'studio'));
   const built = buildReferences(path.resolve(from), shelf, sources && path.resolve(sources));
-  const out = path.join(ROOT, 'apps', 'mediamake', 'lib', 'lyric-maker', 'references.json');
+  const out = path.join(ROOT, 'apps', 'mediamake', 'lib', 'typokinetics', 'references.json');
   fs.writeFileSync(out, referencesText(built));
   const linked = built.records.filter(r => r.pin).length;
   console.log(`references.json: ${built.records.length} records, ${linked} with a link`);

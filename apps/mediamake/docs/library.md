@@ -70,7 +70,7 @@ licence, credit line and source; slots track, stems, licence document, analysis)
 licence, a credit and a source are never guessed. None of the three has been filled with real entries
 yet.
 
-**Lyric looks** (`lyric-looks`) keeps the looks saved from the Lyric Maker (`/lyric-maker`): a look's
+**Lyric looks** (`lyric-looks`) keeps the looks saved from Typokinetics (`/typokinetics`): a look's
 name, its styles (the whole song's first), the sections it sets, what it suits, notes, the song or
 project it was made on and the engine version, and one slot, look: the score in a project's
 `video/type.json` shape (each section's style and every setting moved). A look is saved from the page,
