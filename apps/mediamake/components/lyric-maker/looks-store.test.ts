@@ -91,7 +91,7 @@ function fake(over: Partial<LooksApi> = {}, opts: { spaces?: SpaceOverview[]; ro
   const laid: { score: TypeScore; picture?: string }[] = [];
   let score: TypeScore = { default: ['kinetic', { size: 90 }], chorus: 'balloon-letters' };
   const page: LooksPage = {
-    now: () => ({ score, region: null, madeOn: 'paper-rain' }),
+    now: () => ({ score, region: null }),
     engine: async () => '1.6.0',
     cards: [KINETIC, { id: 'balloon-letters', name: 'Balloon letters', about: '', scripts: ['latin'] }],
     songSections: () => ['verse', 'chorus'],
@@ -334,7 +334,7 @@ test('a save into a space with no Lyric looks collection: the collection is made
       { id: BAND, name: 'Blue Sky Band', personal: false, hasLooks: false },
     ],
   );
-  const out = await looks.getState().save({ space: BAND, name: 'Paper rain', suits: 'rainy songs' });
+  const out = await looks.getState().save({ space: BAND, name: 'Paper rain', suits: 'rainy songs', madeOn: 'paper-rain' });
   assert.deepEqual(out, { kind: 'saved', message: 'Saved the look "Paper rain" in the Blue Sky Band space.' });
   const calls = saveCalls(f.calls);
   assert.deepEqual(names(calls), ['newCollection', 'upload', 'save', 'list']);
@@ -608,4 +608,20 @@ test('a look read from the Library keeps only the options the shelf\'s cards dec
   await looks.getState().use(row);
   assert.deepEqual(f.laid[0].score, { default: ['kinetic', { size: 90 }], chorus: 'gone-style' });
   assert.deepEqual(looks.getState().applied?.missing, ['gone-style']);
+});
+
+test('"Tuned on" is sent only as the dialog gave it: cleared, it is not sent', async () => {
+  for (const [madeOn, sent] of [
+    ['', undefined],
+    ['  ', undefined],
+    [undefined, undefined],
+    ['a demo song', 'a demo song'],
+  ] as const) {
+    const f = fake();
+    const looks = makeLooks(f.api, f.page);
+    await looks.getState().loadSpaces();
+    await looks.getState().save({ space: PERSONAL, name: 'Paper rain', ...(madeOn !== undefined && { madeOn }) });
+    const body = (saveCalls(f.calls).find(c => c[0] === 'save') as [string, { fields: Record<string, unknown> }])[1];
+    assert.equal(body.fields.madeOn, sent, String(madeOn));
+  }
 });

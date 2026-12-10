@@ -11,11 +11,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { saveSentence } from '@/lib/lyric-maker/looks';
 import { heldSentence } from './looks-store';
-import { useLooks, looks } from './use-looks';
+import { useLooks, looks, tunedOn } from './use-looks';
 
 /*
- * "Save as a look": its name, what it suits, notes, and the space it goes in (the personal one first,
- * then each project the person can add to). The sentence the Library asks is shown as it will be done,
+ * "Save as a look": its name, what it suits, notes, what it was tuned on (the project or file on the page,
+ * shown so it can be changed or cleared: it goes to the space as shown), and the space it goes in (the
+ * personal one first, then each project the person can add to). The sentence the Library asks is shown as it will be done,
  * and the Save button is the person's yes. A name the space has already asks: a new look under another
  * name (the default), or "Replace <name>", with its own sentence and its own button.
  */
@@ -33,17 +34,19 @@ export function SaveLookDialog({ open, onOpenChange, onSaved }: { open: boolean;
   const [name, setName] = useState('');
   const [suits, setSuits] = useState('');
   const [notes, setNotes] = useState('');
+  const [madeOn, setMadeOn] = useState('');
   const [clash, setClash] = useState<Clash | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
-  const ids = { name: useId(), suits: useId(), notes: useId(), space: useId() };
+  const ids = { name: useId(), suits: useId(), notes: useId(), madeOn: useId(), madeOnHint: useId(), space: useId() };
 
   // the spaces are asked for when the dialog opens (one call, once a page load)
   useEffect(() => {
     if (!open) return;
     setSaid(null);
     setLoadFailed(null);
+    setMadeOn(tunedOn());
     looks
       .getState()
       .loadSpaces()
@@ -74,6 +77,7 @@ export function SaveLookDialog({ open, onOpenChange, onSaved }: { open: boolean;
         name: replacing ?? name,
         suits,
         notes,
+        madeOn,
         replace: !!replacing,
       });
       if (out.kind === 'exists') {
@@ -174,6 +178,13 @@ export function SaveLookDialog({ open, onOpenChange, onSaved }: { open: boolean;
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={ids.notes}>Notes</Label>
               <Textarea id={ids.notes} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Anything to remember" className="h-20 resize-none" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={ids.madeOn}>Tuned on</Label>
+              <Input id={ids.madeOn} value={madeOn} onChange={e => setMadeOn(e.target.value)} placeholder="The song it was made on" maxLength={80} aria-describedby={ids.madeOnHint} />
+              <p id={ids.madeOnHint} className="text-xs text-muted-foreground">
+                Everyone who can open the space sees this. Clear it to leave it out.
+              </p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={ids.space}>Save it in</Label>

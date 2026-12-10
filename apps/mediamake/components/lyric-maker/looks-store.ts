@@ -46,8 +46,8 @@ export type LooksApi = {
 
 /** What the looks need of the page. */
 export type LooksPage = {
-  /** the score on the page, its region, dark or light when the person changed it, and the song or project it is on */
-  now: () => { score: TypeScore; region: Region | null; picture?: 'dark' | 'light'; madeOn?: string };
+  /** the score on the page, its region, and dark or light when the person changed it */
+  now: () => { score: TypeScore; region: Region | null; picture?: 'dark' | 'light' };
   /** the engine version the page runs */
   engine: () => Promise<string>;
   /** the styles on the shelf */
@@ -75,7 +75,8 @@ export type SaveSpace = { id: string; name: string; personal: boolean; hasLooks:
 /** The look laid on the page: its name, where it is saved (none for a link's score), its score as laid, the styles the shelf lacks. */
 export type Applied = { name: string; space?: string; entry?: string; score: TypeScore; missing: string[] };
 
-export type SaveAsk = { space: string; name: string; suits?: string; notes?: string; replace?: boolean };
+/** What the dialog sends: `madeOn` is the "Tuned on" text the person saw and could clear (empty: not sent). */
+export type SaveAsk = { space: string; name: string; suits?: string; notes?: string; madeOn?: string; replace?: boolean };
 
 export type SaveAnswer =
   | { kind: 'saved'; message: string }
@@ -407,7 +408,7 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
             space: space.id,
             collection: LOOKS,
             ...(existing && { slug: existing.entry }),
-            fields: lookFields(now.score, { name: existing?.name ?? name, suits: ask.suits, notes: ask.notes, madeOn: now.madeOn, engine: await page.engine() }),
+            fields: lookFields(now.score, { name: existing?.name ?? name, suits: ask.suits, notes: ask.notes, madeOn: ask.madeOn, engine: await page.engine() }),
             files: [{ slot: LOOK_SLOT, sha256: sha, name: lookFileName(existing?.name ?? name) }],
           });
         } catch (e) {

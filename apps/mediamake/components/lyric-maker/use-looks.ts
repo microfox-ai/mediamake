@@ -45,7 +45,6 @@ export const looks = makeLooks(
         score: tidy(s.score, cards),
         region: s.region,
         ...(s.picture.mode !== s.pictureGiven && { picture: s.picture.mode }),
-        ...(s.picked.kind === 'project' ? { madeOn: s.picked.slug } : s.picked.kind === 'file' ? { madeOn: s.picked.name } : {}),
       };
     },
     engine: () => engineVersion(useLyricMaker.getState().engine),
@@ -58,6 +57,12 @@ export const looks = makeLooks(
     devOpen: REPO_AVAILABLE,
   },
 );
+
+/** What "Save as a look" fills its "Tuned on" field with: the project or the transcript file on the page; empty for anything else. */
+export const tunedOn = (): string => {
+  const { picked, pickSource } = useLyricMaker.getState();
+  return picked.kind === 'project' && pickSource ? picked.slug : picked.kind === 'file' ? picked.name : '';
+};
 
 /** The looks' state in a component. */
 export const useLooks = <T>(selector: (s: LooksState) => T): T => useStore(looks, selector);

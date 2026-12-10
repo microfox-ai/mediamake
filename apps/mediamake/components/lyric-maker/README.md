@@ -3,8 +3,9 @@
 A public page at `/lyric-maker`: browse the shelf of kinetic-typography styles (74 of them), play any
 style live over your own song, set a style for each section of the song (the score), and take the result
 away: as a link, as text for Claude, as a saved look, or as `video/type.json` in a project. The page
-works signed out. A song, a picture or a transcript picked from the computer never leaves it. Nothing is
-rendered here: the player is the only way anything is seen.
+works signed out. A song, a picture or a transcript picked from the computer never leaves it; a saved look
+carries only the "Tuned on" text its dialog showed (the project's folder or the file's name at first),
+which the person can change or clear. Nothing is rendered here: the player is the only way anything is seen.
 
 ```
 ┌ ← Lyric Maker   [ Search styles…  / ]  [Unit][Star][Suits][More][Script*][Mixes] 12 of 74 ┐
@@ -88,6 +89,8 @@ Guards on the write path:
   a rename. The folder source asks for write access with the click.
 
 To the Cloud Library, only on a person's press and after the Library's own question: "Save as a look".
+It sends the name, what it suits, the notes and the "Tuned on" text exactly as the dialog shows them (an
+empty field is not sent), the styles and sections, and the look's file.
 A share link needs no account; a score is carried in it (below).
 
 ## The link's parameters
