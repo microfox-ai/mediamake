@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildReferences, buildShelf, REFERENCE_KEYS, REFERENCE_UNSAFE } from '../../../../tools/typokinetics.mjs';
-import { askFor, closestStyles, groupWords, parseReferences, readNotes, readStudyFolder, refKey, searchReferences, sheetOf, stylesFor, type Reference } from './references';
+import { askFor, closestStyles, groupWords, listedBy, parseReferences, readNotes, readStudyFolder, refKey, searchReferences, sheetOf, stylesFor, wordsOf, type Reference } from './references';
 import type { ShelfCard } from './shelf';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +38,17 @@ test('closestStyles: both the unit and the lead must match, three at most, those
   assert.ok(closest.every(c => c.id !== 'letter-glow' && c.id !== 'bar-wipe'));
   assert.deepEqual(closestStyles(ref('x', { unit: 'letter', lead: 'graphics' }), cards), []);
   assert.deepEqual(closestStyles(ref('x', { unit: 'word' }), cards), []);
+});
+
+test('wordsOf: unit, lead, then tags, each word once', () => {
+  assert.deepEqual(wordsOf(ref('x', { unit: 'block', lead: 'graphics', tags: ['block', 'graphics', 'neon', 'neon'] })), ['block', 'graphics', 'neon']);
+  assert.deepEqual(wordsOf(ref('x', { tags: ['glow'] })), ['glow']);
+});
+
+test('listedBy: one record for each id a card lists, an id in two groups once', () => {
+  const records = [ref('aaa111', { group: 'g1' }), ref('bbb222', { group: 'g1' }), ref('aaa111', { group: 'g2' }), ref('ccc333')];
+  assert.deepEqual(listedBy(records, cards[0]).map(refKey), ['g1/aaa111', 'g1/bbb222']);
+  assert.deepEqual(listedBy(records, undefined), []);
 });
 
 /* ---------- Search ---------- */
@@ -147,6 +158,17 @@ test('references.json: no string anywhere holds a quote, an @ or an upper-case l
   };
   walk(committed.records);
   assert.deepEqual(strings.filter(s => REFERENCE_UNSAFE.test(s)), []);
+});
+
+test('for every style on the real shelf, "Show all N" counts what the tab then lists: its distinct ids, each once', () => {
+  const records = parseReferences(committed);
+  for (const style of buildShelf(studioDir).styles as unknown as ShelfCard[]) {
+    const listed = listedBy(records, style);
+    const opened = searchReferences(listed, ''); // "Show all" clears the search text
+    assert.equal(opened.length, listed.length, style.id);
+    assert.equal(listed.length, new Set(style.references?.pins ?? []).size, style.id);
+    assert.equal(new Set(listed.map(r => r.id)).size, listed.length, style.id);
+  }
 });
 
 test('every pins id on the real shelf is a record in references.json', () => {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckIcon, ClipboardCopyIcon, ExternalLinkIcon, FolderOpenIcon, Loader2Icon, RefreshCwIcon, XIcon } from 'lucide-react';
 import { Chip, TagRow } from '@/components/app-shell/explore';
 import { Button } from '@/components/ui/button';
-import { askFor, closestStyles, groupWords, NOTE_FIELDS, refKey, searchReferences, sheetOf, stylesFor, type Note, type Reference } from '@/lib/lyric-maker/references';
+import { askFor, closestStyles, groupWords, listedBy, NOTE_FIELDS, refKey, searchReferences, sheetOf, stylesFor, wordsOf, type Note, type Reference } from '@/lib/lyric-maker/references';
 import { cardOf, type ShelfCard } from '@/lib/lyric-maker/shelf';
 import { cn } from '@/lib/utils';
 import { CopyByHand, useCopy } from './CopyByHand';
@@ -43,11 +43,6 @@ function useLoaded() {
   return status;
 }
 
-/** The records a style's card lists. */
-const listedBy = (records: Reference[], styleId: string | null) => {
-  const pins = new Set(styleId ? (cardOf(styleId)?.references?.pins ?? []) : []);
-  return records.filter(r => pins.has(r.id));
-};
 
 /** While loading, or after it failed: one quiet line, or a sentence and "Try again". */
 function NotLoaded({ status }: { status: string }) {
@@ -136,7 +131,7 @@ function ReferenceRow({ record, note, folder, onAsk, asked }: { record: Referenc
   const styles = useMemo(() => stylesFor(record.id, cards), [record.id]);
   const closest = useMemo(() => (styles.length ? [] : closestStyles(record, cards)), [styles, record]);
   const motion = note ? (Object.keys(MOTION) as (keyof typeof MOTION)[]).filter(field => note[field]) : [];
-  const words = [record.unit, record.lead, ...record.tags].filter((word): word is string => !!word);
+  const words = wordsOf(record);
   const search = (word: string) => setFilters({ ...filters, q: filters.q?.trim().toLowerCase() === word ? '' : word });
 
   return (
@@ -264,7 +259,7 @@ export function ReferencesPanel() {
   const setFilters = useLyricMaker(s => s.setFilters);
   const { copied, copy, byHand, closeByHand } = useCopy();
   const notes = folder?.notes ?? undefined;
-  const matched = useMemo(() => searchReferences(forStyle ? listedBy(records, forStyle) : records, filters.q, notes), [records, forStyle, filters.q, notes]);
+  const matched = useMemo(() => searchReferences(forStyle ? listedBy(records, cardOf(forStyle)) : records, filters.q, notes), [records, forStyle, filters.q, notes]);
   const narrowed = !!(filters.q?.trim() || forStyle);
   const rest = matched.length - shown;
 
@@ -306,16 +301,12 @@ export function ReferencesPanel() {
           ) : (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
               No reference matches.
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setFilters({ ...filters, q: '' });
-                  references.getState().clearFor();
-                }}
-              >
-                <XIcon /> Clear the search
-              </Button>
+              {/* the search text only: the "For <style>" chip goes with its own × */}
+              {!!filters.q?.trim() && (
+                <Button variant="outline" size="sm" onClick={() => setFilters({ ...filters, q: '' })}>
+                  <XIcon /> Clear the search
+                </Button>
+              )}
             </div>
           )}
         </>
@@ -343,7 +334,7 @@ function Examples({ card }: { card: ShelfCard }) {
   const status = useLoaded();
   const records = useReferences(s => s.records);
   const notes = useReferences(s => s.folder?.notes ?? null);
-  const listed = useMemo(() => listedBy(records, card.id), [records, card.id]);
+  const listed = useMemo(() => listedBy(records, card), [records, card]);
   if (status !== 'ready') return <NotLoaded status={status} />;
   return (
     <div className="flex flex-col gap-2">

@@ -95,7 +95,14 @@ function Search({ onSearch }: { onSearch: () => void }) {
         <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
       </div>
       {/* on a phone, a row of their own under the search that scrolls sideways inside itself */}
-      <Filters className="order-last -mx-2 w-[calc(100%+1rem)] overflow-x-auto px-2 sm:order-none sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0" />
+      {/* they filter the styles only: off the Styles tab they keep their place on a wide screen (no jump) and go on a phone */}
+      <Filters
+        inert={tab !== 'styles'}
+        className={cn(
+          'order-last -mx-2 w-[calc(100%+1rem)] overflow-x-auto px-2 sm:order-none sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0',
+          tab !== 'styles' && 'max-sm:hidden sm:invisible',
+        )}
+      />
       {shelf && tab === 'styles' && (
         <p className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground" aria-live="polite">
           <span>

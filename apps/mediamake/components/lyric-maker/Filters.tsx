@@ -152,14 +152,15 @@ function MoreMenu() {
 }
 
 /** The filter menus, in one row. */
-export function Filters({ className }: { className?: string }) {
+/** `inert`: kept in place but out of sight and reach (the header keeps its height off the Styles tab). */
+export function Filters({ className, inert }: { className?: string; inert?: boolean }) {
   const mixes = useLyricMaker(s => !!s.filters.mixes);
   const setFilters = useLyricMaker(s => s.setFilters);
   const manifest = useLyricMaker(s => s.manifest);
   const otherScript = useMemo(() => !!manifest && scriptsOf(manifest.lyrics).some(script => script !== 'latin'), [manifest]);
   if (!shelf) return null;
   return (
-    <div role="group" aria-label="Filters" className={cn('flex items-center gap-1.5', className)}>
+    <div role="group" aria-label="Filters" inert={inert} aria-hidden={inert || undefined} className={cn('flex items-center gap-1.5', className)}>
       <SingleMenu group="unit" label="Unit" />
       <SingleMenu group="lead" label="Star" />
       <SingleMenu group="suits" label="Suits" />

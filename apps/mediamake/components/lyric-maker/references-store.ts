@@ -8,7 +8,7 @@ import { shelf } from '@/lib/lyric-maker/shelf';
 import { parseReferences, readStudyFolder, type Notes, type Reference } from '@/lib/lyric-maker/references';
 import { pickFolder, requestRead } from '@/lib/revisions/fs';
 import { openDevFolder } from '@/lib/stem-player/dev-folder';
-import { REPO_AVAILABLE, setReferencesProbe } from './store';
+import { REPO_AVAILABLE, setReferencesProbe, useLyricMaker } from './store';
 import { looks } from './use-looks';
 
 /*
@@ -117,6 +117,9 @@ export const references = createStore<ReferencesState>()((set, get) => {
     },
 
     showFor: styleId => {
+      // "Show all N" lands on exactly the N it counted: the search text is cleared, the other filters are the styles' own
+      const page = useLyricMaker.getState();
+      if (page.filters.q) page.setFilters({ ...page.filters, q: '' });
       set({ forStyle: styleId, shown: PAGE, asked: get().asked + 1 });
       looks.getState().showTab('references');
     },

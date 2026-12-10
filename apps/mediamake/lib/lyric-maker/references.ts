@@ -59,6 +59,19 @@ export function readNotes(raw: unknown): Notes {
   return notes;
 }
 
+/** A record's words as a row shows them: its unit, its lead, then its tags, each once. */
+export const wordsOf = (record: Reference): string[] => [...new Set([record.unit, record.lead, ...record.tags].filter((word): word is string => !!word))];
+
+/**
+ * The records a style's card lists, one for each id it lists: an id the study has in two groups shows
+ * once (its first record), so "Show all N" and the list it opens agree.
+ */
+export function listedBy(records: Reference[], card: ShelfCard | undefined): Reference[] {
+  const pins = new Set(card?.references?.pins ?? []);
+  const seen = new Set<string>();
+  return records.filter(record => pins.has(record.id) && !seen.has(record.id) && !!seen.add(record.id));
+}
+
 /** The styles whose card lists the record among its references. */
 export const stylesFor = (refId: string, cards: ShelfCard[]): ShelfCard[] => cards.filter(card => card.references?.pins?.includes(refId));
 
