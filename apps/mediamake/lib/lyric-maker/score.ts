@@ -2,7 +2,7 @@
  * The type score the Lyric Maker page builds: which style plays where (a default, and one per section
  * label), each a style's id or its id with options. Pure: the page's store calls these.
  */
-import type { ShelfCard } from './shelf';
+import type { CardOption, ShelfCard } from './shelf';
 import type { StyleRef, TypeScore } from './types';
 
 type Options = Record<string, unknown>;
@@ -76,13 +76,38 @@ export const unsetOption = (score: TypeScore, section: string, path: string): Ty
   return { ...score, [section]: refOf(style.id, options) };
 };
 
+/** A colour as the colour field writes it, or empty for the video's own. */
+const COLOUR = /^(#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8}))?$/i;
+/** A font's family name: letters, digits, spaces and a little punctuation. */
+const FONT = /^[\p{L}\p{N} ,.'_-]{0,80}$/u;
+
+/** Whether a value is one the card's option allows: the right type, inside its min and max, among its choices. */
+export const allowed = (option: CardOption, value: unknown): boolean => {
+  switch (option.type) {
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) && (option.min === undefined || value >= option.min) && (option.max === undefined || value <= option.max);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'choice':
+      return typeof value === 'string' && (option.choices ?? []).includes(value);
+    case 'colour':
+      return typeof value === 'string' && COLOUR.test(value);
+    case 'font':
+      return typeof value === 'string' && FONT.test(value);
+    case 'text':
+      return typeof value === 'string' && value.length <= 500;
+    default:
+      return false;
+  }
+};
+
 /**
- * A person's change to one option of the section's own style: only an option its card lists, and a value
- * equal to the card's default is taken out rather than stored (as tidy would).
+ * A person's change to one option of the section's own style: only an option its card lists, with a value
+ * it allows, and a value equal to the card's default is taken out rather than stored (as tidy would).
  */
 export const changeOption = (score: TypeScore, section: string, card: ShelfCard, path: string, value: unknown): TypeScore => {
   const option = card.options?.find(o => o.name === path);
-  if (!option || styleOf(score[section])?.id !== card.id) return score;
+  if (!option || styleOf(score[section])?.id !== card.id || !allowed(option, value)) return score;
   return value === option.default ? unsetOption(score, section, path) : setOption(score, section, path, value);
 };
 
@@ -117,6 +142,33 @@ export const tidy = (score: TypeScore, cards: ShelfCard[]): TypeScore => {
     const tidied = tidyRef(ref);
     if (!same(tidied, out.default)) out[section] = tidied;
   }
+  return out;
+};
+
+/** A style's options as dotted names and their values ({ comet: { speed } } → ['comet.speed', speed]). */
+const flat = (options: Options, prefix = ''): [string, unknown][] =>
+  Object.entries(options).flatMap(([key, value]) => (isObject(value) ? flat(value, `${prefix}${key}.`) : [[`${prefix}${key}`, value] as [string, unknown]]));
+
+/**
+ * The score the player is given, wherever it came from (the page, a project's type.json, a look, a link):
+ * for a style on the shelf, an option its card does not list is dropped, and a value its card does not
+ * allow falls back to the card's default (it is left out). A style the shelf lacks is left as it is: its
+ * row says it is not on the shelf. What is stored is never this: the score as saved stays untouched.
+ */
+export const playable = (score: TypeScore, cards: ShelfCard[]): TypeScore => {
+  const safeRef = (ref: StyleRef): StyleRef => {
+    const style = styleOf(ref);
+    const card = style && cards.find(c => c.id === style.id);
+    if (!style || !card) return ref;
+    let options: Options = {};
+    for (const [name, value] of flat(style.options)) {
+      const option = card.options?.find(o => o.name === name);
+      if (option && allowed(option, value)) options = withPath(options, name.split('.'), value);
+    }
+    return refOf(style.id, options);
+  };
+  const out: TypeScore = { default: safeRef(score.default) };
+  for (const [section, ref] of Object.entries(score)) if (section !== 'default' && ref !== undefined) out[section] = safeRef(ref);
   return out;
 };
 

@@ -170,6 +170,9 @@ export interface CollectionRecord {
   deletedAt?: string;
 }
 
+/** The Library's refusal to an account below the cohort (./access): pure here, so a page can tell it apart. */
+export const NEEDS_COHORT = 'The Library is open to Cohort members for now.';
+
 export const HISTORY_KEPT = 100;
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 export const SHA256 = /^[0-9a-f]{64}$/;

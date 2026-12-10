@@ -28,8 +28,8 @@ import {
   type Span,
 } from '@/lib/lyric-maker/playhead';
 import { scoreEdits } from '@/lib/lyric-maker/preview';
-import { styleOf } from '@/lib/lyric-maker/score';
-import { cardOf } from '@/lib/lyric-maker/shelf';
+import { playable, styleOf } from '@/lib/lyric-maker/score';
+import { cardOf, shelf as shelfCards } from '@/lib/lyric-maker/shelf';
 import type { Line } from '@/lib/lyric-maker/transcript';
 import type { TypeScore } from '@/lib/lyric-maker/types';
 import { cn } from '@/lib/utils';
@@ -239,7 +239,9 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
   const Video = useMemo(() => guarded(preview.Video), [preview.Video]);
   // a region comes only from a project's type.json: kept as it was, never set here
   const region = useLyricMaker(s => s.region);
-  const inputProps = useMemo(() => ({ manifest, edits: scoreEdits(preview, showing.score, region ?? undefined) }), [manifest, preview, showing.score, region]);
+  // what the player is given: only the options each style's card lists, each within what it allows (a link's or another person's look is never trusted as is)
+  const played = useMemo(() => playable(showing.score, shelfCards?.styles ?? []), [showing.score]);
+  const inputProps = useMemo(() => ({ manifest, edits: scoreEdits(preview, played, region ?? undefined) }), [manifest, preview, played, region]);
 
   const spans: Span[] = useMemo(
     () => (manifest && !sample ? sectionSpans(manifest.sections ?? [], lines, shelf.baseLabel, duration) : []),
@@ -248,13 +250,13 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
   const bands: Band[] = useMemo(() => {
     if (!manifest) return [];
     try {
-      const parts = shelf.splitByScore(lines, manifest.sections ?? [], showing.score, shelf.TYPOKINETIC_IDS);
+      const parts = shelf.splitByScore(lines, manifest.sections ?? [], played, shelf.TYPOKINETIC_IDS);
       return bandsOf(parts, shelf.partWindows(parts, lines, fps), duration);
     } catch {
       // a style the shelf lacks: the player says so; the strip shows no bands
       return [];
     }
-  }, [manifest, lines, shelf, showing.score, fps, duration]);
+  }, [manifest, lines, shelf, played, fps, duration]);
 
   const [start] = useState(() => startOf(stage, durationInFrames, fps, sample));
   const [player, setPlayer] = useState<PlayerRef | null>(null);

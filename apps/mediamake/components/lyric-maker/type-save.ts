@@ -36,7 +36,7 @@ export const copyText = async (text: string): Promise<boolean> => {
 
 /** The engine the page is running: the version in its engine.json (the site's served copy, or the repo's on `next dev`). */
 const versions = new WeakMap<ProjectSource, Promise<string>>();
-const engineVersion = (engine: ProjectSource | null): Promise<string> => {
+export const engineVersion = (engine: ProjectSource | null): Promise<string> => {
   if (!engine) return Promise.resolve('unknown');
   let version = versions.get(engine);
   if (!version) {

@@ -13,6 +13,9 @@ import { searchStyles, type StyleFilters } from '@/lib/lyric-maker/search';
 import { shelf } from '@/lib/lyric-maker/shelf';
 import { cn } from '@/lib/utils';
 import { Filters } from './Filters';
+import { LooksPanel } from './LooksPanel';
+import type { LeftTab } from './looks-store';
+import { looks, startLink, useLooks } from './use-looks';
 import { PlayerPanel } from './PlayerPanel';
 import { ScoreRows } from './ScoreRows';
 import { Section, SidePanel } from './SidePanel';
@@ -48,6 +51,7 @@ const filtersOn = (f: StyleFilters) => !!(f.q?.trim() || f.unit || f.lead || f.s
 function Search({ onSearch }: { onSearch: () => void }) {
   const filters = useLyricMaker(s => s.filters);
   const setFilters = useLyricMaker(s => s.setFilters);
+  const onLooks = useLooks(s => s.tab === 'looks');
   const shown = useMemo(() => searchStyles(cards, filters).length, [filters]);
   const input = useRef<HTMLInputElement>(null);
 
@@ -81,15 +85,15 @@ function Search({ onSearch }: { onSearch: () => void }) {
             if (filters.q) setFilters({ ...filters, q: '' });
             else e.currentTarget.blur();
           }}
-          placeholder="Search styles: a feel, a word, a section…"
-          aria-label="Search styles"
+          placeholder={onLooks ? 'Search your looks: a name, a style, a feel…' : 'Search styles: a feel, a word, a section…'}
+          aria-label={onLooks ? 'Search your looks' : 'Search styles'}
           className="h-9 pl-9 pr-9"
         />
         <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
       </div>
       {/* on a phone, a row of their own under the search that scrolls sideways inside itself */}
       <Filters className="order-last -mx-2 w-[calc(100%+1rem)] overflow-x-auto px-2 sm:order-none sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0" />
-      {shelf && (
+      {shelf && !onLooks && (
         <p className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground" aria-live="polite">
           <span>
             {filtersOn(filters) ? `${shown} of ${cards.length}` : cards.length} styles
@@ -130,8 +134,9 @@ const SUB_TRIGGER =
 
 /** Styles, My looks and References. */
 function LeftPane({ narrow = false }: { narrow?: boolean }) {
+  const tab = useLooks(s => s.tab);
   return (
-    <Tabs defaultValue="styles" className="h-full min-h-0 gap-0">
+    <Tabs value={tab} onValueChange={value => looks.getState().showTab(value as LeftTab)} className="h-full min-h-0 gap-0">
       <div className={cn('shrink-0', narrow ? 'px-4 pb-1 pt-1' : 'p-4 pb-3')}>
         <TabsList className={cn('w-full', narrow && SUB_LIST)}>
           {[
@@ -150,6 +155,7 @@ function LeftPane({ narrow = false }: { narrow?: boolean }) {
       </TabsContent>
       <TabsContent value="looks" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
         <Section title="My looks" line="Save a look you like (a style for each part of a song, with its settings) and it shows here, ready for another song or to share." />
+        <LooksPanel />
       </TabsContent>
       <TabsContent value="references" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
         <Section title="References" line="The videos the styles were studied from show here, searched with the same box, each with the styles made from it." />
@@ -182,7 +188,8 @@ export function LyricMakerWorkspace() {
   const showStyles = useCallback(() => setTab('styles'), []);
 
   useEffect(() => {
-    void init();
+    // the link first: a ?s= score is the page's from the start, a ?look= is read once
+    void init(startLink());
   }, [init]);
 
   // on a phone, a style once picked is seen on the player

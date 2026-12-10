@@ -101,7 +101,7 @@ type LiveProps = {
 };
 
 /** The live picture over the placeholder, for a card that has a frame; nothing until the cards' preview and the lines are ready. */
-const LivePicture = memo(function LivePicture({ id, slot }: { id: string; slot: Slot }) {
+export const LivePicture = memo(function LivePicture({ id, slot }: { id: string; slot: Slot }) {
   const preview = useLyricMaker(s => s.cards);
   const engine = useLyricMaker(s => s.engine);
   const lines = useSampleLines(engine, id, slot !== 'none' && !!preview);

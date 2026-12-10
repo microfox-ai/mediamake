@@ -279,7 +279,58 @@ export const BACKGROUND_MUSIC: Template = {
   }),
 };
 
-export const TEMPLATES: Record<string, Template> = { songs: SONGS, 'anime-art': ANIME_ART, 'anime-shots': ANIME_SHOTS, 'background-music': BACKGROUND_MUSIC };
+const LYRIC_LOOKS_GUIDE = `# The Lyric looks collection
+
+One entry is one look: a score a person liked on the Lyric Maker page (https://mediamake.microfox.app/lyric-maker), a style for each part of a song with every option they moved, saved by name to use again on any song. Nothing is required.
+
+## A look is saved from the Lyric Maker, never written by hand
+
+The page writes every field and the file: "Save as a look" under the score. Before it saves, the page shows the person the sentence the Library asks, and its Save button is their yes:
+
+    Add the new look "<name>" to the Lyric looks collection of the <space name> space (cloud)?
+
+Never make a look or change one's \`look\` file yourself. To change one, open it on the page, change it there and save it again under its name.
+
+## Where each field comes from
+
+| Field | Take it from | Never |
+| --- | --- | --- |
+| Name, what it suits, notes | The person, in the page's dialog | |
+| Styles, sections | The page, from the look's score | Fill them by hand |
+| Made on | The page: the song or project it was tuned on, when there was one | |
+| Engine | The page: the engine version it was tried on | |
+
+The \`look\` file is the look itself, in a project's \`video/type.json\` shape (\`mediamake.type-score/v1\`, without \`earlier\`): its \`score\`, and its region and picture (dark or light) when the person set them.
+
+## Using a look on a song
+
+- Find it: \`mm library search "<words>" --collection=lyric-looks\`, or the Spaces MCP's \`search_library\`.
+- Read its \`look\` file (\`mm library read lyric-looks/<entry> look\`, or \`read_library_entry\`), and put its \`score\` into the project: a \`type\` candidate in \`video/storyboard.ts\`, or the \`TypeScore\` layer of a hand-built project.
+- A style the look names that the shelf no longer has: say which, and ask what to use instead. Never swap it for another silently.
+- A section the look sets that the song doesn't have is left in the score: it does nothing there.
+`;
+
+export const LYRIC_LOOKS: Template = {
+  id: 'lyric-looks',
+  version: 1,
+  name: 'Lyric looks',
+  noun: 'look',
+  about: 'Scores liked on the Lyric Maker: a typography style for each part of a song, with its settings, saved by name to use again on any song.',
+  titleField: 'name',
+  fields: [
+    { key: 'name', label: 'Name', kind: 'text', group: 'Look', hint: 'What the person calls it: "Neon chant"' },
+    { key: 'styles', label: 'Styles', kind: 'tags', group: 'Look', hint: 'The shelf styles it uses, filled by the page' },
+    { key: 'sections', label: 'Sections', kind: 'tags', group: 'Look', hint: 'The section labels it sets (chorus, chant), filled by the page' },
+    { key: 'suits', label: 'Suits', kind: 'text', group: 'Look', hint: 'The kind of song or artwork it was made for, in the person’s words' },
+    { key: 'notes', label: 'Notes', kind: 'longtext', group: 'Look', hint: 'Anything they want to remember' },
+    { key: 'madeOn', label: 'Made on', kind: 'text', group: 'Where from', hint: 'The song or project it was tuned on, when there was one' },
+    { key: 'engine', label: 'Engine', kind: 'text', group: 'Where from', hint: 'The engine version it was tried on, filled by the page' },
+  ],
+  slots: [{ key: 'look', label: 'Look', accepts: ['json'], many: false, hint: 'The look itself, in a project’s video/type.json shape: saved by the Lyric Maker' }],
+  guide: LYRIC_LOOKS_GUIDE,
+};
+
+export const TEMPLATES: Record<string, Template> = { songs: SONGS, 'anime-art': ANIME_ART, 'anime-shots': ANIME_SHOTS, 'background-music': BACKGROUND_MUSIC, 'lyric-looks': LYRIC_LOOKS };
 
 /**
  * A collection's template as it reads today. A collection keeps the template it was made from; when

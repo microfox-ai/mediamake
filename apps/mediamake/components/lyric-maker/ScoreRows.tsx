@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckIcon, ChevronsUpDownIcon, ClipboardCopyIcon, Loader2Icon, SaveIcon } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { BookmarkPlusIcon, CheckIcon, ChevronsUpDownIcon, ClipboardCopyIcon, LinkIcon, Loader2Icon, SaveIcon } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,25 +16,34 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Textarea } from '@/components/ui/textarea';
-import { sectionRows } from '@/lib/lyric-maker/playhead';
-import { styleOf } from '@/lib/lyric-maker/score';
+import { signedOutLinks } from '@/lib/app-shell/item-shell';
+import { lookRef, scoreToParam } from '@/lib/lyric-maker/looks';
+import { sectionRows, songLabels } from '@/lib/lyric-maker/playhead';
+import { styleOf, tidy } from '@/lib/lyric-maker/score';
 import { cardOf } from '@/lib/lyric-maker/shelf';
 import { covers, coveringFirst, scriptsOf, type Line } from '@/lib/lyric-maker/transcript';
 import { savedAgo } from '@/lib/lyric-maker/type-file';
 import { cn } from '@/lib/utils';
 import { baseOf, useLyricMaker } from './store';
 import { cards, scriptName } from './StylesPanel';
-import { claudeText, copyText, saveToProject, type SaveQuestion } from './type-save';
+import { CopyByHand, useCopy } from './CopyByHand';
+import { stillShows } from './looks-store';
+import { SaveLookDialog } from './SaveLookDialog';
+import { claudeText, saveToProject, type SaveQuestion } from './type-save';
+import { retryLink, useLooks } from './use-looks';
 
 /*
  * The score under the player: a row for the whole song (Default), then one for each part of the song
  * (its section labels, in song order). A row clicked is the one the style cards set; a section's row
  * plays that section, looped. Each row has a menu of every style. Under the rows, the ways out: copy
- * the score for Claude, or save it into the picked project (video/type.json).
+ * the score for Claude, save it into the picked project (video/type.json), save it as a look in the
+ * Cloud Library (signed in, the Library open to the account), and copy a link to it (a share link, with
+ * the score in it, works for everyone; a saved look's link for those who can open its space).
  */
+
+/** The page's own address for a link: the dev server's on `next dev`, the site's on the site. */
+const pageLink = (query: string) => `${window.location.origin}/lyric-maker?${query}`;
 
 /** A section's name as a row shows it. */
 export const rowName = (section: string) => (section === 'default' ? 'Default' : section.charAt(0).toUpperCase() + section.slice(1));
@@ -159,24 +169,28 @@ function Row({ section, detail, scripts }: { section: string; detail: string; sc
 function Out() {
   const project = useLyricMaker(s => (s.picked.kind === 'project' ? s.picked.slug : null));
   const hasStyle = useLyricMaker(s => !!styleOf(s.score.default));
-  const [copied, setCopied] = useState(false);
-  const [byHand, setByHand] = useState<string | null>(null);
+  const score = useLyricMaker(s => s.score);
+  const canSaveLook = useLooks(s => s.who === 'can');
+  const applied = useLooks(s => s.applied);
+  const { copied, copy, byHand, closeByHand } = useCopy();
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState<{ text: string; saved: boolean } | null>(null);
   const [question, setQuestion] = useState<{ q: SaveQuestion; answer: (yes: boolean) => void } | null>(null);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [savingLook, setSavingLook] = useState(false);
 
-  useEffect(() => () => clearTimeout(copiedTimer.current), []);
   // what was said about the last save belongs to the project it was said for
   useEffect(() => setSaid(null), [project]);
 
-  const copy = async () => {
-    const text = claudeText();
-    if (await copyText(text)) {
-      setCopied(true);
-      clearTimeout(copiedTimer.current);
-      copiedTimer.current = setTimeout(() => setCopied(false), 2000);
-    } else setByHand(text);
+  // a saved look's own link, while the page still shows it
+  const savedLook = applied?.space && applied.entry && stillShows(applied, score) ? lookRef(applied.space, applied.entry) : null;
+
+  const copyShare = () => {
+    const param = scoreToParam(tidy(score, cards));
+    if (!param) {
+      setSaid({ text: 'This score is too long for a link. Save it as a look to share it.', saved: false });
+      return;
+    }
+    void copy('share', { title: 'Copy share link', label: 'The share link', text: pageLink(`s=${param}`) });
   };
 
   const save = async () => {
@@ -203,9 +217,33 @@ function Out() {
             {saving ? <Loader2Icon className="size-4 animate-spin" /> : <SaveIcon className="size-4" />} Save to project
           </Button>
         )}
-        <Button variant={project ? 'outline' : 'default'} size="sm" className="h-9" onClick={() => void copy()} disabled={!hasStyle}>
-          {copied ? <CheckIcon className="size-4" /> : <ClipboardCopyIcon className="size-4" />} {copied ? 'Copied' : 'Copy for Claude'}
+        <Button
+          variant={project ? 'outline' : 'default'}
+          size="sm"
+          className="h-9"
+          onClick={() => void copy('claude', { title: 'Copy for Claude', label: 'The score for Claude', text: claudeText() })}
+          disabled={!hasStyle}
+        >
+          {copied === 'claude' ? <CheckIcon className="size-4" /> : <ClipboardCopyIcon className="size-4" />} {copied === 'claude' ? 'Copied' : 'Copy for Claude'}
         </Button>
+        {canSaveLook && (
+          <Button variant="outline" size="sm" className="h-9" onClick={() => setSavingLook(true)} disabled={!hasStyle}>
+            <BookmarkPlusIcon className="size-4" /> Save as a look
+          </Button>
+        )}
+        <Button variant="outline" size="sm" className="h-9" onClick={copyShare} disabled={!hasStyle}>
+          {copied === 'share' ? <CheckIcon className="size-4" /> : <LinkIcon className="size-4" />} {copied === 'share' ? 'Copied' : 'Copy share link'}
+        </Button>
+        {savedLook && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9"
+            onClick={() => void copy('look', { title: 'Copy link to this look', label: 'The link to this look', text: pageLink(`look=${savedLook}`) })}
+          >
+            {copied === 'look' ? <CheckIcon className="size-4" /> : <LinkIcon className="size-4" />} {copied === 'look' ? 'Copied' : 'Copy link to this look'}
+          </Button>
+        )}
       </div>
       <p className={cn('text-xs', said && !said.saved ? 'text-foreground' : 'text-muted-foreground')} aria-live="polite">
         {said?.text ??
@@ -233,40 +271,83 @@ function Out() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <CopyByHand text={byHand} onClose={() => setByHand(null)} />
+      <CopyByHand what={byHand} onClose={closeByHand} />
+      {canSaveLook && <SaveLookDialog open={savingLook} onOpenChange={setSavingLook} onSaved={text => setSaid({ text, saved: true })} />}
     </div>
   );
 }
 
-/** When the browser won't copy: the same text, selected, to copy by hand. */
-function CopyByHand({ text, onClose }: { text: string | null; onClose: () => void }) {
-  const field = useRef<HTMLTextAreaElement>(null);
-  const selectAll = () => {
-    field.current?.focus();
-    field.current?.select();
-  };
+/* ---------- The look on the page, and a link that couldn't open one ---------- */
+
+const listed = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+/** "Using the look <name>.", the sections this song lacks, and the styles the shelf lacks; or why a link's look didn't open. */
+function LookLine() {
+  const applied = useLooks(s => s.applied);
+  const fromShare = useLooks(s => s.fromShare);
+  const linkProblem = useLooks(s => s.linkProblem);
+  const linkBad = useLooks(s => s.linkBad);
+  const canSave = useLooks(s => s.who === 'can');
+  const score = useLyricMaker(s => s.score);
+  const manifest = useLyricMaker(s => s.manifest);
+  const base = useLyricMaker(s => baseOf(s));
+  const labels = useMemo(() => (manifest ? songLabels(manifest.sections ?? [], manifest.lyrics as Line[], base) : new Set<string>()), [manifest, base]);
+  const [retrying, setRetrying] = useState(false);
+
+  const lines: React.ReactNode[] = [];
+  if (applied && stillShows(applied, score)) {
+    const unused = Object.keys(applied.score).filter(section => section !== 'default' && !labels.has(section));
+    lines.push(
+      <span key="using">
+        Using the look <span className="font-medium text-foreground">{applied.name}</span>.
+        {unused.length > 0 && ` ${manifest ? 'This song has no' : 'The sample lines have no'} ${listed(unused.map(rowName))}: kept in the score, and saved with it again.`}
+        {applied.missing.length > 0 && ` ${listed(applied.missing)} ${applied.missing.length === 1 ? "isn't" : "aren't"} on the shelf.`}
+      </span>,
+    );
+  } else if (fromShare) lines.push(<span key="share">Playing the score from the link.{canSave && ' Save it as a look to keep it.'}</span>);
+  if (linkBad.includes('s')) lines.push(<span key="bad-s">The score in this link can&apos;t be read, so the page starts as usual.</span>);
+  if (linkBad.includes('look')) lines.push(<span key="bad-look">The look in this link isn&apos;t one the page can read, so the page starts as usual.</span>);
+  if (linkProblem) {
+    const signIn = signedOutLinks(`${window.location.pathname}${window.location.search}`).signIn;
+    lines.push(
+      <span key="link" className="text-foreground">
+        {linkProblem.kind === 'signin' ? (
+          <>
+            This look is in someone&apos;s Library: sign in to open it. If it isn&apos;t yours, they need to give it to you.{' '}
+            <Link href={signIn} className="font-medium underline underline-offset-4">
+              Sign in
+            </Link>
+          </>
+        ) : linkProblem.kind === 'cohort' ? (
+          'Saved looks are open to Cohort members for now, so this look can’t open here. Ask for a share link instead: it works for everyone.'
+        ) : linkProblem.kind === 'refused' ? (
+          "This look isn't in a Library you can open: whoever sent the link needs to give it to you."
+        ) : (
+          <>
+            Couldn&apos;t reach the Library to open this look.{' '}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs"
+              disabled={retrying}
+              onClick={async () => {
+                setRetrying(true);
+                await retryLink();
+                setRetrying(false);
+              }}
+            >
+              Try again
+            </Button>
+          </>
+        )}
+      </span>,
+    );
+  }
+  if (!lines.length) return null;
   return (
-    <Dialog open={text !== null} onOpenChange={open => !open && onClose()}>
-      <DialogContent
-        className="sm:max-w-lg"
-        onOpenAutoFocus={e => {
-          e.preventDefault();
-          selectAll();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>Copy for Claude</DialogTitle>
-          <DialogDescription>The browser didn&apos;t let the page copy it. Copy it from here (Ctrl+C, or ⌘C on a Mac).</DialogDescription>
-        </DialogHeader>
-        <Textarea ref={field} readOnly value={text ?? ''} aria-label="The score for Claude" className="h-64 resize-none font-mono text-xs" />
-        <DialogFooter>
-          <Button variant="outline" onClick={selectAll}>
-            Select all
-          </Button>
-          <Button onClick={onClose}>Done</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground" aria-live="polite">
+      {lines}
+    </div>
   );
 }
 
@@ -331,6 +412,7 @@ export function ScoreRows() {
         </p>
       )}
       <TypeNoteLine />
+      <LookLine />
       <Out />
     </div>
   );

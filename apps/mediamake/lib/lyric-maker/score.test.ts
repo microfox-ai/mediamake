@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ShelfCard } from './shelf';
 import type { TypeScore } from './types';
-import { changeOption, NO_STYLE, optionValue, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles, unsetOption } from './score';
+import { allowed, changeOption, NO_STYLE, optionValue, playable, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles, unsetOption } from './score';
 
 const card = (id: string, options: ShelfCard['options'] = []): ShelfCard => ({ id, name: id, about: '', scripts: ['latin'], options });
 
@@ -117,4 +117,65 @@ test('changeOption stores only options the card lists, and none equal to its def
   assert.equal(changeOption(score, 'default', kinetic, 'colour', '#ff0000'), score);
   // the card must be the section's own style's
   assert.equal(changeOption(score, 'default', cards[1], 'face', 'Modak'), score);
+});
+
+/* ---------- Someone else's score: what the player is given ---------- */
+
+const ranged: ShelfCard = card('ranged', [
+  { name: 'size', type: 'number', default: 120, min: 40, max: 300 },
+  { name: 'comet.speed', type: 'number', default: 4000 },
+  { name: 'face', type: 'choice', default: 'Fredoka', choices: ['Fredoka', 'Modak'] },
+  { name: 'ink', type: 'colour', default: '' },
+  { name: 'font', type: 'font', default: 'Anton' },
+  { name: 'shout', type: 'boolean', default: true },
+  { name: 'ease', type: 'text', default: '0.3, 0, 0.7, 1' },
+]);
+
+test('allowed: the right type, inside min and max, among the choices', () => {
+  const opt = (name: string) => ranged.options!.find(o => o.name === name)!;
+  assert.ok(allowed(opt('size'), 90));
+  assert.ok(!allowed(opt('size'), 30));
+  assert.ok(!allowed(opt('size'), 301));
+  assert.ok(!allowed(opt('size'), '90'));
+  assert.ok(!allowed(opt('size'), Number.NaN));
+  assert.ok(allowed(opt('comet.speed'), 99999));
+  assert.ok(allowed(opt('face'), 'Modak'));
+  assert.ok(!allowed(opt('face'), 'Comic Sans'));
+  assert.ok(allowed(opt('ink'), '#ff0000'));
+  assert.ok(allowed(opt('ink'), ''));
+  assert.ok(!allowed(opt('ink'), 'red; background:url(x)'));
+  assert.ok(allowed(opt('font'), 'Barlow Condensed'));
+  assert.ok(!allowed(opt('font'), '<script>'));
+  assert.ok(!allowed(opt('font'), 'x'.repeat(200)));
+  assert.ok(allowed(opt('shout'), false));
+  assert.ok(!allowed(opt('shout'), 'false'));
+  assert.ok(allowed(opt('ease'), '0.2, 0, 0.8, 1'));
+  assert.ok(!allowed(opt('ease'), { a: 1 }));
+});
+
+test('playable drops options the card does not list and falls back to the default for a value it does not allow', () => {
+  const score: TypeScore = {
+    default: ['ranged', { size: 90, comet: { speed: 9000, size: 3 }, colour: '#fff', face: 'Comic Sans', ink: 'url(x)', shout: 'yes' }],
+    chorus: ['ranged', { size: 999 }],
+    verse: 'kinetic',
+  };
+  const safe = playable(score, [ranged, ...cards]);
+  assert.deepEqual(safe, { default: ['ranged', { size: 90, comet: { speed: 9000 } }], chorus: 'ranged', verse: 'kinetic' });
+  // a value it falls back on reads as the card's default
+  assert.equal(optionValue(safe.chorus, 'size', 120), 120);
+  // what it was given is untouched
+  assert.deepEqual((score.chorus as [string, object])[1], { size: 999 });
+});
+
+test('playable leaves a style the shelf lacks as it is (the "not on the shelf" row says so), and an empty default too', () => {
+  assert.deepEqual(playable({ default: ['gone', { size: 1 }] }, cards), { default: ['gone', { size: 1 }] });
+  assert.deepEqual(playable({ default: NO_STYLE }, cards), { default: NO_STYLE });
+});
+
+test('changeOption refuses a value its card\'s option does not allow', () => {
+  const score: TypeScore = { default: 'ranged' };
+  assert.equal(changeOption(score, 'default', ranged, 'size', 5000), score);
+  assert.equal(changeOption(score, 'default', ranged, 'face', 'Comic Sans'), score);
+  assert.equal(changeOption(score, 'default', ranged, 'shout', 'no'), score);
+  assert.deepEqual(changeOption(score, 'default', ranged, 'size', 200), { default: ['ranged', { size: 200 }] });
 });

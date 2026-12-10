@@ -70,6 +70,19 @@ licence, credit line and source; slots track, stems, licence document, analysis)
 licence, a credit and a source are never guessed. None of the three has been filled with real entries
 yet.
 
+**Lyric looks** (`lyric-looks`) keeps the looks saved from the Lyric Maker (`/lyric-maker`): a look's
+name, its styles (the whole song's first), the sections it sets, what it suits, notes, the song or
+project it was made on and the engine version, and one slot, look: the score in a project's
+`video/type.json` shape (each section's style and every setting moved). A look is saved from the page,
+never written by hand: its Save as a look shows the Library's sentence ("Add the new look … to the Lyric
+looks collection of the … space (cloud)?", with "and make the Lyric looks collection there" when the
+space has none) and its Save button is the yes; a name the space has already asks for another name or
+"Replace", which keeps the old look in its history. The page lists looks only when My looks is opened
+(then on Refresh and after a save), reads a look's file only when it is used, and never trashes,
+renames or shares one. Claude uses a look by reading its slot (`mm library read lyric-looks/<entry>
+look`, or `read_library_entry`) and putting its score in a project's type candidate; a style the shelf
+lacks is said, never swapped. It has no Use field: a look is a score, with nothing to keep back.
+
 A new template is one more entry in `TEMPLATES`.
 
 ## The DistroKid link

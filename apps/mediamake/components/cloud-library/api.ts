@@ -42,6 +42,8 @@ export const libraryApi = {
   save: (body: { space: string; collection: string; slug?: string; fields?: Record<string, unknown>; files?: { slot: string; sha256: string; name: string }[]; removeFiles?: { slot: string; sha256: string }[]; rev?: number }) =>
     call<{ ref: string; created: boolean; changed: boolean; warnings: string[] }>('/api/library/entries', post(body)),
   trash: (space: string, ref: string) => call<{ ok: true; title: string }>(`/api/library/entries?space=${space}&ref=${ref}`, { method: 'DELETE' }),
+  /** A field's text, or a text or JSON file's content, with no download (a counted read). */
+  read: (space: string, ref: string, what: string) => call<{ ref: string; what: string; from: 'field' | 'file'; text: string; note?: string; file?: { name: string; size: number; sha256: string } }>(`/api/library/files?space=${space}&ref=${ref}&read=${what}&device=web`),
   links: (space: string, ref: string, slot?: string) =>
     call<{ files: { slot: string; name: string; sha256: string; size: number; url: string }[] }>(`/api/library/files?space=${space}&ref=${ref}${slot ? `&slots=${slot}` : ''}&device=web`),
   shares: (space: string, collection: string) => call<{ shares: ShareView[]; since: string }>(`/api/library/shares?space=${space}&collection=${collection}`),

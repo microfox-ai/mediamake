@@ -83,6 +83,13 @@ export type TypeSeen = { slug: string; text: string | null; file: TypeFile | nul
 /** The quiet line under the score about the project's type.json: its score was loaded, the page's was kept over it, or it couldn't be read. */
 export type TypeNote = { kind: 'loaded' | 'kept'; savedAt: string } | { kind: 'unreadable' };
 
+/**
+ * What the link brings beyond ?style= (components/lyric-maker/use-looks.ts): a score from ?s=, checked; a
+ * ?look= being read (`ready` settles when it is laid on the page or refused); whether a link's score is on
+ * the page (`held`); and the looks' state for a check in the browser.
+ */
+export type PageLink = { score?: TypeScore; ready: Promise<void>; wants: boolean; held: () => boolean; probe: () => unknown };
+
 /** A folder of transcripts opened on this computer, each with whether its audio is beside it. */
 export type SongFolder = { name: string; handle: FileSystemDirectoryHandle; songs: SongEntry[] };
 
@@ -159,7 +166,7 @@ type State = {
   /** the folder of a transcript file the link names (?path=, on `next dev`) */
   linkPath: string | null;
 
-  init: () => Promise<void>;
+  init: (link?: PageLink) => Promise<void>;
   /** Compiles the cards' preview, once the engine is known; a second call while it runs does nothing. */
   loadCards: () => Promise<void>;
   setFilters: (filters: StyleFilters) => void;
@@ -176,6 +183,8 @@ type State = {
   setOption: (path: string, value: unknown) => void;
   /** Options back to the card's defaults: those named, or all. */
   resetOptions: (paths?: string[]) => void;
+  /** A look or a link's score laid on the page, with its dark or light: Default in focus, and it plays. */
+  layScore: (score: TypeScore, picture?: PictureMode) => void;
   /** "Start fresh": an empty score in place of the one loaded from the project (the file is untouched). */
   startFresh: () => void;
   /** After a save: what is on disk now, and the look it saved. */
@@ -392,7 +401,7 @@ export const useLyricMaker = create<State>((set, get) => ({
   linkScore: null,
   linkPath: null,
 
-  init: async () => {
+  init: async link => {
     if (get().phase !== 'idle') return;
     if (REPO_AVAILABLE) {
       // lets a check in the browser read and set the page's state
@@ -405,6 +414,8 @@ export const useLyricMaker = create<State>((set, get) => ({
           const s = useLyricMaker.getState();
           return s.picked.kind === 'project' && s.typeFile?.slug === s.picked.slug ? s.typeFile : null;
         },
+        // the saved looks: what was listed, what is applied, the last error
+        looks: () => link?.probe() ?? null,
       };
     }
     const params = new URLSearchParams(window.location.search);
@@ -412,18 +423,22 @@ export const useLyricMaker = create<State>((set, get) => ({
     const project = params.get('project');
     const path = params.get('path');
     const song = params.get('song');
+    // a score the link brings (?s=, or ?look= once read) is the page's from the start, over ?style=
+    const score = link?.score ?? { default: style };
     const picked: Picked = project
       ? { kind: 'project', slug: project }
       : path && song
         ? { kind: 'file', name: song }
-        : { kind: 'sample', styleId: style };
+        : { kind: 'sample', styleId: styleOf(score.default)?.id ?? NO_STYLE };
     const fromRepo = REPO_AVAILABLE && params.get('engine') !== 'site';
     linkStyle = project && style ? { slug: project, id: style } : null;
     set({
       phase: 'loading',
       filters: readFilters(params),
-      score: { default: style },
+      score,
       picked,
+      // the link's project, when it lands, keeps the link's score and offers its own saved one (typeLanding's keep path)
+      ...(project && link?.wants && { typeFile: { slug: project, text: null, file: null }, typeLeft: lookOf({ default: NO_STYLE }, null, 'dark') }),
       linkAt: seconds(params.get('at')),
       linkLook: params.get('look'),
       linkScore: params.get('s'),
@@ -432,7 +447,12 @@ export const useLyricMaker = create<State>((set, get) => ({
     });
     // what the link names to play: a project once the workspace is known, a folder by its path on `next dev`
     const pickLinked = () => {
-      if (project) void get().pickProject(project);
+      if (project)
+        void (link?.ready ?? Promise.resolve()).then(() => {
+          // a look the link named that didn't open: the project lands as on any first visit
+          if (link?.wants && !link.held() && get().landed === 0) set({ typeFile: null, typeLeft: null });
+          return get().pickProject(project);
+        });
       else if (path) void openLinkedFolder(path, song);
     };
     if (fromRepo) {
@@ -508,6 +528,17 @@ export const useLyricMaker = create<State>((set, get) => ({
     const section = optionsSection(score, focus);
     const all = paths ?? (cardOf(styleOf(score[section])?.id ?? '')?.options ?? []).map(o => o.name);
     set({ score: all.reduce((next, path) => unsetOption(next, section, path), score) });
+  },
+
+  layScore: (score, picture) => {
+    set(s => ({
+      score,
+      focus: 'default',
+      cue: s.cue + 1,
+      ...(picture && picture !== s.picture.mode && { picture: { ...s.picture, mode: picture } }),
+      ...(s.picked.kind === 'sample' && { picked: { kind: 'sample' as const, styleId: styleOf(score.default)?.id ?? NO_STYLE } }),
+    }));
+    writeLink(get());
   },
 
   startFresh: () => {
