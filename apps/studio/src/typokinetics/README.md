@@ -308,7 +308,9 @@ plays it silent (sample lines have no song). Its layers, bottom to top, each ove
 | `type-picture` | `TypePicture` with the score and the picture |
 | `type` | `TypeScore` with the score, the region, the cover and the subject (`layer: 'front'` with a subject) |
 
-The page changes a layer's props by its name (the score, the region). `shelf` holds what the page needs of the shelf
+With a cover, every layer that gets it gets it with the score as `typeScore`, as a video made from a look does, so a
+style's `cut` re-crops the cover and the subject together. The page changes a layer's props by its name (the score, the
+region; with a cover, also `typeScore` on the backdrop and `cover.typeScore` on the others). `shelf` holds what the page needs of the shelf
 besides the scenes: `styleIds`, `splitByScore`, `partWindows`, `baseLabel`, `sectionOf` and `TYPOKINETIC_IDS`.
 
 ## Hits and states

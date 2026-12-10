@@ -45,8 +45,11 @@ const PLAIN = { dark: '#0b0b0d', light: '#f4f1ea' } as const;
 /** A frame filled with one colour: the backdrop when there is no artwork. */
 const PlainBackdrop: SceneComponent<{ colour: string }> = ({ colour }) => <AbsoluteFill style={{ backgroundColor: colour }} />;
 
-export const previewProject = ({ id, width, height, fps, cover, subject, picture, region, score, audio }: PreviewInput): ProjectDefinition =>
-  defineProject({
+export const previewProject = ({ id, width, height, fps, cover: given, subject, picture, region, score, audio }: PreviewInput): ProjectDefinition => {
+  // as in a video made from a look, the cover carries the score, so a re-crop its styles ask for moves the cover and
+  // her together; the same object goes everywhere the cover goes
+  const cover = given && { ...given, typeScore: score };
+  return defineProject({
     id,
     width,
     height,
@@ -72,6 +75,7 @@ export const previewProject = ({ id, width, height, fps, cover, subject, picture
       }),
     ],
   });
+};
 
 /** What the page needs of the shelf, from the same compiled code the video runs. */
 export const shelf: {
