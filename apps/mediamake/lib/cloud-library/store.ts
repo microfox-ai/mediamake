@@ -66,7 +66,7 @@ import { NO_INDEX, meaningIndex, meaningReady } from './meaning-store';
 import { madeFrom, type MadeFromAsk } from './reuse';
 import { shareDB, type SharedPlace } from './share-store';
 import { DISTROKID_FIELD, DISTROKID_PACK_SLOT, fromDistrokidPack, withPack } from './distrokid';
-import { cardThrough, visibleThrough } from './shares';
+import { cardThrough, visibleThrough, type ShareRecord } from './shares';
 import { TEMPLATES, upgradeTemplate } from './templates';
 import { applyConfig, cleanConfig, configAsk, configFieldsOf, configMedia, configText, emptyConfig } from './config';
 
@@ -421,6 +421,21 @@ export const libraryDB = {
       .limit(10_000)
       .toArray();
     return docs.map(songLite);
+  },
+
+  /**
+   * Every entry of a collection with only what a screen that compares files needs: its id, title, rev, the files in
+   * the slots asked for (each with its SHA-256) and the `extra` values asked for. A collection reached through a share
+   * leaves out what the share keeps back.
+   */
+  async slotIndex(space: string, collection: string, slots: string[], extra: string[] = [], share?: Pick<ShareRecord, 'internal'>) {
+    const projection = { _id: 0, slug: 1, title: 1, rev: 1, updatedAt: 1, ...Object.fromEntries(slots.map(slot => [`slots.${slot}`, 1])), ...Object.fromEntries(extra.map(key => [`extra.${key}`, 1])) };
+    return (await database())
+      .collection<EntryRecord>(ENTRIES)
+      .find({ space, collection, ...LIVE, ...(share && visibleThrough(share)) }, { projection })
+      .sort({ title: 1 })
+      .limit(10_000)
+      .toArray() as Promise<Pick<EntryRecord, 'slug' | 'title' | 'rev' | 'updatedAt' | 'slots' | 'extra'>[]>;
   },
 
   /** Keeps what the last sync of a collection's store links did (names and counts), for its Config tab. */

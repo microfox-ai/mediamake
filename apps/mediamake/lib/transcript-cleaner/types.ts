@@ -6,6 +6,8 @@
  * A song the user has checked through is marked clean there too (clean.json).
  */
 
+import type { LibraryRef } from './library';
+
 export const TRANSCRIPT_SUFFIX = '.transcript.json';
 export const AUDIO_EXTENSIONS = ['.wav', '.mp3', '.m4a', '.flac', '.aiff', '.aif', '.ogg', '.aac'];
 
@@ -58,8 +60,10 @@ export interface SongEntry {
   folder: string;
   transcript: string;
   audio: string | null;
-  /** The user marked this transcript clean (clean.json in its revisions folder). */
+  /** The user marked this transcript clean (clean.json in its revisions folder; for a Library song, the entry's mark). */
   clean?: boolean;
+  /** Set for a song opened from the Cloud Library: the Songs entry it is (./library). `folder` is then the entry's id. */
+  library?: LibraryRef;
 }
 
 /** <song>.transcript.revisions/clean.json: the user went through the song and its transcript is right. */
@@ -209,6 +213,10 @@ export interface TranscriptRevision {
   audio: string | null;
   /** Absolute path of the song's folder, when the screen knows it (opened by path). */
   path?: string;
+  /** For a song opened from the Cloud Library: the entry whose transcript it is (the revision itself stays in the browser). */
+  library?: { space: string; spaceName: string; collection: string; entry: string };
+  /** For a revision Save to Library wrote into the entry's transcript (its status is then done): which transcript it made. */
+  savedTo?: { sha256: string; at: string };
   /** open: the user is reviewing; ready: the user is done; done: Claude applied it. */
   status: 'open' | 'ready' | 'done';
   /** How far ahead of the sound the words were shown while reviewing (display only). */
