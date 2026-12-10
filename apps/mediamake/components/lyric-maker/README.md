@@ -1,0 +1,158 @@
+# Lyric Maker
+
+A public page at `/lyric-maker`: browse the shelf of kinetic-typography styles (74 of them), play any
+style live over your own song, set a style for each section of the song (the score), and take the result
+away: as a link, as text for Claude, as a saved look, or as `video/type.json` in a project. The page
+works signed out. A song, a picture or a transcript picked from the computer never leaves it. Nothing is
+rendered here: the player is the only way anything is seen.
+
+```
+┌ ← Lyric Maker   [ Search styles…  / ]  [unit][star][suits][script][traits…]  12 of 74 styles ┐
+├───────────────────────┬──────────────────────────────────────┬───────────────────────────────┤
+│ [Styles|My looks|Refs]│  player (the style drawn live)       │ Transcript                    │
+│ Styles: cards, still  │  ▶ time · picture dark/light         │  ( Sample lines | A project | │
+│   in view, one plays  │  part strip: sections named, one     │    A transcript file |        │
+│   under the pointer   │   coloured band a style, scrub it    │    A Library song )           │
+│ My looks: saved looks │ Score                                │  song · picture · sections    │
+│   (Library, signed in)│  Default ▸ style                     │ Options                       │
+│ References: the study │  Verse   ▸ style | as Default        │  the chosen style's settings  │
+│   the styles came from│  Chorus  ▸ …                         │ Example references            │
+│                       │  [Save to project] [Copy for Claude] │  ("Show all N" → References)  │
+│                       │  [Save as a look] [Copy share link]  │                               │
+└───────────────────────┴──────────────────────────────────────┴───────────────────────────────┘
+ filters apply to the Styles tab only            resizable panes (saved by the browser)
+
+ 375 px (under 900 px wide): one pane at a time, three tabs  [ Browse | Player | Details ]
+ Browse = the left pane with its own Styles / My looks / References row; Details = the right pane.
+```
+
+"A Library song" shows only for a member the Cloud Library is open to (Cohort, for now). "Save as a look"
+and "My looks" need the same. Everything else works for anyone.
+
+## Where everything comes from
+
+- **The engine** (the styles' code). On the dev server it is the repo's own `apps/studio`
+  (`NODE_ENV=development`). Everywhere else it is the site's static copy at `/engine/<id>/…`, listed by
+  `/engine/index.json`; `lib/lyric-maker/hosted-source.ts` reads it and cannot write. It is built by
+  `node tools/typokinetics.mjs engine` (the app's `dev` and `build` run it): every `.ts`, `.tsx` and
+  `.json` under `src/` and `catalog/` (never a test) plus `engine.json`, copied to `public/engine/<id>/`,
+  where `<id>` is a hash of the files, so the same engine keeps every browser's cache. Built, never
+  committed. Only the public repo's own files go there, never a project or a workspace. On the dev
+  server, `?engine=site` tries the site's copy instead. If the site has no index the page says so.
+- **The shelf**, `typokinetics.json` at the repo root: every style's card, built by
+  `node tools/typokinetics.mjs index` (the app's `dev`, `build`, `type-check` and `test` run it first).
+  Built, never committed. `lib/lyric-maker/shelf.ts` imports it; a card's `sample` field is left out.
+- **The player** is the shelf's own preview project (`apps/studio/src/typokinetics/preview.tsx`),
+  compiled in the browser by `lib/remotion-editor/compile.ts` (a style's code loads lazily, when first
+  used). A style change sends the score and region as prop edits, with no recompile.
+- **A project.** On the dev server, the workspace through `/api/dev-lyrics/*` (`projects`, `files`,
+  `media`, `read`, `raw/...`; development only, 404 otherwise). Anywhere else, a folder the person opens
+  with the File System Access API (Chrome or Edge; the page says so in one line). Read-only apart from
+  `type.json` below. A project not prepared yet (`mm prepare <slug>`) says so.
+- **A transcript file with its sound**: a Transcript Cleaner `<name>.transcript.json` and its audio,
+  chosen as two files, dropped on the picker, or (dev server) a folder named in `?path=`. With no line
+  marks, lines are cut at a pause of 0.5 s or after 8 words.
+- **A Library song** (signed in, Library open to the account): the transcript is read once; the sound
+  and picture arrive as signed links that last an hour, are asked for again after that, go to the page
+  and nowhere else, and are never kept in the link, the saved state or the dev probes. Over 5,000,000
+  characters of transcript text is not played.
+- **`lib/lyric-maker/references.json`** (committed; 534 records, about 60 kB, no clips): per reference
+  its `id`, `group`, `unit` and `lead` when they are the shelf's own words, `tags` that are the shelf's
+  own tags or trait words, and a `pin` only when a `<clip>.source.json` names the clip's own https page.
+  The notes' text and the contact sheets are never in the repo: the page reads them, in memory, from the
+  person's own study folder when they open it (`notes/all.json`, `sheets/<group>/<id>.jpg`). Rebuild with
+  `node tools/typokinetics.mjs references --from=<study folder> [--sources=<folder>]`; the build stops on a
+  key, quote, `@` or capital letter it may not write. **Rebuild it when the shelf's tags or trait words
+  change**: a tag outside the shelf's words is dropped, and a style's examples are its card's
+  `references.pins`.
+- **Saved looks**: entries of the `lyric-looks` Cloud Library collection ("Lyric looks"), each with a
+  `look` file shaped like `type.json`, plus name, styles, sections, suits, notes and made-on fields.
+
+## The one file the page writes
+
+`projects/<slug>/video/type.json` (`mediamake.type-score/v1`, `lib/lyric-maker/type-file.ts`): the
+tidy score (only what differs from each card's defaults), the region and picture mode when the person
+changed them, `savedAt`, `from: "lyric-maker"` and the `engine` version. A save keeps the score it
+replaces in `earlier`, newest first, **ten at most**, and writes nothing when nothing changed.
+
+Guards on the write path:
+- The path must match `TYPE_PATH`: one plain project folder name (no slash, backslash, `%`, leading dot)
+  and `video/type.json`. The folder source, the dev server's route and the file's own checks use that one
+  pattern. Nothing else in a project is written (the editor's `video/edits.json` is another page's).
+- The project's `video` folder must exist already; nothing is made.
+- Before a save the file is read again. If it changed since the page last read or wrote it (Claude or
+  another tab), or it is not a score this page can read, the page asks before keeping it as an earlier one.
+- Dev server: `PUT /api/dev-lyrics/raw/...` refuses a path through a symlink, a body over 256 kB, and
+  anything that does not parse as a type score; it writes only the score as read, through a temp file and
+  a rename. The folder source asks for write access with the click.
+
+To the Cloud Library, only on a person's press and after the Library's own question: "Save as a look".
+A share link needs no account; a score is carried in it (below).
+
+## The link's parameters
+
+The page rewrites its own keys as you work (`history.replaceState`) and leaves any other key alone.
+
+| Key | What it does |
+| --- | --- |
+| `q`, `unit`, `star`, `suits`, `script`, `mix=1`, `t.<group>=a,b` | the Styles filters (`star` is the lead filter) |
+| `style=<id>` | the Default row's style (written by the page) |
+| `project=<slug>` | a project to open once the workspace is known (on the site, after the person opens theirs) |
+| `at=<seconds>` | where the playhead starts in a project or file |
+| `s=<packed score>` | a shared score (base64url JSON); wins over `look` and `style`; no account needed. Over 4,000 characters it is refused: "Copy share link" says to save a look instead |
+| `look=<space>/<entry>` | a saved look, read once (needs the Library) |
+| `path=<folder>&song=<name>` | a transcript folder and the song in it. **Dev server only** (`openDevFolder`) |
+| `engine=site` | the site's engine copy. **Dev server only** |
+| `refs=<folder>` | the study folder, by path. **Dev server only** |
+
+A bad `s` or `look` is reported and the next source is tried. Scores from a link are checked (safe style
+ids, section names and option values; at most 60 keys).
+
+## Dev probes
+
+On the dev server only, `window.__lyricMaker` holds:
+- `store`: the page's own state store (get or set it). It holds what the page plays, so it can hold a
+  Library song's links: do not print it.
+- `live()`: `{ stills, players }` alive now.
+- `player()`: `{ frame, playing, durationInFrames, style, compiled }`.
+- `typeFile()`: `{ slug, text, file }` as last read or written for the picked project, or `null`.
+- `looks()`: who can save, the tab, what was listed (name, ref, space, styles), what is applied, and the
+  last problems.
+- `references()`: `{ status, loaded, forStyle, shown, folder, notes, sheets, sheetsAlive }` (the folder's
+  name and a count of notes, never their text).
+- `librarySong()`: the dialog's state: what was listed (titles only), what is picked, its problems.
+None of the functions returns a signed link or note text.
+
+## Limits and counts
+
+- Cards: at most **8 stills** and **1 player** alive at once (`live-cards.ts`). The player is the card
+  under the pointer on a wide page, else the card nearest the middle. A card whose sample can't be read
+  rests until it leaves the view, and tries 3 times at most.
+- References list **48** at a time ("Show more"); "Show all N" on a style lands on exactly its N.
+- Library reads (every one is counted, and there are none on page load or on the Styles tab):
+  - My looks: one list when the tab is first opened, again on Refresh and after a save (up to 200);
+    using a look, or opening `?look=`, is one read; a save is the Library's own question first.
+  - A Library song: opening the dialog reads the spaces once and lists each song collection once; a search
+    waits for a 300 ms pause and 2 letters, and one asked before in the same opening is not asked again;
+    a pick is one read and one call for the links.
+- A share link carries up to 4,000 characters of score.
+
+## Tests and checks
+
+From `apps/mediamake` (quote the globs):
+- `npx --yes tsx@4 --test "lib/lyric-maker/*.test.ts" "lib/remotion-editor/*.test.ts"`: the page's logic
+  (search, score, link, looks, transcript, type file, pick, playhead, references, the hosted source) and the
+  in-browser compiler.
+- `npx --yes tsx@4 --test "components/lyric-maker/*.test.ts" "lib/remotion-editor/server/*.test.ts" lib/cloud-library/library.test.ts`:
+  the looks and Library-song stores (with a fake Library), the dev write route's guards, the Library.
+- `npx eslint components/lyric-maker lib/lyric-maker`.
+
+From the repo root: `npm run type-check -w mediamake`, `npm run test:engine -w studio` (the engine and the
+shelf's styles), `npm run mm -- type-check --studio`, `npm run mm -- typo check` (every card's fields).
+
+## Not in this round
+
+- No rendering from the page, and no sample videos: a card draws and plays its style live.
+- No pin links for references (the study has none) and no clips play.
+- The catalog entry (`app/lyric-maker`) is held until the page was used on a real video.
+- Saved looks and Library songs are for Cohort members for now.
