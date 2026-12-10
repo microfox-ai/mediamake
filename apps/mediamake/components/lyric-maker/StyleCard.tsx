@@ -7,10 +7,10 @@ import { VideoThumb } from '@/components/catalog/video';
 import { Hint } from '@/components/revisions/keyboard';
 import { Badge } from '@/components/ui/badge';
 import { cardDuration, stillFrame } from '@/lib/lyric-maker/card-frames';
-import { scoreEdits } from '@/lib/lyric-maker/preview';
+import { scoreEdits, type Preview } from '@/lib/lyric-maker/preview';
 import { offersMix } from '@/lib/lyric-maker/search';
 import type { ShelfCard } from '@/lib/lyric-maker/shelf';
-import { bareManifest } from '@/lib/lyric-maker/transcript';
+import { bareManifest, type Line } from '@/lib/lyric-maker/transcript';
 import { emptyEdits } from '@/lib/remotion-editor/types';
 import { cn } from '@/lib/utils';
 import { failCard, hoverCard, leaveCard, useCardFailure, useCountAlive, useLiveSlot, useSampleLines, type Slot } from './live-cards';
@@ -105,30 +105,38 @@ const LivePicture = memo(function LivePicture({ id, slot }: { id: string; slot: 
   const preview = useLyricMaker(s => s.cards);
   const engine = useLyricMaker(s => s.engine);
   const lines = useSampleLines(engine, id, slot !== 'none' && !!preview);
-  const live = useMemo(() => {
-    if (!preview || !lines) return null;
-    return {
-      component: preview.Video,
-      inputProps: {
-        manifest: bareManifest({ slug: `card-${id}`, title: id, lines, duration: Math.max(...lines.map(l => l.end)), audio: '' }),
-        edits: { ...emptyEdits(), props: scoreEdits(preview, { default: id }).props },
-      },
-      durationInFrames: cardDuration(lines, preview.fps),
-      still: stillFrame(lines, preview.fps),
-      fps: preview.fps,
-      width: preview.width,
-      height: preview.height,
-      errorFallback: (({ error }) => <Failed id={id} error={error} />) as ErrorFallback,
-    } satisfies LiveProps;
-  }, [preview, lines, id]);
-  if (!live || slot === 'none') return null;
-  // a style still loading draws nothing, so its placeholder shows through
+  if (!preview || !lines || slot === 'none') return null;
+  // everything made from the style's own data is made inside its boundary, so a bad sample hurts only this card
   return (
     <div className="absolute inset-0">
-      <CardBoundary id={id}>{slot === 'player' ? <LivePlayer {...live} /> : <LiveStill {...live} />}</CardBoundary>
+      <CardBoundary id={id}>
+        <LiveFrame id={id} slot={slot} preview={preview} lines={lines} />
+      </CardBoundary>
     </div>
   );
 });
+
+/** A still or the player, from the cards' preview and the style's sample lines; a style still loading draws nothing, so its placeholder shows through. */
+function LiveFrame({ id, slot, preview, lines }: { id: string; slot: Slot; preview: Preview; lines: Line[] }) {
+  const live = useMemo(
+    () =>
+      ({
+        component: preview.Video,
+        inputProps: {
+          manifest: bareManifest({ slug: `card-${id}`, title: id, lines, duration: Math.max(...lines.map(l => l.end)), audio: '' }),
+          edits: { ...emptyEdits(), props: scoreEdits(preview, { default: id }).props },
+        },
+        durationInFrames: cardDuration(lines, preview.fps),
+        still: stillFrame(lines, preview.fps),
+        fps: preview.fps,
+        width: preview.width,
+        height: preview.height,
+        errorFallback: (({ error }) => <Failed id={id} error={error} />) as ErrorFallback,
+      }) satisfies LiveProps,
+    [preview, lines, id],
+  );
+  return slot === 'player' ? <LivePlayer {...live} /> : <LiveStill {...live} />;
+}
 
 /** The picture: the style's name on its colour, the live style over it when the card has a frame, and the card's marks. */
 function CardPicture({ card, chosen, used, uncovered }: { card: ShelfCard; chosen: boolean; used?: string; uncovered?: string }) {
@@ -146,6 +154,8 @@ function CardPicture({ card, chosen, used, uncovered }: { card: ShelfCard; chose
           <LivePicture id={card.id} slot={slot} />
         </div>
       )}
+      {/* a hairline edge over whatever is drawn, so a dark picture never melts into a dark page */}
+      <div className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-border" aria-hidden />
       {used && (
         <span className="pointer-events-none absolute left-1.5 top-1.5 inline-flex max-w-[70%] items-center gap-1 rounded-full bg-background/90 px-1.5 py-0.5 text-[10px] font-medium text-foreground shadow-sm">
           <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />

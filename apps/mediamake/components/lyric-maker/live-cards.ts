@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { sampleCache } from '@/lib/lyric-maker/sample-cache';
 import type { Line } from '@/lib/lyric-maker/transcript';
 import type { ProjectSource } from '@/lib/remotion-editor/source';
 
@@ -8,7 +9,8 @@ import type { ProjectSource } from '@/lib/remotion-editor/source';
  * Which style cards draw their style live. Drawing costs, so at most STILLS cards in view show a
  * still and one card plays: the card under the pointer, or, on a touch screen or a narrow page, the
  * card nearest the middle of the list. The others show their name on their colour. A card that
- * leaves the view gives its frame back; a card that threw never asks again.
+ * leaves the view gives its frame back; a card that threw never asks again. A card whose sample
+ * couldn't be read rests on its placeholder until it leaves the view, then tries again (3 times at most).
  */
 
 export const STILLS = 8;
@@ -20,11 +22,19 @@ type Card = { el: Element; near: boolean };
 const cards = new Map<string, Card>();
 const slots = new Map<string, Slot>();
 const failures = new Map<string, string>();
+/** Cards whose sample read failed, and how many times; those in `resting` wait to leave the view before they try again. */
+const readFailures = new Map<string, number>();
+const resting = new Set<string>();
+/** At most this many reads of one sample a page load. */
+const READS = 3;
+/** How many lists of cards are on the page: with none, nothing is watched or handed out. */
+let panes = 0;
 const listeners = new Set<() => void>();
 let pane: Element | null = null;
 let observer: IntersectionObserver | null = null;
 let hovered: string | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+let hoverNext: string | null = null;
 let frame = 0;
 
 const notify = () => listeners.forEach(listener => listener());
@@ -40,19 +50,22 @@ const byPointer = () => typeof window !== 'undefined' && window.matchMedia(POINT
 const centre = (r: DOMRect) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 
 /** Hands the frames out again: the player first, then the stills, nearest the middle of the list first. */
+const drawable = (id: string) => !failures.has(id) && !resting.has(id) && (readFailures.get(id) ?? 0) < READS;
+
 const assign = () => {
   frame = 0;
+  if (!panes) return;
   const box = (pane ?? document.documentElement).getBoundingClientRect();
   const middle = centre(box);
   const near = [...cards]
-    .filter(([id, card]) => card.near && !failures.has(id))
+    .filter(([id, card]) => card.near && drawable(id))
     .map(([id, card]) => {
       const c = centre(card.el.getBoundingClientRect());
       return { id, distance: Math.hypot(c.x - middle.x, c.y - middle.y) };
     })
     .sort((a, b) => a.distance - b.distance)
     .map(card => card.id);
-  const player = byPointer() ? (hovered && cards.has(hovered) && !failures.has(hovered) ? hovered : null) : (near[0] ?? null);
+  const player = byPointer() ? (hovered && cards.has(hovered) && drawable(hovered) ? hovered : null) : (near[0] ?? null);
   const stills = new Set(near.filter(id => id !== player).slice(0, STILLS));
   let changed = false;
   for (const id of cards.keys()) {
@@ -67,17 +80,21 @@ const assign = () => {
 
 /** At most once a frame, however often the list scrolls. */
 const reassign = () => {
-  if (!frame && typeof window !== 'undefined') frame = requestAnimationFrame(assign);
+  if (!frame && panes && typeof window !== 'undefined') frame = requestAnimationFrame(assign);
 };
 
 const watch = () => {
   observer?.disconnect();
-  if (typeof IntersectionObserver === 'undefined') return;
+  observer = null;
+  if (!panes || typeof IntersectionObserver === 'undefined') return;
   observer = new IntersectionObserver(
     entries => {
       for (const entry of entries) {
-        const found = [...cards.values()].find(card => card.el === entry.target);
-        if (found) found.near = entry.isIntersecting;
+        const found = [...cards].find(([, card]) => card.el === entry.target);
+        if (!found) continue;
+        found[1].near = entry.isIntersecting;
+        // out of view, a card whose read failed may try again when it comes back
+        if (!entry.isIntersecting) resting.delete(found[0]);
       }
       reassign();
     },
@@ -98,6 +115,7 @@ const scrollParent = (el: Element | null): Element | null => {
 export function useLivePane(list: React.RefObject<Element | null>) {
   useEffect(() => {
     const el = scrollParent(list.current);
+    panes++;
     pane = el;
     watch();
     const media = window.matchMedia(POINTER);
@@ -108,10 +126,17 @@ export function useLivePane(list: React.RefObject<Element | null>) {
       el?.removeEventListener('scroll', reassign);
       window.removeEventListener('resize', reassign);
       media.removeEventListener('change', reassign);
-      if (pane === el) {
-        pane = null;
-        watch();
+      panes--;
+      if (pane === el) pane = null;
+      if (!panes) {
+        // the last list left: nothing stays watched, waiting or hovered
+        cancelAnimationFrame(frame);
+        frame = 0;
+        clearTimeout(hoverTimer);
+        hoverNext = null;
+        hovered = null;
       }
+      watch();
     };
   }, [list]);
 }
@@ -128,6 +153,13 @@ export function useLiveSlot(id: string, ref: React.RefObject<Element | null>): S
       if (cards.get(id)?.el === el) {
         cards.delete(id);
         slots.delete(id);
+        resting.delete(id);
+        // a card taken away under a still pointer gets no pointerleave
+        if (hovered === id) hovered = null;
+        if (hoverNext === id) {
+          clearTimeout(hoverTimer);
+          hoverNext = null;
+        }
       }
       reassign();
     };
@@ -142,12 +174,14 @@ export function useLiveSlot(id: string, ref: React.RefObject<Element | null>): S
 /** The pointer came onto a card (or left it, with null): it plays once the pointer rests a moment. */
 export const hoverCard = (id: string | null) => {
   clearTimeout(hoverTimer);
+  hoverNext = id;
   if (id === null) {
     hovered = null;
     reassign();
     return;
   }
   hoverTimer = setTimeout(() => {
+    hoverNext = null;
     hovered = id;
     reassign();
   }, 120);
@@ -193,26 +227,29 @@ export const liveCounts = () => ({ ...alive });
 
 /* ---------- Each style's sample lines ---------- */
 
-const samples = new Map<string, Promise<Line[]>>();
+const caches = new WeakMap<ProjectSource, ReturnType<typeof sampleCache>>();
 
-/** A style's own sample lines (src/typokinetics/<id>/sample.json), read once a page load. */
+/** A style's own sample lines (src/typokinetics/<id>/sample.json), read once a page load, checked; a failed read is read again on the next ask. */
 export const sampleLines = (engine: ProjectSource, id: string): Promise<Line[]> => {
-  let lines = samples.get(id);
-  if (!lines) {
-    const path = `src/typokinetics/${id}/sample.json`;
-    lines = engine.readTexts([path]).then(read => {
-      const text = read[path];
-      if (!text) throw new Error('Its sample lines are missing.');
-      const parsed = JSON.parse(text) as { lines?: Line[] };
-      if (!parsed.lines?.length) throw new Error('Its sample has no lines.');
-      return parsed.lines;
+  let cache = caches.get(engine);
+  if (!cache) {
+    cache = sampleCache(async style => {
+      const path = `src/typokinetics/${style}/sample.json`;
+      return (await engine.readTexts([path]))[path] ?? undefined;
     });
-    samples.set(id, lines);
+    caches.set(engine, cache);
   }
-  return lines;
+  return cache.lines(id);
 };
 
-/** A style's sample lines once `active` (null until then, and while they load); a read that fails fails the card. */
+/** A sample that couldn't be read: the card goes back to its placeholder and gives its frame back, to try again once it has left the view and come back. */
+const readFailed = (id: string) => {
+  readFailures.set(id, (readFailures.get(id) ?? 0) + 1);
+  resting.add(id);
+  reassign();
+};
+
+/** A style's sample lines once `active` (null until then, and while they load). */
 export function useSampleLines(engine: ProjectSource | null, id: string, active: boolean): Line[] | null {
   const [read, setRead] = useState<{ id: string; lines: Line[] } | null>(null);
   useEffect(() => {
@@ -220,7 +257,7 @@ export function useSampleLines(engine: ProjectSource | null, id: string, active:
     let live = true;
     sampleLines(engine, id).then(
       lines => live && setRead({ id, lines }),
-      (e: unknown) => failCard(id, e instanceof Error ? e.message : String(e)),
+      () => readFailed(id),
     );
     return () => {
       live = false;
