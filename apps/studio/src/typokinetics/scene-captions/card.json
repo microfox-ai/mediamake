@@ -1,0 +1,53 @@
+{
+  "id": "scene-captions",
+  "name": "Scene Captions",
+  "about": "Small credit-size captions set by things in the picture, like the names in a film's opening titles. A caption is laid out once, whole, at its place, and builds in place as it is sung: its words come in a few at a time (never more than 0.4 s before they are sung), each with a short fade (or a small slide out from its place) at its own spot, so nothing already shown moves; it then stays still and fades as the next one arrives at another place; quick short lines stack as rows at one place instead of jumping every half second. The places are points you give (or a spread of points over the region): a caption sits on the side of its point that has room and never covers the subject's box. The marked word of a caption is bold and in the accent colour, like a surname. As an option the video's camera re-frames the picture a little toward each caption's place, never cropping the subject. The style cannot see the picture: where things are comes from the places and the subject's box.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "accumulate",
+    "lead": "picture-interplay",
+    "layout": ["scattered", "changes per line", "stacked rows", "over footage"],
+    "enter": ["fade", "slide"],
+    "sustain": ["static", "camera move"],
+    "exit": ["fade", "replaced by the next"],
+    "handover": ["cross-fade", "camera moves"],
+    "letterforms": ["condensed", "uppercase", "serif"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "frame": ["full frame"],
+    "emphasis": ["colour", "weight", "red"],
+    "picture": ["full frame", "cutout subject"],
+    "drivenBy": "words"
+  },
+  "tags": ["credits", "title sequence", "opening titles", "small type", "placed type", "illustrated", "names"],
+  "suits": ["verse", "intro", "outro", "bridge"],
+  "needs": [
+    "places on the artwork (the `places` option; a spread of points over the region by default)",
+    "the subject's box, when the picture has one to keep clear (`subject`)",
+    "hero marks (optional: the marked word takes the accent colour)",
+    "with `camera.on`, a video that applies the picture state (a storyboard does; a hand-built video adds TypePicture and gives its cover layers typeScore) and `camera.region` set to where the type's region sits in the frame"
+  ],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "size", "type": "number", "default": 0.05, "min": 0.045, "max": 0.3, "about": "The letters' size as a share of the region's shorter side: small, credit size (never under 0.045 unless the region is too small for the words)" },
+    { "name": "font", "type": "font", "default": "Oswald", "choices": ["Oswald", "Playfair Display"], "about": "A Google font: Oswald (condensed sans) or Playfair Display (serif), or any family by its name" },
+    { "name": "weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The words' weight" },
+    { "name": "keyWeight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The marked word's weight (light words, a bold name)" },
+    { "name": "case", "type": "choice", "default": "upper", "choices": ["upper", "lower", "as-written"], "about": "Capitals (credits), small letters, or as the lyric is written" },
+    { "name": "tracking", "type": "number", "default": 0.12, "min": -0.05, "max": 0.6, "about": "Letter spacing, in ems" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The words' colour; empty for the video's word colour" },
+    { "name": "accent", "type": "colour", "default": "#e8402f", "about": "The marked word's colour when the video gives no accent colour (at most 3 marked words a second take it)" },
+    { "name": "places", "type": "text", "default": "0.28, 0.2; 0.72, 0.26; 0.6, 0.48; 0.26, 0.56; 0.74, 0.72; 0.34, 0.84", "about": "The points captions sit by, 'x, y; x, y; …' as shares of the region's width and height (a sign, a door, beside a figure). Each caption takes the next by a rule seeded by its line, never the one before, skipping one without room; a caption that fits nowhere goes to the freest spot" },
+    { "name": "subject", "type": "text", "default": "none", "about": "The picture's subject as a box in shares of the frame, 'x0, y0, x1, y1' (e.g. '0.05, 0.1, 0.45, 1'), that no caption covers; none for no box" },
+    { "name": "words", "type": "number", "default": 6, "min": 1, "max": 12, "about": "The most words in one caption; a longer line is cut into captions where the singer pauses (0.5 s or more) and evenly by count" },
+    { "name": "enter.kind", "type": "choice", "default": "fade", "choices": ["fade", "slide"], "about": "How each piece of a caption comes in: a fade, or a small slide out from its place while it fades" },
+    { "name": "enter.time", "type": "number", "default": 0.14, "min": 0, "max": 0.2, "about": "Seconds each piece of a caption takes to come in, ending on its first word (never under 2 frames, shorter on fast lines)" },
+    { "name": "exit", "type": "number", "default": 0.3, "min": 0, "max": 1.5, "about": "Seconds a caption takes to fade out" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 5, "about": "Seconds a caption stays whole after its words are sung, unless the next caption comes first" },
+    { "name": "camera.on", "type": "boolean", "default": false, "about": "The video re-frames the picture a little toward each caption's place, easing over a second from place to place and back to the whole picture after a run; the subject's box always stays in frame" },
+    { "name": "camera.zoom", "type": "number", "default": 0.07, "min": 0, "max": 0.25, "about": "How much closer the camera goes about each place (0.07 = 7 %), less where the subject's box would leave the frame" },
+    { "name": "camera.region", "type": "text", "default": "0.08, 0.08, 0.92, 0.92", "about": "Where the type's region sits in the frame, 'x0, y0, x1, y1' in shares of it, for the camera (the video's picture is told only the lines); the default is the region a video uses when it gives none" }
+  ],
+  "references": { "pins": ["ded68a36bac9", "af2706ece270", "bf8b960aaea3", "e88c4e829e14", "63bab4d2f427", "7ae595fabc3f", "9000ab8eeac2", "96e3c9c04e46", "af31c5c56b3b", "bbe9a11b72f6", "ff5ea09c4d2b"] }
+}

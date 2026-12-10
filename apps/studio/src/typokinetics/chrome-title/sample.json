@@ -1,0 +1,8 @@
+{
+  "lines": [
+    {"id": "s-0", "text": "Steel and starlight", "start": 0.0, "end": 2.2, "words": [{"text": "Steel", "start": 0.0, "end": 0.7}, {"text": "and", "start": 0.8, "end": 1.1}, {"text": "starlight", "start": 1.2, "end": 2.2}], "metadata": {"htmlText": "Steel and <b>starlight</b>"}},
+    {"id": "s-1", "text": "we shine", "start": 2.8, "end": 4.6, "words": [{"text": "we", "start": 2.8, "end": 3.2}, {"text": "shine", "start": 3.4, "end": 4.6}]},
+    {"id": "s-2", "text": "carved in gold", "start": 5.0, "end": 6.9, "words": [{"text": "carved", "start": 5.0, "end": 5.5}, {"text": "in", "start": 5.6, "end": 5.8}, {"text": "gold", "start": 5.9, "end": 6.9}], "metadata": {"htmlText": "carved in <b>gold</b>"}},
+    {"id": "s-3", "text": "forever", "start": 7.4, "end": 10.4, "words": [{"text": "forever", "start": 7.4, "end": 10.4}], "metadata": {"htmlText": "<b>forever</b>"}}
+  ]
+}

@@ -1,0 +1,211 @@
+{
+  "id": "echo-stack",
+  "name": "Echo Stack",
+  "about": "One word a screen, big, solid and centred. Outlined or dimmed copies of it stack above and below, or one giant faint outline sits behind it, and they drift while the word holds. The word slams in with a little blur, the copies fade up after it, and the next word cuts it off (or it smears sideways). Words sung close together share a screen.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "enter",
+    "layout": [
+      "one word centred",
+      "stacked rows"
+    ],
+    "enter": [
+      "slam",
+      "blur in"
+    ],
+    "sustain": [
+      "drift"
+    ],
+    "exit": [
+      "cut",
+      "stretch away"
+    ],
+    "handover": [
+      "hard cut"
+    ],
+    "letterforms": [
+      "bold sans",
+      "italic",
+      "uppercase",
+      "outline"
+    ],
+    "material": [
+      "outline",
+      "flat"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "emphasis": [
+      "outline versus solid",
+      "hero word",
+      "colour"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "echo",
+    "outline echo",
+    "word stack",
+    "ghost word",
+    "one word per beat",
+    "sports promo",
+    "fitness"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook",
+    "chant",
+    "intro",
+    "outro"
+  ],
+  "needs": [
+    "word times (without them, a line's words are spread evenly over its time)"
+  ],
+  "scripts": [
+    "latin",
+    "telugu",
+    "japanese"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 210,
+      "min": 24,
+      "max": 600,
+      "about": "Size of the word, px, in a region 960 wide and 1080 tall; a smaller or larger region scales it, a wide word makes it smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Archivo Black",
+      "about": "A Google font, by its family name (a wide heavy face suits it)"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 400,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "slant",
+      "type": "number",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "about": "How far the letters lean, in degrees; 0 is upright"
+    },
+    {
+      "name": "case",
+      "type": "choice",
+      "default": "upper",
+      "choices": [
+        "upper",
+        "as written"
+      ],
+      "about": "Capitals, or the lyric as it is written"
+    },
+    {
+      "name": "echo.mode",
+      "type": "choice",
+      "default": "rows",
+      "choices": [
+        "rows",
+        "ghost",
+        "both"
+      ],
+      "about": "Copies in rows above and below the word, one giant outline behind it, or both"
+    },
+    {
+      "name": "echo.rows",
+      "type": "number",
+      "default": 2,
+      "min": 0,
+      "max": 6,
+      "about": "How many rows of copies above and how many below; fewer when the region has no room"
+    },
+    {
+      "name": "echo.style",
+      "type": "choice",
+      "default": "outline",
+      "choices": [
+        "outline",
+        "dimmed"
+      ],
+      "about": "Copies drawn as thin outlines, or as dimmed solid letters"
+    },
+    {
+      "name": "echo.drift",
+      "type": "choice",
+      "default": "vertical",
+      "choices": [
+        "vertical",
+        "sideways",
+        "none"
+      ],
+      "about": "What the copies do while the word holds: move apart up and down, slide sideways, or stay put"
+    },
+    {
+      "name": "echo.strength",
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "about": "How strong the copies are; the word stays the clearest thing on screen"
+    },
+    {
+      "name": "exit",
+      "type": "choice",
+      "default": "cut",
+      "choices": [
+        "cut",
+        "smear"
+      ],
+      "about": "How a word leaves: a hard cut, or a short horizontal smear before the cut"
+    },
+    {
+      "name": "fill",
+      "type": "boolean",
+      "default": false,
+      "about": "The word arrives as an outline and fills in solid"
+    },
+    {
+      "name": "together",
+      "type": "boolean",
+      "default": true,
+      "about": "Words sung faster than about 0.3 seconds apart share a screen, and a short word like \"the\" rides with the next one"
+    },
+    {
+      "name": "hero",
+      "type": "boolean",
+      "default": true,
+      "about": "A key word marked in the line is drawn in the hero colour"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.4,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds the last word of a line stays after it is sung, unless the next word comes first"
+    }
+  ],
+  "references": {
+    "pins": [
+      "5ec64a0fa7f0",
+      "a29c40ec7cbb",
+      "0f5261f1c55f",
+      "05f05eadd711",
+      "40d550762625",
+      "70addb13ac8b",
+      "b1da057c585e",
+      "a7c5da020ef2"
+    ]
+  }
+}

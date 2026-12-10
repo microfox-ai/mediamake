@@ -72,7 +72,7 @@
     "test:migrate": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/migrate.test.ts",
     "workspace": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/workspace-cli.ts",
     "engine": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/engine-cli.ts",
-    "test:engine": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/engine.test.ts scripts/engine-pinned.test.ts scripts/kit-contract.test.ts scripts/painted.test.ts scripts/typokinetics.test.ts",
+    "test:engine": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-concurrency=3 scripts/engine.test.ts scripts/engine-pinned.test.ts scripts/kit-contract.test.ts scripts/painted.test.ts scripts/typokinetics.test.ts scripts/typokinetics/*.test.ts",
     "test:workspace": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/workspace.test.ts scripts/workspace-node.test.ts",
     "test:notes": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/notes.test.ts",
     "test:figcraft": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/figcraft.test.ts",

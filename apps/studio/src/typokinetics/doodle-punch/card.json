@@ -1,0 +1,164 @@
+{
+  "id": "doodle-punch",
+  "name": "Doodle Punch",
+  "about": "One heavy word at a time snaps in, on the beat when one is near, and is held until the next word lands. Two to four hand-drawn doodles (arrows, crowns, crosses, slashes, bolts, stars) draw on round it as it lands and keep wobbling while it holds; they never sit on the letters. A hero word is red with a ring drawn round it, and a scribble streak sweeps across where one line hands over to the next. Other doodle sets: line flowers and tendrils that bloom, or pastel stickers that float in and settle.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "graphics",
+    "layout": ["one word centred", "diagonal"],
+    "enter": ["cut", "scale pop", "drawn on"],
+    "sustain": ["boil", "hold", "drift"],
+    "exit": ["cut", "replaced by the next"],
+    "handover": ["hard cut", "cut on the beat"],
+    "letterforms": ["bold sans", "condensed", "uppercase"],
+    "material": ["flat"],
+    "graphics": ["doodle", "arrow", "circle", "scribble", "sticker"],
+    "emphasis": ["hero word", "colour", "red"],
+    "drivenBy": "beats"
+  },
+  "tags": [
+    "doodles",
+    "hand drawn",
+    "scribble",
+    "arrow",
+    "crown",
+    "hip hop",
+    "urban",
+    "flowers",
+    "stickers",
+    "one word a beat"
+  ],
+  "suits": ["verse", "chorus", "hook", "chant", "intro"],
+  "needs": [
+    "beats (optional: a word lands on a beat within about 0.08 s of its time)",
+    "hero marks (optional: a <b> word is red with a ring)",
+    "word times help: with none, a line's words share its time equally"
+  ],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 190,
+      "min": 24,
+      "max": 600,
+      "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller or larger region scales it, a long word makes it smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Anton",
+      "about": "A Google font, by its family name (a heavy condensed face suits the punch look; Pacifico the bloom look; Fredoka the stickers)"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 400,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "case",
+      "type": "choice",
+      "default": "upper",
+      "choices": ["upper", "as written"],
+      "about": "Capitals, or the lyric as it is written"
+    },
+    {
+      "name": "layout",
+      "type": "choice",
+      "default": "centred",
+      "choices": ["centred", "diagonal"],
+      "about": "Each word in the middle, or turned a little and stepping along a diagonal from word to word"
+    },
+    {
+      "name": "doodles",
+      "type": "choice",
+      "default": "punch",
+      "choices": ["punch", "bloom", "stickers"],
+      "about": "The doodle set: marker arrows, crowns, crosses, slashes, bolts and stars; line flowers, stars and tendrils that grow as they draw; or pastel hearts, sparkles and flowers that float in and settle"
+    },
+    {
+      "name": "count",
+      "type": "number",
+      "default": 3,
+      "min": 2,
+      "max": 4,
+      "about": "About how many doodles a word gets (a hero word's ring is one); a small region gets fewer"
+    },
+    {
+      "name": "doodleColour",
+      "type": "colour",
+      "default": "",
+      "about": "The doodles' colour; empty gives white for punch, the words' colour for bloom, pastels for stickers"
+    },
+    {
+      "name": "hero",
+      "type": "colour",
+      "default": "",
+      "about": "The hero words' colour; empty takes the video's hero colour, or the style's red"
+    },
+    {
+      "name": "colour",
+      "type": "colour",
+      "default": "",
+      "about": "The other words' colour; empty takes the video's word colour, or white"
+    },
+    {
+      "name": "draw",
+      "type": "number",
+      "default": 0.2,
+      "min": 0.05,
+      "max": 1.5,
+      "about": "Seconds a doodle takes to draw on, from the moment its word lands"
+    },
+    {
+      "name": "boil.every",
+      "type": "number",
+      "default": 3,
+      "min": 1,
+      "max": 12,
+      "about": "The doodles' wobble: a new hand-drawn wobble every this many frames"
+    },
+    {
+      "name": "boil.strength",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "about": "How far the doodles wobble; 0 holds them still"
+    },
+    {
+      "name": "drift",
+      "type": "boolean",
+      "default": false,
+      "about": "The word and its doodles drift slightly together while they hold, like a sticker sliding"
+    },
+    {
+      "name": "streak",
+      "type": "boolean",
+      "default": true,
+      "about": "A quick scribble streak sweeps across where one line hands over to the next"
+    },
+    {
+      "name": "beat",
+      "type": "boolean",
+      "default": true,
+      "about": "A word lands on a beat when one is within about 0.08 s of its time"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds the last word of a line stays after the line is sung, unless the next line comes first"
+    }
+  ],
+  "references": {
+    "pins": ["ffd204e35552", "8277b60db4b9", "dd19d7a69590", "dab9f2e55759"]
+  }
+}

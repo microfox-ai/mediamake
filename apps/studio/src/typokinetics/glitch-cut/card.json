@@ -1,0 +1,249 @@
+{
+  "id": "glitch-cut",
+  "name": "Glitch Cut",
+  "about": "One word a screen. It flickers in through sliced, colour-split strips, holds clean with a small shake now and then, and tears or squashes away as the next word cuts in. A hero word glitches longer and harder.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "enter",
+    "layout": [
+      "one word centred"
+    ],
+    "enter": [
+      "glitch",
+      "flicker"
+    ],
+    "sustain": [
+      "static",
+      "flicker"
+    ],
+    "exit": [
+      "glitch out",
+      "cut"
+    ],
+    "handover": [
+      "hard cut"
+    ],
+    "letterforms": [
+      "bold sans",
+      "uppercase"
+    ],
+    "material": [
+      "glitch"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "emphasis": [
+      "hero word"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "glitch",
+    "rgb split",
+    "slice",
+    "word by word",
+    "title sting"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "chant",
+    "hook"
+  ],
+  "needs": [
+    "word times help: with none, a line's words share its time equally"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 128,
+      "min": 24,
+      "max": 400,
+      "about": "Size of the words, px; a long word or a small region makes them smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Montserrat",
+      "about": "A Google font, by its family name"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 800,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "tracking",
+      "type": "number",
+      "default": 0.01,
+      "min": -0.1,
+      "max": 1,
+      "about": "Space between letters, in ems"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Capital letters"
+    },
+    {
+      "name": "show",
+      "type": "choice",
+      "default": "word",
+      "choices": [
+        "word",
+        "line"
+      ],
+      "about": "What shows at once: one word, or the whole line"
+    },
+    {
+      "name": "stretch",
+      "type": "number",
+      "default": 1,
+      "min": 0.5,
+      "max": 2.5,
+      "about": "Stretches the letters taller (above 1) or flatter (below 1)"
+    },
+    {
+      "name": "enter.glitch",
+      "type": "choice",
+      "default": "sliver",
+      "choices": [
+        "sliver",
+        "slice",
+        "blocks",
+        "bars"
+      ],
+      "about": "How a word comes in: opens out of a thin line, slides in as slices, builds from pixel blocks, or drops in as vertical bars"
+    },
+    {
+      "name": "enter.time",
+      "type": "number",
+      "default": 0.22,
+      "min": 0,
+      "max": 2,
+      "about": "Seconds the way in takes"
+    },
+    {
+      "name": "exit.glitch",
+      "type": "choice",
+      "default": "squash",
+      "choices": [
+        "squash",
+        "slice",
+        "debris",
+        "bars",
+        "cut"
+      ],
+      "about": "How a word leaves once it is sung: squashes to a line, slices away, breaks into blocks, streaks away in bars, or just cuts"
+    },
+    {
+      "name": "exit.time",
+      "type": "number",
+      "default": 0.3,
+      "min": 0,
+      "max": 2,
+      "about": "Seconds the way out takes"
+    },
+    {
+      "name": "rgb",
+      "type": "number",
+      "default": 0.45,
+      "min": 0,
+      "max": 2,
+      "about": "How far the red and cyan copies split from the word; 0 for none"
+    },
+    {
+      "name": "jitter",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "about": "How much the clean word shakes while it holds; 0 for none"
+    },
+    {
+      "name": "hero",
+      "type": "number",
+      "default": 1.6,
+      "min": 1,
+      "max": 3,
+      "about": "How much longer and harder a hero word glitches; 1 for the same as any word"
+    },
+    {
+      "name": "tint",
+      "type": "choice",
+      "default": "none",
+      "choices": [
+        "none",
+        "cycle"
+      ],
+      "about": "One colour for every word, or a new colour of the palette for each"
+    },
+    {
+      "name": "glow",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "about": "Soft glow around the letters"
+    },
+    {
+      "name": "scanlines",
+      "type": "boolean",
+      "default": false,
+      "about": "Fine horizontal scan lines over the letters"
+    },
+    {
+      "name": "echo",
+      "type": "boolean",
+      "default": false,
+      "about": "An outlined copy of the word behind it, a little to the side"
+    },
+    {
+      "name": "lead",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 0.5,
+      "about": "Seconds the way in starts before the word is sung, so the word is clear on its beat"
+    },
+    {
+      "name": "seed",
+      "type": "text",
+      "default": "",
+      "about": "Any text; a different one gives a different pattern of glitches"
+    }
+  ],
+  "references": {
+    "pins": [
+      "4d8f34d501e9",
+      "191562a33570",
+      "cba7ac8fef65",
+      "343dc4e57239",
+      "0e739d152911",
+      "53c61a23d432",
+      "0943cc9c0201",
+      "5a846a80381b",
+      "5dc27560922c",
+      "5e128c6b9ab4",
+      "8d2810bb6cb5",
+      "8e2f95b43b14",
+      "8edc61ecca6c",
+      "d7ea046d1661",
+      "de9667e7c701",
+      "dfdc5931475e",
+      "e5774fc6e8d8",
+      "e7ef56bdac04",
+      "0a6ba824f585",
+      "4d5b0c083dd0",
+      "66219534e120"
+    ]
+  }
+}

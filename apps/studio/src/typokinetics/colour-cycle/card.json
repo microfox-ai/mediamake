@@ -1,0 +1,255 @@
+{
+  "id": "colour-cycle",
+  "name": "Colour Cycle",
+  "about": "A whole line appears at once, in rows fitted to the width and centred, and its colour steps through a palette while it holds, about two colours a second; the next line cuts in on a new palette. Each line gets its own palette (hot: #ff3b5c #ffd60a #35f08a #ff8a1f #ff4fa3 #c06bff; sunset: #ff5e5b #ffb347 #ffe66d #ff7eb6 #ffd1a9 #ff8f5a; ice: #4fa6ff #35e0ff #8f9bff #5dffd6 #c7e6ff #7ab8ff; acid: #c6ff3d #ff3df2 #3dfff0 #fff23d #ff8a3d; the video's own colours join the mix), picked from the line's text so a line always gets the same one. Options pulse the colour between two or three glows instead, step on the song's beats, or let coloured outlines converge into the word. The colours are made for a dark picture, so the look needs one under it; the colour block behind the words of the clip it came from is left out, only the letters change colour. Taking the palette from the artwork is not possible yet.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "sentence",
+    "build": "replace",
+    "lead": "colour",
+    "layout": [
+      "centred",
+      "stacked rows"
+    ],
+    "enter": [
+      "fade",
+      "slide"
+    ],
+    "sustain": [
+      "flicker",
+      "pulse",
+      "glow"
+    ],
+    "exit": [
+      "cut",
+      "fade",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut"
+    ],
+    "letterforms": [
+      "bold sans",
+      "condensed",
+      "uppercase"
+    ],
+    "material": [
+      "flat",
+      "glow",
+      "neon"
+    ],
+    "emphasis": [
+      "colour",
+      "none"
+    ],
+    "frame": [
+      "dark"
+    ],
+    "drivenBy": "beats"
+  },
+  "tags": [
+    "colour cycle",
+    "flash colours",
+    "palette",
+    "width-fit",
+    "pulse",
+    "glow",
+    "two line sentence"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook"
+  ],
+  "needs": [
+    "a dark picture under the words",
+    "beats (optional, for stepping on the beat)"
+  ],
+  "scripts": [
+    "latin",
+    "telugu",
+    "japanese"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 250,
+      "min": 20,
+      "max": 800,
+      "about": "Size of the biggest row, px, in a region 960 wide; rows are fitted to the width, so a long line or a small region makes them smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Barlow Condensed",
+      "about": "A Google font, by its family name"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 800,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "case",
+      "type": "choice",
+      "default": "upper",
+      "choices": [
+        "upper",
+        "lower",
+        "as written"
+      ],
+      "about": "Capitals, small letters, or the lyric as it is written"
+    },
+    {
+      "name": "palette",
+      "type": "choice",
+      "default": "mixed",
+      "choices": [
+        "mixed",
+        "hot",
+        "sunset",
+        "ice",
+        "acid",
+        "pastel",
+        "glow",
+        "mono",
+        "video"
+      ],
+      "about": "The colours it steps through: mixed gives each line a palette of its own (hot, sunset, ice or acid, and the video's colours); pastel: #ffd6e0 #c7ceff #ffe9a8 #b8f2d0 #ffc9a3 #e0c3ff; glow (red, white, pink): #ff2a4d #ffffff #ff5fa8; mono is the video's word colour; video is the video's accent, hero and word colours"
+    },
+    {
+      "name": "per",
+      "type": "choice",
+      "default": "line",
+      "choices": [
+        "line",
+        "section"
+      ],
+      "about": "What picks the palette and the first colour: each line's text, or its section"
+    },
+    {
+      "name": "mode",
+      "type": "choice",
+      "default": "steps",
+      "choices": [
+        "steps",
+        "pulse"
+      ],
+      "about": "Hard steps through the palette, or a smooth pulse between its colours"
+    },
+    {
+      "name": "step.seconds",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 3,
+      "about": "Seconds between two colours (0.5 is about two colours a second; the first change comes 0.3 s after the line arrives); 0 holds one colour a line. Under about 0.34 a whole line flickers and can be uncomfortable to watch"
+    },
+    {
+      "name": "step.on",
+      "type": "choice",
+      "default": "time",
+      "choices": [
+        "time",
+        "beat"
+      ],
+      "about": "Step at a steady speed, or on each beat of the song (only when its beats are about 0.6 s apart or less; beats closer than 0.34 s step on every second one; a line with no beat in it uses the steady speed)"
+    },
+    {
+      "name": "pulse.seconds",
+      "type": "number",
+      "default": 1.2,
+      "min": 0.2,
+      "max": 6,
+      "about": "For a pulse: seconds for the colour to go once through the palette"
+    },
+    {
+      "name": "glow.on",
+      "type": "boolean",
+      "default": false,
+      "about": "A halo in the line's colour around the letters (in a pulse it breathes with the colour)"
+    },
+    {
+      "name": "glow.strength",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "about": "How strong the halo is"
+    },
+    {
+      "name": "enter",
+      "type": "choice",
+      "default": "fade",
+      "choices": [
+        "fade",
+        "ghosts"
+      ],
+      "about": "How a line arrives: it fades up, or coloured outlines offset from the letters close in on them"
+    },
+    {
+      "name": "enterTime",
+      "type": "number",
+      "default": 0.18,
+      "min": 0,
+      "max": 1,
+      "about": "Seconds the arrival takes"
+    },
+    {
+      "name": "slide",
+      "type": "choice",
+      "default": "left",
+      "choices": [
+        "left",
+        "up",
+        "none"
+      ],
+      "about": "Which way it slides in, slightly, while it fades up"
+    },
+    {
+      "name": "exit",
+      "type": "choice",
+      "default": "cut",
+      "choices": [
+        "cut",
+        "fade",
+        "ghosts"
+      ],
+      "about": "How a line leaves once it has been read: a cut, a fade, or the outlines splitting off again (the next line always cuts it)"
+    },
+    {
+      "name": "exitTime",
+      "type": "number",
+      "default": 0.3,
+      "min": 0,
+      "max": 1,
+      "about": "Seconds the leaving takes"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.2,
+      "min": 0,
+      "max": 1,
+      "about": "Seconds a line stays after it has been sung and read, unless the next line comes first"
+    },
+    {
+      "name": "seed",
+      "type": "text",
+      "default": "",
+      "about": "Any text; it changes which palette each line gets without changing the look"
+    }
+  ],
+  "references": {
+    "pins": [
+      "3ad03c44622f",
+      "cb937a127ded",
+      "b6d2641a8027",
+      "67d6c2577654"
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "id": "hero-lockup",
+  "name": "Hero Lockup",
+  "about": "Each phrase is one lockup, centred: its key word huge in its own colour, the small connecting words tiny round it in reading order (those before it above or to its left, those after it below or to its right). A line of up to five words is one lockup; a longer one is cut into phrases round their key words, which follow each other as they are sung. A lockup appears whole as its first word is sung and holds almost still, growing a few percent, until the next arrives: then one quick pass of about a sixth of a second whips the old one off sideways with a motion blur and brings the new one in the same move. A colour shape that covers the old lockup and uncovers the new, or a plain cut, are the other handovers; the small words can sit beside the key word or in centred rows above and below it, and each card can hold one word, the key word huge and the others tiny.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "layout",
+    "layout": ["centred", "one word centred", "stacked rows", "changes per line"],
+    "enter": ["slide", "blur in", "scale pop", "wipe", "cut"],
+    "sustain": ["hold", "breathe"],
+    "exit": ["whip away", "blur", "wipe", "cut", "replaced by the next"],
+    "handover": ["whip", "wipe", "hard cut"],
+    "letterforms": ["display", "bold sans", "condensed", "uppercase", "mixed faces", "italic"],
+    "material": ["flat", "glow"],
+    "graphics": ["none", "shape"],
+    "emphasis": ["size", "colour", "hero word", "weight"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["hero word", "lockup", "big and small words", "key word", "whip pan", "motion blur", "colour wipe", "phrase by phrase", "lyric video", "statement"],
+  "suits": ["verse", "pre-chorus", "chorus", "hook", "chant"],
+  "needs": [
+    "line times; word times make each phrase arrive as it is sung (without them a line's words are spread evenly)",
+    "hero marks pick the key word (else the longest word that is not a small connecting word)"
+  ],
+  "options": [
+    { "name": "hero.font", "type": "font", "default": "Lilita One", "about": "The key word's Google font, by its family name" },
+    { "name": "hero.weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The key word's font weight" },
+    { "name": "hero.italic", "type": "boolean", "default": false, "about": "The key word in its font's italic" },
+    { "name": "hero.colour", "type": "colour", "default": "", "about": "The key word's colour; empty takes the video's hero colour, else a warm red" },
+    { "name": "hero.glow", "type": "boolean", "default": false, "about": "A soft glow round the key word in its colour" },
+    { "name": "filler.font", "type": "font", "default": "Barlow Condensed", "about": "The small words' Google font" },
+    { "name": "filler.weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The small words' font weight" },
+    { "name": "filler.italic", "type": "boolean", "default": false, "about": "The small words in their font's italic" },
+    { "name": "filler.ratio", "type": "number", "default": 0.32, "min": 0.25, "max": 0.8, "about": "The small words' size beside the key word's (they never get smaller than reads well)" },
+    { "name": "filler.opacity", "type": "number", "default": 1, "min": 0.4, "max": 1, "about": "How strongly the small words show (lower keeps them quieter)" },
+    { "name": "size", "type": "number", "default": 0.36, "min": 0.1, "max": 0.6, "about": "The key word's largest size, as a share of the region's shorter side; a long key word gets smaller to fit" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "pick", "type": "choice", "default": "marks", "choices": ["marks", "longest"], "about": "How the key word is picked: the marked word (else the longest), or always the longest" },
+    { "name": "split", "type": "choice", "default": "phrase", "choices": ["phrase", "apart", "word"], "about": "What one card holds: a phrase round its key word; the key word alone with the small words on cards of their own; or a word a card" },
+    { "name": "place", "type": "choice", "default": "tuck", "choices": ["tuck", "beside", "stack"], "about": "Where the small words sit: tucked above-left and below-right of the key word, beside it, or in centred rows above and below" },
+    { "name": "handover", "type": "choice", "default": "whip", "choices": ["whip", "wipe", "cut"], "about": "How a lockup gives way to the next: a sideways whip with a motion blur, a colour shape that covers and uncovers, or a cut" },
+    { "name": "pass", "type": "number", "default": 0.16, "min": 0.067, "max": 0.4, "about": "Seconds the handover takes" },
+    { "name": "push", "type": "number", "default": 0.04, "min": 0, "max": 0.15, "about": "How much a lockup grows while it holds (0 is still)" },
+    { "name": "shape", "type": "colour", "default": "", "about": "The wipe's colour shape; empty takes the video's accent colour, else the key word's colour" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to how long the last lockup before a gap holds" }
+  ],
+  "references": { "pins": ["ace7771a91d9", "e2726e18535f", "25f8a6f4033e", "b3de9e5906f2"] }
+}

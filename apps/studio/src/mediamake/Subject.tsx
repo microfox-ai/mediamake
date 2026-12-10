@@ -192,6 +192,30 @@ const recent = (list: [number, number][], t: number, life: number, threshold = 0
   return out;
 };
 
+/** The address of one of her pictures (`image` or a stage's): a manifest asset name, a manifest path or a URL. */
+const subjectSrc = (name: string, manifest: Manifest): string => asset(manifest.assets[name] ?? name);
+
+const CLIP = /\.(mp4|webm|mov|m4v)(\?.*)?$/i;
+
+/**
+ * Her cut-out as a still that lies frame-aligned over the cover's still (`coverStill`), for a copy of the picture drawn
+ * with both (the type styles' `artwork`): the cut-out she is drawn with at rest, by the same resolver as the layer,
+ * so her first stage's when both she and `cover` have stages (as the layer picks them), else her `image`.
+ *
+ * At rest she lies exactly over the plate: the layer draws her cover-fit on the whole frame and the cut-out is the
+ * size of the cover's picture. What moves her (the cover's motion, her `depth` on top of it, her tremor, the dance,
+ * the stages after the first) is motion a still leaves out, as it leaves out the cover's. Undefined when no still
+ * copy can line up: a cover drawn 'contain' (the plate letterboxed while she fills the frame), a cut-out that is a
+ * clip, or none.
+ */
+export const subjectStill = (subject: SubjectProps, cover: CoverBackdropProps, manifest: Manifest): string | undefined => {
+  if ((cover.fit ?? 'cover') !== 'cover') return undefined;
+  const name = subject.stages?.length && cover.stages?.images.length ? subject.stages[0] : subject.image;
+  if (!name) return undefined;
+  const src = subjectSrc(name, manifest);
+  return CLIP.test(src) ? undefined : src;
+};
+
 export const Subject: React.FC<SceneProps<SubjectProps>> = ({
   manifest,
   image,
@@ -225,8 +249,8 @@ export const Subject: React.FC<SceneProps<SubjectProps>> = ({
   const blurId = `subject-blur-${uid}`;
   const heatId = `subject-heat-${uid}`;
   const stage = useStageState(manifest, stages && cover.stages);
-  const stageSrcs = stages?.map(n => asset(manifest.assets[n] ?? n));
-  const src = stageSrcs && stage ? stageSrcs[stage.i] : asset(manifest.assets[image] ?? image);
+  const stageSrcs = stages?.map(n => subjectSrc(n, manifest));
+  const src = stageSrcs && stage ? stageSrcs[stage.i] : subjectSrc(image, manifest);
 
   const { motion: m, blur: camBlur, defocus } = useCoverMotion(cover);
   const dance = useDance(cover);

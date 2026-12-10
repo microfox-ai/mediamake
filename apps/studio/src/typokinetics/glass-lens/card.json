@@ -1,0 +1,36 @@
+{
+  "id": "glass-lens",
+  "name": "Glass Lens",
+  "about": "Plain words stand in the middle, a line at a time, each appearing as it is sung, and now and then a piece of clear glass, a round lens by default, slides across them. Under the glass the letters swell in the middle and squeeze toward its rim, with a thin red and blue fringe, under a bright rim and a soft highlight, so it reads as glass on dark and light pictures. It bends words only once they have been read, so it works on held lines, chants and the gaps between lines; on fast lines it mostly stays away and now and then crosses the start of a line. It is a flat copy of the words bent by a filter, not real refraction: no 3D glass, no glass word as the type, no shards, no caustics.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["cut", "fade"],
+    "sustain": ["hold"],
+    "exit": ["cut", "fade", "replaced by the next"],
+    "handover": ["hard cut"],
+    "letterforms": ["bold sans", "uppercase"],
+    "material": ["flat"],
+    "graphics": ["circle", "shape"],
+    "frame": ["dark", "white"],
+    "emphasis": ["none"],
+    "picture": ["overlay"],
+    "drivenBy": "words"
+  },
+  "suits": ["chant", "hook", "title", "intro"],
+  "needs": ["word times (without them a line's words are spread over its time)"],
+  "options": [
+    { "name": "shape", "type": "choice", "default": "lens", "choices": ["lens", "blob", "letter"], "about": "The piece of glass: a round lens, a soft blob whose outline slowly changes, or a flat glass capital (the block's first letter or digit, about three times the words' height) that slides by" },
+    { "name": "strength", "type": "number", "default": 0.75, "min": 0, "max": 1, "about": "How hard the glass bends: 0 is flat glass (only its rim, light and shade; no fringe), 1 magnifies the middle twice and presses the rim hard" },
+    { "name": "fringe", "type": "boolean", "default": true, "about": "A red and blue fringe on the edges of the letters inside the glass (none when strength is 0)" },
+    { "name": "glass.size", "type": "number", "default": 1.2, "min": 0.5, "max": 3, "about": "The glass's radius, as a multiple of the words' size (at most about a quarter of the region's shorter side). A smaller glass is used where the full one does not fit between the words being read; above about 2 the glass crosses fewer lines" },
+    { "name": "glass.speed", "type": "number", "default": 0.8, "min": 0.2, "max": 1.5, "about": "How fast the glass crosses, in region widths a second. Slower passes stay longer over each word, so below about 0.5 the glass fits between words being read less often and crosses fewer lines (at 0.2 it may not cross at all)" },
+    { "name": "size", "type": "number", "default": 0.1, "min": 0.04, "max": 0.3, "about": "The biggest the words may be, as a part of the region's shorter side; a long line or a small region makes them smaller. Big words fill the region in rows and leave the glass less room to cross them" },
+    { "name": "allCaps", "type": "boolean", "default": true, "about": "Words in capitals" },
+    { "name": "hold", "type": "number", "default": 0.8, "min": 0, "max": 1.8, "about": "Seconds a block stays after its line when nothing comes next" }
+  ],
+  "references": { "pins": ["e616d128be80", "be4bd8890688", "c5b678857ae9", "0a46d9e9c9c0", "18c88a949b29", "d554585a6eab"] }
+}

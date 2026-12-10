@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useMemo } from 'react';
 import { AbsoluteFill, Img, Loop, OffthreadVideo, useVideoConfig } from 'remotion';
 import type { SceneProps } from '../kit/contract';
 import { withKnobs } from '../kit/knobs';
@@ -6,6 +6,10 @@ import type { Manifest } from '../kit/manifest';
 import { asset, useBeat, useEnergy, useEnvelope, useHit, useManifest, useSongTime } from '../kit/hooks';
 import { exposureCss, gradeCss, hash, hasPictureFilter, HeatFilter, PictureFilter, PictureTexture, type PictureLook } from './PictureLook';
 import { FlowFilter, StageSlices, useStageState, type Stages } from './Stages';
+import { cutMotion, typeCuts } from '../typokinetics/picture';
+import { styleIds } from '../typokinetics/score';
+import type { PictureState, TypeScore } from '../typokinetics/types';
+import { useStyles } from '../typokinetics/useStyles';
 
 export type CoverBackdropProps = {
   /**
@@ -86,6 +90,11 @@ export type CoverBackdropProps = {
    * between them on the hits and at each change (Stages.tsx). A Subject with `stages` follows them.
    */
   stages?: Stages;
+  /**
+   * The video's type score (lookLayers sets it): a re-crop its styles ask for (`cut` in their picture state) is taken
+   * into the motion, so every layer that follows the cover cuts with it.
+   */
+  typeScore?: TypeScore;
 };
 
 /**
@@ -257,18 +266,19 @@ const joltAt = (m: Manifest, j: Jolt, t: number) => {
 };
 
 /**
- * The cover's motion now, jolt included, and the motion blur it leaves ([x, y] px): every layer
- * that moves with the picture (cover, subject, visualizers) uses this, so they jolt together.
+ * The cover's motion at song time t, jolt and a type score's re-crop (`cutAt`, from typeCuts) included, and the motion
+ * blur it leaves ([x, y] px). Pure: useCoverMotion gives it the frame's values. No `cutAt`, or no cut at t: the
+ * camera's motion as it is.
  */
-export const useCoverMotion = (
-  cover: CoverBackdropProps = {},
+export const coverMotionAt = (
+  cover: CoverBackdropProps,
+  frame: { width: number; height: number; fps: number; t: number; pulse: number; energy: number; manifest: Manifest },
+  cutAt?: (t: number) => PictureState['cut'],
 ): { motion: CoverMotion; blur: [number, number]; defocus: number } => {
-  const t = useSongTime();
-  const energy = useEnergy();
-  const pulse = useCoverPulse(cover);
-  const { width, height, fps } = useVideoConfig();
-  const manifest = useManifest();
-  const m = coverMotion(cover, { width, height }, t, pulse, energy);
+  const { width, height, fps, t, pulse, energy, manifest } = frame;
+  const cut = cutAt?.(t);
+  const m0 = coverMotion(cover, { width, height }, t, pulse, energy);
+  const m = cutMotion(m0, cut, { width, height });
   const d = defocusAt(cover.defocus, t);
   // the handheld drift's own smear (px moved in a frame × 0.6)
   const [hx0, hy0] = cover.handheld ? handheldAt(cover.handheld, t - 1 / fps) : [0, 0];
@@ -279,11 +289,32 @@ export const useCoverMotion = (
   const j0 = joltAt(manifest, cover.jolt, t - 1 / fps);
   const k = cover.jolt.blur ?? 0.8;
   return {
-    motion: { ...m, dx: m.dx + j.dx, dy: m.dy + j.dy, scale: m.scale * (1 + j.zoom) },
+    // the jolt's shove is in the camera's own px, so with a cut it is taken before the cut's lens
+    motion: cutMotion({ ...m0, dx: m0.dx + j.dx, dy: m0.dy + j.dy, scale: m0.scale * (1 + j.zoom) }, cut, { width, height }),
     // capped: a long one-axis blur breaks into streaks
     blur: [Math.min(10, Math.abs(j.dx - j0.dx) * k) + d + hb[0], Math.min(10, Math.abs(j.dy - j0.dy) * k) + d + hb[1]],
     defocus: d,
   };
+};
+
+/**
+ * The cover's motion now (coverMotionAt with this frame's values): every layer that moves with the picture (cover,
+ * subject, visualizers) uses this, so they jolt and cut together. With a `typeScore`, its styles are loaded (the
+ * render waits for them) and the re-crops they ask for are taken in.
+ */
+export const useCoverMotion = (
+  cover: CoverBackdropProps = {},
+): { motion: CoverMotion; blur: [number, number]; defocus: number } => {
+  const t = useSongTime();
+  const energy = useEnergy();
+  const pulse = useCoverPulse(cover);
+  const { width, height, fps } = useVideoConfig();
+  const manifest = useManifest();
+  const score = cover.typeScore;
+  const ids = useMemo(() => (score ? styleIds(score, manifest.lyrics) : []), [score, manifest.lyrics]);
+  const styles = useStyles(ids);
+  const cutAt = useMemo(() => typeCuts(score, manifest, styles, fps), [score, manifest, styles, fps]);
+  return coverMotionAt(cover, { width, height, fps, t, pulse, energy, manifest }, cutAt);
 };
 
 /** Index of the last time ≤ t in a sorted list, or -1. */
@@ -558,6 +589,21 @@ const Picture: React.FC<{ src: string; style: React.CSSProperties; clip?: number
   return svg.length ? <AbsoluteFill style={{ filter: svg.join(' ') }}>{looped}</AbsoluteFill> : looped;
 };
 
+/** The address of the cover's `image` (a manifest asset name, a manifest path or a URL), else of the first picture in input/. */
+const coverImage = (image: string | undefined, manifest: Manifest): string | undefined => {
+  const name = image || Object.keys(manifest.assets).find(k => /\.(jpe?g|png|webp|avif)$/i.test(k));
+  return name ? asset(manifest.assets[name] ?? name) : undefined;
+};
+
+/**
+ * The cover's picture as a still, for an <Img> or a CSS background: its first stage, else its image, else the first
+ * picture in input/. Undefined when the picture is a clip or there is none.
+ */
+export const coverStill = (cover: CoverBackdropProps, manifest: Manifest): string | undefined => {
+  const src = cover.stages?.images.length ? asset(manifest.assets[cover.stages.images[0]] ?? cover.stages.images[0]) : coverImage(cover.image, manifest);
+  return src && !VIDEO_SRC.test(src) ? src : undefined;
+};
+
 export const CoverBackdrop: React.FC<SceneProps<CoverBackdropProps>> = props => {
   const { manifest, image, origin, fit = 'cover', dim = 0.35, fadeBottom = true, tint, look } = props;
   const t = useSongTime();
@@ -579,9 +625,9 @@ export const CoverBackdrop: React.FC<SceneProps<CoverBackdropProps>> = props => 
   const spin = props.stages?.spin;
   const spinMasks = spin?.masks.map(n => (n ? asset(manifest.assets[n] ?? n) : null));
   const clip = props.clip;
-  const name = image || Object.keys(manifest.assets).find(k => /\.(jpe?g|png|webp|avif)$/i.test(k));
-  if (!name && !stageSrcs) throw new Error(`CoverBackdrop: no picture in ${manifest.slug}/input/`);
-  const src = stageSrcs && stage ? stageSrcs[stage.i] : asset(manifest.assets[name!] ?? name!);
+  const still = coverImage(image, manifest);
+  if (!still && !stageSrcs) throw new Error(`CoverBackdrop: no picture in ${manifest.slug}/input/`);
+  const src = stageSrcs && stage ? stageSrcs[stage.i] : still!;
 
   const { motion: m, blur, defocus } = useCoverMotion(props);
   const dance = useDance(props);

@@ -1,0 +1,107 @@
+{
+  "id": "ink-splash",
+  "name": "Ink Splash",
+  "about": "One to three words at a time (four where words come fastest), centred, large (up to about a fifth of the frame's height) and set in a brush face, brushed on as each word is sung: a ragged edge with uneven bristles and streaks sweeps across the word over about 0.1 to 0.2 s, so most words (about nine in ten in the demo's verses, choruses and bridge, every word in its chant) are seen half-painted on three or more frames; the rest, where words come faster, are a flick of one or two frames. The same sweep draws a tapering swash under the words (over them when there is no room) and flings one or two large splashes with drops trailing the way the stroke went, plus blots and specks, their count, size and side changing from unit to unit and reaching up to about two fifths of the frame's shorter side; the ink never touches a letter and stays smaller than the words. Then it all holds still to be read. Where the song leaves time a ragged stroke wipes the unit off; at verse pace the next unit cuts in. Units stay inside a sung line and break after punctuation. The marked word takes the key colour. It is not a paint simulation: the stroke is a mask with a ragged edge and the ink is drawn shapes, so there is no fluid ink, no paper texture and no letters drawn stroke by stroke.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "material",
+    "layout": [
+      "one word centred",
+      "centred",
+      "two rows"
+    ],
+    "enter": [
+      "wipe",
+      "drawn on"
+    ],
+    "sustain": [
+      "hold",
+      "static"
+    ],
+    "exit": [
+      "wipe",
+      "cut",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "wipe"
+    ],
+    "letterforms": [
+      "script",
+      "handwriting"
+    ],
+    "material": [
+      "ink"
+    ],
+    "graphics": [
+      "particles"
+    ],
+    "emphasis": [
+      "colour",
+      "red"
+    ],
+    "drivenBy": "words"
+  },
+  "suits": [
+    "verse",
+    "chorus",
+    "chant",
+    "bridge"
+  ],
+  "needs": [],
+  "options": [
+    {
+      "name": "brush",
+      "type": "choice",
+      "default": "kaushan",
+      "choices": [
+        "kaushan",
+        "knewave",
+        "mansalva"
+      ],
+      "about": "The brush face: a brush script (kaushan), a heavy painted brush (knewave) or a thin dry brush (mansalva)"
+    },
+    {
+      "name": "ink",
+      "type": "choice",
+      "default": "plain",
+      "choices": [
+        "plain",
+        "sumi",
+        "gold"
+      ],
+      "about": "The ink: the video's word colour with a dark edge (plain), black ink with a light edge on a lightened picture (sumi), or gold with a dark edge"
+    },
+    {
+      "name": "splash",
+      "type": "number",
+      "default": 0.6,
+      "min": 0.3,
+      "max": 1,
+      "about": "How much ink the stroke flings: 0.3 one smaller splash and a few blots and specks, 1 the most (up to two large splashes, more blots and specks, further out)"
+    },
+    {
+      "name": "wipe",
+      "type": "choice",
+      "default": "stroke",
+      "choices": [
+        "stroke",
+        "cut"
+      ],
+      "about": "How a unit leaves where there is time: a ragged stroke wipes it off, or a cut"
+    }
+  ],
+  "references": {
+    "pins": [
+      "1bed889cab20",
+      "a5f5a9f6e4b5",
+      "ff16226ff6f5",
+      "40df438c46a1",
+      "c4706598eea3",
+      "011d69551fa8"
+    ]
+  }
+}

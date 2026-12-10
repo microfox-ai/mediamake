@@ -1,0 +1,33 @@
+{
+  "id": "drip-melt",
+  "name": "Drip Melt",
+  "about": "Melting letters. A word at a time (two or three in one row or two where the singing is fast) in heavy rounded capitals, sitting in the upper part of the region with room below. The letters stay sharp and still while they melt: from the feet of the bottom row's letters (a stem, a flat foot, the low middle of a round letter, never a gap or a hole) drips hang and lengthen slowly, then faster, thinning at the neck. Only the bottom row drips, and three drips a screen by default, so about two words in five never drip (on the demo song 252 of 634: the top row of a two-row screen, and some words of a full row). At verse and chorus pace a drip grows to about a letter's height under its word and is cut with it; no bead falls. Only where a word is held, on a slow chant and on an intro does a drip let go of a round bead that runs off the bottom of the region (on the demo song: chant 24 of 47 screens, intro 8 of 16, bridge 1 of 36, verse 0 of 147, chorus 0 of 96), and the next drip starts there. Most words cut in white-hot and cool to their colour in a quarter of a second; not all, since at most three heats start a second (on the demo song 307 of 344 screens). Inside the letters bands of colour drift slowly against each other, like molten marbling. At a handover the old word and its drips are cut on the frame the new one arrives (beads already falling finish their fall behind it); with a gap after it a word stays for its reading time, then melts away: its drips let go and run off as it slides down and fades. Four materials: molten orange and yellow (the default), deep red, white with a blue glow, or the video's own word colour; each with a dark edge so it reads on a dark picture and on a bright one. A marked word takes the key colour and carries the longest drip. The smear option adds a short drag of copies of the word: stretched copies hanging up to two and a half letter heights under it, pulling up into the letters as they arrive (enter), or dragging under the words as they slide down and fade when their time is up (exit), or both; with the white material the drag starts with a red and a blue copy split off either side. It is a drag of copies, not a blow-out of the word. It is drawn with SVG: the drips are drawn shapes that grow from the letters by a formula of the time, the colour is drifting gradients; there is no liquid simulation, no chrome reflection and no sparks. In a score each screen, drips and beads too, is gone before another part's next line starts.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["one word centred", "two rows"],
+    "enter": ["cut"],
+    "sustain": ["drift", "glow"],
+    "exit": ["fall", "fade", "stretch away", "replaced by the next"],
+    "handover": ["flash", "hard cut"],
+    "letterforms": ["bold sans", "uppercase", "display"],
+    "material": ["gradient", "glow", "flat"],
+    "graphics": ["none"],
+    "emphasis": ["colour"],
+    "drivenBy": "words"
+  },
+  "suits": ["title", "hook", "chorus", "intro", "bridge", "chant", "verse"],
+  "needs": [],
+  "scripts": ["latin"],
+  "options": [
+    { "name": "drips", "type": "number", "default": 3, "min": 1, "max": 6, "about": "How many drips hang from a screen of words at once (fewer where its bottom row has fewer letters to drip from)" },
+    { "name": "speed", "type": "number", "default": 1, "min": 0.5, "max": 2, "about": "How fast the drips lengthen and let go, times the default" },
+    { "name": "colour", "type": "choice", "default": "molten", "choices": ["molten", "blood", "frost", "plain"], "about": "The letters' material: molten orange and yellow, deep red, white with a blue glow, or the video's own word colour" },
+    { "name": "smear", "type": "choice", "default": "off", "choices": ["off", "enter", "exit", "both"], "about": "A short drag of copies of the words under them: pulling up into the letters as they arrive (enter), dragging under them as they slide down and fade when their time is up (exit), or both" },
+    { "name": "size", "type": "number", "default": 200, "min": 16, "max": 600, "about": "The largest the words are set, px, for a region of 960 × 1080 (it scales with the region): long words, small regions and the room the drips need make them smaller, never under the floor" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds a word stays after its reading time when the song leaves room" }
+  ],
+  "references": { "pins": ["96963ddd3e18", "8cb4d7baefbf", "4af93675f988"] }
+}

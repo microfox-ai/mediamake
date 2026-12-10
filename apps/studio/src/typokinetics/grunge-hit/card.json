@@ -1,0 +1,38 @@
+{
+  "id": "grunge-hit",
+  "name": "Grunge Hit",
+  "about": "A word at a time, big and centred, hit in just as it is sung: a burst of ink drops with paint stripes scraping behind it, and the word slams down out of a speckled print into a crisp stencil word within a tenth of a second. It holds worn (fine holes in the ink, dust round it, scratches crawling along the letters, its brightness steady) until the next word cuts in, each screen in a new colour from the style's own palette; where the song leaves a gap it decays to speckle. The hit can instead be a comic starburst behind the word, a rubber stamp slammed down with its rough border, or a slam out of a blur with chips flying that shatters into shards when it leaves. Where the singing is too fast for one word a screen, two or three words share it on one or two rows. The hero word (a marked word, else the line's longest) is bigger and heavier; only a marked word takes the red key colour. At most two bursts start in a second: on faster singing the others slam in with their words alone. The marks are all drawn, nothing is a picture: the clips' painted colour slabs are not drawn (the letters sit on the picture), and their footprints, brush strokes and cracked concrete are only hinted at by the stamp, the stripes and a heavy texture. Light, bright words suit a dark picture: on a light one turn colourPerWord off and set colour.word to a dark colour.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["one word centred", "centred", "two rows"],
+    "enter": ["slam", "scale pop", "cut"],
+    "sustain": ["grain", "hold"],
+    "exit": ["dissolve", "fall", "replaced by the next"],
+    "handover": ["hard cut", "swap"],
+    "letterforms": ["display", "condensed", "uppercase", "bold sans"],
+    "material": ["ink", "grain"],
+    "graphics": ["stamp", "shape", "particles", "stripe", "frame"],
+    "emphasis": ["hero word", "size", "weight", "colour", "red"],
+    "drivenBy": "words"
+  },
+  "tags": ["grunge", "distressed type", "ink splatter", "stencil", "starburst", "rubber stamp", "shatter", "scratches", "colour per word", "punk"],
+  "suits": ["verse", "chorus", "chant", "intro", "hook"],
+  "needs": ["word times (without them a line's words are spread evenly over it)", "hero marks (optional: a marked word takes the key colour; a line with none makes its longest word the hero)", "beats are not needed"],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "font", "type": "choice", "default": "Big Shoulders Stencil", "choices": ["Big Shoulders Stencil", "Black Ops One", "Rubik Dirt"], "about": "The face: a heavy condensed stencil, a squared military stencil, or a worn grunge sans" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capitals instead of the lyric as written" },
+    { "name": "size", "type": "number", "default": 300, "min": 16, "max": 500, "about": "Size of the words, px, in a region 960 wide and 1080 tall; a smaller region scales it, a long word makes it smaller" },
+    { "name": "hit", "type": "choice", "default": "splatter", "choices": ["splatter", "starburst", "stamp", "shatter"], "about": "How a word arrives: ink drops and paint stripes, a comic starburst behind it, a rubber stamp with its border, or a slam out of a blur with chips (and then it shatters into shards where there is room)" },
+    { "name": "texture", "type": "number", "default": 0.5, "min": 0, "max": 1, "about": "How worn the letters are: holes, scratches and dust, 0 (clean) to 1 (worn hard); every letter still reads" },
+    { "name": "colourPerWord", "type": "boolean", "default": true, "about": "A new colour on every screen from the style's palette (cream, amber, jade, pink, sky, yellow); off, every word takes colour.word" },
+    { "name": "key", "type": "choice", "default": "colour", "choices": ["colour", "none"], "about": "A marked word in the key colour, or in its screen's own; the colour never changes more than 3 times a second" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to how long a screen stays when the song leaves a gap after it" },
+    { "name": "colour.word", "type": "colour", "default": "", "about": "The words' colour when colourPerWord is off; empty takes the video's, else a cream" },
+    { "name": "colour.key", "type": "colour", "default": "", "about": "A marked word's colour; empty takes the video's hero colour, else a red (the palette never holds it)" }
+  ],
+  "references": { "pins": ["313550feb764", "8b2e58592b0d", "f70e6345f1df", "2831feb41a4e"] }
+}

@@ -1,0 +1,45 @@
+{
+  "id": "bloom-pulse",
+  "name": "Bloom Pulse",
+  "about": "A held, centred stack of heavy capitals, one to four rows, with a hot glow round the letters (red at its edge, yellow close in) that swells on the beat and breathes between beats. Nothing flies in: the rows appear in place as they are sung. At a handover the new block takes the old one's places: the old rows it does not share are already down to 0.4 when its first word is drawn (a quick dip over the last 0.05 s, once the old stack has been whole) and gone within 0.15 s, each at once when the new row in its place appears, so an old and a new row are never both at half strength; each new row appears in its place as it is sung; in a chant that changes one word, the rows that stay the same stay, and only that word swaps. The picture is shown as its negative (inverted) in stretches: at the default it turns with a marked word as it lands, or a strong beat, never faster than once a second, so on a song with a marked word in every line it is negative about half the time (on the demo song 49% of the time: the picture turns about every 1.6 s, a negative stretch begins about every 3 s and lasts 1 to 3 s). The letters turn with it, dark on the light negative, and it is back as it was before the lines end. On the light negative the glow rests stronger and wider (0.85 against 0.38 on the dark picture, 1.3 times as wide), so a hot ring stands round the dark letters at rest, as in the reference; it changes with the turn. There a swell takes the glow to full strength and shows mainly as the ring widening: about 1.4 times its rest width on a beat, 1.65 times on a marked word. A marked word takes the key colour and the biggest swell (full strength on the light picture, held to 0.79 on the dark one). The glow is light round the letters, never a panel, and never so strong beside them that they lose their edge: taken where it is strongest (a dense stack, the filter at full alpha), the letters keep a contrast of 1.8 or more with it on a black picture at a marked word's swell, and 5 or more at rest; the light negative keeps 2.7 or more on white. On a mid-grey picture a marked word's swell drops the light letters to about 1.3 to 1.6: the style wants a dark picture. The reference's glow that swallows the letters whole is only approximated: the letters always stay sharp on top. A white glow with no turns and no swaps gives a soft, breathing title look. Swells, turns and key-colour arrivals together come at most 3 times a second.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["cut", "fade"],
+    "sustain": ["glow", "pulse", "breathe"],
+    "exit": ["swap", "replaced by the next", "fade"],
+    "handover": ["swap"],
+    "letterforms": ["bold sans", "uppercase", "display"],
+    "material": ["glow"],
+    "graphics": ["none"],
+    "frame": ["black", "white"],
+    "emphasis": ["colour", "glow", "hero word"],
+    "picture": ["behind"],
+    "drivenBy": "beats"
+  },
+  "suits": ["chorus", "hook", "chant", "verse", "title"],
+  "needs": [
+    "beats (without them the glow swells on the sung lines and the picture turns on marked words, as calmly)",
+    "word times (without them a line's words are spread over its time)",
+    "a dark picture: the letters are light on it, and dark when the style turns it light"
+  ],
+  "options": [
+    { "name": "face", "type": "choice", "default": "rounded", "choices": ["rounded", "block"], "about": "The letters: a heavy rounded face (Rubik Black) or a heavy square one (Archivo Black)" },
+    { "name": "allCaps", "type": "boolean", "default": true, "about": "Words in capitals" },
+    { "name": "size", "type": "number", "default": 0.3, "min": 0.05, "max": 0.6, "about": "The biggest the words may be, as a part of the region's shorter side; a long row or a small region makes them smaller" },
+    { "name": "bloom.colour", "type": "colour", "default": "#ff3d14", "about": "The glow's colour at its outer edge" },
+    { "name": "bloom.core", "type": "colour", "default": "#ffc84a", "about": "The glow's colour close to the letters (the same as the outer colour for a plain glow, white for a white one)" },
+    { "name": "bloom.size", "type": "number", "default": 0.22, "min": 0, "max": 0.6, "about": "How far the glow spreads at its strongest, as a part of the letters' size" },
+    { "name": "invert", "type": "choice", "default": "calm", "choices": ["calm", "beats", "off"], "about": "When the picture is shown as its negative (inverted): calm turns it with a marked word as it lands or a strong beat, never faster than once a second (about half the time on a song with a marked word in every line; on the demo song it turns about every 1.6 s, a negative stretch beginning about every 3 s); beats turns it on the beat, up to 3 times a second (fast flashing between dark and light: it can tire the eyes and is not for everyone); off never turns it" },
+    { "name": "swap", "type": "boolean", "default": true, "about": "At a handover the new words take the old ones' places row by row: rows the two blocks share stay, the others are down to 0.4 as the new block's first word is drawn and gone within 0.15 s; off, the old stack goes at once and the new rows come in as they are sung" },
+    { "name": "hold", "type": "number", "default": 0.8, "min": 0, "max": 1.8, "about": "Seconds a stack stays after its line when nothing comes next" },
+    { "name": "ink", "type": "colour", "default": "#f7efe2", "about": "The letters on the picture as it is (a dark one)" },
+    { "name": "dark", "type": "colour", "default": "#160f0c", "about": "The letters on the turned, light picture" },
+    { "name": "key", "type": "colour", "default": "#ffd84a", "about": "A marked word's colour on the dark picture (the video's accent colour wins when it gives one)" },
+    { "name": "keyOnLight", "type": "colour", "default": "#c4141c", "about": "A marked word's colour on the turned, light picture" }
+  ],
+  "references": { "pins": ["eae180d40065", "f37a9bbb0d71"] }
+}

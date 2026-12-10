@@ -1,0 +1,53 @@
+{
+  "id": "behind-subject",
+  "name": "Behind the Subject",
+  "about": "Each phrase is a block: its key word giant in heavy condensed capitals, set at mid-height so it crosses the picture's subject, who stands in front of it (the video draws its cut-out subject over this style's letters, and the picture's grade over them too), and the other words of the phrase small, placed round her where she never covers them. The style cannot see the picture: where the subject is comes from the option subject, a box in fractions of the frame (the central third by default; set it to where she is), or none for no box at all (the giant word centred, small rows round it: the finished look for in front). The giant word reaches into her box from one end only, from her free side, by at most cover of its width (30 % by default; a quarter for a word under 6 letters), its far end and two thirds of its letters always clear, so its middle is never behind her; the small words sit in the free side above it (the words before it) and below it (the words after), or, with split, the words before it on her other side, or, with edge, one small row at the bottom of the free side, so only the key word crosses her. When a block does not fit that way it steps down, in this order: rows that run the region's width above or below her box; a smaller giant word (never under twice the small words' size); another word of the block as the giant word (the long one joins the small words); last, the whole block clear of her box, above, below or beside it, nothing crossing. Where the region does not reach her box the block sits in the region and nothing is covered. Behind is decided by the options alone, so the style cannot move itself to the front layer: when her box covers most of the region there is no room beside her, every block is laid clear of her box where any room is left, and where none is left the block is centred and drawn behind her, covered. For a subject box that covers the region, set depth to in front (or give the style a region beside the subject). The giant word slides in from the region's edge on the free side, turning about nine degrees flat as it comes, in about a third of a second (or towers up from the bottom turned on its side, reading upward, and turns flat; or fades, sharpens out of a sideways streak, or is cut in); the small words pop in as they are sung. The block drifts up a little while it holds and is cut as the next block arrives; with nothing close behind it holds its reading time, then slides off its free side, and it is gone before the next line of the song that another part of the score draws. A faint, even larger copy of the key word can sit behind everything. With depth set to in front, or in a video with no cut-out subject (one lyrics layer), the same layout is drawn in front of the picture and nothing is covered.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "picture-interplay",
+    "layout": ["scattered", "over footage", "changes per line"],
+    "enter": ["slide", "rotate", "pop", "fade", "blur in", "cut"],
+    "sustain": ["drift"],
+    "exit": ["cut", "replaced by the next", "scroll out"],
+    "handover": ["hard cut"],
+    "letterforms": ["display", "condensed", "uppercase", "mixed faces", "serif", "bold sans"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["size", "hero word"],
+    "picture": ["cutout subject", "behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["text behind subject", "depth", "giant word", "big and small words", "cut-out", "subject overlaps letters", "lyric video", "ghost word"],
+  "suits": ["verse", "pre-chorus", "chorus", "hook", "chant"],
+  "needs": [
+    "a cut-out subject in the video (a look with a subject, or a lyrics layer under the subject's layer) for the words to sit behind her; with none it draws in front",
+    "the subject's box in the option subject (where she is in the frame); the default is the central third",
+    "line times; word times make the small words arrive as they are sung (without them a line's words are spread evenly)",
+    "hero marks pick the giant word (else a long word of the phrase)"
+  ],
+  "options": [
+    { "name": "depth", "type": "choice", "default": "behind", "choices": ["behind", "in front"], "about": "Behind the cut-out subject (she overlaps the giant word), or in front of her (nothing covered). With no cut-out subject in the video it is drawn in front either way" },
+    { "name": "subject", "type": "text", "default": "0.333, 0, 0.667, 1", "about": "Where the subject is, as a box in fractions of the frame, 'x0, y0, x1, y1' (the central third by default): the giant word crosses it from one end, the small words stay out of it. 'none': no box (the giant word centred, small rows round it, for in front). A box that covers the region leaves no room beside her: set depth to in front for it" },
+    { "name": "cover", "type": "number", "default": 0.3, "min": 0, "max": 0.33, "about": "The largest share of the giant word's width the subject's box may cover (a quarter at most for a word under 6 letters, and never more than a third of its letters)" },
+    { "name": "giant.font", "type": "font", "default": "Anton", "about": "The giant word's Google font, by its family name" },
+    { "name": "giant.weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The giant word's font weight" },
+    { "name": "giant.colour", "type": "colour", "default": "", "about": "The giant word's colour; empty takes the video's word colour, else white" },
+    { "name": "giant.size", "type": "number", "default": 0.45, "min": 0.1, "max": 0.7, "about": "The giant word's largest height, as a share of the region's shorter side; the free side beside the subject makes it smaller" },
+    { "name": "small.font", "type": "font", "default": "Barlow Condensed", "about": "The small words' Google font" },
+    { "name": "small.weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The small words' font weight" },
+    { "name": "small.ratio", "type": "number", "default": 0.26, "min": 0.25, "max": 0.6, "about": "The small words' size beside the giant word's (they never get smaller than reads well)" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "place", "type": "choice", "default": "side", "choices": ["side", "split", "stack", "edge"], "about": "Where the small words sit round the subject: on her free side above and below the giant word; the words before it on her other side; centred over the part of the giant word she leaves clear; or edge, one small row at the bottom of the free side so only the key word crosses her" },
+    { "name": "enter", "type": "choice", "default": "slide", "choices": ["slide", "tower", "fade", "blur", "cut"], "about": "How the giant word comes in: slides in from the region's edge turning a little; towers up from the bottom turned on its side and turns flat; fades; sharpens out of a sideways streak; or is cut in" },
+    { "name": "time", "type": "number", "default": 0.35, "min": 0.067, "max": 1, "about": "Seconds the giant word's entrance takes (shorter when the song is fast)" },
+    { "name": "exit", "type": "choice", "default": "slide", "choices": ["slide", "cut"], "about": "How a block leaves when nothing comes straight after it: it slides off its free side, or it is cut (the next block always cuts it)" },
+    { "name": "drift", "type": "number", "default": 0.015, "min": 0, "max": 0.06, "about": "How far a block drifts up while it holds, as a share of the region's height (0 is still)" },
+    { "name": "ghost.show", "type": "boolean", "default": false, "about": "A faint, even larger copy of the key word behind everything" },
+    { "name": "ghost.size", "type": "number", "default": 1.6, "min": 1, "max": 3, "about": "The ghost word's size beside the giant word's" },
+    { "name": "ghost.strength", "type": "number", "default": 0.12, "min": 0, "max": 0.3, "about": "How strongly the ghost word shows (kept low so it never fights the small words)" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds added to how long a block holds when nothing comes after it" }
+  ],
+  "references": { "pins": ["32e3c6827122", "b81fd9c65900", "b2b2f207cd78", "6d46dde762df", "d03d77b038bb", "da4749d1b34a", "e003b70d5868"] }
+}

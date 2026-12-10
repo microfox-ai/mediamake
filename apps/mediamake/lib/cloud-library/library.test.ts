@@ -70,15 +70,15 @@ test('file types by name and content type', () => {
 });
 
 test('the templates: Songs has one master, one transcript, and nothing required', () => {
-  assert.deepEqual(Object.keys(TEMPLATES), ['songs', 'anime-art', 'anime-shots', 'background-music']);
+  assert.deepEqual(Object.keys(TEMPLATES), ['songs', 'anime-art', 'anime-shots', 'background-music', 'lyric-looks']);
   for (const template of Object.values(TEMPLATES)) {
     assert.ok(template.fields.some(f => f.key === template.titleField), `${template.id} names its entries by one of its fields`);
     assert.equal(new Set(template.fields.map(f => f.key)).size, template.fields.length);
     assert.equal(new Set(template.slots.map(s => s.key)).size, template.slots.length);
     assert.ok(template.guide.includes(`Add the new ${template.noun} "`), `${template.id}'s guide gives the sentence to ask`);
     assert.ok(template.fields.filter(f => f.kind === 'choice').every(f => f.options?.length));
-    // what a share keeps back is the same word in every template
-    assert.ok(template.fields.find(f => f.key === 'use')?.options?.includes('Internal only'));
+    // what a share keeps back is the same word in every template that holds media (a look is a score: nothing to keep back)
+    if (template.id !== 'lyric-looks') assert.ok(template.fields.find(f => f.key === 'use')?.options?.includes('Internal only'));
   }
   assert.equal(templateList()[0].id, 'songs');
   const slot = (key: string) => SONGS.slots.find(s => s.key === key)!;
@@ -337,4 +337,16 @@ test('a collection\'s name is one line, and deleting needs it typed', () => {
   assert.equal(deleteConfirmed('Zone Songs', ' zone songs '), true);
   assert.equal(deleteConfirmed('Zone Songs', 'Zone'), false);
   assert.equal(deleteConfirmed('Zone Songs', undefined), false);
+});
+
+test('a look is an ordinary entry: named by its name, its file in the one look slot, a new file replacing the old', () => {
+  const looks: CollectionRecord = { ...songs(), slug: 'lyric-looks', name: 'Lyric looks', template: TEMPLATES['lyric-looks'] };
+  const first = saved(looks, null, { fields: { name: 'Neon chant', styles: ['kinetic'], sections: ['chorus'], engine: '1.6.0' }, files: [{ slot: 'look', file: file('Neon chant.json', 'a', 400) }] });
+  assert.equal(first.entry.slug, 'neon-chant');
+  assert.equal(first.entry.title, 'Neon chant');
+  assert.deepEqual(first.warnings, []);
+  const again = saved(looks, first.entry, { files: [{ slot: 'look', file: file('Neon chant.json', 'b', 420) }] });
+  assert.equal(again.entry.slots.look.length, 1);
+  assert.equal(again.entry.slots.look[0].sha256, 'b'.repeat(64));
+  assert.ok(again.changes.some(change => change.what === 'file:look' && change.from));
 });

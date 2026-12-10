@@ -52,6 +52,76 @@ export const splitByScore = (lines: LyricLine[], sections: Section[], score: Typ
   return [...parts.values()];
 };
 
+/**
+ * How far ahead of its line a part may start to draw (the lateness latitude of a unit, either way). A part's time ends
+ * this long and one frame before the next line of another part.
+ */
+export const PART_LEAD = 0.2;
+
+/**
+ * A stretch of the song that belongs to one part: `part` is its place in `parts`; it may draw from `from` to `to` (not
+ * at `to`); `start` and `end` are the first start and the last end of its lines in the stretch.
+ */
+export type PartRun = { part: number; from: number; to: number; start: number; end: number };
+export type PartWindow = { from: number; to: number };
+
+/**
+ * The song cut into stretches, one a run of lines in a row that belong to one part, in song order. Where the part
+ * changes, the stretch before closes 0.2 s and one frame before the other part's line starts, and that part's stretch
+ * opens there: the stretches tile the song, the first from the start of time and the last to its end, with no overlap
+ * and no gap. `lyrics` are every line of the song; a line no part holds is passed over. Of lines of two parts that start
+ * together, the later one in the list has the time. A score with one part has one stretch, the whole song.
+ */
+export const partRuns = (parts: Pick<ScorePart, 'lines'>[], lyrics: LyricLine[], fps: number): PartRun[] => {
+  const partOfLine = new Map<LyricLine, number>();
+  parts.forEach((part, i) => part.lines.forEach(l => partOfLine.set(l, i)));
+  const margin = PART_LEAD + 1 / fps;
+  const runs: PartRun[] = [];
+  for (const line of lyrics.filter(l => partOfLine.has(l)).sort((a, b) => a.start - b.start)) {
+    const part = partOfLine.get(line)!;
+    const last = runs[runs.length - 1];
+    if (last && last.part === part) {
+      last.end = Math.max(last.end, line.end);
+      continue;
+    }
+    // a change never goes back before the one before it (two lines of two parts that start together)
+    const from = last ? Math.max(last.from, line.start - margin) : -Infinity;
+    if (last) last.to = from;
+    runs.push({ part, from, to: Infinity, start: line.start, end: line.end });
+  }
+  // a part whose line starts with another part's has no time of its own there; its neighbours close up
+  const kept: PartRun[] = [];
+  for (const run of runs) {
+    if (!(run.to > run.from)) continue;
+    const before = kept[kept.length - 1];
+    if (before && before.part === run.part) {
+      before.to = run.to;
+      before.end = Math.max(before.end, run.end);
+    } else kept.push(run);
+  }
+  return kept;
+};
+
+/**
+ * For each part of a score (in the order of `parts`), the stretches of the song in which it may draw: its windows.
+ * A window closes 0.2 s and one frame before the next line of any other part, and that part's window opens there, so
+ * two parts never draw at the same time, and a part's own lines in a row share one window. A score with one part has
+ * one window, the whole song.
+ */
+export const partWindows = (parts: Pick<ScorePart, 'lines'>[], lyrics: LyricLine[], fps: number): PartWindow[][] => {
+  const windows: PartWindow[][] = parts.map(() => []);
+  for (const run of partRuns(parts, lyrics, fps)) windows[run.part].push({ from: run.from, to: run.to });
+  return windows;
+};
+
+/**
+ * Whether song time t is inside the window: from its opening up to, not at, its close. A frame's time that is the
+ * change's own, to a millionth of a second, belongs to the window that opens.
+ */
+export const inWindow = (w: PartWindow, t: number): boolean => w.from - 1e-6 <= t && t < w.to - 1e-6;
+/** Whether song time t is inside one of the windows. */
+export const inWindows = (windows: PartWindow[], t: number): boolean => windows.some(w => inWindow(w, t));
+
 /** Whether the style's card lists that part (a piece another style may draw with). */
 export const partOf = (id: string, kind: 'heroEffect', cards: Card[]): boolean =>
   !!cards.find(c => c.id === id)?.parts?.includes(kind);

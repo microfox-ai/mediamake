@@ -5,7 +5,7 @@ import { allowedRoots, fromStudioPath, toStudioPath, workspaceDir } from './work
 /*
  * File access to apps/studio for /remotion-editor, development only (`next dev`). The
  * browser compiles the project itself; these routes only list, read and serve files, and write a
- * project's video/edits.json. Paths are named as the studio names them (projects/<slug>/…, src/…):
+ * project's video/edits.json and video/type.json. Paths are named as the studio names them (projects/<slug>/…, src/…):
  * projects/ and the other work folders are wherever the workspace keeps them (./workspace.ts), the
  * engine is in the studio. Nothing outside those folders, under node_modules or starting with a dot
  * is reachable.
@@ -35,6 +35,44 @@ export function resolveLyricsPath(rel: string): string | null {
 }
 
 const toRel = (abs: string) => toStudioPath(abs, LYRICS_ROOT);
+
+/**
+ * The folders every reachable path lies under: the studio, and the workspace (or ~/MediaMake, where
+ * notes and skills live when no workspace is set). Its projects/, out/… are inside it, so a linked
+ * projects/ that leads elsewhere is caught too.
+ */
+const baseFolders = () => [...new Set([path.resolve(LYRICS_ROOT), path.dirname(workspaceDir('notes', LYRICS_ROOT))])];
+
+const within = (dir: string, abs: string) => abs === dir || abs.startsWith(dir + path.sep);
+
+/** The deepest base folder `abs` is under, as named (links not followed); null when none. */
+const baseOf = (abs: string) =>
+  baseFolders()
+    .filter(base => within(base, abs))
+    .sort((a, b) => b.length - a.length)[0] ?? null;
+
+/**
+ * Whether a file the dev routes write lands exactly where its path says: its folder is there with no link
+ * anywhere between the base folder and it (a linked projects, <slug> or video folder is refused, even one
+ * that stays inside), and the file itself is not a link. `abs` comes from resolveLyricsPath.
+ */
+export async function writesInPlace(abs: string): Promise<boolean> {
+  const base = baseOf(abs);
+  if (!base) return false;
+  const dir = path.dirname(abs);
+  const [realBase, realDir] = await Promise.all([fs.realpath(base).catch(() => null), fs.realpath(dir).catch(() => null)]);
+  if (!realBase || !realDir || realDir !== path.join(realBase, path.relative(base, dir))) return false;
+  const file = await fs.lstat(abs).catch(() => null);
+  return !file?.isSymbolicLink();
+}
+
+/** Whether a file the dev routes read is still under a base folder once links are followed (a link inside them is fine). */
+export async function readsInside(abs: string): Promise<boolean> {
+  const real = await fs.realpath(abs).catch(() => null);
+  if (!real) return false;
+  const bases = await Promise.all(baseFolders().map(base => fs.realpath(base).catch(() => null)));
+  return bases.some(base => !!base && within(base, real));
+}
 
 export const CODE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json'];
 const isCode = (name: string) => CODE_EXTENSIONS.includes(path.extname(name));
@@ -153,8 +191,10 @@ const CONTENT_TYPES: Record<string, string> = {
 export const contentTypeFor = (file: string) =>
   CONTENT_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 
-/** Only a project's own edits file may be written. */
+/** Only a project's own edits file may be written… */
 export const EDITS_PATH = /^projects\/([^/]+)\/video\/edits\.json$/;
+/** …and its type.json, the Lyric Maker's score (one pattern for every guard, in lib/lyric-maker/type-file.ts). */
+export { TYPE_PATH } from '@/lib/lyric-maker/type-file';
 /** Files the user swaps in from the editor: new files in a project's input/swaps/, never over another. */
 export const SWAP_PATH = /^projects\/([^/]+)\/input\/swaps\/[^/]+\.(png|jpe?g|webp|gif|avif|svg|mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg|oga|flac)$/i;
 

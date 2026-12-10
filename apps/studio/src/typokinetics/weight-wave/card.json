@@ -1,0 +1,202 @@
+{
+  "id": "weight-wave",
+  "name": "Weight Wave",
+  "about": "The line fills the width in big capitals, one row or a few stacked. A bold crest runs through its letters, thin to heavy and back, again and again for as long as the line shows, and the word being sung sits a little heavier. Each letter keeps its own place while the crest passes. When the line is over it relaxes to thin and goes, or the next line cuts in. A line (or a word, one word at a time) shows no more than 0.2 s after it starts to be sung: on a run of very fast lines each shows only until the next cuts in. It can also put the crest on the word being sung (the row then breathes a little about its middle), swell the whole line on the beat with stripes inside the letters (bands stepped from letter to letter), show one word at a time, lean the letters (a skew) or stretch their width (a horizontal stretch) instead.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "replace",
+    "lead": "letterforms",
+    "layout": ["centred", "stacked rows", "one word filling the frame"],
+    "enter": ["cut"],
+    "sustain": ["pulse", "breathe"],
+    "exit": ["cut", "fade", "replaced by the next"],
+    "handover": ["hard cut"],
+    "letterforms": ["variable font", "bold sans", "uppercase"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["weight", "hero word", "colour"],
+    "drivenBy": "words"
+  },
+  "tags": ["variable weight", "wave", "pulse", "swell", "stripes"],
+  "suits": ["verse", "chorus", "hook", "chant"],
+  "needs": [
+    "nothing: beats only when the wave is on the beat; hero marks (<b>) stay half bold in the hero colour when there are some"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 240,
+      "min": 20,
+      "max": 600,
+      "about": "The biggest the letters get in a region 960 px wide, px; they fill the width up to it"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Archivo",
+      "choices": ["Archivo", "Big Shoulders", "Unbounded", "Inter"],
+      "about": "A Google font with a weight axis"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Capital letters"
+    },
+    {
+      "name": "unit",
+      "type": "choice",
+      "default": "line",
+      "choices": ["line", "word"],
+      "about": "The whole line at once in stacked rows, or one word at a time, each held until the next"
+    },
+    {
+      "name": "weight.thin",
+      "type": "number",
+      "default": 300,
+      "min": 100,
+      "max": 900,
+      "about": "The thin end of the wave (a font weight); below 300 it gets hard to read on video"
+    },
+    {
+      "name": "weight.bold",
+      "type": "number",
+      "default": 900,
+      "min": 100,
+      "max": 1000,
+      "about": "The bold end of the wave (a font weight)"
+    },
+    {
+      "name": "wave.mode",
+      "type": "choice",
+      "default": "travel",
+      "choices": ["sung", "travel", "swell"],
+      "about": "travel: the bold crest runs through the letters again and again while the line shows, the sung word a little heavier; sung: the crest sits on the word being sung, a karaoke-like look (the row breathes a little about its middle); swell: the whole line swells to bold and back"
+    },
+    {
+      "name": "wave.axis",
+      "type": "choice",
+      "default": "weight",
+      "choices": ["weight", "width", "both"],
+      "about": "What the wave changes: the weight, the width (wide letters at the crest, the row's width kept; drawn as a horizontal stretch) or both (thin letters stretched wide)"
+    },
+    {
+      "name": "wave.width",
+      "type": "number",
+      "default": 3,
+      "min": 0.5,
+      "max": 12,
+      "about": "How many letters each side of its middle the crest reaches"
+    },
+    {
+      "name": "wave.speed",
+      "type": "number",
+      "default": 9,
+      "min": 0.5,
+      "max": 80,
+      "about": "Letters a second the crest runs (travel, and in sung after the last word)"
+    },
+    {
+      "name": "wave.period",
+      "type": "number",
+      "default": 2.5,
+      "min": 0.3,
+      "max": 20,
+      "about": "Seconds between two swells (swell), when not on the beat"
+    },
+    {
+      "name": "wave.onBeat",
+      "type": "boolean",
+      "default": false,
+      "about": "Start a crest (travel) or a swell on the song's beats, when it has them; without beats the wave runs steadily"
+    },
+    {
+      "name": "wave.beats",
+      "type": "number",
+      "default": 2,
+      "min": 1,
+      "max": 32,
+      "about": "Beats between two crests or swells"
+    },
+    {
+      "name": "wave.slant",
+      "type": "number",
+      "default": 0,
+      "min": -30,
+      "max": 30,
+      "about": "Degrees the letters lean at the crest, drawn as a skew (not a font's slant axis)"
+    },
+    {
+      "name": "wave.stretch",
+      "type": "number",
+      "default": 1.2,
+      "min": 0,
+      "max": 4,
+      "about": "How much wider a letter at the crest gets (axis width), drawn as a horizontal stretch (not a font's width axis)"
+    },
+    {
+      "name": "wave.shrink",
+      "type": "number",
+      "default": 0.8,
+      "min": 0.3,
+      "max": 1,
+      "about": "How big the thin line is beside the bold one, in swell (1: the same size)"
+    },
+    {
+      "name": "stripes.on",
+      "type": "boolean",
+      "default": false,
+      "about": "Stripes inside the letters, the letters' own fill: straight bands stepped from letter to letter; a hero word's stripes take the hero colour"
+    },
+    {
+      "name": "stripes.a",
+      "type": "colour",
+      "default": "#ff5a1f",
+      "about": "The first stripe colour"
+    },
+    {
+      "name": "stripes.b",
+      "type": "colour",
+      "default": "#9b6bff",
+      "about": "The second stripe colour"
+    },
+    {
+      "name": "stripes.size",
+      "type": "number",
+      "default": 0.14,
+      "min": 0.02,
+      "max": 0.6,
+      "about": "A stripe's height, as a part of the letters' size"
+    },
+    {
+      "name": "enter",
+      "type": "choice",
+      "default": "cut",
+      "choices": ["cut", "swell"],
+      "about": "A line is there at once, or swells in from small"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 5,
+      "about": "Seconds added to the time a line stays after it is sung"
+    }
+  ],
+  "references": {
+    "pins": [
+      "740bd5fbcbe9",
+      "a0e07814d823",
+      "0d27e0dd0404",
+      "15e59ede42f9",
+      "2b2849a4fb33",
+      "3181e533b878",
+      "bf821836052a",
+      "d61e4881fbc6",
+      "f877d3185bf8"
+    ]
+  }
+}

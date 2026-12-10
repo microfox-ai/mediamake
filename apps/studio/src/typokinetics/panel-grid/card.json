@@ -1,0 +1,154 @@
+{
+  "id": "panel-grid",
+  "name": "Panel Grid",
+  "about": "The type region becomes a grid of coloured panels of the picture, `panels` cells tiled with a thin gutter, kept for a run of singing. Each panel shows a piece of the artwork from the picture's middle, of its cell's shape (its centre in the middle third of the frame, wherever the cell sits; neighbouring cells show different pieces), in grey with its shadows opened, its tones mapped into one palette colour's range, dark to light (a flat colour with no artwork); no two cells side by side stand in one colour. As the line is sung, panels slide and wipe in over cells one at a time, each carrying a small tag of one to three of the line's words in capitals in a corner. The line's marked word is the title: it rides in big on a panel of its own in the biggest free cell, in the key colour on a swatch that holds it. Cells the current block has not taken keep the earlier panels with their words gone, so the region stays tiled; the earlier block's words go as the new block's first panel lands. In a gap the whole grid slides out and the picture is clear. At most three panels arrive in any second, on the beat where the song has beats and the words allow, so on fast singing a tag takes a few words. The panels are still crops of the picture: they do not follow the cover's motion.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "accumulate",
+    "lead": "graphics",
+    "layout": [
+      "grid",
+      "over footage"
+    ],
+    "enter": [
+      "slide",
+      "wipe"
+    ],
+    "sustain": [
+      "hold",
+      "static"
+    ],
+    "exit": [
+      "wipe",
+      "replaced by the next"
+    ],
+    "handover": [
+      "wipe",
+      "cut on the beat"
+    ],
+    "letterforms": [
+      "bold sans",
+      "monospace",
+      "uppercase"
+    ],
+    "material": [
+      "flat"
+    ],
+    "graphics": [
+      "box",
+      "frame"
+    ],
+    "frame": [
+      "grid",
+      "colour",
+      "collage"
+    ],
+    "emphasis": [
+      "size",
+      "colour",
+      "hero word"
+    ],
+    "picture": [
+      "split screen",
+      "duotone",
+      "tinted"
+    ],
+    "drivenBy": "words"
+  },
+  "suits": [
+    "verse",
+    "intro",
+    "chant",
+    "bridge"
+  ],
+  "needs": [
+    "the artwork as a still (panels are washed pieces of its middle; without it they are flat colour)",
+    "beats, optionally: a panel lands on the nearest beat that keeps its words readable in time",
+    "marked words (<b>) for the titles; a line with none has tags only"
+  ],
+  "options": [
+    {
+      "name": "panels",
+      "type": "number",
+      "default": 4,
+      "min": 2,
+      "max": 6,
+      "about": "The cells of the grid the region splits into, and so the most panels a block holds; a long line splits into blocks of up to this many"
+    },
+    {
+      "name": "palette",
+      "type": "choice",
+      "default": "bebop",
+      "choices": [
+        "bebop",
+        "signal"
+      ],
+      "about": "The panels' colours: bebop (blue, red, yellow, purple, orange, teal; a yellow title on blue or purple) or signal (red, off-white, grey; a deep red title on off-white). Every word keeps a contrast of 4.5 or more against every point of its panel"
+    },
+    {
+      "name": "tag.font",
+      "type": "choice",
+      "default": "Space Mono",
+      "choices": [
+        "Space Mono",
+        "Archivo Narrow"
+      ],
+      "about": "The tags' face"
+    },
+    {
+      "name": "tag.size",
+      "type": "number",
+      "default": 0.05,
+      "min": 0.045,
+      "max": 0.12,
+      "about": "The tags' size as a share of the region's shorter side (smaller only where a tag cannot fit its cell, never under 0.045)"
+    },
+    {
+      "name": "title.scale",
+      "type": "number",
+      "default": 3.6,
+      "min": 1.5,
+      "max": 3.8,
+      "about": "The title at most this many times the tags' size (it is sized to its cell)"
+    },
+    {
+      "name": "gap",
+      "type": "number",
+      "default": 0.018,
+      "min": 0,
+      "max": 0.08,
+      "about": "The gutter between cells as a share of the region's shorter side; a wide gutter floats the panels apart over the picture"
+    },
+    {
+      "name": "lift",
+      "type": "number",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "about": "The shadow lift: a tone curve on the picture before its colour that opens its dark tones, so a dark cover still reads as a picture in every panel; 0 is the straight map, for a cover that is already bright"
+    },
+    {
+      "name": "videoColours",
+      "type": "boolean",
+      "default": true,
+      "about": "Take the video's accent colour for the first panel colour and its hero colour for the title, where they keep the contrast"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.3,
+      "min": 0,
+      "max": 5,
+      "about": "Seconds the grid stays after its last block is read, unless the next block comes first"
+    }
+  ],
+  "references": {
+    "pins": [
+      "c2cf4f7db785",
+      "7fdf541d5c7e",
+      "debd42b6eae8",
+      "9f71d21bf87a"
+    ]
+  }
+}

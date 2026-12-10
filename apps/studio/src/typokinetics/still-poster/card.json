@@ -1,0 +1,61 @@
+{
+  "id": "still-poster",
+  "name": "Still Poster",
+  "about": "Each line is set as a poster: its key word big in a heavy face, the other words small around it in a second face, in one of a few designed lockups picked by the line's shape. The poster barely moves while it holds (a slow breath, a short glitch, a slow glow) and dissolves into the next line's poster.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "replace",
+    "lead": "layout",
+    "layout": ["stacked rows", "jigsaw block", "changes per line", "centred"],
+    "enter": ["fade", "blur in"],
+    "sustain": ["breathe", "static", "flicker", "glow"],
+    "exit": ["fade", "dissolve"],
+    "handover": ["cross-fade"],
+    "letterforms": ["mixed faces", "bold sans", "serif", "italic", "condensed", "uppercase"],
+    "material": ["flat", "outline", "gradient", "glow"],
+    "graphics": ["none"],
+    "emphasis": ["size", "hero word", "colour", "weight"],
+    "drivenBy": "words"
+  },
+  "tags": ["poster", "lockup", "typesetting", "font pairing", "quote print", "still"],
+  "suits": ["verse", "intro", "bridge", "outro"],
+  "needs": ["a hero mark (a <b> in the line) picks the key word; with none, the longest word is it"],
+  "options": [
+    { "name": "size", "type": "number", "default": 360, "min": 24, "max": 600, "about": "The largest the key word may be, px; a long line or a small region makes everything smaller" },
+    { "name": "pairing", "type": "choice", "default": "grotesk-serif", "choices": ["grotesk-serif", "condensed-serif", "swiss", "classic", "script", "rounded", "pixel"], "about": "The two fonts: a heavy grotesque and a serif italic, tall condensed capitals and a light serif italic, one Swiss sans in two weights, serif capitals and a serif italic, condensed capitals and a brush script, rounded letters, or pixel letters" },
+    { "name": "layout", "type": "choice", "default": "auto", "choices": ["auto", "stack", "tower", "beside", "title"], "about": "The lockup: picked for each line by its shape, or always one where it suits the line: the key word with small rows above and below, headline rows, the rest in a column beside the key word, or a title over a small paragraph" },
+    { "name": "align", "type": "choice", "default": "auto", "choices": ["auto", "left", "centre", "right"], "about": "Where the rows line up, and where the poster sits in the region" },
+    { "name": "life", "type": "choice", "default": "breathe", "choices": ["breathe", "glitch", "none"], "about": "What the poster does while it holds: a slow breath, a short glitch now and then that shifts its big rows, or nothing" },
+    { "name": "tilt", "type": "number", "default": 0, "min": -45, "max": 45, "about": "Degrees the whole poster is turned; lines of more than five words are set straight" },
+    { "name": "hero.look", "type": "choice", "default": "solid", "choices": ["solid", "outline"], "about": "The key word in solid or outlined letters" },
+    { "name": "hero.fill", "type": "choice", "default": "flat", "choices": ["flat", "gradient"], "about": "The key word in one colour, or a gradient from the hero colour to the accent" },
+    { "name": "tint", "type": "choice", "default": "hero", "choices": ["hero", "none", "cycle"], "about": "The key word in the hero colour, in the same colour as the rest, or a colour of the palette for each row" },
+    { "name": "colour.word", "type": "colour", "default": "", "about": "Colour of the words; empty for the video's" },
+    { "name": "colour.hero", "type": "colour", "default": "", "about": "Colour of the key word; empty for the video's" },
+    { "name": "glow", "type": "number", "default": 0, "min": 0, "max": 1, "about": "A slow glow that swells and fades around the letters" },
+    { "name": "fade.in", "type": "number", "default": 0.45, "min": 0, "max": 3, "about": "Seconds a poster takes to fade in" },
+    { "name": "fade.out", "type": "number", "default": 0.45, "min": 0, "max": 3, "about": "Seconds a poster takes to fade out (the next one fades in over it)" },
+    { "name": "fade.blur", "type": "number", "default": 0, "min": 0, "max": 1, "about": "How blurred a poster comes in before it sharpens; 0 for none" },
+    { "name": "hold", "type": "number", "default": 0.8, "min": 0, "max": 10, "about": "Seconds a poster stays after its line is sung, unless the next line comes first" },
+    { "name": "seed", "type": "text", "default": "", "about": "Any text; a different one gives other lockup choices and other glitches" }
+  ],
+  "references": {
+    "pins": [
+      "6144a0c9bb84",
+      "d6c7fa8fd159",
+      "5ad2df2003ce",
+      "bfc0d35efc22",
+      "7b710e541f2a",
+      "b45222e64fa7",
+      "59ea3bc7ecf2",
+      "156898fbb161",
+      "62fc8075286f",
+      "a38fc9717097",
+      "f6a7c38b6e03",
+      "91c12f7b5d8e",
+      "03a92b91b9ad",
+      "6f6c7f6d373f"
+    ]
+  }
+}

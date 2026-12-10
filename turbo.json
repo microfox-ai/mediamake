@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": [".agents/skills/**", "tools/skills.mjs", "tools/places.mjs", "tools/places.json"],
+  "globalDependencies": [".agents/skills/**", "tools/skills.mjs", "tools/places.mjs", "tools/places.json", "tools/typokinetics.mjs", "apps/studio/src/typokinetics/**/card.json", "apps/studio/src/typokinetics/traits.json"],
   "globalEnv": [
     "NODE_ENV",
     "WORKER_BASE_URL",
@@ -21,8 +21,9 @@
   ],
   "tasks": {
     "build": {
-      "dependsOn": ["^build", "skills-index"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
+      "dependsOn": ["^build", "skills-index", "typokinetics-index"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/studio/src/**", "$TURBO_ROOT$/apps/studio/catalog/**", "$TURBO_ROOT$/apps/studio/engine.json"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "public/engine/**"],
       "env": [
         "NODE_ENV",
         "WORKER_BASE_URL",
@@ -41,6 +42,9 @@
       ]
     },
     "skills-index": {
+      "cache": false
+    },
+    "typokinetics-index": {
       "cache": false
     },
     "lint": {

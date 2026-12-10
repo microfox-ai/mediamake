@@ -1,0 +1,36 @@
+{
+  "id": "icon-words",
+  "name": "Icon Words",
+  "about": "A small line, centred in one place, builds word by word as it is sung, and some words are drawn as icons. Just before such a word is sung (at most 0.4 s before), a plain line doodle of it (a flame for fire, a heart for love, a sun, a crown, an arrow: 33 everyday things) draws on stroke by stroke in the word's own slot; as the word is sung the doodle slides out, smaller, to a place kept for it beside the word, the word popping into the slot as it goes, and it stays there with a small motion until the line clears. Where the song leaves no room before the word, the doodle draws on beside the word as the word comes in, and stays the same way. Nothing moves when a doodle comes or settles: its place is kept when the line is laid out. One icon a line by default, the marked word first; a line with no icon word builds in plain words. The doodle is the emphasis: it takes the video's hero colour (or a warm amber), and so does a marked word, at most 3 of them arriving in any second (the later ones plain). The look changes at most 3 times a second, counted on the video's frames, so which icons a busy stretch leaves out can differ a little between 24, 30 and 60 fps. An option puts plain circles, triangles and squares over some letters of a marked word in the 0.2 s before it is sung, its other letters dimmed in their places, and the word comes in whole and plain as it is sung. The pictorial word looks of one reference clip (voxel, chrome, rubber) are not rebuilt, and that clip is only loosely approached: a setting lets up to 3 icon words of a line have their doodle, but on most lyrics a line has one icon word and the change cap leaves extra icons out, so it adds only a few.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "graphics",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["pop", "drawn on"],
+    "sustain": ["hold", "wobble", "pulse"],
+    "exit": ["fade", "replaced by the next"],
+    "handover": ["clear and rebuild", "swap"],
+    "letterforms": ["bold sans"],
+    "material": ["flat"],
+    "graphics": ["doodle", "shape"],
+    "emphasis": ["hero word", "colour"],
+    "drivenBy": "words"
+  },
+  "tags": ["icon", "doodle", "word by word", "build", "picture words", "hand drawn"],
+  "suits": ["verse", "chorus", "bridge"],
+  "needs": ["word times (a line with none shows whole, its icon beside the word)", "lyrics with everyday picture words (fire, love, sun, rain, crown...) or an icon map; a line with none builds plain"],
+  "options": [
+    { "name": "size", "type": "number", "default": 0.1, "min": 0.04, "max": 0.25, "about": "Size of the words, as a part of the region's shorter side; a long line or a small region makes them smaller" },
+    { "name": "font", "type": "font", "default": "Nunito", "about": "A Google font, by its family name (a rounded heavy face suits the doodles; Fredoka is another)" },
+    { "name": "weight", "type": "number", "default": 800, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "icons", "type": "text", "default": "", "about": "Your own icons over the built-in set, as \"word=icon, word=icon\" (or { word: icon } in a score); icon none takes a word's icon away. Icons: flame, heart, star, sun, moon, cloud, rain, bolt, eye, crown, arrow, bow, sword, glasses, chain, cross, wave, clock, key, door, road, hand, bird, tear, bone, skull, money, music, wind, sprout, snow, trophy, bulb" },
+    { "name": "most", "type": "number", "default": 1, "min": 1, "max": 3, "about": "The most icons a line gets (the look never changes more than 3 times a second: an icon that would break that is left out, so on most lyrics 2 or 3 adds only a few icons)" },
+    { "name": "colour", "type": "colour", "default": "", "about": "The icons' colour; empty for the video's hero colour (or a warm amber)" },
+    { "name": "place", "type": "choice", "default": "swap", "choices": ["swap", "beside"], "about": "Swap: the icon draws on in its word's slot just before the word is sung, gives way to it, then stays smaller beside it until the line clears (it draws on beside the word when there is no room before). Beside: always in its own slot after the word, drawn on as the word comes in, staying with the line" },
+    { "name": "symbols", "type": "boolean", "default": false, "about": "Plain circles, triangles and squares stand over some letters of a marked word in the 0.2 s before it is sung, its other letters dimmed, then the word comes in whole (on lines with no icon)" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 10, "about": "Seconds added to the time a built line stays to be read" }
+  ],
+  "references": { "pins": ["3940ca0ff69f", "1fffb6c80f82", "8758787f0317"] }
+}

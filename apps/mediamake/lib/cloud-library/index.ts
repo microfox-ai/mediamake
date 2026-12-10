@@ -193,6 +193,9 @@ export interface CollectionRecord {
   deletedAt?: string;
 }
 
+/** The Library's refusal to an account below the cohort (./access): pure here, so a page can tell it apart. */
+export const NEEDS_COHORT = 'The Library is open to Cohort members for now.';
+
 /**
  * A songs collection whose store links sync by themselves (./link-auto). The owner or an admin of
  * its space switches it on: that is the yes for every run, and each run saves under their name

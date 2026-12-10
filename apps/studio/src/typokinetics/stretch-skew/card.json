@@ -1,0 +1,47 @@
+{
+  "id": "stretch-skew",
+  "name": "Stretch and Skew",
+  "about": "A line is held as a neat stack of heavy capitals, two to four rows, each row fitted to the width (a long line gets more, smaller rows). Nearly back to back, on the beat, the whole stack is pulled about in short hits and settles to a neat block between them: one row stretches wide and flat, another squashes tall and thin, another shears sideways, each its own way, always kept readable. On a line with room, now and then two rows trade places and back, or the rows turn over one after another, edge-on and back; the swap move trades the order on purpose and holds it a moment. Each row is pulled its own way. It arrives with its rows popping in at different scales, sits still between hits so it can be read, and leaves by shrinking away, or is replaced by the next stack in one pass. With no beats in the song the hits come on a steady step. No word is picked out: the whole block moves.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "block",
+    "build": "replace",
+    "lead": "sustain",
+    "layout": ["centred", "stacked rows"],
+    "enter": ["pop", "scale pop"],
+    "sustain": ["skew", "tilt", "pulse"],
+    "exit": ["stretch away", "cut", "swap", "replaced by the next"],
+    "handover": ["hard cut", "swap"],
+    "letterforms": ["bold sans", "condensed", "uppercase", "stretched"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["motion"],
+    "drivenBy": "beats"
+  },
+  "tags": ["stretch", "skew", "shear", "flip", "row swap", "width fit", "stacked rows", "on the beat"],
+  "suits": ["verse", "chorus", "hook", "chant"],
+  "needs": [
+    "beats, for hits on the beat (without them the hits come on a steady step); word times are not needed"
+  ],
+  "options": [
+    { "name": "size", "type": "number", "default": 300, "min": 40, "max": 900, "about": "The largest a row gets, px, in a region 960 wide; a smaller region makes it smaller" },
+    { "name": "font", "type": "font", "default": "Anton", "choices": ["Anton", "League Spartan", "Archivo Black", "Inter"], "about": "A Google font, by its family name; a heavy one works best" },
+    { "name": "weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The font's weight (Anton and Archivo Black have one, 400)" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "Capital letters" },
+    { "name": "rows", "type": "number", "default": 0, "min": 0, "max": 8, "about": "Rows in the stack; 0 chooses by the line's word count (2 to 4, more for a long line)" },
+    { "name": "fill", "type": "number", "default": 0.82, "min": 0.4, "max": 1, "about": "The share of the width a row fills at rest; the rest is room to stretch and shear into" },
+    { "name": "moves", "type": "choice", "default": "mix", "choices": ["mix", "stretch", "shear", "tilt", "flip", "swap", "slice"], "about": "What a hit does: a mix (each row its own pull, now and then a swap or a flip), stretch and squash, shear, a tilt in depth, a flip, a swap of two rows, or a slice (the row cut in two and slid); swap, flip, slice and tilt leave words out of reading order or edge-on for a moment, on purpose" },
+    { "name": "strength", "type": "number", "default": 1, "min": 0.1, "max": 3, "about": "How far a pull goes; below 1 gentler, above 1 harder" },
+    { "name": "on", "type": "choice", "default": "beat", "choices": ["beat", "loop"], "about": "Hits land on the song's beats (a steady step if it has none), or on a steady step from the line's start" },
+    { "name": "beats", "type": "number", "default": 1, "min": 1, "max": 16, "about": "With the beat, a hit on every this-many-th beat" },
+    { "name": "step", "type": "number", "default": 0.4, "min": 0.2, "max": 4, "about": "Seconds between hits (the least between two on the beat; the step of a loop)" },
+    { "name": "hit", "type": "number", "default": 0.36, "min": 0.06, "max": 1.5, "about": "Seconds a hit takes, out and back; long with a short step makes the block move all the time" },
+    { "name": "enter", "type": "choice", "default": "pop", "choices": ["pop", "present"], "about": "The rows pop in at different scales, or are simply there when the line starts" },
+    { "name": "exit", "type": "choice", "default": "shrink", "choices": ["shrink", "cut"], "about": "When nothing replaces it, the stack shrinks away, or is cut" },
+    { "name": "handover", "type": "choice", "default": "cut", "choices": ["cut", "squash"], "about": "The next stack replaces this one with a hard cut, or this one squashes flat as the next pops in" },
+    { "name": "hold", "type": "number", "default": 0.5, "min": 0, "max": 1.5, "about": "The least seconds a line stays once it is sung, before it leaves (a longer line stays longer)" }
+  ],
+  "references": {
+    "pins": ["c54e56a59a55", "90cd89df77d2", "ec97dd532e7a", "68049a8aefac", "ccb57b8eeb72", "bf2f4ecbb3af"]
+  }
+}

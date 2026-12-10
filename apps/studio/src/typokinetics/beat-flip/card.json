@@ -1,0 +1,42 @@
+{
+  "id": "beat-flip",
+  "name": "Beat Flip",
+  "about": "One heavy word at a time stomps in, big and blurred, lands hard and is cut by the next. On the beat the whole picture turns between dark and light, and the words turn with it: light ink on the dark picture, dark ink on the light one. A word that stays a while gets a stack of fading repeats above and below it, and a marked word takes the accent colour (the video's accent colour when it gives one, else the accent option). On a fast verse a screen holds two to four words, a line's own phrase where it can, so each is still on long enough to read. The picture turns at most three times a second, and is left as it is between verses.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "colour",
+    "layout": ["one word centred", "stacked rows"],
+    "enter": ["slam", "blur in", "scale pop", "slide"],
+    "sustain": ["hold"],
+    "exit": ["cut", "replaced by the next"],
+    "handover": ["hard cut", "cut on the beat"],
+    "letterforms": ["condensed", "uppercase", "display", "bold sans"],
+    "material": ["flat", "ink", "paper"],
+    "graphics": ["none"],
+    "frame": ["black", "white"],
+    "emphasis": ["colour", "red", "hero word"],
+    "picture": ["behind"],
+    "drivenBy": "beats"
+  },
+  "suits": ["verse", "chorus", "chant", "hook"],
+  "needs": ["word times (without them a line's words are spread over its time)", "beats (without them the picture turns on words, as calmly)"],
+  "options": [
+    { "name": "font", "type": "font", "default": "Anton", "choices": ["Anton", "Archivo Black", "Inter"], "about": "A Google font, by its family name: a heavy condensed face suits it best" },
+    { "name": "weight", "type": "number", "default": 400, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "allCaps", "type": "boolean", "default": true, "about": "Words in capitals" },
+    { "name": "size", "type": "number", "default": 0.24, "min": 0.03, "max": 0.6, "about": "The words' size as a part of the region's shorter side; a long word or a small region makes it smaller" },
+    { "name": "flip", "type": "choice", "default": "beats", "choices": ["beats", "words", "hero"], "about": "When the picture turns: on the beat (about every other beat, the calmest), on every word, or on the marked words. Never more than 3 turns a second" },
+    { "name": "entrance", "type": "choice", "default": "fixed", "choices": ["fixed", "varied"], "about": "Every word stomps in, or each word lands its own way (stomp, drop, rise, slide, grow)" },
+    { "name": "stack", "type": "choice", "default": "held", "choices": ["held", "every", "off"], "about": "Repeats of the word above and below it: on words that stay a while and marked words, on every lone word with time, or none" },
+    { "name": "stomp.scale", "type": "number", "default": 1.35, "min": 1, "max": 2.5, "about": "How big a word starts its landing (it never leaves the region)" },
+    { "name": "stomp.blur", "type": "number", "default": 0.09, "min": 0, "max": 0.5, "about": "How blurred a word starts its landing, as a part of its size" },
+    { "name": "stomp.time", "type": "number", "default": 0.2, "min": 0.067, "max": 0.6, "about": "The longest a landing takes, seconds; fast words land faster" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 1.8, "about": "Seconds a word stays after it is sung when nothing comes next" },
+    { "name": "ink", "type": "colour", "default": "#121212", "about": "The words' colour on a light picture" },
+    { "name": "paper", "type": "colour", "default": "#f4f2ec", "about": "The words' colour on a dark picture" },
+    { "name": "accent", "type": "colour", "default": "#e3342b", "about": "A marked word's colour when the video gives no accent colour (the video's wins); it reads on both pictures" }
+  ],
+  "references": { "pins": ["5e1e1b71d9c7", "c074b7c4dc13", "f0bd6cbff672", "ff6a73daa6a0", "b634aa882bfa", "27e6b6a35a54", "fd95b261acd6"] }
+}

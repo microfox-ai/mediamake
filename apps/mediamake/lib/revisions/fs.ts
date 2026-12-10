@@ -51,14 +51,15 @@ export function getFolderSupport(): FolderSupport {
   return { supported: true };
 }
 
-/** Throws AbortError if the user closes the picker. */
+/** Throws AbortError if the user closes the picker. A page that only reads opens it with `read`. */
 export function pickFolder(
   startIn?: FileSystemHandle,
+  mode: 'read' | 'readwrite' = 'readwrite',
 ): Promise<FileSystemDirectoryHandle> {
   const w = window as PickerWindow;
   return w.showDirectoryPicker!({
     id: PICKER_ID,
-    mode: 'readwrite',
+    mode,
     ...(startIn ? { startIn } : {}),
   });
 }
@@ -99,6 +100,21 @@ export async function requestReadWrite(
   if (typeof h.requestPermission !== 'function') return 'granted';
   try {
     return await h.requestPermission({ mode: 'readwrite' });
+  } catch {
+    return 'prompt';
+  }
+}
+
+/** Read access only (a remembered folder a page reads from). Needs a user gesture unless already granted. */
+export async function requestRead(
+  handle: FileSystemHandle,
+): Promise<PermissionState> {
+  const h = handle as PermissionedHandle;
+  if (typeof h.queryPermission !== 'function') return 'granted';
+  try {
+    if ((await h.queryPermission({ mode: 'read' })) === 'granted') return 'granted';
+    if (typeof h.requestPermission !== 'function') return 'granted';
+    return await h.requestPermission({ mode: 'read' });
   } catch {
     return 'prompt';
   }

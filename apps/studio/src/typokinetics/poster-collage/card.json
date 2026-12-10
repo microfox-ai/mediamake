@@ -1,0 +1,221 @@
+{
+  "id": "poster-collage",
+  "name": "Poster Collage",
+  "about": "An editorial poster collage that is laid out again for every line. The line's key word is set big (huge condensed capitals or a large serif italic, at least 1.6 times any other word of its layout; a lone word fills its room), the words before and after it at other sizes and faces, some of them on blocks of coloured paper (a block arrives with the first word that sits on it), beside up to three cut-out pieces of the artwork: prints of other parts of the picture in its own colours (squares, circles, slanted or torn shapes, a thin paper border and a slight turn, zoomed 1 to 1.4 times, with a fixed lift of brightness 1.25, contrast 1.08 and saturation 1.05, lightened over a flat underlay in a mid tone of the palette, so a dark crop reads as a coloured scrap; one a layout may be printed in grey over its underlay). The pieces are still copies of the picture: they do not follow the cover's slow motion. The crops are taken from pieces.from (by default the side of the frame beside the region, when the frame's size is known): on a dark artwork set it to the subject's box. In the giant set the key word is drawn wall to wall at full strength in the paper colour, cropped by the region's edges, and every word is also set whole on strips of dark paper over it; in the other sets a faint huge copy of the key word and faint narrow columns of the neighbouring lines drift beside the words as texture. Every sung word is set whole where it is read. Words arrive in their places as they are sung; the whole layout drifts slowly, its parts at different depths. The next line's layout comes in by a hard cut, a push that shoves the old one off, or a zoom through the old key word (at most two passes start in any second: a third is a cut). The palette (paper, ink and the key word's colour on paper) swaps at each new section; with videoColours the words over the picture take the video's word colour and the key word its hero colour. With no artwork the pieces are halftone paper of the same sizes and the type collage stands alone.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "mixed",
+    "build": "replace",
+    "lead": "layout",
+    "layout": [
+      "changes per line",
+      "stacked rows",
+      "vertical words",
+      "scattered"
+    ],
+    "enter": [
+      "cut",
+      "slide",
+      "scale pop"
+    ],
+    "sustain": [
+      "drift",
+      "scroll"
+    ],
+    "exit": [
+      "cut",
+      "zoom past",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "push",
+      "camera moves"
+    ],
+    "letterforms": [
+      "condensed",
+      "display",
+      "serif",
+      "italic",
+      "monospace",
+      "uppercase",
+      "mixed faces"
+    ],
+    "material": [
+      "flat",
+      "paper",
+      "cutout",
+      "halftone"
+    ],
+    "graphics": [
+      "box",
+      "shape",
+      "circle"
+    ],
+    "frame": [
+      "collage"
+    ],
+    "emphasis": [
+      "size",
+      "colour",
+      "hero word",
+      "case"
+    ],
+    "picture": [
+      "collage"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "collage",
+    "poster",
+    "editorial",
+    "giant type",
+    "cropped type",
+    "paper blocks",
+    "photo pieces",
+    "palette swap",
+    "push",
+    "zoom through",
+    "music promo"
+  ],
+  "suits": [
+    "verse",
+    "pre-chorus",
+    "chorus",
+    "hook",
+    "bridge"
+  ],
+  "needs": [
+    "line times; word times make each word arrive as it is sung (without them a line's words are spread evenly)",
+    "the artwork as a still picture for the cut-out pieces (without it they are halftone paper)",
+    "sections, for the palette to swap by section (without them it swaps after each pause)",
+    "hero marks pick the key word (else the longest word)"
+  ],
+  "options": [
+    {
+      "name": "layouts",
+      "type": "choice",
+      "default": "mixed",
+      "choices": [
+        "mixed",
+        "giant",
+        "editorial",
+        "cards"
+      ],
+      "about": "The layout set: mixed; giant (the key word wall to wall in the palette's paper colour, cropped by the region's edges, and every word set whole on strips of dark paper over it); a serif italic key word over condensed capitals; or calm phrases on paper cards"
+    },
+    {
+      "name": "palette",
+      "type": "choice",
+      "default": "poster",
+      "choices": [
+        "poster",
+        "editorial",
+        "mono",
+        "swiss"
+      ],
+      "about": "The palette family: yellow, red and cream; white, black and pink; red on dark; or black and white"
+    },
+    {
+      "name": "sections",
+      "type": "text",
+      "default": "",
+      "about": "Swatches for named sections, e.g. 'chorus: pink, verse: cream' (yellow, red, cream, white, black, pink, ember, rust, chalk, graphite); other sections take the family's in turn"
+    },
+    {
+      "name": "swap",
+      "type": "choice",
+      "default": "section",
+      "choices": [
+        "section",
+        "line"
+      ],
+      "about": "When the palette swaps: at each new section (or after a pause), or with every new layout"
+    },
+    {
+      "name": "columns",
+      "type": "boolean",
+      "default": true,
+      "about": "Faint narrow columns of the neighbouring lines' words drifting beside the main words"
+    },
+    {
+      "name": "pieces.show",
+      "type": "boolean",
+      "default": true,
+      "about": "Cut-out pieces of the artwork: prints in the picture's own colours (a fixed lift of brightness 1.25, contrast 1.08 and saturation 1.05; no pixel is sampled), each lightened over a flat underlay in one of its swatch's colours at a mid tone, so the print's shadows take that colour and its lights stay the picture's (a crop of a dark part reads as a flat coloured scrap, never a hole); a thin paper border and a slight turn; one a layout may be printed in grey over its underlay. Each covers at most 14 % of the region (22 % when pieces.from is given). Halftone paper when there is no artwork"
+    },
+    {
+      "name": "pieces.from",
+      "type": "text",
+      "default": "0, 0, 1, 1",
+      "about": "The part of the picture the pieces are cropped from, as a box in fractions of the frame, 'x0, y0, x1, y1'. With the default (the whole frame) the crops come from the side of the frame beside the region when the frame's size is known. On a dark artwork set it to the subject's box for prints of the subject; otherwise dark crops show as flat coloured scraps"
+    },
+    {
+      "name": "handover",
+      "type": "choice",
+      "default": "mixed",
+      "choices": [
+        "mixed",
+        "cut",
+        "push",
+        "zoom"
+      ],
+      "about": "How the next layout comes in: a mix, a hard cut, a push, or a zoom through the old key word; push and zoom where the cap allows (at most 2 passes start in any second, a third is a cut)"
+    },
+    {
+      "name": "size",
+      "type": "number",
+      "default": 1,
+      "min": 0.5,
+      "max": 1.5,
+      "about": "All type sizes, as a share of the style's own; a long line or a small region makes them smaller"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 1.6,
+      "about": "Seconds a layout stays after its last word is sung, unless the next comes first"
+    },
+    {
+      "name": "videoColours",
+      "type": "boolean",
+      "default": true,
+      "about": "Words over the picture take the video's word colour and the key word the video's hero colour; words on paper, the paper, the pieces' frames and the giant key word keep the palette's colours"
+    },
+    {
+      "name": "fonts.display",
+      "type": "font",
+      "default": "Anton",
+      "about": "The heavy condensed face, a Google font by its family name"
+    },
+    {
+      "name": "fonts.serif",
+      "type": "font",
+      "default": "Playfair Display",
+      "about": "The serif face, drawn in its bold italic"
+    },
+    {
+      "name": "fonts.caption",
+      "type": "font",
+      "default": "Space Mono",
+      "about": "The small monospaced face for captions and the columns"
+    }
+  ],
+  "references": {
+    "pins": [
+      "1912000daa1b",
+      "23bc5cf5f87f",
+      "29f4fa87c2ce",
+      "ab165e510871",
+      "07170a769197",
+      "6d102ca1ef8b",
+      "fac5bdd45d7d",
+      "b59a8388ac97",
+      "bcd08f35014d",
+      "f5e7b0c1e9ab"
+    ]
+  }
+}

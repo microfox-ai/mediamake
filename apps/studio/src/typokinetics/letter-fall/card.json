@@ -1,0 +1,35 @@
+{
+  "id": "letter-fall",
+  "name": "Letter Fall",
+  "about": "Letters as objects under gravity. A line stands at the top of the region in heavy white letters with a dark edge, left-aligned, each word standing up in its place as it is sung (a line of up to four words, rarely five or six, a longer one in parts). Once it has been read its letters let go, fall, tumble, bounce once or twice and come to rest in a heap along the region's floor, lying turned at different angles and on top of each other, dimmer than the live line, while the next line stands where the last one stood. Where the next line leaves time the letters let go one by one, left to right, over a third of a second; on a fast song the line lets go almost at once and breaks apart as it falls (each letter turns, drifts sideways and falls at its own speed). The heap keeps the letters of the lines before and sinks through the floor as new letters land, so it stays in the bottom quarter of the region; in a long gap, a change to another part of the song or at the end it sinks away and nothing is left. A marked word stands in a warm yellow (#ffc23a, or the video's hero colour) and stands on after its line where the next line leaves its place free; on a fast song, rarely (about one marked line in five on the demo song). A marked word that stands on is on screen with the first words of the next line for up to about 0.6 s (about one line in four on the demo song); with a blast, it lets go as soon as a later line is thrown. Only the marked word takes the colour, not another of the same text. The falls, bounces and resting places are worked out from the text, not simulated: letters rest on each other's boxes, not their outlines, and there is no 3D. Options: how fast letters fall, how lively they bounce, the pile off (letters fall out through the floor), a blast (the letters are thrown at the viewer, growing and flying out past the edges; on lines too fast for even a short throw, about a third on the demo song, they drop instead) and words whose letters drop in from above and land in order (shorter on fast lines, down to a cut).",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "accumulate",
+    "lead": "sustain",
+    "layout": ["stacked rows", "scattered"],
+    "enter": ["cut", "letters fly in"],
+    "sustain": ["hold", "static"],
+    "exit": ["fall", "zoom past"],
+    "handover": ["swap"],
+    "letterforms": ["bold sans", "display"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["hero word", "colour", "motion"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["falling letters", "gravity", "pile", "heap", "tumble", "physics look", "drop", "blast"],
+  "suits": ["verse", "chorus", "chant", "bridge"],
+  "needs": ["word times (each word stands up as it is sung; a line without them is spread evenly over its time)", "nothing else: beats, when the song has them, let a line go on a strong beat near its end"],
+  "options": [
+    { "name": "gravity", "type": "number", "default": 1, "min": 0.5, "max": 2, "about": "How fast letters fall: 1 takes about 0.6 s from the line to the floor; 2 is faster, 0.5 slower" },
+    { "name": "bounce", "type": "number", "default": 0.35, "min": 0, "max": 1, "about": "How lively a landing is: 0 lands dead, 1 bounces high twice before it lies still" },
+    { "name": "pile", "type": "boolean", "default": true, "about": "Fallen letters collect in a heap along the bottom; off, they fall out through the floor and nothing collects" },
+    { "name": "blast", "type": "boolean", "default": false, "about": "Instead of dropping, a line's letters are thrown at the viewer, growing and flying out past the edges; a line too fast for even a short throw drops instead (about a third of the lines on a dense song)" },
+    { "name": "enter", "type": "choice", "default": "present", "choices": ["present", "drop"], "about": "How the words arrive: present (each word stands in its place as it is sung) or drop (a word's letters drop in from just above and land in order; shorter on fast lines, down to a cut)" }
+  ],
+  "references": {
+    "pins": ["869be87b4053", "4527719dff7b", "f5b867ae6fdf", "c0ebca194d3a", "ffb2df354d0d", "0404c77fc5cd"]
+  }
+}

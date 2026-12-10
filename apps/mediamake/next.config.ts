@@ -46,6 +46,23 @@ const nextConfig: NextConfig = {
       })),
     ];
   },
+  // The engine's files (public/engine, built by tools/typokinetics.mjs) are named by a hash of
+  // their contents, so a folder never changes; the list that names the current one does.
+  async headers() {
+    return [
+      {
+        source: '/engine/index.json',
+        headers: [{ key: 'Cache-Control', value: 'no-cache' }],
+      },
+      {
+        source: '/engine/:id/:path+',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          { key: 'Content-Type', value: 'text/plain; charset=utf-8' },
+        ],
+      },
+    ];
+  },
   experimental: {
     optimizePackageImports: ['lucide-react', '@tabler/icons-react'],
   },

@@ -1,0 +1,43 @@
+{
+  "id": "line-assembly",
+  "name": "Line Assembly",
+  "about": "Words are built from straight bars and arcs that shoot in from the edges of the region and snap together into letters, a word at a time as it is sung: each stroke flies in coloured, overshoots its place a hair and settles to the words' colour. The words hold centred while a small arrow tip flits beside the last letter, then the strokes fly back out in the words' colour (or are cut, or travel over to become the next words); when the next words follow at once, the old strokes fade and move away from them within 4 frames. The letters are the style's own stroke alphabet (capitals, digits and common marks); a word with a letter it lacks (an accent, another script) is set in a geometric font and wiped on by bars that slide in. Fast words are joined into a short phrase on one or two rows. White strokes suit a dark picture: on a light one set colour.word to a dark colour.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "letter",
+    "build": "replace",
+    "lead": "enter",
+    "layout": ["centred", "one word centred", "two rows"],
+    "enter": ["letters fly in", "slide", "drawn on"],
+    "sustain": ["hold"],
+    "exit": ["cut", "whip away", "replaced by the next"],
+    "handover": ["clear and rebuild", "next word forms", "hard cut"],
+    "letterforms": ["bold sans", "uppercase", "outline"],
+    "material": ["flat"],
+    "graphics": ["bar", "rule"],
+    "emphasis": ["colour", "motion"],
+    "drivenBy": "words"
+  },
+  "tags": ["line build", "stroke assemble", "sliding bars", "geometric", "construction lines", "logo build", "modular letters"],
+  "suits": ["verse", "intro", "outro", "bridge", "title"],
+  "needs": ["word times (without them a line's words are spread over its time)"],
+  "scripts": ["latin"],
+  "options": [
+    { "name": "size", "type": "number", "default": 140, "min": 10, "max": 600, "about": "Height of the capitals, px, in a region 960 px wide; a long phrase or a small region makes them smaller" },
+    { "name": "weight", "type": "number", "default": 0.16, "min": 0.03, "max": 0.3, "about": "Weight of the strokes as a share of the letters' height: 0.06 a hairline (single upright strokes, a loose match to a thin hollow outline), 0.16 bold, 0.24 heavy" },
+    { "name": "font", "type": "choice", "default": "square", "choices": ["square", "round"], "about": "square: bars with square ends meeting in sharp corners; round: round ends and joins" },
+    { "name": "from", "type": "choice", "default": "edges", "choices": ["edges", "guides"], "about": "edges: the strokes shoot in from the region's edges and snap into place; guides: thin construction lines and a cell round each letter appear first, and the strokes are drawn along them by a pen dot" },
+    { "name": "exit", "type": "choice", "default": "reverse", "choices": ["reverse", "cut", "rebuild"], "about": "reverse: the strokes fly back out the way they came (undrawn, with guides), or, when the next words follow at once, fade and move away from them within 4 frames; cut: the words are gone at once; rebuild: the strokes travel over to become the next words' strokes" },
+    { "name": "flight", "type": "number", "default": 0.34, "min": 0.067, "max": 1.5, "about": "The longest a word's strokes take to fly in, s; shorter on fast singing" },
+    { "name": "out", "type": "number", "default": 0.3, "min": 0, "max": 1.5, "about": "The longest the strokes take to fly out when the words leave on their own, s" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds more the words stay whole after they have been read, when the song leaves room" },
+    { "name": "tip", "type": "boolean", "default": true, "about": "A small arrow tip that flits beside the last letter while the words hold" },
+    { "name": "colour.a", "type": "colour", "default": "", "about": "The first colour of the strokes in flight; empty for the video's accent colour, else the style's red" },
+    { "name": "colour.b", "type": "colour", "default": "", "about": "The second colour of the strokes in flight; empty for the video's hero colour, else the style's orange" },
+    { "name": "colour.word", "type": "colour", "default": "", "about": "The colour the words settle to; empty for the video's word colour, else white. Set a dark colour on a light picture" },
+    { "name": "fallback", "type": "font", "default": "Jost", "about": "A Google font for words the stroke letters cannot spell (accents, other scripts); the system's font draws scripts it lacks" }
+  ],
+  "references": {
+    "pins": ["4a7ee5d43abd", "b0069629a1af", "cb2880d4d323", "66c8fc9a2833", "07aa49b25ffb", "ece6b882ad96", "0e4cfa63f503", "3a5f79235ad2", "3cda466daa17", "58470f1ade9a", "98de280d6f3a", "a2a5598f4a5a"]
+  }
+}

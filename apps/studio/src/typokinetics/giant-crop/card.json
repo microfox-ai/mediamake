@@ -1,0 +1,53 @@
+{
+  "id": "giant-crop",
+  "name": "Giant Crop",
+  "about": "Giant against tiny. One word of each short phrase is drawn far bigger than the region, in heavy condensed capitals cut off by the region's edges, and the next one pushes it off sideways like a ticker; while it rests it drifts on. Beside it, in a band of its own, the phrase sits small and whole, so every word can be read at the speed it is sung. The pushes land on the beat when one is close to the word, never late for it. A slow line can spell its giant word a letter at a time; the giant layer can turn 90 degrees and run upwards, cut in with flashes (a strobe blink at most 3 times a second), or trail fading sliced echoes. The type sits on the picture with no box behind it; on a light picture set giant.colour and copy.colour to dark ones.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "layout",
+    "layout": ["one word filling the frame", "bottom caption", "vertical words"],
+    "enter": ["slide", "cut"],
+    "sustain": ["drift", "scroll"],
+    "exit": ["scroll out", "cut", "replaced by the next"],
+    "handover": ["push", "hard cut", "flash"],
+    "letterforms": ["bold sans", "condensed", "uppercase", "display"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "emphasis": ["size", "hero word", "turned sideways"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["giant type", "cropped letters", "ticker", "push", "swiss", "poster", "giant versus tiny", "rotated type", "echo", "strobe"],
+  "suits": ["verse", "chorus", "hook", "chant", "intro"],
+  "needs": [
+    "beats, to land each push on the beat (without them the words' times drive it the same way); word times are not needed"
+  ],
+  "scripts": ["latin", "telugu", "japanese"],
+  "options": [
+    { "name": "unit", "type": "choice", "default": "word", "choices": ["word", "letter", "phrase"], "about": "What the giant layer shows of each phrase: its key word (a marked word, else its longest), the word spelled a letter at a time (only where the phrase lasts long enough, else the word), or the whole phrase" },
+    { "name": "handover", "type": "choice", "default": "push", "choices": ["push", "flash"], "about": "The next giant word pushes the old one off, or cuts in at once (at most 3 cuts a second: a faster one is pushed in)" },
+    { "name": "direction", "type": "choice", "default": "left", "choices": ["left", "right"], "about": "Which way the giant words travel: left runs against the reading like a ticker, so a word's start shows first (turned, the words read upwards and run down), right the other way" },
+    { "name": "rotation", "type": "boolean", "default": false, "about": "The giant layer turned 90 degrees, reading upwards; the small words stay upright" },
+    { "name": "strobe", "type": "boolean", "default": false, "about": "With the flash handover, a blink to empty before each new giant word, kept to at most 3 changes a second; a flicker, which some people find hard to watch" },
+    { "name": "echo", "type": "boolean", "default": false, "about": "Fading sliced copies of the giant word trailing behind it, longer as it moves faster; they stay in the giant band" },
+    { "name": "caps", "type": "boolean", "default": true, "about": "The giant words in capitals" },
+    { "name": "font", "type": "font", "default": "Anton", "choices": ["Anton", "Bebas Neue", "Archivo Black"], "about": "The giant layer's Google font, by its family name: a heavy condensed one suits it" },
+    { "name": "giant.size", "type": "number", "default": 1.05, "min": 0.3, "max": 2.5, "about": "The giant letters' height as a share of their band's height (its width when turned); above 1 the region's edge crops their tops" },
+    { "name": "giant.place", "type": "choice", "default": "fill", "choices": ["fill", "corner"], "about": "A giant word fills its band, cropped at its ends, or rests smaller at a corner with its end cut off" },
+    { "name": "giant.colour", "type": "colour", "default": "", "about": "The giant layer's colour; empty takes the video's accent colour, else the style's red" },
+    { "name": "giant.opacity", "type": "number", "default": 1, "min": 0, "max": 1, "about": "How solid the giant layer is" },
+    { "name": "copy.size", "type": "number", "default": 0.06, "min": 0.045, "max": 0.2, "about": "The small words' size as a share of the region's shorter side" },
+    { "name": "copy.place", "type": "choice", "default": "bottom", "choices": ["bottom", "top"], "about": "The small words sit in a band under the giant words, or over them" },
+    { "name": "copy.font", "type": "font", "default": "Inter", "about": "The small words' Google font" },
+    { "name": "copy.weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The small words' weight" },
+    { "name": "copy.colour", "type": "colour", "default": "", "about": "The small words' colour; empty takes the video's word colour" },
+    { "name": "push", "type": "number", "default": 0.15, "min": 0.02, "max": 0.6, "about": "Seconds a push takes at most; a fast song makes it shorter, and it never starts more than 0.2 s before the word" },
+    { "name": "drift", "type": "number", "default": 0.05, "min": 0, "max": 0.5, "about": "How fast a resting giant word drifts on, a share of its band a second (it slows on a long hold, never stops)" },
+    { "name": "hold", "type": "number", "default": 0.6, "min": 0, "max": 1.2, "about": "Seconds the last phrase of a stretch of singing stays after it is sung and read" }
+  ],
+  "references": {
+    "pins": ["961303cb7d63", "dd36c3027072", "8f78ae587f1d", "194fcc32045d", "5ea9ce52ea6e", "e4d7a39760fb", "d6fe60f83907", "f3fc887e871f"]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "id": "canvas-travel",
+  "name": "Canvas Travel",
+  "about": "Every phrase of a stretch of singing is set on one big canvas, each at its own angle (level, a slight tilt, a steep tilt or turned sideways) and its own size, beside the phrases before it and never over them. A camera rests on the phrase being sung, level and filling the region, while the whole canvas keeps turning a little; as the next phrase comes it travels there in about a third of a second, turning, gliding and zooming, so the old phrase swings away and the new one comes level. A phrase's first word is in the frame no more than 0.2 s after it is sung: where phrases come faster than the travel, the travel is shorter, down to a cut. Earlier phrases stay where they were, fainter and cropped by the frame. When the singing stops or the section changes, the canvas clears and the next stretch starts a new one. The camera can also only slide across level lines, or zoom between lines of far apart sizes; the words can flip or slide in as they are sung; and giant faint copies of each phrase's key word, some mirrored, can fill the frame round it.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "world",
+    "lead": "camera",
+    "layout": ["scattered", "diagonal", "vertical words", "changes per line"],
+    "enter": ["zoom in", "rotate", "slide"],
+    "sustain": ["camera move", "drift", "tilt"],
+    "exit": ["zoom past", "fade", "replaced by the next"],
+    "handover": ["camera moves", "clear and rebuild"],
+    "letterforms": ["bold sans", "display", "uppercase"],
+    "material": ["flat"],
+    "graphics": ["none"],
+    "frame": ["plain", "collage"],
+    "emphasis": ["size", "tilt", "turned sideways"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["camera move", "canvas", "poster pan", "rotating canvas", "zoom", "cropped words", "mixed sizes", "phrase by phrase", "lyric video"],
+  "suits": ["verse", "chorus", "bridge", "pre-chorus"],
+  "needs": [
+    "line times; word times make each phrase arrive as it is sung (without them a line's words are spread evenly)",
+    "sections (when the song has them) start a new canvas; without them a new canvas starts after each pause in the singing",
+    "hero marks make the marked words bigger (none needed)"
+  ],
+  "options": [
+    { "name": "font", "type": "font", "default": "Inter Tight", "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 700, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "caps", "type": "boolean", "default": false, "about": "Capital letters" },
+    { "name": "size", "type": "number", "default": 0.3, "min": 0.08, "max": 0.6, "about": "The largest the line being read gets, as a share of the region's shorter side; a long line is smaller so that it fits" },
+    { "name": "layout", "type": "choice", "default": "scatter", "choices": ["scatter", "column", "spiral"], "about": "Where each next line goes on the canvas: beside the one before in a direction of its own, below it like a poster, or turning a quarter each line" },
+    { "name": "camera.move", "type": "choice", "default": "rotate", "choices": ["rotate", "pan", "zoom"], "about": "Lines at many angles and sizes with the camera turning to each; every line level and the camera sliding; or level lines of far apart sizes with the camera zooming" },
+    { "name": "camera.travel", "type": "number", "default": 0.35, "min": 0.1, "max": 1.2, "about": "Seconds the camera takes from one line to the next (less where the singing is quicker)" },
+    { "name": "camera.drift", "type": "number", "default": 1, "min": 0, "max": 1, "about": "How much the canvas keeps turning while a line is read (0 holds still)" },
+    { "name": "earlier", "type": "number", "default": 0.4, "min": 0.15, "max": 0.7, "about": "How strongly the earlier lines show round the one being read" },
+    { "name": "keep", "type": "number", "default": 6, "min": 1, "max": 10, "about": "How many lines show at once at most, the one being read included" },
+    { "name": "words", "type": "choice", "default": "none", "choices": ["none", "slide", "flip"], "about": "How a line's words come in: already there (the camera's arrival brings them), or sliding up or flipping in as they are sung" },
+    { "name": "repeat", "type": "boolean", "default": false, "about": "Giant faint copies of the line's key word round it, some mirrored, cropped by the frame" }
+  ],
+  "references": { "pins": ["448a1d36ebbc", "924e2c637a29"] }
+}

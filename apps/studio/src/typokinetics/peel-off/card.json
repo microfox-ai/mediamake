@@ -1,0 +1,135 @@
+{
+  "id": "peel-off",
+  "name": "Peel Off",
+  "about": "Letters are stickers lying on the picture: heavy capitals in a flat colour with a light rim, a thin dark keyline outside it and a soft shadow, so they hold on a dark or a light picture; a phrase at a time (a line or a piece of one, in one or two rows), the block lying back 28 degrees. Each letter lays down as its word is sung: a fold sweeps across it and its back, folded over, presses flat. Where the next phrase follows straight on, its first word lays down fast (its letters together, in about 0.07–0.08 s) and the old phrase is cut away in two frames (about 0.07–0.08 s at 24 and 30 fps, 0.03–0.05 s at 60 fps), its peel showing on a single frame at 24 and 30 fps, so a line change leaves no word readable for at most about 0.13 s; a phrase stays until its last word is sung where the next line leaves time and the next phrase still stands whole. A peel front runs through a phrase in reading order: a letter lifts its top corner 0.25 s after its word lies flat, for 0.3 s, along a straight fold, showing the sticker's darker back over a widening shadow, and lays it down again, hiding about a third of the letter's sticker (a little more of the ink on a few letters such as 7, J and T); never in the phrase's first 0.25 s whole and never within 0.04 s of its exit. On the demo song that gives a lift to every phrase standing whole 0.6 s or more (33 of 33), to none standing 0.3–0.6 s, and to about one in six to twelve of the shorter ones, where an early word lifts while the later ones are still being sung: every chant phrase (24 of 24) and every intro phrase (8 of 8), but only one phrase in five to thirty on verse, chorus and bridge, which mostly only lay down and are cut away. Where the song leaves time before the next phrase (about one phrase in seven on the demo song), the letters peel off in reading order, except that at a handover the last word's letters go together in the cut. It is drawn flat: the face cut along the fold and the flap mirrored over it, with no curled surface and no 3D camera. A marked word takes the key colour (the video's hero colour, else yellow, with a thin dark line inside its rim); with no colours from the video the stickers are red.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "material",
+    "layout": [
+      "centred",
+      "two rows"
+    ],
+    "enter": [
+      "wipe"
+    ],
+    "sustain": [
+      "hold"
+    ],
+    "exit": [
+      "wipe",
+      "replaced by the next"
+    ],
+    "handover": [
+      "clear and rebuild"
+    ],
+    "letterforms": [
+      "bold sans",
+      "uppercase"
+    ],
+    "material": [
+      "paper",
+      "cutout"
+    ],
+    "graphics": [
+      "sticker"
+    ],
+    "emphasis": [
+      "colour"
+    ],
+    "drivenBy": "words"
+  },
+  "suits": [
+    "chant",
+    "intro"
+  ],
+  "needs": [],
+  "options": [
+    {
+      "name": "underside",
+      "type": "choice",
+      "default": "shade",
+      "choices": [
+        "shade",
+        "black",
+        "kraft"
+      ],
+      "about": "The colour of a sticker's back where it folds over: a darker shade of the letter, near black, or brown paper"
+    },
+    {
+      "name": "peel",
+      "type": "choice",
+      "default": "corner",
+      "choices": [
+        "corner",
+        "none"
+      ],
+      "about": "What lifts while a phrase holds: one letter's corner at a time, or nothing (the stickers only lay down and peel off)"
+    },
+    {
+      "name": "speed",
+      "type": "number",
+      "default": 1,
+      "min": 0.5,
+      "max": 1,
+      "about": "How fast the stickers lay down, lift and peel off: 1 is the default, 0.5 half as fast"
+    },
+    {
+      "name": "tilt",
+      "type": "number",
+      "default": 28,
+      "min": 0,
+      "max": 35,
+      "about": "How far the block lies back, degrees; 0 is flat"
+    },
+    {
+      "name": "size",
+      "type": "number",
+      "default": 0.17,
+      "min": 0.04,
+      "max": 0.4,
+      "about": "The letters' size, as a part of the region's shorter side; a long phrase or a small region makes them smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Rubik",
+      "about": "A Google font, by its family name; a heavy rounded or grotesque face looks most like stickers"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 800,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "allCaps",
+      "type": "boolean",
+      "default": true,
+      "about": "Words in capitals"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds a phrase stays after its line when no phrase comes next"
+    }
+  ],
+  "references": {
+    "pins": [
+      "7607ca394d2b"
+    ]
+  },
+  "tags": [
+    "sticker",
+    "peel",
+    "fold",
+    "underside",
+    "perspective"
+  ]
+}

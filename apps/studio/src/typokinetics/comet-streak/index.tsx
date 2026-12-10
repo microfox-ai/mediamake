@@ -4,7 +4,7 @@
 // to the next as it comes, and empties over a music-only gap.
 import React, { useMemo } from 'react';
 import { AbsoluteFill } from 'remotion';
-import { getAvailableFonts } from '@remotion/google-fonts';
+import { loadGoogleFont } from '../../kit/fonts';
 import { useHit, useSongTime } from '../../kit/hooks';
 import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
@@ -15,36 +15,10 @@ import { COMET_DEFAULTS, DEFAULT_FONT, cometHits, edgeMargin, cometOptions, come
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const easeOut = (k: number) => 1 - Math.pow(1 - clamp(k), 3);
 
-const loads = new Map<string, Promise<string>>();
-const families = new Map<string, string>();
-
-/** Loads a Google font by its mediamake name ('RacingSansOne', 'SairaExtraCondensed:900'); resolves to its CSS family. */
-const loadFont = (name: string): Promise<string> => {
-  let p = loads.get(name);
-  if (!p) {
-    const { importName, weight, style } = fontName(name);
-    const entry = getAvailableFonts().find(f => f.importName === importName);
-    const load: Promise<string> = entry
-      ? entry
-          .load()
-          .then(mod => {
-            const info = mod.getInfo();
-            const weights = Object.keys(info.fonts[style] ?? {});
-            const w = weight && weights.includes(String(weight)) ? String(weight) : weights.includes('400') ? '400' : weights[0];
-            const subsets = info.subsets.includes('latin') ? ['latin'] : info.subsets.slice(0, 1);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const loaded = (mod.loadFont as any)(style, { weights: [w], subsets, ignoreTooManyRequestsWarning: true });
-            return loaded.waitUntilDone().then(() => loaded.fontFamily as string);
-          })
-          .catch(() => importName)
-      : Promise.resolve(importName);
-    p = load.then(family => {
-      families.set(name, family);
-      return family;
-    });
-    loads.set(name, p);
-  }
-  return p;
+/** Loads a Google font by its mediamake name ('RacingSansOne', 'SairaExtraCondensed:900'): its CSS family and when it is ready. */
+const loadFont = (name: string) => {
+  const { importName, weight, style } = fontName(name);
+  return loadGoogleFont(importName, { weight: weight === undefined ? undefined : String(weight), style });
 };
 
 /** Where the baseline sits in a line-height-1 box, as a share of the font size (from the font's own ascent and descent). */
@@ -63,8 +37,9 @@ const Scene: React.FC<TypokineticProps<CometOptions>> = ({ lines, region, fonts,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const o = useMemo(() => cometOptions(options), [optionsKey]);
   const name = o.font ?? fonts?.highlight.font ?? DEFAULT_FONT;
-  const ready = useFontsReady(loadFont(name));
-  const family = families.get(name) ?? fontName(name).importName;
+  const font = loadFont(name);
+  const ready = useFontsReady(font.ready);
+  const family = font.family;
   const weight = fontName(name).weight;
   const t = useSongTime();
   const kick = useHit('kick', 8);

@@ -1,0 +1,37 @@
+{
+  "id": "chrome-title",
+  "name": "Chrome Title",
+  "about": "A word at a time, big and centred, in heavy letters made of a material: chrome by default, or gold, stone or ice. The face is a banded metal gradient (a bright sky band, a hard horizon line, a darker ground band), with a bevel built from offset copies of the word (a dark rim, a light top-left edge, a dark bottom-right edge and a short extrusion), so the letters read on a dark picture and on a light one with nothing behind them. Stone and ice carry a fixed grain of specks and cracks. A word settles in from slightly large out of a blur in about a seventh of a second, then rests while it grows very slowly (1 % a second, under 2 % in all), standing in for a camera pushing in. A band of light (a white core between darker edges, so it shows on the pale top of the face as well as on the dark ground) starts with the entrance and crosses the whole word before it leaves, however short its screen; on a word that stays it comes again on later beats, at most once a second. A word held well past its reading time turns once about its upright axis (front, edge-on, front, never mirrored); this shows only on held words, so it is rare at verse pace and mostly seen on long notes, endings and a hold. At song pace many screens are cut straight to the next (about a third on the demo song, 111 of 324); the rest fade out in a few frames as the next fades in, and with a gap after it a word fades and blurs out. Where the singing is too fast for one word a screen, two to four words share it as a stacked lockup. A marked word is bigger and its horizon line and light take the key colour. A small script line round the key word, carved serif capitals and a heavy brush script are options. It is drawn with flat SVG: there is no 3D model, no reflection of a scene, no liquid metal and no camera flying round the letters. In a score each screen is gone before another part's next line starts.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "material",
+    "layout": ["one word centred", "centred", "stacked rows"],
+    "enter": ["scale pop", "blur in", "fade"],
+    "sustain": ["hold", "camera move", "glow"],
+    "exit": ["fade", "blur", "replaced by the next"],
+    "handover": ["cross-fade", "hard cut"],
+    "letterforms": ["display", "bold sans", "serif", "script", "uppercase", "mixed faces"],
+    "material": ["chrome", "gradient", "3d", "grain"],
+    "graphics": ["none"],
+    "emphasis": ["size", "colour", "hero word"],
+    "drivenBy": "words"
+  },
+  "suits": ["chorus", "hook", "title", "intro", "chant"],
+  "needs": [],
+  "scripts": ["latin"],
+  "options": [
+    { "name": "material", "type": "choice", "default": "chrome", "choices": ["chrome", "gold", "stone", "ice"], "about": "What the letters are made of" },
+    { "name": "face", "type": "choice", "default": "sans", "choices": ["sans", "serif", "script"], "about": "Wide heavy capitals, carved Roman capitals, or a heavy brush script" },
+    { "name": "size", "type": "number", "default": 210, "min": 16, "max": 600, "about": "Size of the words, px, for a region of 960 × 1080 (it scales with the region); long words and small regions make them smaller" },
+    { "name": "glint", "type": "choice", "default": "default", "choices": ["default", "slow", "off"], "about": "The band of light crossing the letters from the entrance on: at the default pace, slower, or none; on a short screen it crosses faster so it always finishes" },
+    { "name": "turn", "type": "boolean", "default": true, "about": "A word held well past its reading time turns once about its upright axis; only held words turn, so it is rare at verse pace" },
+    { "name": "script", "type": "boolean", "default": false, "about": "A screen of two words or more shows its key word in the metal and the others as a small script line above and below it" },
+    { "name": "hold", "type": "number", "default": 0, "min": 0, "max": 5, "about": "Seconds a word stays after its reading time when the song leaves room" },
+    { "name": "colour.key", "type": "colour", "default": "", "about": "The colour a marked word's horizon line and light take; empty for the video's hero colour, else a hot pink" }
+  ],
+  "references": {
+    "pins": ["da6e49fa5713", "1315f1a23b7b", "074be6082276", "86d26868a69c", "d897825dbefc", "0fdb9956e5fc", "97af3cdd77f7", "ed2dc35e98fc", "06df364ba4ef", "2a826f7a9c33", "480387b000e5", "952f4678b8c7", "e679327685f8", "415db6f74e47", "79e53a2da3e6", "a891fba8c707", "d132bc262408", "eaa244c5177b", "f2d7bbd7db7b", "14b5d46f9ce3"]
+  }
+}

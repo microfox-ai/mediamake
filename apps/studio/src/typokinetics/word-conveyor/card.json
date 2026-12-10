@@ -1,0 +1,42 @@
+{
+  "id": "word-conveyor",
+  "name": "Word Conveyor",
+  "about": "The lyric runs as a vertical list, like a conveyor. The sung word sits sharp and white in a focus line beside a small arrow, while the words before and after it are blurred, grey and turned a little, fanned out above and below. Each time a word is sung the whole list rolls up one step: the new word rolls into the focus line, sharpening, and the old one rolls up and away, blurring. Between steps the list holds still so the word can be read. Words sung too fast to read join into steps of two or three, and lines sung too fast to read one by one share a step as two rows. The words to come are from the same line and the next only, and the list empties when the singing stops. It can also put a whole line in the focus (a page of text scrolling past, one sharp phrase at each stop), roll the other way, or drop the arrow.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "sustain",
+    "layout": ["stacked rows"],
+    "enter": ["slide", "blur in"],
+    "sustain": ["scroll", "hold"],
+    "exit": ["scroll out", "blur"],
+    "handover": ["scroll on"],
+    "letterforms": ["bold sans"],
+    "material": ["flat"],
+    "graphics": ["arrow"],
+    "emphasis": ["colour", "tilt"],
+    "picture": ["behind"],
+    "drivenBy": "words"
+  },
+  "tags": ["scrolling list", "depth of field", "blur", "focus pull", "arrow", "word by word", "teleprompter", "wheel"],
+  "suits": ["verse", "bridge", "spoken", "chant"],
+  "needs": ["word times: with none, a line's words share its time equally and the list steps evenly"],
+  "options": [
+    { "name": "size", "type": "number", "default": 130, "min": 16, "max": 400, "about": "Size of the words in a region 960 × 1080, px; a smaller region scales it down, a long word shrinks to fit" },
+    { "name": "font", "type": "font", "default": "Poppins", "about": "A Google font, by its family name" },
+    { "name": "weight", "type": "number", "default": 600, "min": 100, "max": 900, "about": "The font's weight" },
+    { "name": "unit", "type": "choice", "default": "word", "choices": ["word", "line"], "about": "word: the list steps once a word (fast words join in twos and threes); line: a whole line in the focus, a long one in phrases" },
+    { "name": "direction", "type": "choice", "default": "up", "choices": ["up", "down"], "about": "up: the list rolls up, the words to come wait below; down: it rolls down, the words to come wait above" },
+    { "name": "marker", "type": "choice", "default": "arrow", "choices": ["arrow", "none"], "about": "A small arrow beside the focus line, or none" },
+    { "name": "context.before", "type": "number", "default": 2, "min": 0, "max": 6, "about": "Rows shown before the focus line (words already sung)" },
+    { "name": "context.after", "type": "number", "default": 3, "min": 0, "max": 6, "about": "Rows shown after it (words to come, from the same line and the next only)" },
+    { "name": "context.blur", "type": "number", "default": 1, "min": 0, "max": 4, "about": "How blurred the rows around the focus are; 0 for sharp" },
+    { "name": "context.tilt", "type": "number", "default": 5, "min": 0, "max": 15, "about": "How far each row away from the focus is turned, degrees a step (the fan); 0 for a straight list" },
+    { "name": "context.colour", "type": "colour", "default": "#9a9a9a", "about": "The grey of the rows around the focus" },
+    { "name": "context.strength", "type": "number", "default": 0.6, "min": 0, "max": 1, "about": "How strong the rows next to the focus are; rows further out fade more" },
+    { "name": "roll", "type": "number", "default": 0.22, "min": 0.02, "max": 1.5, "about": "Seconds one step of the list takes, at most; fast singing makes it shorter" },
+    { "name": "hold", "type": "number", "default": 0.5, "min": 0, "max": 5, "about": "Seconds the last word of a stretch of singing stays after it is sung and read, before the list rolls away" }
+  ],
+  "references": { "pins": ["08a349095523", "51cf904934ec"] }
+}

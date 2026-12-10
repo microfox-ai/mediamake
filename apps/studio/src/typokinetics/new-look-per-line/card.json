@@ -1,0 +1,189 @@
+{
+  "id": "new-look-per-line",
+  "name": "New Look Per Line",
+  "about": "Every line gets its own composition: riding a wave, tiled as a wallpaper with one copy lit, round turning rings, scattered, one giant word, a framed stack of capitals, letters spaced wide and dropping in, or small and plain in the middle. A rule picks one for each line from its length, whether it repeats an earlier line and its section, never the same twice in a row, and the same song always gets the same picks. Each line holds still long enough to read where the song leaves the time (the rings and the tiled wall slow to a stop as it settles), then cuts hard to the next; a line shows no more than 0.2 s after it starts to be sung, so where lines come faster than 0.4 s apart each lands at once and shows only until the next; the picture can flip light and dark between them.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "mixed",
+    "build": "replace",
+    "lead": "variety",
+    "layout": [
+      "changes per line",
+      "along a path",
+      "grid",
+      "scattered",
+      "one word filling the frame",
+      "stacked rows",
+      "centred"
+    ],
+    "enter": [
+      "slide",
+      "pop",
+      "scale pop",
+      "letters fly in",
+      "fade"
+    ],
+    "sustain": [
+      "hold",
+      "drift",
+      "scroll"
+    ],
+    "exit": [
+      "cut",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "swap"
+    ],
+    "letterforms": [
+      "bold sans",
+      "condensed",
+      "uppercase",
+      "mixed faces"
+    ],
+    "material": [
+      "flat"
+    ],
+    "graphics": [
+      "frame",
+      "rule",
+      "none"
+    ],
+    "frame": [
+      "black",
+      "white",
+      "plain"
+    ],
+    "emphasis": [
+      "size",
+      "hero word"
+    ],
+    "picture": [
+      "behind",
+      "full frame"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "one look per line",
+    "path text",
+    "word wallpaper",
+    "text ring",
+    "giant word",
+    "black and white"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "chant",
+    "hook"
+  ],
+  "needs": [
+    "word times help; sections and hero marks are used when the song has them"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 150,
+      "min": 20,
+      "max": 400,
+      "about": "The largest type, px, for a region 960 wide; a smaller region scales it down, the giant word is bigger"
+    },
+    {
+      "name": "compositions",
+      "type": "text",
+      "default": "all",
+      "about": "The compositions to draw from: all, or names with commas (centred, stack, swoosh, tiled, ring, scatter, giant, letters)"
+    },
+    {
+      "name": "only",
+      "type": "choice",
+      "default": "any",
+      "choices": [
+        "any",
+        "centred",
+        "stack",
+        "swoosh",
+        "tiled",
+        "ring",
+        "scatter",
+        "giant",
+        "letters"
+      ],
+      "about": "One composition for every line; any lets each line pick its own"
+    },
+    {
+      "name": "choose.length",
+      "type": "boolean",
+      "default": true,
+      "about": "Pick by the line's length: short lines get the tiled, ring and spaced-letter looks, long ones the stack and the wave"
+    },
+    {
+      "name": "choose.repeats",
+      "type": "boolean",
+      "default": true,
+      "about": "A line sung again gets the look it had the first time"
+    },
+    {
+      "name": "choose.sections",
+      "type": "boolean",
+      "default": true,
+      "about": "Choruses lean to the loud looks, verses to the quiet ones"
+    },
+    {
+      "name": "font.round",
+      "type": "font",
+      "default": "Poppins",
+      "about": "The round face, a Google font, for the wave, tiles, rings, scatter and the plain line"
+    },
+    {
+      "name": "font.bold",
+      "type": "font",
+      "default": "Anton",
+      "about": "The tall condensed face, a Google font, for the giant word, the stack and the spaced letters"
+    },
+    {
+      "name": "flip",
+      "type": "boolean",
+      "default": false,
+      "about": "Flip the picture light and dark between lines, the words dark on light and light on dark"
+    },
+    {
+      "name": "ink",
+      "type": "colour",
+      "default": "#111111",
+      "about": "The words' colour while the picture is flipped light"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 5,
+      "about": "The least seconds a line stays whole and still once it has landed; a short line stays about 1 s and a long one longer by itself, unless the next line comes first"
+    }
+  ],
+  "references": {
+    "pins": [
+      "9fce39526e57",
+      "55491fd4a68c",
+      "7eed0d7008fa",
+      "c9e9f1d730bb",
+      "a34018c34c36",
+      "254ae69ee478",
+      "2bf80e960141",
+      "2ff392827a3c",
+      "406c75bca0b0",
+      "8001d5ca0b08",
+      "2b03dd903767",
+      "f873157edeec",
+      "628f8ff2355f",
+      "74a5c1baf544",
+      "eb1604585289",
+      "d5b772dd673b",
+      "55e2b37a27b8"
+    ]
+  }
+}

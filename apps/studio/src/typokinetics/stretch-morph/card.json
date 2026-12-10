@@ -1,0 +1,216 @@
+{
+  "id": "stretch-morph",
+  "name": "Stretch Morph",
+  "about": "One word at a time fills the region, tall and condensed. At a full handover the old word's letters stretch along one axis, readable, with thin bands running over them; then the bands thicken into clean bars and ovals that grow to span the region while the letters fade (a slit-scan smear, with thin stripes stacked beside them); the next word comes in the same way in reverse, its bands shrinking onto the letters. Letters are never stretched past 2.5 times: the bands carry the rest. At most two full morphs start in any second (line starts first, then spread evenly); between them the next word comes in squashed along the axis inside its own box and eases back over a few frames. The morph's length is what the reading time leaves (about 0.1 to 0.25 s on an ordinary verse, up to half a second on a slow song). The word then holds still and sharp. The inks take turns word by word (white and acid green unless the video gives colours), never changing more than 3 times a second. Words too fast to read join into short units of two or three, stacked to fill the region, across a line break too; a unit never holds words sung half a second apart, nor shows a word more than 0.4 s before it is sung. One setting breaks the word into thin upright slices that smear sideways and snap back sharp; another flips the picture light and dark word by word, with dark ink on the light one.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "handover",
+    "layout": [
+      "one word filling the frame",
+      "stacked rows"
+    ],
+    "enter": [
+      "zoom in",
+      "blur in"
+    ],
+    "sustain": [
+      "hold"
+    ],
+    "exit": [
+      "stretch away",
+      "replaced by the next"
+    ],
+    "handover": [
+      "next word forms"
+    ],
+    "letterforms": [
+      "bold sans",
+      "condensed",
+      "uppercase",
+      "stretched"
+    ],
+    "material": [
+      "flat"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "emphasis": [
+      "none"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "stretch",
+    "slit scan",
+    "bands",
+    "ovals",
+    "one word at a time",
+    "ink swap",
+    "invert",
+    "vertical slices"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook",
+    "chant"
+  ],
+  "needs": [
+    "word times help: with none, a line's words share its time equally",
+    "beats help: a word arrives on a beat within 0.08 s of its time"
+  ],
+  "options": [
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Anton",
+      "choices": [
+        "Anton",
+        "Bebas Neue",
+        "Oswald",
+        "Archivo Narrow"
+      ],
+      "about": "A Google font, by its family name; a condensed heavy one suits the look"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 400,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight (Anton and Bebas Neue have one, 400)"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Capital letters"
+    },
+    {
+      "name": "fill",
+      "type": "number",
+      "default": 0.92,
+      "min": 0.3,
+      "max": 1,
+      "about": "How much of the region's width a word fills at rest"
+    },
+    {
+      "name": "tall",
+      "type": "number",
+      "default": 1.35,
+      "min": 1,
+      "max": 2.5,
+      "about": "How much taller than the font the letters stand at rest"
+    },
+    {
+      "name": "axis",
+      "type": "choice",
+      "default": "horizontal",
+      "choices": [
+        "horizontal",
+        "vertical"
+      ],
+      "about": "Which way the letters stretch between words: flat bands across, or tall columns"
+    },
+    {
+      "name": "morph.in",
+      "type": "number",
+      "default": 0.5,
+      "min": 0.04,
+      "max": 1.5,
+      "about": "Seconds a full morph takes to shrink from bands onto the word, at most: the whole length while the word still holds 0.6 s after it; an ordinary verse leaves 0.1 to 0.3 s"
+    },
+    {
+      "name": "morph.out",
+      "type": "number",
+      "default": 0.3,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds a word takes to stretch away, at most; a fast line gets less, or none"
+    },
+    {
+      "name": "morph.stretch",
+      "type": "number",
+      "default": 1,
+      "min": 0.1,
+      "max": 3,
+      "about": "How far the letters stretch before the bands take over (at most 2.5 times along the axis)"
+    },
+    {
+      "name": "echoes",
+      "type": "number",
+      "default": 2,
+      "min": 0,
+      "max": 10,
+      "about": "Thin stripes stacked above and below each row's bands in a full morph (the smear); 0 for none"
+    },
+    {
+      "name": "slices",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 60,
+      "about": "Thin upright slices the word breaks into as it stretches, each smearing sideways; 0 for none"
+    },
+    {
+      "name": "swap",
+      "type": "choice",
+      "default": "ink",
+      "choices": [
+        "ink",
+        "picture",
+        "off"
+      ],
+      "about": "How the colours change on every word: two inks in turn, the picture flipped light and dark (dark ink on the light one), or one colour; never more than 3 changes a second"
+    },
+    {
+      "name": "inkA",
+      "type": "colour",
+      "default": "",
+      "about": "The first ink; empty for the video's word colour (white with none)"
+    },
+    {
+      "name": "inkB",
+      "type": "colour",
+      "default": "#d4ff3a",
+      "about": "The second ink, on every other word (the video's accent colour when it gives one and this is not set)"
+    },
+    {
+      "name": "darkInk",
+      "type": "colour",
+      "default": "#101010",
+      "about": "The ink on the light picture, with the picture swap"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.9,
+      "min": 0,
+      "max": 5,
+      "about": "Seconds a word stays when no next word comes to replace it"
+    },
+    {
+      "name": "join",
+      "type": "number",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "about": "The shortest time a word stays whole, seconds; faster words join into short units of two or three (0 never joins)"
+    },
+    {
+      "name": "beats",
+      "type": "boolean",
+      "default": true,
+      "about": "A word arrives on a beat that is within 0.08 s of its time"
+    }
+  ],
+  "references": {
+    "pins": [
+      "a5b7b648bdad",
+      "94939ffcd7eb"
+    ]
+  }
+}

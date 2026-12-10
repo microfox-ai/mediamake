@@ -1,0 +1,9 @@
+{
+  "lines": [
+    {"id": "s-0", "text": "Lanterns climb the harbour wall", "start": 0.0, "end": 2.34, "words": [{"text": "Lanterns", "start": 0.0, "end": 0.42}, {"text": "climb", "start": 0.48, "end": 0.9}, {"text": "the", "start": 0.96, "end": 1.38}, {"text": "harbour", "start": 1.44, "end": 1.86}, {"text": "wall", "start": 1.92, "end": 2.34}], "metadata": {"htmlText": "Lanterns climb the <b>harbour</b> wall"}},
+    {"id": "s-1", "text": "every window holds a spark", "start": 2.8, "end": 5.14, "words": [{"text": "every", "start": 2.8, "end": 3.22}, {"text": "window", "start": 3.28, "end": 3.7}, {"text": "holds", "start": 3.76, "end": 4.18}, {"text": "a", "start": 4.24, "end": 4.66}, {"text": "spark", "start": 4.72, "end": 5.14}]},
+    {"id": "s-2", "text": "we run before the thunder calls", "start": 5.6, "end": 8.42, "words": [{"text": "we", "start": 5.6, "end": 6.02}, {"text": "run", "start": 6.08, "end": 6.5}, {"text": "before", "start": 6.56, "end": 6.98}, {"text": "the", "start": 7.04, "end": 7.46}, {"text": "thunder", "start": 7.52, "end": 7.94}, {"text": "calls", "start": 8.0, "end": 8.42}]},
+    {"id": "s-3", "text": "Light it!", "start": 8.88, "end": 9.78, "words": [{"text": "Light", "start": 8.88, "end": 9.3}, {"text": "it!", "start": 9.36, "end": 9.78}], "metadata": {"htmlText": "<b>Light</b> it!"}},
+    {"id": "s-4", "text": "and the night is ours", "start": 10.24, "end": 12.58, "words": [{"text": "and", "start": 10.24, "end": 10.66}, {"text": "the", "start": 10.72, "end": 11.14}, {"text": "night", "start": 11.2, "end": 11.62}, {"text": "is", "start": 11.68, "end": 12.1}, {"text": "ours", "start": 12.16, "end": 12.58}]}
+  ]
+}

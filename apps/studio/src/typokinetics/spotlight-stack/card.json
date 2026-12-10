@@ -1,0 +1,236 @@
+{
+  "id": "spotlight-stack",
+  "name": "Spotlight Stack",
+  "about": "A line's words stand stacked in rows, all readable from the line's start, and a spotlight passes down them word by word. The row being sung is singled out: it swells big and sharp (scale), the others soften with a light blur (focus), or the others are outlines and the sung row fills solid and stretches tall (fill). The stack makes room for the row that grows, and a hero word's row grows a little more in the hero colour. A long line puts neighbouring words in a row (at most six rows). The repeat kind stacks the line's hero or last word again and again, with the line small above, and runs the spotlight down it: it suits a hook, not a verse. A new stack replaces the old one when the next line begins.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "sustain",
+    "layout": [
+      "stacked rows",
+      "changes per line"
+    ],
+    "enter": [
+      "scale pop",
+      "blur in"
+    ],
+    "sustain": [
+      "hold",
+      "pulse"
+    ],
+    "exit": [
+      "replaced by the next",
+      "fade"
+    ],
+    "handover": [
+      "hard cut",
+      "swap"
+    ],
+    "letterforms": [
+      "bold sans",
+      "condensed",
+      "uppercase",
+      "outline"
+    ],
+    "material": [
+      "flat",
+      "outline",
+      "grain"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "emphasis": [
+      "size",
+      "outline versus solid",
+      "hero word"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "spotlight",
+    "stack",
+    "rows",
+    "focus pull",
+    "stretch",
+    "repeat",
+    "baton"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook",
+    "chant"
+  ],
+  "needs": [
+    "word times (without them a line's words are spread over its time)",
+    "hero marks for the hero row (optional)"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 190,
+      "min": 20,
+      "max": 600,
+      "about": "The most a row's size may be, px, for a region 960 wide or more; a smaller region or more rows make it smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Anton",
+      "about": "A Google font, by its family name"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 400,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Capital letters"
+    },
+    {
+      "name": "spotlight",
+      "type": "choice",
+      "default": "scale",
+      "choices": [
+        "scale",
+        "focus",
+        "fill"
+      ],
+      "about": "How the sung row is singled out: it swells, the others blur, or it fills solid and stretches tall while the others are outlines"
+    },
+    {
+      "name": "rows",
+      "type": "choice",
+      "default": "words",
+      "choices": [
+        "words",
+        "repeat"
+      ],
+      "about": "What the rows hold: the line's words, or its hero (or last) word repeated, for a hook"
+    },
+    {
+      "name": "align",
+      "type": "choice",
+      "default": "left",
+      "choices": [
+        "left",
+        "centre",
+        "right"
+      ],
+      "about": "Where the rows sit across the region"
+    },
+    {
+      "name": "texture",
+      "type": "choice",
+      "default": "none",
+      "choices": [
+        "none",
+        "grain",
+        "stripes"
+      ],
+      "about": "A pattern over the solid letters, made in code"
+    },
+    {
+      "name": "grow",
+      "type": "number",
+      "default": 1.6,
+      "min": 1,
+      "max": 3,
+      "about": "How many times larger the sung row is than the others"
+    },
+    {
+      "name": "stretch",
+      "type": "number",
+      "default": 2.2,
+      "min": 1,
+      "max": 4,
+      "about": "How many times taller the sung row is stretched (fill)"
+    },
+    {
+      "name": "blur",
+      "type": "number",
+      "default": 2.5,
+      "min": 0,
+      "max": 8,
+      "about": "How much the quiet rows blur, px at 1080 (focus)"
+    },
+    {
+      "name": "quiet",
+      "type": "number",
+      "default": 0.6,
+      "min": 0.2,
+      "max": 1,
+      "about": "How strongly the quiet rows show"
+    },
+    {
+      "name": "maxRows",
+      "type": "number",
+      "default": 6,
+      "min": 2,
+      "max": 8,
+      "about": "The most rows a stack has; a longer line puts neighbouring words in a row"
+    },
+    {
+      "name": "hero",
+      "type": "boolean",
+      "default": true,
+      "about": "A hero word's row grows a little more and takes the hero colour"
+    },
+    {
+      "name": "heroColour",
+      "type": "colour",
+      "default": "#ffc83d",
+      "about": "The hero row's colour when the video gives no hero colour"
+    },
+    {
+      "name": "shift",
+      "type": "number",
+      "default": 0.11,
+      "min": 0.03,
+      "max": 0.6,
+      "about": "Seconds the spotlight takes to pass from one row to the next"
+    },
+    {
+      "name": "repeat.count",
+      "type": "number",
+      "default": 5,
+      "min": 2,
+      "max": 8,
+      "about": "How many rows the repeated word fills (rows: repeat)"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 5,
+      "about": "Seconds a stack stays after its line is sung, unless the next line comes first"
+    },
+    {
+      "name": "fadeOut",
+      "type": "number",
+      "default": 0.3,
+      "min": 0,
+      "max": 2,
+      "about": "Seconds the stack takes to fade away after that"
+    }
+  ],
+  "references": {
+    "pins": [
+      "6e9a04fe5ef8",
+      "bc2a6606bb56",
+      "7c5406827dcb",
+      "1c7e74527101",
+      "6a7bb4468c8c"
+    ]
+  }
+}
