@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import { NEEDS_COHORT } from '@/lib/cloud-library';
-import type { EntryRow, SpaceOverview } from '@/lib/cloud-library/view';
+import { canChange, type EntryRow, type SpaceOverview } from '@/lib/cloud-library/view';
 import {
   applyLook,
   freeName,
@@ -174,10 +174,10 @@ export async function atMost<T, R>(n: number, items: T[], fn: (item: T) => Promi
 /** The query that lists one space's looks. */
 const listQuery = (space: string, collection: string) => `space=${space}&collection=${collection}&limit=200`;
 
-/** The spaces to save in: those the person can add to, the personal one first (the Library sorts them so). */
+/** The spaces to save in: those the person can add to, by the Library's own rule (canChange), the personal one first (the Library sorts them so). */
 const saveSpacesOf = (spaces: SpaceOverview[]): SaveSpace[] =>
   spaces
-    .filter(o => o.space.role === 'owner' || o.space.role === 'editor')
+    .filter(o => canChange(o.space))
     .map(o => {
       const hasLooks = o.collections.some(c => c.slug === LOOKS && !c.shared);
       const alias = o.collections.find(c => c.slug === LOOKS && c.shared);
