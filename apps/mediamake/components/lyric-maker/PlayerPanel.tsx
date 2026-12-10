@@ -9,10 +9,12 @@ import { clockOf } from '@/lib/lyric-maker/pick';
 import {
   bandsOf,
   cueStart,
+  focusOrigin,
   framesOf,
   loopTarget,
   loopWindow,
   nextStart,
+  overlayOpen,
   prevStart,
   sampleScore,
   secondsOf,
@@ -73,7 +75,16 @@ const forgetLink = () => {
   if (useLyricMaker.getState().linkAt !== null) useLyricMaker.setState({ linkAt: null });
 };
 
-/** What holds the focus now, as spaceActs reads it: a control the keyboard reached shows :focus-visible. */
+/** How each focus arrived, noted by the page itself (playhead.ts focusOrigin): the browser's :focus-visible turns on at the first key. */
+const origin = focusOrigin<Element>();
+// noted from the page's first load (this module loads with it), so a card clicked before the player shows counts too
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', e => origin.pointerDown(e.target), true);
+  window.addEventListener('focusin', e => e.target instanceof Element && origin.focusIn(e.target), true);
+  window.addEventListener('focusout', e => e.target instanceof Element && origin.focusOut(e.target), true);
+}
+
+/** What holds the focus now, as spaceActs reads it. */
 const focusedNow = (): Focused => {
   const el = document.activeElement;
   if (!(el instanceof HTMLElement)) return null;
@@ -82,12 +93,22 @@ const focusedNow = (): Focused => {
     role: el.getAttribute('role'),
     type: el instanceof HTMLInputElement ? el.type : null,
     editable: el.isContentEditable,
-    keyboard: el.matches(':focus-visible'),
+    keyboard: origin.byKeyboard(el),
   };
 };
 
-/** Keys belong to a menu, a dialog or a select while one is open. */
-const overlayOpen = () => !!document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]');
+/** The keys belong to a menu, a dialog, a select's list or a popup that took the focus while one is open; never to a tooltip. */
+const overlayIsOpen = () => {
+  const active = document.activeElement;
+  const found = document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [data-radix-popper-content-wrapper]');
+  return overlayOpen(
+    [...found].map(el => ({
+      role: el.getAttribute('role'),
+      popper: !!el.closest('[data-radix-popper-content-wrapper]'),
+      holdsFocus: !!active && el.contains(active),
+    })),
+  );
+};
 
 /* ---------- A style that throws ---------- */
 
@@ -369,13 +390,13 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === ' ') {
-        if (!spaceActs(focusedNow(), overlayOpen())) return;
+        if (!spaceActs(focusedNow(), overlayIsOpen())) return;
         e.preventDefault();
         tookSpace = true;
         if (!e.repeat) toggle();
         return;
       }
-      if (isTextField(e.target) || overlayOpen()) return;
+      if (isTextField(e.target) || overlayIsOpen()) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         // tabs, sliders, lists and the panes' handles use the arrows themselves

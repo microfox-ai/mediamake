@@ -9,7 +9,7 @@ import { diskWatch } from './disk-watch';
 const page = () => {
   const disk: Record<string, number> = { 'src/a.ts': 1, 'src/b.ts': 1 };
   let compiled: Record<string, number> = { ...disk, 'projects/_lyric-maker/video/index.tsx': 7 };
-  let land: (() => void) | null = null;
+  let land: ((failed?: boolean) => void) | null = null;
   let compiling = false;
   const state = { recompiles: 0 };
   const check = diskWatch({
@@ -21,15 +21,16 @@ const page = () => {
       compiling = true;
       const read = { ...disk, 'projects/_lyric-maker/video/index.tsx': 7 };
       return new Promise<void>(resolve => {
-        land = () => {
-          compiled = read;
+        land = (failed = false) => {
+          // a compile that fails leaves the playing preview (and the files it was compiled from) as it was
+          if (!failed) compiled = read;
           compiling = false;
           resolve();
         };
       });
     },
   });
-  return { disk, check, state, land: () => land?.(), setCompiling: (on: boolean) => (compiling = on) };
+  return { disk, check, state, land: (failed = false) => land?.(failed), setCompiling: (on: boolean) => (compiling = on) };
 };
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -86,4 +87,29 @@ test('diskWatch: while another compile runs (a pick, a picture), the disk is not
   assert.equal(p.state.recompiles, 1);
   p.land();
   await after;
+});
+
+test('diskWatch: a change whose compile failed is not tried again until a file changes again', async () => {
+  const p = page();
+  p.disk['src/a.ts'] = 2;
+  const first = p.check();
+  await tick();
+  p.land(true);
+  await first;
+  for (let i = 0; i < 10; i++) {
+    // were it tried again, that compile would fail too: each poll lets it end
+    const poll = p.check();
+    await tick();
+    p.land(true);
+    await poll;
+  }
+  assert.equal(p.state.recompiles, 1, 'the same broken file is not compiled again on every check');
+  p.disk['src/a.ts'] = 3;
+  const second = p.check();
+  await tick();
+  assert.equal(p.state.recompiles, 2, 'it changed again: one more try');
+  p.land();
+  await second;
+  await p.check();
+  assert.equal(p.state.recompiles, 2);
 });

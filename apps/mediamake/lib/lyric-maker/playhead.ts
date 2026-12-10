@@ -216,3 +216,53 @@ export const colourSlots = (bands: Band[]): Map<string, number> =>
 
 /** A slot's colour, from the theme's chart colours; after five they come round again. */
 export const bandColour = (slot: number): string => `var(--chart-${CHART_ORDER[slot % CHART_ORDER.length]})`;
+
+/* ---------- How focus arrived ---------- */
+
+/** What the tracker needs of an element: whether another is it or inside it. */
+type Contains = { contains(other: unknown): boolean };
+
+/**
+ * How the focused element got its focus, as the page saw it (the browser's :focus-visible turns on with
+ * the first key pressed, so it can't be asked at key time). A pointerdown notes what it pressed; the
+ * focus that follows on that element (or the control it is inside) is the pointer's; any other focus
+ * (Tab, a script, arrows in a list) is the keyboard's; focusout drops the note. A press on the element
+ * that already has the focus makes it the pointer's.
+ */
+export const focusOrigin = <E extends Contains>() => {
+  let pressed: unknown = null;
+  let focused: { el: E; pointer: boolean } | null = null;
+  const holds = (el: E, other: unknown) => other !== null && el.contains(other);
+  return {
+    pointerDown(target: unknown) {
+      pressed = target;
+      if (focused && holds(focused.el, target)) focused.pointer = true;
+    },
+    focusIn(el: E) {
+      focused = { el, pointer: holds(el, pressed) };
+      pressed = null;
+    },
+    focusOut(el: E) {
+      if (focused?.el === el) focused = null;
+    },
+    /** Whether the keyboard (not a pointer) put the focus on `el`. */
+    byKeyboard(el: E): boolean {
+      return focused?.el === el ? !focused.pointer : true;
+    },
+  };
+};
+
+/* ---------- What counts as an open menu ---------- */
+
+/** A layer on the page that may take the keys: its role, whether it sits in a popup (a Radix popper), whether it holds the focus. */
+export type Layer = { role: string | null; popper: boolean; holdsFocus: boolean };
+
+/**
+ * Whether a menu, a dialog, a list in a popup (a select's) or a popup that took the focus is open: the
+ * keys are theirs then. A tooltip (a popup with no menu that never takes the focus) never is, nor a
+ * search list that is always on the page.
+ */
+export const overlayOpen = (layers: Layer[]): boolean =>
+  layers.some(l =>
+    l.role === 'menu' || l.role === 'dialog' || l.role === 'alertdialog' ? true : l.role === 'listbox' ? l.popper : l.popper && l.holdsFocus,
+  );

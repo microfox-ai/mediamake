@@ -6,7 +6,9 @@ import {
   colourSlots,
   cueStart,
   focusSpan,
+  focusOrigin,
   keepFocus,
+  overlayOpen,
   songLabels,
   spaceActs,
   type Focused,
@@ -290,4 +292,80 @@ test('colourSlots: one colour a style, in the order the styles first draw; neigh
   assert.match(colours[0], /^var\(--chart-\d\)$/);
   assert.equal(bandColour(5), bandColour(0), 'the sixth style takes the first colour again');
   for (let i = 0; i < 5; i++) assert.notEqual(bandColour(i), bandColour(i + 1), `colour ${i} and ${i + 1}`);
+});
+
+/* ---------- How focus arrived, and what counts as an open menu ---------- */
+
+/** A pretend element: it contains itself and its children. */
+const node = (name: string, parent?: { name: string; contains: (o: unknown) => boolean }) => {
+  const self = {
+    name,
+    contains: (other: unknown): boolean => other === self || (!!other && (other as { parent?: unknown }).parent !== undefined && self.contains((other as { parent?: unknown }).parent)),
+    parent,
+  };
+  return self;
+};
+
+test('focusOrigin: a pointerdown then focus on the same element is the pointer\'s', () => {
+  const t = focusOrigin();
+  const card = node('card');
+  t.pointerDown(card);
+  t.focusIn(card);
+  assert.equal(t.byKeyboard(card), false);
+});
+
+test('focusOrigin: focus with no pointerdown before it (Tab, a script, arrows in a list) is the keyboard\'s', () => {
+  const t = focusOrigin();
+  const card = node('card');
+  t.focusIn(card);
+  assert.equal(t.byKeyboard(card), true);
+});
+
+test('focusOrigin: a pointerdown on A, then Tab to B: B is the keyboard\'s', () => {
+  const t = focusOrigin();
+  const a = node('a');
+  const b = node('b');
+  t.pointerDown(a);
+  t.focusIn(a);
+  t.focusOut(a);
+  t.focusIn(b);
+  assert.equal(t.byKeyboard(b), true);
+  assert.equal(t.byKeyboard(a), true, 'A no longer holds a note');
+});
+
+test('focusOrigin: focusout drops the note', () => {
+  const t = focusOrigin();
+  const card = node('card');
+  t.pointerDown(card);
+  t.focusIn(card);
+  t.focusOut(card);
+  assert.equal(t.byKeyboard(card), true);
+});
+
+test('focusOrigin: a pointerdown on a child of the card, its focus landing on the card, is the pointer\'s', () => {
+  const t = focusOrigin();
+  const card = node('card');
+  const name = node('name', card);
+  t.pointerDown(name);
+  t.focusIn(card);
+  assert.equal(t.byKeyboard(card), false);
+});
+
+test('focusOrigin: a click on the element that already has the keyboard\'s focus makes it the pointer\'s', () => {
+  const t = focusOrigin();
+  const card = node('card');
+  t.focusIn(card);
+  t.pointerDown(card);
+  assert.equal(t.byKeyboard(card), false);
+});
+
+test('overlayOpen: a menu, a dialog, a listbox in a popup, or a popup holding the focus is open; a tooltip never is', () => {
+  assert.equal(overlayOpen([]), false);
+  assert.equal(overlayOpen([{ role: null, popper: true, holdsFocus: false }]), false, 'a tooltip (a popper wrapper with no menu)');
+  assert.equal(overlayOpen([{ role: 'menu', popper: true, holdsFocus: true }]), true);
+  assert.equal(overlayOpen([{ role: 'dialog', popper: false, holdsFocus: false }]), true);
+  assert.equal(overlayOpen([{ role: 'alertdialog', popper: false, holdsFocus: true }]), true);
+  assert.equal(overlayOpen([{ role: 'listbox', popper: true, holdsFocus: false }]), true, 'a select\'s list');
+  assert.equal(overlayOpen([{ role: 'listbox', popper: false, holdsFocus: false }]), false, 'a search list always on the page');
+  assert.equal(overlayOpen([{ role: null, popper: true, holdsFocus: true }]), true, 'a popover that took the focus');
 });
