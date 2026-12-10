@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftIcon, SearchIcon, XIcon } from 'lucide-react';
-import { Chip } from '@/components/app-shell/explore';
 import { VideoThumb } from '@/components/catalog/video';
 import { Hint, isTextField } from '@/components/revisions/keyboard';
 import { Button } from '@/components/ui/button';
@@ -12,9 +11,11 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { styleOf } from '@/lib/lyric-maker/score';
 import { searchStyles, type StyleFilters } from '@/lib/lyric-maker/search';
-import { cardOf, shelf, type ShelfCard } from '@/lib/lyric-maker/shelf';
+import { cardOf, shelf } from '@/lib/lyric-maker/shelf';
 import { cn } from '@/lib/utils';
+import { Filters } from './Filters';
 import { NO_ENGINE, useLyricMaker } from './store';
+import { cards, StylesPanel, useFocusedStyle } from './StylesPanel';
 
 /*
  * /lyric-maker, the Lyric Maker: browse the shelf of typography styles, play any of them over a song,
@@ -38,14 +39,7 @@ function useNarrow(): boolean | null {
   return narrow;
 }
 
-const cards: ShelfCard[] = shelf?.styles ?? [];
-
 const filtersOn = (f: StyleFilters) => !!(f.q?.trim() || f.unit || f.lead || f.suits || f.script || f.mixes || Object.values(f.traits ?? {}).some(words => words.length));
-
-/** The style the section in focus plays (the default's when it has none of its own). */
-function useFocusedStyle(): string | null {
-  return useLyricMaker(s => styleOf(s.score[s.focus] ?? s.score.default)?.id ?? null);
-}
 
 /* ---------- The header ---------- */
 
@@ -68,7 +62,7 @@ function Search({ onSearch }: { onSearch: () => void }) {
   }, [onSearch]);
 
   return (
-    <div className="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:flex-1">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-1">
       <div className="relative min-w-0 flex-1 sm:max-w-md">
         <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -91,8 +85,8 @@ function Search({ onSearch }: { onSearch: () => void }) {
         />
         <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
       </div>
-      {/* Task 8's filter menus go here */}
-      <div role="group" aria-label="Filters" className="flex items-center gap-1.5 empty:hidden" />
+      {/* on a phone, a row of their own under the search that scrolls sideways inside itself */}
+      <Filters className="order-last -mx-2 w-[calc(100%+1rem)] overflow-x-auto px-2 sm:order-none sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0" />
       {shelf && (
         <p className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground" aria-live="polite">
           <span>
@@ -138,110 +132,6 @@ function Section({ title, line, children, className }: { title: string; line?: s
   );
 }
 
-const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
-
-/**
- * Chips on one line: those that don't fit are hidden (and out of the tab order), never wrapped to a
- * second line or scrolled; measured again whenever the card's width changes.
- */
-function OneLine({ children }: { children: React.ReactNode }) {
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = row.current;
-    if (!el) return;
-    const measure = () => {
-      const chips = [...el.children] as HTMLElement[];
-      for (const chip of chips) chip.style.visibility = '';
-      const top = chips[0]?.offsetTop ?? 0;
-      for (const chip of chips) if (chip.offsetTop > top) chip.style.visibility = 'hidden';
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [children]);
-  return (
-    <div ref={row} role="group" aria-label="Tags" className="flex h-6 min-w-0 flex-wrap items-center gap-1.5 overflow-hidden">
-      {children}
-    </div>
-  );
-}
-
-/** One style: its picture (for now its name on its own colour), what it is, and chips that filter by its words. Clicking it sets the style of the section in focus. */
-function StyleCard({ card, chosen }: { card: ShelfCard; chosen: boolean }) {
-  const filters = useLyricMaker(s => s.filters);
-  const setFilters = useLyricMaker(s => s.setFilters);
-  const pickStyle = useLyricMaker(s => s.pickStyle);
-  const chips: { group: 'unit' | 'lead' | 'suits'; label: string; word: string }[] = [
-    ...listOf(card.traits?.unit).map(word => ({ group: 'unit' as const, label: 'Unit', word })),
-    ...listOf(card.traits?.lead).map(word => ({ group: 'lead' as const, label: 'Star', word })),
-    ...(card.suits ?? []).slice(0, 3).map(word => ({ group: 'suits' as const, label: 'Suits', word })),
-  ];
-  return (
-    <article className="group relative flex flex-col gap-2.5">
-      <VideoThumb
-        id={card.id}
-        title={card.name}
-        className={cn('rounded-xl border transition-shadow group-hover:shadow-md', chosen && 'ring-2 ring-primary ring-offset-2 ring-offset-background')}
-      />
-      <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="truncate text-sm font-semibold leading-snug">
-          <button
-            type="button"
-            aria-pressed={chosen}
-            onClick={() => pickStyle(card.id)}
-            className="cursor-pointer text-left underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-xl hover:underline focus-visible:underline focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50"
-          >
-            {card.name}
-          </button>
-        </h3>
-        <p className="line-clamp-2 text-xs text-muted-foreground">{card.about}</p>
-        {/* above the card's own button, so a chip filters instead of picking */}
-        <div className="relative z-10">
-          <OneLine>
-            {chips.map(({ group, label, word }) => (
-              <Chip
-                key={`${group}:${word}`}
-                small
-                active={filters[group] === word}
-                title={`${label}: ${word}. Click to show only these`}
-                onClick={() => setFilters({ ...filters, [group]: filters[group] === word ? undefined : word })}
-              >
-                {word}
-              </Chip>
-            ))}
-          </OneLine>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function StylesList() {
-  const filters = useLyricMaker(s => s.filters);
-  const setFilters = useLyricMaker(s => s.setFilters);
-  const chosen = useFocusedStyle();
-  const shown = useMemo(() => searchStyles(cards, filters), [filters]);
-  if (!shelf)
-    return <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">The list of styles is missing from this copy of the site.</div>;
-  if (!shown.length)
-    return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-        No style matches.
-        <Button variant="outline" size="sm" onClick={() => setFilters({})}>
-          <XIcon /> Clear the search
-        </Button>
-      </div>
-    );
-  return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-6">
-      {shown.map(card => (
-        <StyleCard key={card.id} card={card} chosen={card.id === chosen} />
-      ))}
-    </div>
-  );
-}
-
 /** On a phone the pane's own tabs are a second level under the page's: plain words, the open one underlined. */
 const SUB_LIST = 'h-9 w-full justify-start gap-5 rounded-none border-b bg-transparent p-0';
 const SUB_TRIGGER =
@@ -265,7 +155,7 @@ function LeftPane({ narrow = false }: { narrow?: boolean }) {
         </TabsList>
       </div>
       <TabsContent value="styles" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
-        <StylesList />
+        <StylesPanel />
       </TabsContent>
       <TabsContent value="looks" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
         <Section title="My looks" line="Save a look you like (a style for each part of a song, with its settings) and it shows here, ready for another song or to share." />

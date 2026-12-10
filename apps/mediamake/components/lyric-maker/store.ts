@@ -2,14 +2,15 @@
 
 import { create } from 'zustand';
 import { hostedSource, loadEngineIndex } from '@/lib/lyric-maker/hosted-source';
-import type { Preview } from '@/lib/lyric-maker/preview';
+import { compilePreview, type Preview } from '@/lib/lyric-maker/preview';
 import { linkWith } from '@/lib/lyric-maker/link';
 import { NO_STYLE, setStyle, styleOf } from '@/lib/lyric-maker/score';
 import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
 import type { Picked } from '@/lib/lyric-maker/transcript';
-import type { TypeScore } from '@/lib/lyric-maker/types';
+import type { PreviewInputJson, TypeScore } from '@/lib/lyric-maker/types';
 import { repoSource, type ProjectSource } from '@/lib/remotion-editor/source';
 import type { LyricManifest } from '@/lib/remotion-editor/types';
+import { liveCounts } from './live-cards';
 
 /*
  * State of the /lyric-maker page: where the styles' code comes from (the repo on `next dev`, else the
@@ -38,6 +39,10 @@ type State = {
   /** the section whose style the cards set */
   focus: string;
   preview: Preview | null;
+  /** the small preview every style card draws with, compiled once; null until then, or when it failed */
+  cards: Preview | null;
+  /** why the cards' preview didn't compile */
+  cardsError: string | null;
   /** the last score that drew without an error */
   played: TypeScore;
   phase: 'idle' | 'loading' | 'ready' | 'error';
@@ -53,11 +58,19 @@ type State = {
   linkPath: string | null;
 
   init: () => Promise<void>;
+  /** Compiles the cards' preview, once the engine is known; a second call while it runs does nothing. */
+  loadCards: () => Promise<void>;
   setFilters: (filters: StyleFilters) => void;
   setFocus: (section: string) => void;
   /** Sets the style of the section in focus. */
   pickStyle: (id: string) => void;
 };
+
+/** The cards' preview: small, on a plain dark backdrop, silent. Each card gives it its own style. */
+const CARDS_INPUT: PreviewInputJson = { id: 'cards', width: 480, height: 270, fps: 30, picture: 'dark', score: { default: 'kinetic' }, audio: false };
+
+/** The cards' preview compiles once a page load, failed or not. */
+let cardsLoading = false;
 
 const writeLink = (s: Pick<State, 'filters' | 'score' | 'picked'>) => {
   const query = linkWith(window.location.search, {
@@ -82,6 +95,8 @@ export const useLyricMaker = create<State>((set, get) => ({
   score: { default: NO_STYLE },
   focus: 'default',
   preview: null,
+  cards: null,
+  cardsError: null,
   played: { default: NO_STYLE },
   phase: 'idle',
   error: null,
@@ -95,7 +110,7 @@ export const useLyricMaker = create<State>((set, get) => ({
     if (get().phase !== 'idle') return;
     if (REPO_AVAILABLE) {
       // lets a check in the browser read and set the page's state
-      (window as unknown as { __lyricMaker?: object }).__lyricMaker = { store: useLyricMaker };
+      (window as unknown as { __lyricMaker?: object }).__lyricMaker = { store: useLyricMaker, live: liveCounts };
     }
     const params = new URLSearchParams(window.location.search);
     const style = params.get('style') || NO_STYLE;
@@ -122,11 +137,26 @@ export const useLyricMaker = create<State>((set, get) => ({
     if (fromRepo) {
       // on `next dev` a person's projects are the repo's too
       set({ engine: repoSource, workspace: repoSource, phase: 'ready' });
+      void get().loadCards();
       return;
     }
     const index = await loadEngineIndex();
-    if (index) set({ engine: hostedSource(index), phase: 'ready' });
-    else set({ engine: null, phase: 'error', error: NO_ENGINE });
+    if (index) {
+      set({ engine: hostedSource(index), phase: 'ready' });
+      void get().loadCards();
+    } else set({ engine: null, phase: 'error', error: NO_ENGINE });
+  },
+
+  loadCards: async () => {
+    const { engine } = get();
+    if (!engine || cardsLoading || get().cards) return;
+    cardsLoading = true;
+    try {
+      const cards = await compilePreview(engine, CARDS_INPUT);
+      set({ cards, cardsError: null });
+    } catch (e) {
+      set({ cards: null, cardsError: e instanceof Error ? e.message : String(e) });
+    }
   },
 
   setFilters: filters => {

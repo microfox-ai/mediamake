@@ -66,7 +66,7 @@ const SCRIPTS: [string, RegExp][] = [
 ];
 
 /** The scripts the lines are written in, by Unicode block, in a fixed order. */
-export const scriptsOf = (lines: Line[]): string[] => {
+export const scriptsOf = (lines: Pick<Line, 'text'>[]): string[] => {
   const text = lines.map(l => l.text).join('\n');
   return SCRIPTS.filter(([, re]) => re.test(text)).map(([name]) => name);
 };

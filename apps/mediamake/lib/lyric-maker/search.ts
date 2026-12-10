@@ -23,7 +23,8 @@ const listOf = (value: string | string[] | undefined): string[] => (value === un
 const wordsOf = (card: ShelfCard, group: string): string[] =>
   group === 'suits' ? card.suits ?? [] : group === 'script' ? card.scripts : listOf(card.traits?.[group]);
 
-const offersMix = (card: ShelfCard) => !!card.parts?.length || !!card.options?.some(option => option.name === 'heroEffect');
+/** Whether a style offers a part to another style or takes one (its heroEffect option). */
+export const offersMix = (card: ShelfCard) => !!card.parts?.length || !!card.options?.some(option => option.name === 'heroEffect');
 
 const passes = (card: ShelfCard, f: StyleFilters): boolean => {
   if (f.unit && !wordsOf(card, 'unit').includes(f.unit)) return false;
