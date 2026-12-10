@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ManifestSchema } from '../../../studio/src/kit/manifest';
 import type { ShelfCard } from './shelf';
-import { bareManifest, covers, coveringFirst, linesFromLibraryText, linesFromTranscript, MAX_TRANSCRIPT_TEXT, scriptsOf, sectionStarts, type Line } from './transcript';
+import { bareManifest, covers, lastEnd, coveringFirst, linesFromLibraryText, linesFromTranscript, MAX_TRANSCRIPT_TEXT, scriptsOf, sectionStarts, type Line } from './transcript';
 
 const w = (text: string, start: number, end: number, extra: Record<string, unknown> = {}) => ({ text, start, end, ...extra });
 const line = (text: string): Line => ({ id: 'x', text, start: 0, end: 1, words: [] });
@@ -128,4 +128,12 @@ test("a Library transcript that isn't one, has no words or is too large: one pla
   const sneaky = linesFromLibraryText('{"__proto__": {"polluted": true}, "words": [{"text": "hi", "start": 0, "end": 1}]}');
   assert.ok('lines' in sneaky);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
+});
+
+test('lastEnd: where the last line ends, at least `from`, and a very long transcript does not overflow the stack', () => {
+  assert.equal(lastEnd([{ end: 3 }, { end: 9 }, { end: 5 }]), 9);
+  assert.equal(lastEnd([{ end: 3 }], 12), 12);
+  assert.equal(lastEnd([]), 0);
+  const many = Array.from({ length: 300_000 }, (_, i) => ({ end: i / 10 }));
+  assert.equal(lastEnd(many), 29_999.9);
 });

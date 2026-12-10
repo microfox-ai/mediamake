@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import { NEEDS_COHORT } from '@/lib/cloud-library';
 import { listQuery, type EntryRow, type SpaceOverview } from '@/lib/cloud-library/view';
-import { linesFromLibraryText, type Line } from '@/lib/lyric-maker/transcript';
+import { lastEnd, linesFromLibraryText, type Line } from '@/lib/lyric-maker/transcript';
 import { atMost } from './looks-store';
 
 /*
@@ -339,7 +339,7 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
           const picture = files.find(f => f.slot === 'artwork')?.url ?? null;
           const sound = linked ? await checkedSound(at, linked) : null;
           if (stale()) return;
-          const end = Math.max(...words.lines.map(l => l.end));
+          const end = lastEnd(words.lines);
           const lost = row.sound && !sound;
           const landing = page.land({
             ...at,

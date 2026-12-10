@@ -11,7 +11,7 @@ import { linkedProject, linkedStyle, linkWith } from '@/lib/lyric-maker/link';
 import { audioPresent, coverThumb, fallbackPicture, imageUrl, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
 import { changeOption, NO_STYLE, setStyle, styleOf, tidy, unsetOption } from '@/lib/lyric-maker/score';
 import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
-import { bareManifest, linesFromTranscript, type Line, type Picked } from '@/lib/lyric-maker/transcript';
+import { bareManifest, lastEnd, linesFromTranscript, type Line, type Picked } from '@/lib/lyric-maker/transcript';
 import { landingChoice, parseTypeFile, typePath, type PageLook, type TypeFile } from '@/lib/lyric-maker/type-file';
 import type { PreviewInputJson, Region, TypeScore } from '@/lib/lyric-maker/types';
 import { compileProject } from '@/lib/remotion-editor/compile';
@@ -688,7 +688,7 @@ export const useLyricMaker = create<State>((set, get) => ({
     const { picked, manifest, song, picture } = get();
     if (picked.kind !== 'library' || picked.space !== at.space || picked.ref !== at.ref || !manifest || !song) return;
     const sound = links?.sound ?? null;
-    const duration = sound && links?.length ? Math.max(links.length, ...manifest.lyrics.map(l => l.end)) : song.duration;
+    const duration = sound && links?.length ? lastEnd(manifest.lyrics, links.length) : song.duration;
     // a compile of its own, so the player takes the new links and is put back where it was (the pick stays the same)
     filesVersion++;
     set({
@@ -1079,7 +1079,7 @@ async function fileLanding(transcript: File, audio: File | null, keep: Keep): Pr
   const lines = linesFromTranscript(doc);
   if (!lines.length) throw new Error('This transcript has no words.');
   const title = songNameOf(transcript.name);
-  const end = Math.max(...lines.map(l => l.end));
+  const end = lastEnd(lines);
   let audioUrl: string | null = null;
   let duration = end + 2;
   let audioNote: string | undefined = noAudioNote;

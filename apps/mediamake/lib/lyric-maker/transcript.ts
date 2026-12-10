@@ -67,6 +67,9 @@ export const linesFromLibraryText = (text: string): { lines: Line[] } | { proble
 };
 
 /** A manifest the kit accepts, with no beats and no sections. */
+/** Where the last line ends (at least `from`): a loop, so a very long transcript can't overflow the call stack as a spread would. */
+export const lastEnd = (lines: readonly { end: number }[], from = 0): number => lines.reduce((most, line) => (line.end > most ? line.end : most), from);
+
 export const bareManifest = (i: { slug: string; title: string; lines: Line[]; duration: number; audio: string }): LyricManifest => ({
   version: 1,
   slug: i.slug,
