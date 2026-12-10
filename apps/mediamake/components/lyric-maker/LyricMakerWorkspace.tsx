@@ -14,6 +14,7 @@ import { searchStyles, type StyleFilters } from '@/lib/lyric-maker/search';
 import { cardOf, shelf } from '@/lib/lyric-maker/shelf';
 import { cn } from '@/lib/utils';
 import { Filters } from './Filters';
+import { Section, SidePanel } from './SidePanel';
 import { NO_ENGINE, useLyricMaker } from './store';
 import { cards, StylesPanel, useFocusedStyle } from './StylesPanel';
 
@@ -121,17 +122,6 @@ function Header({ onSearch }: { onSearch: () => void }) {
 
 /* ---------- The panes ---------- */
 
-/** A pane's part: its heading and one plain line, then what it holds. */
-function Section({ title, line, children, className }: { title: string; line?: string; children?: React.ReactNode; className?: string }) {
-  return (
-    <section aria-label={title} className={cn('flex flex-col gap-1', className)}>
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {line && <p className="text-xs text-muted-foreground">{line}</p>}
-      {children}
-    </section>
-  );
-}
-
 /** On a phone the pane's own tabs are a second level under the page's: plain words, the open one underlined. */
 const SUB_LIST = 'h-9 w-full justify-start gap-5 rounded-none border-b bg-transparent p-0';
 const SUB_TRIGGER =
@@ -188,19 +178,6 @@ function PlayerPane() {
   );
 }
 
-/** The song, the chosen style's options and its example references. */
-function DetailsPane() {
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="flex flex-col gap-6 p-4">
-        <Section title="Transcript" line="Each style plays its own sample lines until you pick a song: a project or a transcript file." />
-        <Section title="Options" line="Pick a style to change its size, colours, font and timing here." />
-        <Section title="Example references" line="Pick a style to see the videos it was made from." />
-      </div>
-    </div>
-  );
-}
-
 /* ---------- The page ---------- */
 
 export function LyricMakerWorkspace() {
@@ -245,7 +222,7 @@ export function LyricMakerWorkspace() {
           </TabsContent>
           <TabsContent value="details" className="relative min-h-0">
             <div className="absolute inset-0">
-              <DetailsPane />
+              <SidePanel />
             </div>
           </TabsContent>
         </Tabs>
@@ -260,7 +237,7 @@ export function LyricMakerWorkspace() {
           </ResizablePanel>
           <ResizableHandle />
           <ResizablePanel defaultSize={25} minSize={16} maxSize={40}>
-            <DetailsPane />
+            <SidePanel />
           </ResizablePanel>
         </ResizablePanelGroup>
       )}
