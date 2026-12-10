@@ -14,6 +14,8 @@ import type { OverlayVideoProps } from './OverlayVideo';
 import type { SubjectProps } from './Subject';
 import type { TrackTitleProps } from './TrackTitle';
 import type { WaveformLayerProps } from './WaveformLayer';
+import { pickType } from '../typokinetics/storyboard.ts';
+import type { Region, TypeScore } from '../typokinetics/types.ts';
 
 export type TextStyle = {
   /** Google font as mediamake names it: 'BebasNeue', 'Roboto:600:italic'. */
@@ -74,6 +76,13 @@ export type LookBase = {
   overlays?: OverlayVideoProps[];
   /** The subject cut out of the picture, over the visualizers (cover.image is then the clean plate). */
   subject?: SubjectProps;
+  /** Where a type score draws its lyrics. Default: the frame, inset on every side. */
+  typeRegion?: Region;
+  /**
+   * What the picture is as it comes, for a type style that wants a light or a dark picture under its words (rumble):
+   * the video inverts the picture whenever the style wants the other one. Default 'dark'.
+   */
+  picture?: 'dark' | 'light';
 };
 
 export type Look = LookBase & {
@@ -82,12 +91,14 @@ export type Look = LookBase & {
   fonts: FontSet;
   /** null: no lyrics (the wave step's shots). */
   captions: CaptionSetup | null;
+  /** The lyrics drawn by typokinetic styles (src/typokinetics) in place of the captions. */
+  type?: TypeScore | null;
 };
 
 /** A catalog id (apps/studio/catalog) or a design written out. */
 export type Ref<T> = string | T;
 
-export type Step = 'looks' | 'waves' | 'fonts' | 'captions';
+export type Step = 'looks' | 'waves' | 'fonts' | 'captions' | 'type';
 
 /**
  * Step 0: cover settings laid over base.cover, plus overlay clips added to base.overlays, a cutout
@@ -115,7 +126,12 @@ export type Storyboard = {
   /** Step 3 (C1, C2, …). */
   /** Step 3 (C1, C2, …). null = no preset captions (the project draws its own lyrics). */
   captions?: Record<string, Ref<CaptionSetup> | null>;
-  pick?: { look?: string; wave?: string; fonts?: string; captions?: string };
+  /**
+   * The lyrics as typokinetic styles (T1, T2, …): a type score, the style for each section. A
+   * picked score replaces the captions. null = no type (the captions stay).
+   */
+  type?: Record<string, TypeScore | null>;
+  pick?: { look?: string; wave?: string; fonts?: string; captions?: string; type?: string };
   /** Song seconds to shoot each step at. Default: the loudest moment, and its lyric line. */
   at?: Partial<Record<Step, number[]>>;
 };
@@ -166,8 +182,11 @@ export const storyboardLook = (sb: Storyboard, candidate?: { step: Step; id: str
   const waves = [...(wave ? [waveRef(wave)].flat() : []), ...(layers ? [layers].flat() : [])];
   const fonts = choose('fonts', sb.fonts, sb.pick?.fonts);
   const captions = choose('captions', sb.captions, sb.pick?.captions);
+  const type = pickType(sb.type, sb.pick?.type, candidate);
   const lyricsOff =
-    candidate?.step === 'looks' || candidate?.step === 'waves' || (!candidate && !sb.pick?.fonts && !sb.pick?.captions);
+    candidate?.step === 'looks' ||
+    candidate?.step === 'waves' ||
+    (!candidate && !sb.pick?.fonts && !sb.pick?.captions && !sb.pick?.type);
   return {
     ...sb.base,
     cover: { ...sb.base?.cover, ...pictureLook },
@@ -175,7 +194,9 @@ export const storyboardLook = (sb: Storyboard, candidate?: { step: Step; id: str
     ...(subject ? { subject } : {}),
     wave: waves.length ? waves : null,
     fonts: fontsRef(fonts ?? DEFAULT_FONTS),
-    captions: lyricsOff || captions === null ? null : captionsRef(captions ?? DEFAULT_CAPTIONS),
+    captions: lyricsOff || captions === null || type ? null : captionsRef(captions ?? DEFAULT_CAPTIONS),
+    // a look with no type step stays as it was, with no `type` key
+    ...(lyricsOff || type === undefined ? {} : { type }),
   };
 };
 

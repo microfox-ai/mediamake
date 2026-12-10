@@ -1,0 +1,189 @@
+{
+  "lines": [
+    {
+      "id": "k-0",
+      "text": "Paper boats on a silver tide",
+      "start": 0.0,
+      "end": 2.205,
+      "words": [
+        {
+          "text": "Paper",
+          "start": 0.0,
+          "end": 0.42
+        },
+        {
+          "text": "boats",
+          "start": 0.42,
+          "end": 0.77
+        },
+        {
+          "text": "on",
+          "start": 0.77,
+          "end": 0.945
+        },
+        {
+          "text": "a",
+          "start": 0.945,
+          "end": 1.085
+        },
+        {
+          "text": "silver",
+          "start": 1.085,
+          "end": 1.575
+        },
+        {
+          "text": "tide",
+          "start": 1.575,
+          "end": 2.205
+        }
+      ],
+      "metadata": {
+        "htmlText": "Paper boats on a <b>silver</b> tide"
+      }
+    },
+    {
+      "id": "k-1",
+      "text": "we fold the night in two",
+      "start": 2.355,
+      "end": 4.42,
+      "words": [
+        {
+          "text": "we",
+          "start": 2.355,
+          "end": 2.565
+        },
+        {
+          "text": "fold",
+          "start": 2.565,
+          "end": 2.915
+        },
+        {
+          "text": "the",
+          "start": 2.915,
+          "end": 3.09
+        },
+        {
+          "text": "night",
+          "start": 3.09,
+          "end": 3.72
+        },
+        {
+          "text": "in",
+          "start": 3.72,
+          "end": 3.93
+        },
+        {
+          "text": "two",
+          "start": 3.93,
+          "end": 4.42
+        }
+      ],
+      "metadata": {
+        "htmlText": "we fold the <b>night</b> in two"
+      }
+    },
+    {
+      "id": "k-2",
+      "text": "every lantern learns to burn",
+      "start": 4.57,
+      "end": 6.6,
+      "words": [
+        {
+          "text": "every",
+          "start": 4.57,
+          "end": 4.92
+        },
+        {
+          "text": "lantern",
+          "start": 4.92,
+          "end": 5.48
+        },
+        {
+          "text": "learns",
+          "start": 5.48,
+          "end": 5.83
+        },
+        {
+          "text": "to",
+          "start": 5.83,
+          "end": 5.97
+        },
+        {
+          "text": "burn",
+          "start": 5.97,
+          "end": 6.6
+        }
+      ],
+      "metadata": {
+        "htmlText": "every lantern learns to <b>burn</b>"
+      }
+    },
+    {
+      "id": "k-3",
+      "text": "hold the morning close",
+      "start": 6.75,
+      "end": 8.465,
+      "words": [
+        {
+          "text": "hold",
+          "start": 6.75,
+          "end": 7.1
+        },
+        {
+          "text": "the",
+          "start": 7.1,
+          "end": 7.275
+        },
+        {
+          "text": "morning",
+          "start": 7.275,
+          "end": 7.905
+        },
+        {
+          "text": "close",
+          "start": 7.905,
+          "end": 8.465
+        }
+      ],
+      "metadata": {
+        "htmlText": "hold the <b>morning</b> close"
+      }
+    },
+    {
+      "id": "k-4",
+      "text": "and never let it rest",
+      "start": 8.615,
+      "end": 10.26,
+      "words": [
+        {
+          "text": "and",
+          "start": 8.615,
+          "end": 8.825
+        },
+        {
+          "text": "never",
+          "start": 8.825,
+          "end": 9.175
+        },
+        {
+          "text": "let",
+          "start": 9.175,
+          "end": 9.385
+        },
+        {
+          "text": "it",
+          "start": 9.385,
+          "end": 9.56
+        },
+        {
+          "text": "rest",
+          "start": 9.56,
+          "end": 10.26
+        }
+      ],
+      "metadata": {
+        "htmlText": "and never let it <b>rest</b>"
+      }
+    }
+  ]
+}

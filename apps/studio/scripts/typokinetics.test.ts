@@ -1,0 +1,475 @@
+// node --experimental-strip-types --test scripts/typokinetics.test.ts (npm run test:engine -w studio)
+// The typokinetics shelf (src/typokinetics): its card format and its vocabulary of traits.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import { parseCard, type Traits } from '../src/typokinetics/card.ts';
+import { TYPOKINETIC_IDS } from '../src/typokinetics/list.ts';
+import { baseLabel, partOf, sectionOf, splitByScore, withHeroEffect } from '../src/typokinetics/sections.ts';
+import { pickType } from '../src/typokinetics/storyboard.ts';
+import { COMET_DEFAULTS, cometHits, cometOptions, edgeMargin, innerBox, planScreens, type Measure } from '../src/typokinetics/comet-streak/timing.ts';
+import { RUMBLE_DEFAULTS, buildRumble, glyphOf, iconSlot, iconSlots, rumbleHits, rumbleOptions, rumblePicture, rumbleState, stateAt } from '../src/typokinetics/rumble/build.ts';
+import { hitsOf, pictureOf, scoreWantsPicture, type StyleTable } from '../src/typokinetics/score.ts';
+import { storyboardLook } from '../src/mediamake/look.ts';
+import { checkShelf, readShelf, sampleFrames } from './typo-lib.ts';
+import { KINETIC_DEFAULTS, kineticOptions } from '../src/typokinetics/kinetic/options.ts';
+import { ICON_CHARS, type Box } from '../src/typokinetics/rumble/styles.ts';
+
+const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TRAITS: Traits = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
+
+test('parseCard: a minimal card passes and gets scripts ["latin"]', () => {
+  const c = parseCard({ id: 'x', name: 'X', about: 'a' }, TRAITS);
+  assert.deepEqual(c.scripts, ['latin']);
+});
+
+test('parseCard: a trait word outside the vocabulary is refused, naming it', () => {
+  assert.throws(() => parseCard({ id: 'x', name: 'X', about: 'a', traits: { unit: 'paragraph' } }, TRAITS), /unit.*paragraph/);
+});
+
+test('parseCard: an unknown key, a bad id and an http sample link are refused', () => {
+  assert.throws(() => parseCard({ id: 'x', name: 'X', about: 'a', colour: 'red' }, TRAITS));
+  assert.throws(() => parseCard({ id: 'Bad Id', name: 'X', about: 'a' }, TRAITS), /id/);
+  assert.throws(() => parseCard({ id: 'x', name: 'X', about: 'a', sample: { video: 'http://a/b.mp4' } }, TRAITS), /sample/);
+});
+
+test('traits.json has the fifteen groups and the fixed lists', () => {
+  assert.deepEqual(Object.keys(TRAITS).sort(), ['build', 'drivenBy', 'emphasis', 'enter', 'exit', 'frame', 'graphics', 'handover', 'layout', 'lead', 'letterforms', 'material', 'picture', 'sustain', 'unit']);
+  assert.deepEqual(TRAITS.build, ['replace', 'accumulate', 'world']);
+});
+
+const L = (id: string, start: number, section?: string, type?: string) =>
+  ({ id, text: id, start, end: start + 1, words: [], metadata: { ...(section && { section }), ...(type && { type }) } });
+const SECTIONS = [{ label: 'verse-1', from: 0, to: 10 }, { label: 'chorus-1', from: 10, to: 20 }];
+test('baseLabel drops a trailing number and the case', () => {
+  assert.equal(baseLabel('chorus-2'), 'chorus'); assert.equal(baseLabel('Verse'), 'verse'); assert.equal(baseLabel('post'), 'post');
+});
+test('sectionOf: the line first, then the manifest, then null', () => {
+  assert.equal(sectionOf(L('a', 12, 'chant'), SECTIONS), 'chant');
+  assert.equal(sectionOf(L('a', 12), SECTIONS), 'chorus');
+  assert.equal(sectionOf(L('a', 99), SECTIONS), null);
+});
+test('splitByScore gives each style its lines, in song order', () => {
+  const parts = splitByScore([L('a', 1), L('b', 11), L('c', 3)], SECTIONS, { default: 'kinetic', chorus: 'rumble' }, ['kinetic', 'rumble']);
+  assert.deepEqual(parts.map(p => [p.id, p.lines.map(l => l.id)]), [['kinetic', ['a', 'c']], ['rumble', ['b']]]);
+});
+test('a line with no section in a song with no sections goes to default; none is dropped', () => {
+  const parts = splitByScore([L('a', 1), L('b', 2)], [], { default: 'kinetic', chorus: 'rumble' }, ['kinetic', 'rumble']);
+  assert.deepEqual(parts.map(p => [p.id, p.lines.length]), [['kinetic', 2]]);
+});
+test("a line's metadata.type wins, and options split a style into two parts", () => {
+  const parts = splitByScore([L('a', 1, 'verse', 'rumble'), L('b', 2, 'verse'), L('c', 12)], SECTIONS,
+    { default: 'kinetic', chorus: ['kinetic', { size: 90 }] }, ['kinetic', 'rumble']);
+  assert.deepEqual(parts.map(p => p.key), ['rumble', 'kinetic', 'kinetic:{"size":90}']);
+});
+test('options given in another key order share one part', () => {
+  const parts = splitByScore([L('a', 1, 'x'), L('b', 2, 'y')], [], { default: 'kinetic', x: ['kinetic', { a: 1, b: 2 }], y: ['kinetic', { b: 2, a: 1 }] }, ['kinetic']);
+  assert.deepEqual(parts.map(p => [p.key, p.lines.length]), [['kinetic:{"a":1,"b":2}', 2]]);
+});
+test('an unknown style id is named with the ids there are; a score needs a default', () => {
+  assert.throws(() => splitByScore([L('a', 1)], [], { default: 'nope' }, ['kinetic']), /No typokinetic "nope".*kinetic/);
+  assert.throws(() => splitByScore([L('a', 1)], [], {} as never, ['kinetic']), /default/);
+});
+
+test('every style folder has a valid card with its own id, a sample, and is on the list', () => {
+  const dir = path.join(STUDIO, 'src', 'typokinetics');
+  const folders = fs.readdirSync(dir).filter(f => fs.existsSync(path.join(dir, f, 'card.json')));
+  assert.deepEqual(folders.sort(), [...TYPOKINETIC_IDS].sort());
+  for (const f of folders) {
+    const card = parseCard(JSON.parse(fs.readFileSync(path.join(dir, f, 'card.json'), 'utf8')), TRAITS);
+    assert.equal(card.id, f);
+    const sample = JSON.parse(fs.readFileSync(path.join(dir, f, 'sample.json'), 'utf8'));
+    assert.ok(sample.lines.length >= 4 && sample.lines.every((l: any) => l.words.length && l.end > l.start), f);
+    assert.ok(fs.existsSync(path.join(dir, f, 'index.tsx')), f);
+  }
+});
+
+const TABLE = { T1: { default: 'kinetic' }, T2: { default: 'kinetic', chorus: 'rumble' }, T0: null };
+test('pickType: the candidate of the type step, else the pick, else nothing', () => {
+  assert.deepEqual(pickType(TABLE, 'T1', { step: 'type', id: 'T2' }), TABLE.T2);
+  assert.deepEqual(pickType(TABLE, 'T1', { step: 'waves', id: 'W1' }), TABLE.T1);
+  assert.equal(pickType(TABLE, undefined), undefined);
+  assert.equal(pickType(TABLE, 'T0'), null);
+});
+test('pickType names a candidate the storyboard lacks', () => {
+  assert.throws(() => pickType(TABLE, 'T9'), /no type candidate "T9"/);
+});
+
+// comet-streak: its screens and its hits, with a fake measure (half the size a letter)
+const W = (text: string, start: number) => ({ text, start, end: start + 0.3 });
+const line = (id: string, start: number, words: string[], hero?: string) => ({
+  id, text: words.join(' '), start, end: start + words.length * 0.4,
+  words: words.map((w, i) => W(w, start + i * 0.4)),
+  metadata: { htmlText: words.map(w => (w === hero ? `<b>${w}</b>` : w)).join(' ') },
+});
+const REGION = { x: 960, y: 200, width: 800, height: 600 };
+const fake: Measure = (text, size) => text.length * size * 0.5;
+test('cometHits: one hit per hero word, at or just before the word, strength 1', () => {
+  const hits = cometHits([line('a', 10, ['draw', 'the', 'bow'], 'bow'), line('b', 14, ['hold', 'it'])], COMET_DEFAULTS);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].lineId, 'a');
+  assert.ok(hits[0].t <= 10.8 && hits[0].t > 10.5);
+  assert.equal(hits[0].strength, 1);
+});
+test('no hero marks: plain screens, no hits, nothing thrown', () => {
+  const lines = [line('a', 1, ['one', 'two']), line('b', 3, ['three'])];
+  assert.deepEqual(cometHits(lines, COMET_DEFAULTS), []);
+  assert.equal(planScreens(lines, REGION, COMET_DEFAULTS, fake).length, 2);
+});
+test('every placed unit is inside the region, also when a word is wider than it', () => {
+  const screens = planScreens([line('a', 1, ['a', 'supercalifragilistic', 'word'], 'supercalifragilistic')], REGION, COMET_DEFAULTS, fake);
+  for (const u of screens.flatMap(s => s.units)) {
+    assert.ok(u.x >= REGION.x - 0.5 && u.x + u.width <= REGION.x + REGION.width + 0.5, u.text);
+  }
+});
+test('a song with no lines gives no screens', () => {
+  assert.deepEqual(planScreens([], REGION, COMET_DEFAULTS, fake), []);
+});
+test("cometOptions: a score's partial comet and colours keep the other defaults; top-level fields replace", () => {
+  const o = cometOptions({ comet: { speed: 9000 }, colours: { tail: '#ff0000' }, size: 90 } as never);
+  assert.deepEqual(o.comet, { ...COMET_DEFAULTS.comet, speed: 9000 });
+  assert.deepEqual(o.colours, { ...COMET_DEFAULTS.colours, tail: '#ff0000' });
+  assert.equal(o.size, 90);
+  assert.equal(o.heroScale, COMET_DEFAULTS.heroScale);
+  assert.deepEqual(cometOptions(undefined), COMET_DEFAULTS);
+});
+const insideBox = (u: { x: number; width: number; baseline: number; size: number }, b: { x: number; y: number; width: number; height: number }) =>
+  u.x >= b.x - 0.5 && u.x + u.width <= b.x + b.width + 0.5 &&
+  u.baseline - u.size * 0.75 >= b.y - 0.5 && u.baseline + u.size * 0.25 <= b.y + b.height + 0.5;
+test('every placed unit sits inside the region less its edge margin, wide words too', () => {
+  const box = innerBox(REGION, COMET_DEFAULTS);
+  assert.equal(box.x, REGION.x + edgeMargin(REGION, COMET_DEFAULTS));
+  assert.ok(edgeMargin(REGION, COMET_DEFAULTS) > 0);
+  const screens = planScreens([line('a', 1, ['a', 'supercalifragilistic', 'word'], 'supercalifragilistic'), line('b', 3, ['draw', 'the', 'bow'], 'bow')], REGION, COMET_DEFAULTS, fake);
+  for (const u of screens.flatMap(s => s.units)) assert.ok(insideBox(u, box), u.text);
+});
+test('many rows in a short region still fit inside its edge margin', () => {
+  const short = { x: 100, y: 100, width: 400, height: 220 };
+  const box = innerBox(short, COMET_DEFAULTS);
+  const words = 'we carried the long night over every hill and river'.split(' ');
+  const [screen] = planScreens([line('a', 1, words, 'river')], short, COMET_DEFAULTS, fake);
+  assert.ok(new Set(screen.units.map(u => u.row)).size > 1);
+  for (const u of screen.units) assert.ok(insideBox(u, box), u.text);
+});
+test("comet-streak's card names real options: each name is a (dotted) path into its defaults, with that default", () => {
+  const card = parseCard(JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/comet-streak/card.json'), 'utf8')), TRAITS);
+  for (const opt of card.options ?? []) {
+    const value = opt.name.split('.').reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], COMET_DEFAULTS);
+    assert.equal(value, opt.default, opt.name);
+  }
+});
+
+// rumble: screens worked out from the lines, on any song (no beats, no sections, no hero marks)
+const BARE = { lyrics: [], beats: { bpm: null, list: [] }, sections: [], audio: { src: '', duration: 30 } };
+test('rumble: a screen for every word, no beats needed', () => {
+  const lines = [line('a', 1, ['pump', 'it', 'up'], 'pump'), line('b', 4, ['one', 'more', 'rep'])];
+  const r = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  const shown = new Set(r.screens.flatMap(s => s.words ?? []));
+  for (const w of ['PUMP', 'IT', 'UP', 'ONE', 'MORE', 'REP']) assert.ok(shown.has(w), w);
+});
+test('rumble: no state lasts under 5 frames', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => line(`l${i}`, 1 + i * 0.5, ['go', 'now'], 'go'));
+  const r = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  let run = 1;
+  for (let f = 1; f < r.inv.length; f++) {
+    if (r.inv[f] === r.inv[f - 1]) run++;
+    else { assert.ok(run >= 5, `a ${run}-frame state before frame ${f}`); run = 1; }
+  }
+});
+test('rumble: neighbours never share a hand, and the same input gives the same screens', () => {
+  const lines = [line('a', 1, ['yeah', 'yeah', 'yeah', 'yeah'])];
+  const a = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  const b = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  assert.deepEqual(a.screens, b.screens);
+  for (let i = 1; i < a.screens.length; i++) assert.notEqual(a.screens[i].style, a.screens[i - 1].style);
+});
+test('rumble: direction overrides one screen and adds a title', () => {
+  const lines = [line('a', 6, ['pump', 'it'])];
+  const r = buildRumble(lines, BARE as never, REGION, { ...RUMBLE_DEFAULTS, direction: { title: { text: 'PUMP IT UP', from: 0, to: 5 }, screens: { 'a:0': { style: 'graffiti' } } } });
+  assert.ok(r.screens[0].from < 5);
+  assert.equal(r.screens.find(s => (s.words ?? []).includes('PUMP') && s.from >= 5)!.style, 'graffiti');
+});
+test('rumble glyphs: 26 Latin fonts and the icon set; "?" stands in for a missing letter, a missing icon draws nothing', () => {
+  const G = JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/rumble/glyphs.json'), 'utf8'));
+  assert.equal(Object.keys(G).length, 27);
+  const latin = Object.entries<any>(G).filter(([k]) => k !== 'icons').map(([, f]) => f);
+  assert.equal(latin.length, 26);
+  for (const f of latin) for (const ch of 'AZaz09?') assert.ok(f.glyphs[ch], ch);
+  for (const ch of ICON_CHARS) assert.ok(G.icons.glyphs[ch], ch);
+  assert.equal(glyphOf(latin[0], 'త', G.icons), latin[0].glyphs['?']);
+  assert.equal(glyphOf(latin[0], ICON_CHARS[0], G.icons), G.icons.glyphs[ICON_CHARS[0]]);
+  assert.equal(glyphOf(latin[0], ICON_CHARS[0], { unitsPerEm: 1000, ascender: 800, descender: -200, glyphs: {} }), undefined);
+});
+test('rumble icons: a row under a long screen, beside the words for a quick one, never one of the last two again', () => {
+  const lines = [
+    line('a', 0, ['fire', 'burns']), // a quick fire: beside the words
+    line('b', 4, ['big', 'fire']), // fire again, too soon
+    line('c', 8, ['dark', 'night']),
+    line('d', 11, ['hot', 'fire']), // still one of the last two
+    line('e', 14, ['old', 'wall']),
+    line('f', 17, ['more', 'fire']), // the last two are wall and night: fire comes back
+  ];
+  const r = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  const rows = r.screens.filter(s => /[\u{1F300}-\u{1FAFF}]/u.test(s.text ?? '')).map(s => [s.line, [...(s.text ?? '')].pop()]);
+  assert.deepEqual(rows, [['c', '\u{1F319}'], ['e', '\u{1F9F1}'], ['f', '\u{1F525}']]);
+  assert.deepEqual(r.sideIcons.map(s => [s.line, s.text]), [['a', '\u{1F525}']]);
+  assert.equal(r.sideIcons[0].to - r.sideIcons[0].from, 0.7);
+});
+test('rumble: no direction, no chains: a repeated word keeps the inversion worked out for it', () => {
+  const lines = [line('a', 0, ['fear', 'fear', 'fear', 'fear'])];
+  const plain = buildRumble(lines, BARE as never, REGION, RUMBLE_DEFAULTS);
+  const chained = buildRumble(lines, BARE as never, REGION, { ...RUMBLE_DEFAULTS, direction: { chains: ['fear'] } });
+  assert.ok(plain.inv.every(v => v === 0));
+  const states = chained.screens.filter(s => s.words?.[0] === 'FEAR').map(s => stateAt(chained, (s.from + s.to) / 2));
+  assert.deepEqual(states.slice(0, 2), [1, 0]);
+});
+const SONG = {
+  ...BARE,
+  sections: [{ label: 'verse-1', from: 0, to: 4 }, { label: 'chorus-1', from: 4, to: 8 }],
+  beats: { bpm: 120, list: Array.from({ length: 16 }, (_, i) => ({ t: i * 0.5 })), downbeats: [0, 2, 4, 6] },
+};
+const songLines = () => [
+  line('v', 0.5, ['we', 'carried', 'the', 'night'], 'night'),
+  line('c', 4.2, ['rise', 'up', 'now'], 'rise'),
+  line('x', 6.4, ['é', 'త', 'ok']),
+];
+const insideRegion = (b: Box, region: typeof REGION) => {
+  const [cx, cy, w, h] = b;
+  const x0 = region.x + (cx - w / 2) * region.width, x1 = region.x + (cx + w / 2) * region.width;
+  const y0 = region.y + (cy - h / 2) * region.height, y1 = region.y + (cy + h / 2) * region.height;
+  return x0 >= region.x - 1e-6 && x1 <= region.x + region.width + 1e-6 && y0 >= region.y - 1e-6 && y1 <= region.y + region.height + 1e-6;
+};
+test('rumble: every box of every screen is inside the region, a small region too', () => {
+  for (const region of [REGION, { x: 40, y: 900, width: 300, height: 120 }]) {
+    const r = buildRumble(songLines(), SONG as never, region, { ...RUMBLE_DEFAULTS, direction: { title: { text: 'RISE UP', from: 0, to: 0.45 }, devices: [{ at: 7.6, to: 8.2, doodle: 'holes' }, { at: 8.3, to: 8.9, doodle: 'ring' }] } });
+    for (const s of [...r.screens, ...r.sideIcons]) {
+      const boxes = s.box === undefined ? [] : Array.isArray(s.box[0]) ? (s.box as Box[]) : [s.box as Box];
+      for (const b of boxes) assert.ok(insideRegion(b, region), `${s.id} ${b}`);
+      for (const [px, py] of s.pts ?? []) assert.ok(px >= 0 && px <= 1 && py >= 0 && py <= 1, s.id);
+    }
+  }
+});
+test('rumble: a word with characters the outlines lack still gets its screen; chorus lines hold black', () => {
+  const r = buildRumble(songLines(), SONG as never, REGION, RUMBLE_DEFAULTS);
+  assert.ok(r.screens.some(s => (s.words ?? []).includes('త')));
+  const chorus = r.screens.find(s => (s.words ?? []).includes('UP'))!;
+  assert.equal(stateAt(r, (chorus.from + chorus.to) / 2), 1);
+  assert.equal(stateAt(r, 0.2), 0);
+});
+test('rumble: allCaps off keeps the words as written', () => {
+  const r = buildRumble([line('a', 1, ['Rise', 'up'])], BARE as never, REGION, { ...RUMBLE_DEFAULTS, allCaps: false });
+  assert.ok(r.screens.some(s => (s.words ?? []).includes('Rise')));
+});
+test('rumble: a strobe the direction gives runs its loop; outside it no state is under 5 frames', () => {
+  const o = { ...RUMBLE_DEFAULTS, direction: { strobe: { from: 2, to: 3, loop: [1, 1, 0, 0, 2, 2] }, black: [{ from: 5, to: 6 }] } };
+  const r = buildRumble(songLines(), SONG as never, REGION, o);
+  assert.deepEqual([...r.inv.slice(60, 66)], [1, 1, 0, 0, 2, 2]);
+  assert.equal(stateAt(r, 5.5), 1);
+  assert.equal(stateAt(r, 4.5), 0); // the given black replaces the chorus's
+});
+test('rumbleHits: a hit at each hero screen, or the impacts the direction gives', () => {
+  const hits = rumbleHits(songLines(), RUMBLE_DEFAULTS, SONG as never);
+  assert.deepEqual(hits.map(h => h.lineId), ['v', 'c']);
+  assert.ok(hits.every(h => h.strength === 1));
+  assert.ok(hits[1].t <= 4.2 && hits[1].t > 4.1);
+  const given = rumbleHits(songLines(), { ...RUMBLE_DEFAULTS, direction: { impacts: [4.3, 0.6] } }, SONG as never);
+  assert.deepEqual(given.map(h => [h.t, h.lineId]), [[0.6, 'v'], [4.3, 'c']]);
+});
+test('rumbleOptions: given fields replace the defaults, and direction is taken whole', () => {
+  const direction = { impacts: [1] };
+  const o = rumbleOptions({ ink: '#111111', direction } as never);
+  assert.equal(o.ink, '#111111');
+  assert.equal(o.paper, RUMBLE_DEFAULTS.paper);
+  assert.equal(o.allCaps, true);
+  assert.equal(o.direction, direction);
+  assert.deepEqual(rumbleOptions(undefined), RUMBLE_DEFAULTS);
+});
+test('rumbleOptions: a direction given as JSON text builds the same as the object; empty text is none, bad JSON says so', () => {
+  const direction = { title: { text: 'PUMP IT UP', from: 0, to: 0.45 }, impacts: [4.3], icons: { from: 0, to: 8 } };
+  const a = buildRumble(songLines(), SONG as never, REGION, rumbleOptions({ direction } as never));
+  const b = buildRumble(songLines(), SONG as never, REGION, rumbleOptions({ direction: JSON.stringify(direction) } as never));
+  assert.deepEqual(b, a);
+  assert.equal(rumbleOptions({ direction: '' } as never).direction, undefined);
+  assert.deepEqual(rumbleOptions({ direction: '  ' } as never), RUMBLE_DEFAULTS);
+  assert.throws(() => rumbleOptions({ direction: '{ title: ' } as never), /direction option is not valid JSON/);
+});
+test('rumble: a chorus hero advances the hero count, so the next verse hero (not ending its line) keeps paper', () => {
+  const sections = [{ label: 'verse-1', from: 0, to: 4 }, { label: 'chorus-1', from: 4, to: 8 }, { label: 'verse-2', from: 8, to: 12 }];
+  const m = { ...BARE, sections };
+  const storm = (chorusHero?: string) => {
+    const lines = [line('v1', 0.5, ['night', 'falls'], 'night'), line('c', 4.2, ['rise', 'again'], chorusHero), line('v2', 8.5, ['storm', 'comes'], 'storm')];
+    const r = buildRumble(lines, m as never, REGION, RUMBLE_DEFAULTS);
+    const sc = r.screens.find(s => (s.words ?? []).includes('STORM'))!;
+    return stateAt(r, (sc.from + sc.to) / 2);
+  };
+  assert.equal(storm(undefined), 1); // second hero counted: it inverts
+  assert.equal(storm('rise'), 0); // the chorus hero made it the third
+});
+test('rumbleState: the state the scene draws, from the same options', () => {
+  const o = { ink: '#222222', direction: JSON.stringify({ strobe: { from: 2, to: 3, loop: [1, 1, 0, 0, 2, 2] } }) };
+  const state = rumbleState(songLines(), o as never, SONG as never);
+  const r = buildRumble(songLines(), SONG as never, REGION, rumbleOptions(o as never));
+  for (const t of [0.2, 2.05, 2.1, 2.15, 4.5, 6.6, 7.9]) assert.equal(state(t), stateAt(r, t), String(t));
+});
+test('rumble icon slots: 2 bars when the bpm is known, else 3.2 s; edges are multiples of the slot from 0; direction.icons bounds them', () => {
+  assert.equal(iconSlot(null), 3.2);
+  assert.equal(iconSlot(150), 3.2);
+  assert.equal(iconSlot(120), 4);
+  const slots = iconSlots(3.2, { from: 12.8, to: 197.6 });
+  assert.equal(slots[0], 12.8);
+  assert.ok(slots.at(-1)! < 197.6 && slots.at(-1)! + 3.2 >= 197.6);
+  for (const s of slots) assert.ok(Math.abs(s / 3.2 - Math.round(s / 3.2)) < 1e-9, String(s));
+  assert.deepEqual(iconSlots(4, { from: 5, to: 13 }), [4, 8, 12]);
+  const lines = [line('a', 0, ['fire', 'burns']), line('c', 8, ['dark', 'night']), line('e', 14, ['old', 'wall'])];
+  const bounded = buildRumble(lines, BARE as never, REGION, { ...RUMBLE_DEFAULTS, direction: { icons: { from: 6.4, to: 12.8 } } });
+  const iconAt = [...bounded.screens.filter(s => /[\u{1F300}-\u{1FAFF}]/u.test(s.text ?? '')), ...bounded.sideIcons].map(s => s.line);
+  assert.deepEqual(iconAt, ['c']);
+});
+test("rumble's card names real options: each name is a (dotted) path into its defaults, with that default", () => {
+  const card = parseCard(JSON.parse(fs.readFileSync(path.join(STUDIO, 'src/typokinetics/rumble/card.json'), 'utf8')), TRAITS);
+  assert.ok((card.options ?? []).some(o => o.name === 'direction' && o.type === 'text'));
+  for (const opt of card.options ?? []) {
+    const value = opt.name.split('.').reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], RUMBLE_DEFAULTS);
+    // a text option with no default (direction) is the empty text
+    assert.equal(value ?? '', opt.default, opt.name);
+  }
+});
+
+test('checkShelf: the real shelf has no errors', () => {
+  assert.deepEqual(checkShelf(STUDIO).errors, []);
+  assert.deepEqual(readShelf(STUDIO).map(s => s.card.id).sort(), [...TYPOKINETIC_IDS].sort());
+});
+
+test('checkShelf: names a folder off the list, a wrong id, a banned import and missing licences', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-typo-'));
+  const put = (rel: string, text: string) => {
+    const p = path.join(tmp, 'src/typokinetics', rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text);
+  };
+  put('traits.json', fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
+  put('list.ts', 'export const TYPOKINETIC_IDS = [] as const;\n');
+  put('ghost/card.json', JSON.stringify({ id: 'other', name: 'G', about: 'g' }));
+  put('ghost/sample.json', '{"lines":[]}');
+  put('ghost/index.tsx', "import x from '../../remix/measure';\n");
+  put('ghost/glyphs.json', '{}');
+  const { errors } = checkShelf(tmp);
+  for (const re of [/ghost.*list/, /ghost.*id/, /ghost.*remix\/measure/, /ghost.*LICENSES/]) assert.ok(errors.some(e => re.test(e)), String(re));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('parts: comet-streak offers heroEffect, kinetic and rumble do not', () => {
+  const cards = readShelf(STUDIO).map(s => s.card);
+  assert.equal(partOf('comet-streak', 'heroEffect', cards), true);
+  assert.equal(partOf('kinetic', 'heroEffect', cards), false);
+  assert.equal(partOf('rumble', 'heroEffect', cards), false);
+});
+
+test('withHeroEffect: an id with the part gives it as heroEffectPart; none or empty leaves the options; an id without it says so', () => {
+  const find = (id: string) => (id === 'comet-streak' ? 'the comet' : undefined);
+  assert.deepEqual(withHeroEffect({ size: 1, heroEffect: 'comet-streak' }, find), { size: 1, heroEffect: 'comet-streak', heroEffectPart: 'the comet' });
+  assert.deepEqual(withHeroEffect({ size: 1 }, find), { size: 1 });
+  assert.deepEqual(withHeroEffect({ heroEffect: '' }, find), { heroEffect: '' });
+  assert.throws(() => withHeroEffect({ heroEffect: 'rumble' }, find), { message: 'The typokinetic "rumble" has no heroEffect part' });
+});
+
+test('checkShelf: a card that lists a part its index.tsx never mentions', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-typo-'));
+  const put = (rel: string, text: string) => {
+    const p = path.join(tmp, 'src/typokinetics', rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text);
+  };
+  put('traits.json', fs.readFileSync(path.join(STUDIO, 'src/typokinetics/traits.json'), 'utf8'));
+  put('list.ts', "export const TYPOKINETIC_IDS = ['lone'] as const;\n");
+  put('lone/card.json', JSON.stringify({ id: 'lone', name: 'L', about: 'l', parts: ['heroEffect'] }));
+  put('lone/sample.json', '{"lines":[]}');
+  put('lone/index.tsx', 'export default { Scene: () => null, defaults: {} };\n');
+  assert.ok(checkShelf(tmp).errors.some(e => /lone.*heroEffect/.test(e)));
+  put('lone/index.tsx', 'export default { Scene: () => null, defaults: {}, parts: { heroEffect: () => null } };\n');
+  assert.deepEqual(checkShelf(tmp).errors, []);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('sampleFrames: 9 seconds from 42 s at 30 fps', () => {
+  assert.deepEqual(sampleFrames(42, 9, 30), { from: 1260, to: 1529 });
+});
+
+test("kineticOptions: a score's partial size, tracking, colours and fonts keep the other defaults; top-level fields replace", () => {
+  const o = kineticOptions({ size: { hero: 90 } } as never);
+  assert.deepEqual(o.size, { caps: KINETIC_DEFAULTS.size!.caps, hero: 90 });
+  assert.deepEqual(kineticOptions({ tracking: { caps: 0.1 } } as never).tracking, { caps: 0.1, hero: KINETIC_DEFAULTS.tracking!.hero });
+  const c = kineticOptions({ colors: { caps: '#000000' } } as never).colors!;
+  assert.equal(c.caps, '#000000');
+  assert.deepEqual(c.metal, KINETIC_DEFAULTS.colors!.metal);
+  const f = kineticOptions({ fonts: { hero: { family: 'X', file: 'x.ttf' } } } as never).fonts!;
+  assert.deepEqual(f.caps, KINETIC_DEFAULTS.fonts!.caps);
+  assert.equal(f.hero.family, 'X');
+  assert.equal(kineticOptions({ wordSpace: 1 }).wordSpace, 1);
+  assert.deepEqual(kineticOptions(undefined), KINETIC_DEFAULTS);
+  const part = () => null;
+  const h = kineticOptions({ heroEffect: 'comet-streak', heroEffectPart: part });
+  assert.equal(h.heroEffect, 'comet-streak');
+  assert.equal(h.heroEffectPart, part);
+});
+
+// the score's hits and picture, with the shelf's pure parts of each style (index.ts passes the shelf's own)
+const STYLES: StyleTable = {
+  kinetic: { defaults: {} },
+  'comet-streak': { defaults: COMET_DEFAULTS, hits: cometHits as never },
+  rumble: { defaults: RUMBLE_DEFAULTS, hits: rumbleHits, picture: rumblePicture },
+};
+const MIXED = { default: 'rumble', chorus: 'comet-streak' };
+const mixedSong = () => ({ ...SONG, lyrics: songLines() });
+
+test('scoreHits (hitsOf): every part\'s hits from its own lines, merged in time order', () => {
+  const m = mixedSong();
+  const [v, c, x] = m.lyrics;
+  const want = [...rumbleHits([v], RUMBLE_DEFAULTS, m as never), ...cometHits([c, x], COMET_DEFAULTS)].sort((a, b) => a.t - b.t);
+  assert.ok(want.length >= 2);
+  assert.deepEqual(hitsOf(m as never, MIXED, STYLES), want);
+  assert.deepEqual(hitsOf(m as never, { default: 'kinetic' }, STYLES), []);
+});
+
+test("scorePicture (pictureOf): rumble's stretch follows its state (paper light, ink dark); comet-streak's and the gaps are null", () => {
+  const m = mixedSong();
+  const [v, c, x] = m.lyrics;
+  const picture = pictureOf(m.lyrics, MIXED, m as never, STYLES);
+  const state = rumbleState([v], {}, m as never);
+  const seen = new Set<string>();
+  for (let t = v.start; t < v.end; t += 1 / 30) {
+    const want = state(t) === 0 ? 'light' : 'dark';
+    assert.equal(picture(t), want, String(t));
+    seen.add(want);
+  }
+  assert.deepEqual([...seen].sort(), ['dark', 'light']);
+  for (const t of [0, v.end + 0.01, c.start + 0.1, x.start + 0.1, 20]) assert.equal(picture(t), null, String(t));
+  // a score with no style that has a picture wants none anywhere
+  assert.equal(pictureOf(m.lyrics, { default: 'comet-streak' }, m as never, STYLES)(v.start + 0.1), null);
+  assert.equal(scoreWantsPicture(MIXED, STYLES), true);
+  assert.equal(scoreWantsPicture({ default: 'kinetic', chorus: ['comet-streak', {}] }, STYLES), false);
+});
+
+test('storyboardLook: a picked type replaces the captions and keeps base.typeRegion and base.picture; no type step leaves no type key', () => {
+  const region = { x: 100, y: 50, width: 800, height: 600 };
+  const sb = {
+    base: { typeRegion: region, picture: 'light' as const },
+    fonts: { F1: 'bebas-roboto' },
+    type: { T1: { default: 'kinetic' }, T2: null },
+    pick: { fonts: 'F1', type: 'T1' },
+  };
+  const look = storyboardLook(sb);
+  assert.deepEqual(look.type, { default: 'kinetic' });
+  assert.equal(look.captions, null);
+  assert.deepEqual(look.typeRegion, region);
+  assert.equal(look.picture, 'light');
+  // the T2 candidate (null) draws no type, and the captions come back
+  const none = storyboardLook(sb, { step: 'type', id: 'T2' });
+  assert.equal(none.type, null);
+  assert.notEqual(none.captions, null);
+  // a storyboard with no type step has no type key at all
+  assert.equal('type' in storyboardLook({ fonts: { F1: 'bebas-roboto' }, pick: { fonts: 'F1' } }), false);
+});

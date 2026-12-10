@@ -391,6 +391,12 @@ absolute song time: `useSongTime`, `useSection`, `useLyrics`, `useBeat`, `useBar
 The composition loads `projects/<slug>/manifest.json` through `calculateMetadata`, and the duration
 comes from the audio.
 
+## Typokinetics (styles of lyric motion)
+
+`src/typokinetics` is a shelf of lyric styles: each has a folder and a card, and a video picks one per section of
+the song with a type score (`TypeScore`, or the storyboard's `type` step). `mm typo` lists them, shows a card,
+checks the shelf and makes a sample. How to use them and how to add one: `src/typokinetics/README.md`.
+
 ## mediamake presets (vertical-float lyrics, waveforms)
 
 `src/mediamake` runs mediamake's own editor presets inside a project: `VerticalFloatLyrics`

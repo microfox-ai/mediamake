@@ -34,7 +34,9 @@
       "@mediamake/engine/thumbnails": ["./thumbnails"],
       "@mediamake/engine/thumbnails/*": ["./thumbnails/*"],
       "@mediamake/engine/painted": ["./src/painted"],
-      "@mediamake/engine/painted/*": ["./src/painted/*"]
+      "@mediamake/engine/painted/*": ["./src/painted/*"],
+      "@mediamake/engine/typokinetics": ["./src/typokinetics"],
+      "@mediamake/engine/typokinetics/*": ["./src/typokinetics/*"]
     }
   },
   "include": ["src", "projects", "scripts", "logoGraphics", "brands/*/graphics", "thumbnails", "catalog"],

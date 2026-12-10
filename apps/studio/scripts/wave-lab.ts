@@ -9,11 +9,12 @@
  *   mm wave-lab catalog --gallery     only rewrite the gallery
  *   mm wave-lab catalog <step> --sheet=id,id [--out=file.jpg]
  *       a contact sheet of existing shots (a menu to show the user), nothing rendered
- *   mm wave-lab <slug> <looks|waves|fonts|captions|final> [--only=W1,W2] [--at=s,s] [--clip=6]
+ *   mm wave-lab <slug> <looks|waves|fonts|captions|type|final> [--only=W1,W2] [--at=s,s] [--clip=6]
  *       → out/<slug>/<slug>-storyboard/<step>/<id>.jpg
  *
  * A project's candidates and picks are in projects/<slug>/video/storyboard.ts (see look.ts). Waves
- * and fonts are one still each; caption setups and `final` are four moments of a line in a 2×2 grid.
+ * and fonts are one still each; caption setups, type scores and `final` are four moments of a line
+ * in a 2×2 grid.
  * Moments default to the loudest second of the song and the lyric line sung there.
  */
 import { spawnSync } from 'node:child_process';
@@ -41,12 +42,13 @@ import {
   type Storyboard,
   type WaveDesign,
 } from '../src/mediamake/look.ts';
+import type { StyleRef, TypeScore } from '../src/typokinetics/types.ts';
 import { DIRS, shown } from './paths.ts';
 import './workspace-node.ts'; // a storyboard, imported below, finds the engine from a workspace
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(ROOT, '../..');
-const STEPS: Step[] = ['waves', 'fonts', 'captions'];
+const STEPS: Step[] = ['waves', 'fonts', 'captions', 'type'];
 const DEMO = '_wave-catalog';
 /** The catalog's shots and gallery: made on this machine, not committed. */
 const CATALOG_SHOTS = path.join(DIRS.out, 'waveform-catalog');
@@ -71,7 +73,7 @@ const atFlag = flag('at')?.split(',').map(Number);
 /** Seconds of motion per shot (from 2 s before its first moment), as <step>/<id>.mp4 plus one reel. */
 const clipSeconds = flag('clip') ? Number(flag('clip')) : 0;
 if (!target) {
-  console.error('Usage: mm wave-lab catalog [step] | <slug> <looks|waves|fonts|captions|final> [--only=W1,W2] [--at=s,s] [--clip=seconds]');
+  console.error('Usage: mm wave-lab catalog [step] | <slug> <looks|waves|fonts|captions|type|final> [--only=W1,W2] [--at=s,s] [--clip=seconds]');
   process.exit(1);
 }
 
@@ -189,6 +191,9 @@ const catalogShots = async (steps: Step[]): Promise<Shot[]> => {
   return shots;
 };
 
+/** A type score's style id, without its options. */
+const styleId = (ref: StyleRef) => (typeof ref === 'string' ? ref : ref[0]);
+
 const storyboardShots = async (slug: string, step: Step | 'final'): Promise<Shot[]> => {
   const file = path.join(DIRS.projects, slug, 'video', 'storyboard.ts');
   if (!fs.existsSync(file)) throw new Error(`No ${shown(file)}: write the storyboard first`);
@@ -204,7 +209,7 @@ const storyboardShots = async (slug: string, step: Step | 'final'): Promise<Shot
         id: 'final',
         step,
         label: 'final',
-        note: `The picked look: wave ${sb.pick?.wave}, fonts ${sb.pick?.fonts}, captions ${sb.pick?.captions}`,
+        note: `The picked look: wave ${sb.pick?.wave}, fonts ${sb.pick?.fonts}, captions ${sb.pick?.captions}${sb.pick?.type ? `, type ${sb.pick.type}` : ''}`,
         look: storyboardLook(sb),
         manifest: m,
         // the title card, the hook line a third in and fully sung, a verse line
@@ -219,6 +224,23 @@ const storyboardShots = async (slug: string, step: Step | 'final'): Promise<Shot
     .map(([id, ref]) => {
       const look = storyboardLook(sb, { step, id });
       const sample = step === 'fonts' ? look.fonts.sample : undefined;
+      if (step === 'type') {
+        const score = ref as TypeScore | null;
+        return {
+          id,
+          step,
+          label: `${id} · ${score ? styleId(score.default) : 'no type'}`,
+          note: score
+            ? Object.entries(score)
+                .filter((e): e is [string, StyleRef] => e[1] !== undefined)
+                .map(([section, style]) => `${section} → ${styleId(style)}`)
+                .join(', ')
+            : 'no type: the captions stay',
+          look,
+          manifest: m,
+          at: at ?? lineMoments(m, line),
+        };
+      }
       return {
         id,
         step,
@@ -328,8 +350,8 @@ const main = async () => {
     console.log(`✔ ${path.relative(process.cwd(), out)}`);
     return;
   }
-  if (!isCatalog && !['looks', 'waves', 'fonts', 'captions', 'final'].includes(stepArg ?? '')) {
-    throw new Error('Name the step: looks, waves, fonts, captions or final');
+  if (!isCatalog && !['looks', 'waves', 'fonts', 'captions', 'type', 'final'].includes(stepArg ?? '')) {
+    throw new Error('Name the step: looks, waves, fonts, captions, type or final');
   }
   const steps = isCatalog ? (stepArg ? [stepArg as Step] : STEPS) : [];
   const shots = isCatalog ? await catalogShots(steps) : await storyboardShots(target, stepArg as Step | 'final');

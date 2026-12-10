@@ -56,6 +56,18 @@ mm wave-lab <slug> waves --clip=6   # + a 6 s clip of each, and a reel
 mm wave-lab <slug> final      # the picked look, four moments
 ```
 
+A storyboard may also have a `type` step (T1, T2, …): a type score naming a typokinetic style per section of the
+song (`src/typokinetics`). A picked `type` replaces the preset captions. Two settings for it sit on the storyboard's
+`base`: `typeRegion` says where the type goes, and `picture` says whether the picture is `'dark'` (the default) or
+`'light'`. A style that wants the other kind of picture under its words (rumble) then gets one layer under the
+lyrics that inverts the picture whenever it asks; a score with no such style gets no layer:
+
+```ts
+base: { typeRegion: { x: 960, y: 80, width: 880, height: 920 }, picture: 'dark' },
+type: { T1: { default: 'kinetic', chorus: 'comet-streak' } },
+pick: { wave: 'W2', type: 'T1' },
+```
+
 Layers come in order: picture, overlays, waves, title, lyrics, texts. Lyrics and waves run at
 `'all'`, so caption times stay the song's own.
 
