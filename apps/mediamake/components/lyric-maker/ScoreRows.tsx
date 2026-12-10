@@ -272,14 +272,22 @@ function CopyByHand({ text, onClose }: { text: string | null; onClose: () => voi
 
 /* ---------- The score ---------- */
 
-/** The project's type.json: its score loaded ("Start fresh" clears it), or a file the page couldn't read. */
+/** The project's type.json: its score loaded ("Start fresh" clears it), the page's kept over it on a re-pick ("Load the saved one"), or a file the page couldn't read. */
 function TypeNoteLine() {
   const note = useLyricMaker(s => s.typeNote);
   const startFresh = useLyricMaker(s => s.startFresh);
+  const loadSaved = useLyricMaker(s => s.loadSaved);
   if (!note) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" aria-live="polite">
-      {note.kind === 'loaded' ? (
+      {note.kind === 'kept' ? (
+        <>
+          <span>Kept the score you have here. The project&apos;s saved score is from {savedAgo(note.savedAt)}.</span>
+          <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={loadSaved}>
+            Load the saved one
+          </Button>
+        </>
+      ) : note.kind === 'loaded' ? (
         <>
           <span>Loaded the score saved {savedAgo(note.savedAt)} from this project.</span>
           <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={startFresh}>

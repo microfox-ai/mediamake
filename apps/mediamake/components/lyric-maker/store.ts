@@ -9,10 +9,10 @@ import { framesOf, keepFocus, sampleScore, songLabels } from '@/lib/lyric-maker/
 import { compilePreview, pictureOf, PREVIEW_SLUG, withEngine, type Preview } from '@/lib/lyric-maker/preview';
 import { linkWith } from '@/lib/lyric-maker/link';
 import { audioPresent, coverThumb, fallbackPicture, imageUrl, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
-import { changeOption, NO_STYLE, setStyle, styleOf, unsetOption } from '@/lib/lyric-maker/score';
+import { changeOption, NO_STYLE, setStyle, styleOf, tidy, unsetOption } from '@/lib/lyric-maker/score';
 import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
 import { bareManifest, linesFromTranscript, type Line, type Picked } from '@/lib/lyric-maker/transcript';
-import { parseTypeFile, typePath, type TypeFile } from '@/lib/lyric-maker/type-file';
+import { landingChoice, parseTypeFile, typePath, type TypeFile } from '@/lib/lyric-maker/type-file';
 import type { PreviewInputJson, Region, TypeScore } from '@/lib/lyric-maker/types';
 import { compileProject } from '@/lib/remotion-editor/compile';
 import { loadFolders, rememberedEngine, rememberFolder } from '@/lib/remotion-editor/folder-history';
@@ -23,7 +23,7 @@ import { getSubdir, pickFolder, readFileIn, requestRead } from '@/lib/revisions/
 import { openDevFolder } from '@/lib/stem-player/dev-folder';
 import { scanSongs } from '@/lib/transcript-cleaner/transcript';
 import type { SongEntry } from '@/lib/transcript-cleaner/types';
-import { cardOf } from '@/lib/lyric-maker/shelf';
+import { cardOf, shelf } from '@/lib/lyric-maker/shelf';
 import { liveCounts, sampleLines } from './live-cards';
 
 /*
@@ -80,8 +80,8 @@ export type StyleError = { message: string; back: TypeScore };
 
 /** A project's video/type.json as the page last read or wrote it: its text (null when there is none) and the score in it (null when it can't be read). */
 export type TypeSeen = { slug: string; text: string | null; file: TypeFile | null };
-/** The quiet line under the score about the project's type.json: its score was loaded, or it couldn't be read. */
-export type TypeNote = { kind: 'loaded'; savedAt: string } | { kind: 'unreadable' };
+/** The quiet line under the score about the project's type.json: its score was loaded, the page's was kept over it, or it couldn't be read. */
+export type TypeNote = { kind: 'loaded' | 'kept'; savedAt: string } | { kind: 'unreadable' };
 
 /** A folder of transcripts opened on this computer, each with whether its audio is beside it. */
 export type SongFolder = { name: string; handle: FileSystemDirectoryHandle; songs: SongEntry[] };
@@ -178,6 +178,8 @@ type State = {
   startFresh: () => void;
   /** After a save: what is on disk now. */
   typeSaved: (seen: TypeSeen) => void;
+  /** "Load the saved one": the project's type.json, as last read, in place of the score kept on a re-pick. */
+  loadSaved: () => void;
   /** Each style plays its own sample lines, silent, on the plain backdrop. */
   pickSample: () => void;
   /** A project of the workspace: its manifest, its song and its picture. Never writes to it. */
@@ -511,6 +513,13 @@ export const useLyricMaker = create<State>((set, get) => ({
   },
 
   typeSaved: seen => set({ typeFile: seen, typeNote: null }),
+
+  loadSaved: () => {
+    const { typeFile, picked, picture } = get();
+    if (!typeFile?.file || picked.kind !== 'project' || picked.slug !== typeFile.slug) return;
+    set(loadedFrom(typeFile.file, picture));
+    writeLink(get());
+  },
 
   pickSample: () => {
     void landPick(async () => ({
@@ -877,7 +886,7 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
       landedView = view;
       projectOwn = out.value.picked.kind === 'project' ? out.value.picture : null;
       const { typeSeen, ...landing } = out.value;
-      const typed = typeLanding(landing, typeSeen);
+      const typed = typeLanding(useLyricMaker.getState(), landing, typeSeen);
       useLyricMaker.setState(s => ({
         ...landing,
         ...typed,
@@ -902,27 +911,47 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
 /** The section whose style the options change: the row in focus when it has a style of its own, else the default. */
 export const optionsSection = (score: TypeScore, focus: string): string => (styleOf(score[focus]) ? focus : 'default');
 
+/** A type.json's score, region and picture laid on the page, with the line that says so. */
+const loadedFrom = (file: TypeFile, picture: Picture, score: TypeScore = file.score): Partial<State> => ({
+  score,
+  region: file.region ?? null,
+  ...(file.picture && file.picture !== picture.mode && { picture: { ...picture, mode: file.picture } }),
+  typeNote: { kind: 'loaded', savedAt: file.savedAt },
+});
+
 /**
- * What a landing pick sets of the score: a project's type.json, when it can be read, becomes the score
- * (with its region and picture), and the link's style is laid on it as the default, once. Any other
- * pick keeps the score and lets go of the last project's region.
+ * What a landing pick sets of the score (lib/lyric-maker/type-file.ts landingChoice): a project's
+ * type.json, when it can be read, becomes the score (with its region and picture), and the link's style
+ * is laid on it as the default, once. The project already picked, picked again with a score changed
+ * since its file was read or written, keeps the page's score, region and dark or light (the file is read
+ * again all the same, so a save compares with it). Any other pick keeps the score and lets go of the
+ * last project's region.
  */
-function typeLanding(landing: Landing, seen: TypeSeen | undefined): Partial<State> {
+function typeLanding(prev: State, landing: Landing, seen: TypeSeen | undefined): Partial<State> {
   const given = landing.picture.mode;
   const fromLink = linkStyle && landing.picked.kind === 'project' && landing.picked.slug === linkStyle.slug ? linkStyle.id : null;
   if (landing.picked.kind === 'project') linkStyle = null;
   const base = { typeFile: seen ?? null, region: null, pictureGiven: given, typeNote: null };
-  if (!seen?.text) return base;
-  if (!seen.file) return { ...base, typeNote: { kind: 'unreadable' } };
-  const { file } = seen;
-  const score = fromLink ? setStyle(file.score, 'default', fromLink) : file.score;
-  return {
-    ...base,
-    score,
-    region: file.region ?? null,
-    ...(file.picture && file.picture !== landing.picture.mode && { picture: { ...landing.picture, mode: file.picture } }),
-    typeNote: { kind: 'loaded', savedAt: file.savedAt },
-  };
+  const sameProject = prev.picked.kind === 'project' && landing.picked.kind === 'project' && prev.picked.slug === landing.picked.slug;
+  const choice = landingChoice({
+    sameProject,
+    score: tidy(prev.score, shelf?.styles ?? []),
+    seen: prev.typeFile?.slug === seen?.slug ? (prev.typeFile?.file ?? null) : null,
+    file: seen?.file ?? null,
+    text: seen?.text ?? null,
+  });
+  if (choice === 'none') return base;
+  if (choice === 'unreadable') return { ...base, typeNote: { kind: 'unreadable' } };
+  const file = seen!.file!;
+  if (choice === 'keep')
+    return {
+      ...base,
+      region: prev.region,
+      pictureGiven: prev.pictureGiven,
+      picture: { ...landing.picture, mode: prev.picture.mode },
+      typeNote: { kind: 'kept', savedAt: file.savedAt },
+    };
+  return { ...base, ...loadedFrom(file, landing.picture, fromLink ? setStyle(file.score, 'default', fromLink) : file.score) };
 }
 
 /** The shelf's baseLabel rule in short, for before any preview has compiled. */

@@ -7,6 +7,7 @@ import { TYPE_PATH as SERVER_TYPE_PATH } from '../remotion-editor/server/lyrics-
 import type { TypeScore } from './types';
 import {
   checkBeforeSave,
+  landingChoice,
   nextTypeFile,
   nothingNew,
   parseTypeFile,
@@ -274,4 +275,26 @@ test('the dev route refuses every path but a project’s type.json and edits.jso
   } finally {
     env.NODE_ENV = before;
   }
+});
+
+/* ---------- a project landing: load its score, or keep the page's ---------- */
+
+test('landingChoice: a re-pick of the same project keeps a score changed since it was read; otherwise the file loads', () => {
+  const onDisk = nextTypeFile(null, now(A, 1));
+  const text = typeFileText(onDisk);
+  const fresh = nextTypeFile(onDisk, now(B, 2));
+  // the same project, the score changed since the page read the file: keep the page's
+  assert.equal(landingChoice({ sameProject: true, score: B, seen: onDisk, file: fresh, text: typeFileText(fresh) }), 'keep');
+  // the same project, nothing changed here: the file loads (it may be newer)
+  assert.equal(landingChoice({ sameProject: true, score: A, seen: onDisk, file: fresh, text: typeFileText(fresh) }), 'load');
+  // the same project, picked when it had no file, a style picked since: kept too
+  assert.equal(landingChoice({ sameProject: true, score: B, seen: null, file: onDisk, text }), 'keep');
+  // the same project, nothing picked at all: load
+  assert.equal(landingChoice({ sameProject: true, score: { default: '' }, seen: null, file: onDisk, text }), 'load');
+  // another project: its file loads, whatever the page has
+  assert.equal(landingChoice({ sameProject: false, score: B, seen: onDisk, file: onDisk, text }), 'load');
+  // no file: as before (the score stays); a file that can't be read: said, the score stays
+  assert.equal(landingChoice({ sameProject: true, score: B, seen: onDisk, file: null, text: null }), 'none');
+  assert.equal(landingChoice({ sameProject: false, score: B, seen: null, file: null, text: null }), 'none');
+  assert.equal(landingChoice({ sameProject: false, score: B, seen: null, file: null, text: '{ nope' }), 'unreadable');
 });

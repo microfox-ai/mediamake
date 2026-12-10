@@ -2,18 +2,23 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { parseTypeFile, TYPE_SCHEMA } from '@/lib/lyric-maker/type-file';
+import { parseTypeFile, TYPE_SCHEMA, typeFileText } from '@/lib/lyric-maker/type-file';
 import {
   contentTypeFor,
   EDITS_PATH,
   isDevFilesEnabled,
   notFound,
+  readsInside,
   resolveLyricsPath,
   SWAP_PATH,
   TYPE_PATH,
+  writesInPlace,
 } from '@/lib/remotion-editor/server/lyrics-fs';
 
 export const dynamic = 'force-dynamic';
+
+/** A type.json is a few kilobytes: anything near this is not one. */
+const MAX_TYPE_BYTES = 256 * 1024;
 
 type Params = { params: Promise<{ path: string[] }> };
 
@@ -27,7 +32,8 @@ async function serve(request: Request, params: Params['params'], head: boolean) 
   if (!isDevFilesEnabled()) return notFound();
   const abs = resolveLyricsPath(await relFrom(params));
   const stat = abs ? await fs.stat(abs).catch(() => null) : null;
-  if (!abs || !stat?.isFile()) return notFound();
+  // a link that leads out of the studio and the workspace is never served
+  if (!abs || !stat?.isFile() || !(await readsInside(abs))) return notFound();
 
   const etag = `W/"${stat.size}-${Math.round(stat.mtimeMs)}"`;
   const headers: Record<string, string> = {
@@ -96,9 +102,18 @@ export async function PUT(request: Request, { params }: Params) {
       : notFound();
   }
 
-  const text = await request.text();
+  // a link on the way (projects, the project, video) or as the file itself: nothing is written, not even beside it
+  if (!(await writesInPlace(abs))) {
+    return Response.json({ message: `${rel} goes through a link, so it isn't written` }, { status: 403 });
+  }
+
+  let text = await request.text();
   if (kind === 'type') {
-    if (!parseTypeFile(text)) return Response.json({ message: `Not a ${TYPE_SCHEMA} document` }, { status: 400 });
+    if (Buffer.byteLength(text, 'utf8') > MAX_TYPE_BYTES) return Response.json({ message: 'Too big for a type.json' }, { status: 413 });
+    const parsed = parseTypeFile(text);
+    if (!parsed) return Response.json({ message: `Not a ${TYPE_SCHEMA} document` }, { status: 400 });
+    // what is written is the score as read, nothing else that came with it
+    text = typeFileText(parsed);
   } else {
     try {
       const parsed = JSON.parse(text) as { schema?: unknown };

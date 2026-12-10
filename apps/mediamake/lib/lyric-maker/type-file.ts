@@ -114,6 +114,27 @@ export const nextTypeFile = (onDisk: TypeFile | null, now: TypeSave): TypeFile =
 /** The file's text as written: two-space JSON and a newline at the end. */
 export const typeFileText = (file: TypeFile): string => `${JSON.stringify(file, null, 2)}\n`;
 
+/* ---------- A project landing ---------- */
+
+/**
+ * What a project's landing pick does with its type.json: `load` its score; `keep` the page's (the same
+ * project picked again with a score changed since the page read or wrote the file: only "Load the saved
+ * one" replaces it); `none` (no file: the score stays, as before); `unreadable` (said; the score stays).
+ * `score` is the page's, tidy; `seen` the file as the page last read or wrote it for this project.
+ */
+export const landingChoice = (i: {
+  sameProject: boolean;
+  score: TypeScore;
+  seen: TypeFile | null;
+  file: TypeFile | null;
+  text: string | null;
+}): 'load' | 'keep' | 'none' | 'unreadable' => {
+  if (!i.text) return 'none';
+  if (!i.file) return 'unreadable';
+  if (!i.sameProject) return 'load';
+  return sameScore(i.score, i.seen?.score ?? { default: '' }) ? 'load' : 'keep';
+};
+
 /* ---------- The reread and the write ---------- */
 
 export type SaveCheck = {
