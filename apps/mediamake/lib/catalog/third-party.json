@@ -324,6 +324,31 @@
       }
     },
     {
+      "id": "mcp/yue2-studio",
+      "title": "YuE2 Studio",
+      "summary": "A free desktop music studio that Claude drives through its local MCP server: full songs with vocals from a style and lyrics on your own GPU, each with the score it was sung from, which Claude reads, changes and sings again. Also covers of a recording in a new style, stems, MIDI, karaoke timing, RVC voices, LoRA, and exports at a loudness target; YuE2, ACE-Step and MiniMax songs in one library.",
+      "status": "live",
+      "tags": ["mcp", "music", "songs"],
+      "releasedAt": "2026-12-11",
+      "madeBy": { "name": "Nerual Dreming (timoncool)", "repo": "timoncool/YuE2-Studio", "license": "MIT", "homepage": "https://timoncool.github.io/YuE2-Studio/" },
+      "install": {
+        "source": {
+          "type": "mcp-server",
+          "name": "yue2-studio",
+          "remote": { "url": "http://127.0.0.1:8791/mcp" },
+          "setup": [
+            "Look for a YuE2 Studio already on the computer first (Windows: Settings › Apps › YuE2 Studio, or where its Start-menu shortcut points) and use that copy: installing into another folder makes a second studio with an empty library and moves the shortcuts to it.",
+            "Otherwise install it from https://github.com/timoncool/YuE2-Studio/releases/latest and check the file against the release's SHA256SUMS.txt: on Windows YuE2.Studio_<version>_x64-setup.exe (for this user, into %LOCALAPPDATA%\\YuE2 Studio, and it updates itself; `/S` installs silently, `/D=<folder>` as the last argument puts it elsewhere), on an Apple Silicon Mac the .dmg, on Linux the .deb or the AppImage (both experimental). Its models, songs and settings live in a data folder beside the executable, so choose a disk with 10 GB or more free.",
+            "Start it without a window: `YuE2-Studio.exe --headless` from its folder (on a Mac `/Applications/YuE2 Studio.app/Contents/MacOS/YuE2-Studio --headless`, from the .deb `/usr/bin/YuE2-Studio --headless`). It answers at http://127.0.0.1:8791/mcp within seconds, shows only a tray icon and stops by itself after ten idle minutes; start it the same way whenever Claude finds it closed.",
+            "It sends anonymous usage statistics unless they are turned off: ask the person, and for no untick Settings › Anonymous statistics (or start it with STUDIO_TELEMETRY=0 in its environment).",
+            "Call studio_status, then models_catalog, which marks the YuE2 set this card runs. Say its size (4 to 10.6 GB) and download it with models_download only after the person's yes. Its guide for Claude is the server's resource studio://skill (prompt studio): read it before the first song."
+          ],
+          "guide": "https://github.com/timoncool/YuE2-Studio/blob/main/docs/mcp-skill.md"
+        },
+        "notes": "Runs on your computer, free, no account. Needs a GPU with 6 GB or more (NVIDIA on CUDA; AMD and Intel on Vulkan, experimental), Windows 10/11 x64 (Mac and Linux builds are experimental), and 4 to 10 GB of disk for a YuE2 model set. The server answers only on this computer, so Claude Code (the terminal, an IDE or the Claude app's Code tab) connects to it; the Claude apps' custom connectors can't. The studio is MIT. The YuE2 weights are CC BY-NC 4.0 with a permission for individual creators to publish and sell the songs they make (a company needs a licence from their authors); SheetSage2, used for covers, is CC BY-NC 4.0."
+      }
+    },
+    {
       "id": "skill/design-taste-frontend",
       "title": "Taste Skill",
       "summary": "Makes a coding agent build company websites that look designed instead of templated: plain copy, one design system, one section per screen, real photographs and real product UI, checked in a real browser before the page is handed over. Builds static HTML, or inside an existing React, Next.js, Vue, Svelte, Astro or Tailwind project.",

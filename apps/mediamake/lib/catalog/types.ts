@@ -336,7 +336,11 @@ export type InstallSource =
          */
         find?: string[];
       };
-      /** Hosted by its maker (Streamable HTTP). */
+      /**
+       * Streamable HTTP: hosted by its maker, or served by an app on the person's computer at a loopback
+       * address (`http://127.0.0.1:<port>/mcp`), which only clients on that computer reach (Claude Code,
+       * not the Claude apps' custom connectors); its `setup` says how to install and start the app.
+       */
       remote?: {
         url: string;
         headers?: McpSetting[];
@@ -395,18 +399,30 @@ export function isInstallable(record: Pick<CatalogItemRecord, 'versions' | 'inst
 /**
  * Where an MCP runs: `web`, hosted by its maker (added as a connector, signs
  * in, nothing on the computer), or `computer`, a server on the person's own
- * computer (a local command, or an .mcpb bundle, ours included). Both when it
- * can be added either way; none for an item that isn't an MCP.
+ * computer (a local command, an .mcpb bundle, ours included, or an app that
+ * serves MCP at a loopback address such as `http://127.0.0.1:8791/mcp`). Both
+ * when it can be added either way; none for an item that isn't an MCP.
  */
 export type McpRuns = 'web' | 'computer';
+
+/** An address only this computer reaches (localhost, 127.x, ::1): a desktop app's own server, not a hosted one. */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return host === 'localhost' || host.endsWith('.localhost') || /^127(\.\d{1,3}){3}$/.test(host) || host === '::1';
+  } catch {
+    return false;
+  }
+}
 
 export function mcpRunsOf(record: Pick<CatalogItemRecord, 'kind' | 'versions' | 'install'>): McpRuns[] {
   if (record.kind !== 'mcp') return [];
   const source = record.install?.source?.type === 'mcp-server' ? record.install.source : undefined;
   const ownBundle = record.versions.length > 0 && (record.install?.method ?? 'mcpb') === 'mcpb';
+  const loopback = !!source?.remote && isLoopbackUrl(source.remote.url);
   return [
-    ...(source?.remote ? (['web'] as const) : []),
-    ...(source?.local || source?.mcpb || ownBundle ? (['computer'] as const) : []),
+    ...(source?.remote && !loopback ? (['web'] as const) : []),
+    ...(source?.local || source?.mcpb || ownBundle || loopback ? (['computer'] as const) : []),
   ];
 }
 
