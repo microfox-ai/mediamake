@@ -476,7 +476,7 @@ function ExploreCard({ item }: { item: AppItem }) {
  * The tags, one row of them: the ones that don't fit stay folded away until More is pressed, and Less
  * folds them back. The row is as tall as one tag, so nothing shifts as the list under it changes.
  */
-function TagRow({ children }: { children: React.ReactNode }) {
+export function TagRow({ children }: { children: React.ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -513,7 +513,7 @@ function TagRow({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Chip({ active, small, onClick, title, children }: { active: boolean; small?: boolean; onClick: () => void; title?: string; children: React.ReactNode }) {
+export function Chip({ active, small, onClick, title, children }: { active: boolean; small?: boolean; onClick: () => void; title?: string; children: React.ReactNode }) {
   return (
     <button
       type="button"

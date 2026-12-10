@@ -2,16 +2,23 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { parseTypeFile, TYPE_SCHEMA, typeFileText } from '@/lib/lyric-maker/type-file';
 import {
   contentTypeFor,
   EDITS_PATH,
   isDevFilesEnabled,
   notFound,
+  readsInside,
   resolveLyricsPath,
   SWAP_PATH,
+  TYPE_PATH,
+  writesInPlace,
 } from '@/lib/remotion-editor/server/lyrics-fs';
 
 export const dynamic = 'force-dynamic';
+
+/** A type.json is a few kilobytes: anything near this is not one. */
+const MAX_TYPE_BYTES = 256 * 1024;
 
 type Params = { params: Promise<{ path: string[] }> };
 
@@ -25,7 +32,8 @@ async function serve(request: Request, params: Params['params'], head: boolean) 
   if (!isDevFilesEnabled()) return notFound();
   const abs = resolveLyricsPath(await relFrom(params));
   const stat = abs ? await fs.stat(abs).catch(() => null) : null;
-  if (!abs || !stat?.isFile()) return notFound();
+  // a link that leads out of the studio and the workspace is never served
+  if (!abs || !stat?.isFile() || !(await readsInside(abs))) return notFound();
 
   const etag = `W/"${stat.size}-${Math.round(stat.mtimeMs)}"`;
   const headers: Record<string, string> = {
@@ -74,26 +82,45 @@ export function HEAD(request: Request, { params }: Params) {
 }
 
 /**
- * Writes projects/<slug>/video/edits.json, the only file the editor changes, or saves a new file the
- * user swaps in under projects/<slug>/input/swaps/ (never over another).
+ * Writes projects/<slug>/video/edits.json (the editor's changes) or projects/<slug>/video/type.json (the
+ * Lyric Maker's score), the only files written over, into a video folder that is there already; or
+ * saves a new file the user swaps in under projects/<slug>/input/swaps/ (never over another).
  */
 export async function PUT(request: Request, { params }: Params) {
   if (!isDevFilesEnabled()) return notFound();
   const rel = await relFrom(params);
   if (SWAP_PATH.test(rel)) return saveSwap(request, rel);
-  const abs = EDITS_PATH.test(rel) ? resolveLyricsPath(rel) : null;
+  const kind = EDITS_PATH.test(rel) ? 'edits' : TYPE_PATH.test(rel) ? 'type' : null;
+  const abs = kind ? resolveLyricsPath(rel) : null;
   if (!abs) {
-    return Response.json({ message: 'Only video/edits.json can be written' }, { status: 403 });
+    return Response.json({ message: 'Only video/edits.json and video/type.json can be written' }, { status: 403 });
   }
   const videoDir = path.dirname(abs);
-  if (!(await fs.stat(videoDir).catch(() => null))?.isDirectory()) return notFound();
+  if (!(await fs.stat(videoDir).catch(() => null))?.isDirectory()) {
+    return kind === 'type'
+      ? Response.json({ message: `${path.posix.dirname(rel)} is missing` }, { status: 404 })
+      : notFound();
+  }
 
-  const text = await request.text();
-  try {
-    const parsed = JSON.parse(text) as { schema?: unknown };
-    if (parsed.schema !== 'lyrics_videos.edits/v1') throw new Error('wrong schema');
-  } catch {
-    return Response.json({ message: 'Not a lyrics_videos.edits/v1 document' }, { status: 400 });
+  // a link on the way (projects, the project, video) or as the file itself: nothing is written, not even beside it
+  if (!(await writesInPlace(abs))) {
+    return Response.json({ message: `${rel} goes through a link, so it isn't written` }, { status: 403 });
+  }
+
+  let text = await request.text();
+  if (kind === 'type') {
+    if (Buffer.byteLength(text, 'utf8') > MAX_TYPE_BYTES) return Response.json({ message: 'Too big for a type.json' }, { status: 413 });
+    const parsed = parseTypeFile(text);
+    if (!parsed) return Response.json({ message: `Not a ${TYPE_SCHEMA} document` }, { status: 400 });
+    // what is written is the score as read, nothing else that came with it
+    text = typeFileText(parsed);
+  } else {
+    try {
+      const parsed = JSON.parse(text) as { schema?: unknown };
+      if (parsed.schema !== 'lyrics_videos.edits/v1') throw new Error('wrong schema');
+    } catch {
+      return Response.json({ message: 'Not a lyrics_videos.edits/v1 document' }, { status: 400 });
+    }
   }
   // write beside, then rename, so a render never reads half a file
   const tmp = `${abs}.${process.pid}.tmp`;

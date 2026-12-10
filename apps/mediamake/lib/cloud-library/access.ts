@@ -2,6 +2,7 @@ import { ObjectId, type Db } from 'mongodb';
 import { getViewerTier } from '@/lib/access';
 import { canWrite, type ProjectRole } from '@/lib/editor/project-access';
 import { tierHasFeature } from '@/lib/memberships/tiers';
+import { NEEDS_COHORT } from './index';
 
 /**
  * Who may use a space's Cloud Library. It costs money to keep and to serve, so it opens with the
@@ -21,7 +22,7 @@ export interface LibrarySpace {
 
 export type LibraryAccess = { ok: true; space: LibrarySpace } | { ok: false; status: number; error: string };
 
-export const NEEDS_COHORT = 'The Library is open to Cohort members for now.';
+export { NEEDS_COHORT };
 
 export async function libraryAccess(db: Db, spaceId: string | null | undefined, clientId: string | null, mode: 'read' | 'write'): Promise<LibraryAccess> {
   if (!clientId) return { ok: false, status: 401, error: 'Sign in first' };

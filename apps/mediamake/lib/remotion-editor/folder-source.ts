@@ -1,3 +1,4 @@
+import { TYPE_PATH } from '@/lib/lyric-maker/type-file';
 import { getSubdir, readFileIn, writeFileIn } from '@/lib/revisions/fs';
 import { swapPathFor, type ProjectSource } from './source';
 import { mediaKindOf, type CodeFile, type MediaFile, type ProjectEntry } from './types';
@@ -5,8 +6,8 @@ import { mediaKindOf, type CodeFile, type MediaFile, type ProjectEntry } from '.
 /*
  * Lyric projects from a folder the user picks (File System Access API, Chromium only), the way
  * /revisions opens folders. Works on the deployed site: files are read in the browser and nothing
- * is uploaded. The only writes are a project's video/edits.json and files the user swaps in
- * (input/swaps/).
+ * is uploaded. The only writes are a project's video/edits.json, its video/type.json (the Lyric
+ * Maker's score) and files the user swaps in (input/swaps/).
  *
  * The projects and the engine they import (src/, catalog/) are side by side in apps/studio. Once
  * `mm migrate` has moved the projects to the workspace (~/MediaMake), they are in two folders: the
@@ -76,11 +77,14 @@ type PickerWindow = Window & {
   }) => Promise<FileSystemDirectoryHandle>;
 };
 
-/** Throws AbortError if the user closes the picker. Chrome reopens the last folder picked with this id. */
-export const pickDirectory = () =>
+/**
+ * Throws AbortError if the user closes the picker. Chrome reopens the last folder picked with this id.
+ * A page that only reads opens it with `read`, and asks for write access when it first writes.
+ */
+export const pickDirectory = (mode: 'read' | 'readwrite' = 'readwrite') =>
   (window as PickerWindow).showDirectoryPicker!({
     id: 'mediamake-remotion-editor',
-    mode: 'readwrite',
+    mode,
   });
 
 /**
@@ -252,8 +256,9 @@ export class FolderSource implements ProjectSource {
   }
 
   async writeText(path: string, text: string): Promise<number> {
-    if (!EDITS_PATH.test(path)) throw new Error('Only video/edits.json can be written');
+    if (!EDITS_PATH.test(path) && !TYPE_PATH.test(path)) throw new Error('Only video/edits.json and video/type.json can be written');
     const { dirs, name } = splitPath(path);
+    // the project's video folder must be there already: nothing is made
     const dir = await dirAt(this.root, dirs);
     if (!dir) throw new Error(`${dirs.join('/')} is missing`);
     return writeFileIn(dir, name, text);

@@ -286,6 +286,33 @@ layer({ scene: TypeScore, at: 'all', props: { score, region } })
 Give it the cover's props (`cover`) for the styles' artwork, and when the picture has a cut-out subject, the Subject
 layer's props too (`subject`), so the artwork has her over the plate.
 
+### The preview project
+
+`preview.tsx` is a small project that shows any score over one picture. The Lyric Maker page compiles it in the
+browser and plays it, so the page runs the same scene code as a video. A video never imports it.
+
+```ts
+previewProject(input: PreviewInput): ProjectDefinition
+// input: id, width, height, fps, cover?, subject?, picture ('dark' | 'light'), region?, score, audio?: false
+```
+
+With no `cover` the backdrop is a plain colour (`#0b0b0d` for a dark picture, `#f4f1ea` for a light one). `audio: false`
+plays it silent (sample lines have no song). Its layers, bottom to top, each over the whole song and named by
+`PREVIEW_LAYERS`, are the order of a video made from a look:
+
+| name | layer |
+| --- | --- |
+| `backdrop` | `CoverBackdrop` with the cover, or the plain colour |
+| `type-behind` | `TypeScore` with `layer: 'behind'`, only with a subject |
+| `subject` | `Subject`, only with a subject |
+| `type-picture` | `TypePicture` with the score and the picture |
+| `type` | `TypeScore` with the score, the region, the cover and the subject (`layer: 'front'` with a subject) |
+
+With a cover, every layer that gets it gets it with the score as `typeScore`, as a video made from a look does, so a
+style's `cut` re-crops the cover and the subject together. The page changes a layer's props by its name (the score, the
+region; with a cover, also `typeScore` on the backdrop and `cover.typeScore` on the others). `shelf` holds what the page needs of the shelf
+besides the scenes: `styleIds`, `splitByScore`, `partWindows`, `baseLabel`, `sectionOf` and `TYPOKINETIC_IDS`.
+
 ## Hits and states
 
 A style draws only inside its region. A video often does more when a word lands: it shakes the subject, moves
