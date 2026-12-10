@@ -201,6 +201,7 @@ export function StyleCard({ card, chosen, used, uncovered }: { card: ShelfCard; 
   ];
   return (
     <article
+      data-style={card.id}
       className={cn('group relative flex flex-col gap-2.5', uncovered && 'opacity-50')}
       onPointerEnter={e => e.pointerType === 'mouse' && hoverCard(card.id)}
       onPointerLeave={() => leaveCard(card.id)}

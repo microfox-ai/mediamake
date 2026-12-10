@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import { OptionControls } from './OptionControls';
+import { ExampleReferences } from './ReferencesPanel';
 import { TranscriptPicker } from './TranscriptPicker';
 
 /*
@@ -30,7 +31,9 @@ export function SidePanel() {
         <Section title="Options" className="gap-3">
           <OptionControls />
         </Section>
-        <Section title="Example references" line="Pick a style to see the videos it was made from." />
+        <Section title="Example references" className="gap-3">
+          <ExampleReferences />
+        </Section>
       </div>
     </div>
   );

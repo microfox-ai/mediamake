@@ -247,6 +247,11 @@ let playerProbe: (() => unknown) | null = null;
 export const setPlayerProbe = (probe: (() => unknown) | null) => {
   playerProbe = probe;
 };
+/** What the References tab tells a check in the browser (window.__lyricMaker.references()); set by references-store.ts. */
+let referencesProbe: (() => unknown) | null = null;
+export const setReferencesProbe = (probe: () => unknown) => {
+  referencesProbe = probe;
+};
 
 /** A compile that failed (not a style): its message, and "Try again". */
 class CompileFailed extends Error {}
@@ -416,6 +421,8 @@ export const useLyricMaker = create<State>((set, get) => ({
         },
         // the saved looks: what was listed, what is applied, the last error
         looks: () => link?.probe() ?? null,
+        // the references: how many are loaded, the filter, whether the study folder is open, the sheets shown
+        references: () => referencesProbe?.() ?? null,
       };
     }
     const params = new URLSearchParams(window.location.search);

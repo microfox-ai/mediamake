@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { songLabels } from '@/lib/lyric-maker/playhead';
@@ -9,6 +9,7 @@ import { searchStyles } from '@/lib/lyric-maker/search';
 import { shelf, type ShelfCard } from '@/lib/lyric-maker/shelf';
 import { covers, coveringFirst, scriptsOf, type Line } from '@/lib/lyric-maker/transcript';
 import { useLivePane } from './live-cards';
+import { useRevealCard } from './references-store';
 import { StyleCard } from './StyleCard';
 import { baseOf, useLyricMaker } from './store';
 
@@ -63,6 +64,9 @@ export function StylesPanel() {
   const shown = useMemo(() => coveringFirst(searchStyles(cards, filters), scripts), [filters, scripts]);
   const list = useRef<HTMLDivElement>(null);
   useLivePane(list);
+  // a style chip on the References tab: its card in view
+  const shownIds = useMemo(() => shown.map(card => card.id), [shown]);
+  useRevealCard(list, shownIds, useCallback(() => setFilters({}), [setFilters]));
 
   if (!shelf)
     return <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">The list of styles is missing from this copy of the site.</div>;
