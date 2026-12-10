@@ -13,6 +13,8 @@ const compat = new FlatCompat({
 const [nextPlugin] = compat.extends('plugin:@next/next/recommended');
 
 const eslintConfig = [
+  // the engine's files as the site serves them (tools/typokinetics.mjs engine): built, not app code
+  { ignores: ['public/engine/**'] },
   ...compat.extends('next/typescript'),
   nextPlugin,
   {
