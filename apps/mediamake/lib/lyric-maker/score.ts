@@ -3,6 +3,7 @@
  * label), each a style's id or its id with options. Pure: the page's store calls these.
  */
 import type { CardOption, ShelfCard } from './shelf';
+import type { Picked } from './transcript';
 import type { StyleRef, TypeScore } from './types';
 
 type Options = Record<string, unknown>;
@@ -191,3 +192,10 @@ export const scoreText = (score: TypeScore, slug?: string): string =>
   JSON.stringify({ type: score }, null, 2) +
   '\n```\n' +
   `Use this type score for ${slug ?? 'your project'}: add it as a \`type\` candidate in video/storyboard.ts and pick it (or set it on the TypeScore layer of a hand-built project).`;
+
+/**
+ * What "Copy for Claude" names after the score: a project only once it has landed (a link's ?project=
+ * that hasn't opened is named nowhere), or a Library song by its own name, on one line; else nothing.
+ */
+export const namedFor = (picked: Picked, landed: boolean, songTitle?: string): string | undefined =>
+  picked.kind === 'project' ? (landed ? picked.slug : undefined) : picked.kind === 'library' && songTitle ? `the Library song "${songTitle.replace(/\s+/g, ' ').trim()}"` : undefined;

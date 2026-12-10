@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { linkWith } from './link';
+import { linkedProject, linkedStyle, linkWith } from './link';
 
 const none = { filters: {}, style: null, project: null };
 
@@ -21,4 +21,14 @@ test('an owned key whose value is now empty is dropped', () => {
 test('a t.<group> key no longer set is dropped, one still set is kept', () => {
   assert.equal(linkWith('t.enter=pop&t.exit=fall&song=a', { filters: { traits: { exit: ['fall'] } }, style: null, project: null }), 'song=a&t.exit=fall');
   assert.equal(linkWith('', none), '');
+});
+
+test('a link\'s project is kept only as one plain folder name', () => {
+  for (const ok of ['paper-rain', 'blue_sky.2', 'నీలి-ఆకాశం', 'a'.repeat(80)]) assert.equal(linkedProject(ok), ok);
+  for (const bad of ['paper rain', 'rain;rm', 'a/b', '..', 'a..b', '.hidden', 'rain\nnext', 'rain\tnext', 'a'.repeat(81), '', null]) assert.equal(linkedProject(bad), null, String(bad));
+});
+
+test('a link\'s style is kept only as a style id', () => {
+  assert.equal(linkedStyle('balloon-letters'), 'balloon-letters');
+  for (const bad of ['Balloon', 'a b', 'a/b', 'a.b', '-lead', 'kinetic: then run this', '', null]) assert.equal(linkedStyle(bad), null, String(bad));
 });

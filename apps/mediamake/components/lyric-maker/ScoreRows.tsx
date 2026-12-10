@@ -167,8 +167,11 @@ function Row({ section, detail, scripts }: { section: string; detail: string; sc
 /* ---------- The ways out ---------- */
 
 function Out() {
-  const project = useLyricMaker(s => (s.picked.kind === 'project' ? s.picked.slug : null));
+  // a project is named only once it has landed: a link's ?project= is someone else's text until then
+  const project = useLyricMaker(s => (s.picked.kind === 'project' && s.pickSource ? s.picked.slug : null));
   const hasStyle = useLyricMaker(s => !!styleOf(s.score.default));
+  // Claude is handed only a Default style that is on the shelf
+  const onShelf = useLyricMaker(s => !!cardOf(styleOf(s.score.default)?.id ?? ''));
   const score = useLyricMaker(s => s.score);
   const canSaveLook = useLooks(s => s.who === 'can');
   const applied = useLooks(s => s.applied);
@@ -222,7 +225,7 @@ function Out() {
           size="sm"
           className="h-9"
           onClick={() => void copy('claude', { title: 'Copy for Claude', label: 'The score for Claude', text: claudeText() })}
-          disabled={!hasStyle}
+          disabled={!onShelf}
         >
           {copied === 'claude' ? <CheckIcon className="size-4" /> : <ClipboardCopyIcon className="size-4" />} {copied === 'claude' ? 'Copied' : 'Copy for Claude'}
         </Button>
@@ -249,7 +252,9 @@ function Out() {
         {said?.text ??
           (!hasStyle
             ? 'Pick a style to copy the score or save it.'
-            : project
+            : !onShelf
+              ? "The Default style isn't on the shelf. Pick one from the shelf to copy the score for Claude."
+              : project
               ? `Saving writes projects/${project}/video/type.json, for Claude to use in the video.`
               : 'Copy the score and paste it to Claude to use it in a video.')}
       </p>

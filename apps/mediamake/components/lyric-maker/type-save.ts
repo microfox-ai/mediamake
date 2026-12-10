@@ -1,6 +1,6 @@
 'use client';
 
-import { NO_STYLE, scoreText, styleOf, tidy } from '@/lib/lyric-maker/score';
+import { namedFor, NO_STYLE, scoreText, styleOf, tidy } from '@/lib/lyric-maker/score';
 import { shelf } from '@/lib/lyric-maker/shelf';
 import { checkBeforeSave, nothingNew, typePath, writeTypeFile, type TypeFile } from '@/lib/lyric-maker/type-file';
 import { FolderSource } from '@/lib/remotion-editor/folder-source';
@@ -17,11 +17,10 @@ import { useLyricMaker } from './store';
 
 const cards = shelf?.styles ?? [];
 
-/** The score as Claude takes it: tidy, with the picked project's slug, or a Library song's name (its own, on one line). */
+/** The score as Claude takes it: tidy, with the picked project's slug once it has landed, or a Library song's name (its own, on one line). */
 export const claudeText = (): string => {
-  const { score, picked, song } = useLyricMaker.getState();
-  const named = picked.kind === 'project' ? picked.slug : picked.kind === 'library' && song ? `the Library song "${song.title.replace(/\s+/g, ' ').trim()}"` : undefined;
-  return scoreText(tidy(score, cards), named);
+  const { score, picked, song, pickSource } = useLyricMaker.getState();
+  return scoreText(tidy(score, cards), namedFor(picked, !!pickSource, song?.title));
 };
 
 /** Copies the text; false when the browser refuses or has no clipboard, so the page shows it to copy by hand. */

@@ -7,7 +7,7 @@ import { cardDuration } from '@/lib/lyric-maker/card-frames';
 import { diskWatch } from '@/lib/lyric-maker/disk-watch';
 import { framesOf, keepFocus, sampleScore, songLabels } from '@/lib/lyric-maker/playhead';
 import { compilePreview, pictureOf, PREVIEW_SLUG, withEngine, type Preview } from '@/lib/lyric-maker/preview';
-import { linkWith } from '@/lib/lyric-maker/link';
+import { linkedProject, linkedStyle, linkWith } from '@/lib/lyric-maker/link';
 import { audioPresent, coverThumb, fallbackPicture, imageUrl, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
 import { changeOption, NO_STYLE, setStyle, styleOf, tidy, unsetOption } from '@/lib/lyric-maker/score';
 import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
@@ -443,8 +443,9 @@ export const useLyricMaker = create<State>((set, get) => ({
       };
     }
     const params = new URLSearchParams(window.location.search);
-    const style = params.get('style') || NO_STYLE;
-    const project = params.get('project');
+    // someone else's text: a style only when it is a style's id, a project only when it is one plain folder name
+    const style = linkedStyle(params.get('style')) ?? NO_STYLE;
+    const project = linkedProject(params.get('project'));
     const path = params.get('path');
     const song = params.get('song');
     // a score the link brings (?s=, or ?look= once read) is the page's from the start, over ?style=

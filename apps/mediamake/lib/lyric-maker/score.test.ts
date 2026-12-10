@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ShelfCard } from './shelf';
 import type { TypeScore } from './types';
-import { allowed, changeOption, NO_STYLE, optionValue, playable, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles, unsetOption } from './score';
+import { allowed, changeOption, namedFor, NO_STYLE, optionValue, playable, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles, unsetOption } from './score';
 
 const card = (id: string, options: ShelfCard['options'] = []): ShelfCard => ({ id, name: id, about: '', scripts: ['latin'], options });
 
@@ -193,4 +193,13 @@ test('playable and tidy never copy a prototype key, whoever wrote the score', ()
     assert.equal(options.polluted, undefined);
   }
   assert.deepEqual(tidy(score, cards), { default: ['kinetic', { size: 90 }], chorus: 'balloon-letters' });
+});
+
+test('namedFor: a project is named only once it has landed', () => {
+  const project = { kind: 'project' as const, slug: 'paper-rain' };
+  assert.equal(namedFor(project, true), 'paper-rain');
+  assert.equal(namedFor(project, false), undefined);
+  assert.match(scoreText({ default: 'kinetic' }, namedFor(project, false)), /Use this type score for your project:/);
+  assert.equal(namedFor({ kind: 'library', space: 'a', ref: 'songs/b' }, false, ' Blue\n sky '), 'the Library song "Blue sky"');
+  assert.equal(namedFor({ kind: 'file', name: 'x' }, true), undefined);
 });

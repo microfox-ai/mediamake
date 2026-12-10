@@ -3,6 +3,7 @@
  * the picked project), leaving every other key as it was, so a link's look, share score, start time,
  * transcript folder or anything a visitor came with stays.
  */
+import { STYLE_ID } from './looks';
 import { writeFilters, type StyleFilters } from './search';
 
 /** The keys the page writes; `t.<group>` keys are the page's too. */
@@ -19,3 +20,15 @@ export const linkWith = (search: string, own: { filters: StyleFilters; style: st
   if (own.project) params.set('project', own.project);
   return params.toString();
 };
+
+/** One plain folder name: letters (any script, with their marks), digits, `.`, `_` and `-`, no leading dot, at most 80 characters. */
+const PROJECT = /^(?!\.)[\p{L}\p{M}\p{N}._-]{1,80}$/u;
+
+/**
+ * The project a link names (?project=), kept only when it is one plain folder name: the page shows it
+ * and copies it, so a link's text never becomes a sentence or a command of someone else's. Null otherwise.
+ */
+export const linkedProject = (value: string | null): string | null => (value && PROJECT.test(value) && !value.includes('..') ? value : null);
+
+/** The style a link names (?style=), kept only when it is a style's id as the shelf writes them; null otherwise. */
+export const linkedStyle = (value: string | null): string | null => (value && STYLE_ID.test(value) ? value : null);

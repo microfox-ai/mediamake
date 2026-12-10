@@ -102,7 +102,7 @@ const PROTO = new Set(['__proto__', 'constructor', 'prototype']);
 /** A section label: letters (any script), digits, spaces, `-` and `_`, starting with a letter or digit. */
 const SECTION = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$/u;
 /** A style's id, as the shelf writes them: no slash, no dot. */
-const STYLE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const STYLE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** An option's name, one part of a dotted name. */
 const OPTION_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 /** The deepest a dotted option name goes (`a.b.c`). */
