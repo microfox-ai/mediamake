@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ShelfCard } from './shelf';
+import type { TypeScore } from './types';
+import { scoreText, setOption, setStyle, styleOf, tidy, unknownStyles } from './score';
+
+const card = (id: string, options: ShelfCard['options'] = []): ShelfCard => ({ id, name: id, about: '', scripts: ['latin'], options });
+
+const cards: ShelfCard[] = [
+  card('kinetic', [
+    { name: 'size', type: 'number', default: 120 },
+    { name: 'comet.speed', type: 'number', default: 4000 },
+  ]),
+  card('balloon-letters', [{ name: 'face', type: 'choice', default: 'Fredoka', choices: ['Fredoka', 'Modak'] }]),
+];
+
+test('styleOf reads a bare id, an id with options, and nothing', () => {
+  assert.deepEqual(styleOf('kinetic'), { id: 'kinetic', options: {} });
+  assert.deepEqual(styleOf(['kinetic', { size: 90 }]), { id: 'kinetic', options: { size: 90 } });
+  assert.equal(styleOf(undefined), null);
+});
+
+test('setOption with a dotted name nests one level, and turns a bare id into [id, options]', () => {
+  const score: TypeScore = { default: 'kinetic' };
+  assert.deepEqual(setOption(score, 'default', 'comet.speed', 9000), { default: ['kinetic', { comet: { speed: 9000 } }] });
+  // the other options of the same group are kept
+  const twice = setOption(setOption(score, 'default', 'comet.speed', 9000), 'default', 'comet.size', 2);
+  assert.deepEqual(twice, { default: ['kinetic', { comet: { speed: 9000, size: 2 } }] });
+  // the score it was given is left as it was
+  assert.deepEqual(score, { default: 'kinetic' });
+});
+
+test('setOption on a section with no style of its own starts from the default style', () => {
+  assert.deepEqual(setOption({ default: ['kinetic', { size: 90 }] }, 'chorus', 'size', 60), {
+    default: ['kinetic', { size: 90 }],
+    chorus: ['kinetic', { size: 60 }],
+  });
+});
+
+test('setStyle sets a section, and null drops it', () => {
+  const score = setStyle({ default: 'kinetic' }, 'chorus', 'balloon-letters');
+  assert.deepEqual(score, { default: 'kinetic', chorus: 'balloon-letters' });
+  const back = setStyle(score, 'chorus', null);
+  assert.deepEqual(back, { default: 'kinetic' });
+  assert.ok(!('chorus' in back));
+  // the default always has a style
+  assert.deepEqual(setStyle(score, 'default', null), score);
+  // picking the style a section already has keeps its options
+  assert.deepEqual(setStyle({ default: ['kinetic', { size: 90 }] }, 'default', 'kinetic'), { default: ['kinetic', { size: 90 }] });
+});
+
+test('tidy drops options equal to the defaults, turns [id, {}] into id and drops sections equal to the default', () => {
+  assert.deepEqual(tidy({ default: ['kinetic', {}] }, cards), { default: 'kinetic' });
+  assert.deepEqual(tidy({ default: ['kinetic', { size: 120, comet: { speed: 4000 } }] }, cards), { default: 'kinetic' });
+  assert.deepEqual(tidy({ default: ['kinetic', { size: 90, comet: { speed: 4000 } }] }, cards), { default: ['kinetic', { size: 90 }] });
+  assert.deepEqual(tidy({ default: 'kinetic', chorus: ['kinetic', { size: 120 }], verse: 'balloon-letters' }, cards), {
+    default: 'kinetic',
+    verse: 'balloon-letters',
+  });
+  // a style the shelf lacks keeps its options
+  assert.deepEqual(tidy({ default: ['gone', { size: 1 }] }, cards), { default: ['gone', { size: 1 }] });
+});
+
+test('unknownStyles names the styles the shelf lacks', () => {
+  assert.deepEqual(unknownStyles({ default: 'gone', chorus: 'kinetic' }, ['kinetic', 'balloon-letters']), ['gone']);
+  assert.deepEqual(unknownStyles({ default: 'kinetic', chorus: ['gone', {}], verse: 'gone' }, ['kinetic']), ['gone']);
+});
+
+test('scoreText holds the score as valid JSON between its fences, then one line for Claude', () => {
+  const score: TypeScore = { default: 'kinetic', chorus: ['balloon-letters', { face: 'Modak' }] };
+  const text = scoreText(score, 'ishida-aim');
+  const block = /^```json\n([\s\S]*?)\n```\n/.exec(text);
+  assert.ok(block, text);
+  assert.deepEqual(JSON.parse(block[1]), { type: score });
+  assert.match(text, /Use this type score for ishida-aim: add it as a `type` candidate in video\/storyboard\.ts and pick it/);
+  assert.match(scoreText(score), /Use this type score for your project:/);
+});
