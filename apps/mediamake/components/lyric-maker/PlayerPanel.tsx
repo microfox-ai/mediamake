@@ -30,12 +30,13 @@ import {
 import { scoreEdits } from '@/lib/lyric-maker/preview';
 import { playable, styleOf } from '@/lib/lyric-maker/score';
 import { cardOf, shelf as shelfCards } from '@/lib/lyric-maker/shelf';
+import { withoutLinks } from '@/lib/lyric-maker/media-error';
 import type { Line } from '@/lib/lyric-maker/transcript';
 import type { TypeScore } from '@/lib/lyric-maker/types';
 import { cn } from '@/lib/utils';
 import { PartStrip } from './PartStrip';
 import { NO_ENGINE, PLAIN_FRAME, setPlayerProbe, useLyricMaker, type Showing, type Stage } from './store';
-import { librarySong } from './use-library-song';
+import { librarySong, playerMediaFailed, useLibrarySong } from './use-library-song';
 
 /*
  * The big player in the middle pane: the picked song (or a style's own sample lines) played live with
@@ -120,6 +121,8 @@ class StyleBoundary extends Component<{ edits: unknown; children: React.ReactNod
     return { failed: true };
   }
   componentDidCatch(error: Error) {
+    // a Library song's sound or picture that didn't load is not the style's fault: asked for once more instead
+    if (playerMediaFailed(error.message)) return;
     useLyricMaker.getState().styleFailed(error.message);
   }
   componentDidUpdate(prev: { edits: unknown }) {
@@ -139,6 +142,15 @@ const guarded = (Video: React.ComponentType<Record<string, unknown>>) =>
       </StyleBoundary>
     );
   };
+
+/** The player's own error: for a Library song, never its words when it names a link, and a load failure asks for the links once more. */
+function PlayerFailed({ message }: { message: string }) {
+  const library = useLyricMaker(s => s.picked.kind === 'library');
+  const [media] = useState(() => playerMediaFailed(message));
+  const soundProblem = useLibrarySong(s => s.soundProblem);
+  const text = media ? (soundProblem ?? 'Loading the song again…') : library ? withoutLinks(message) : message;
+  return <div className="flex h-full items-center justify-center bg-background p-6 text-center text-sm text-destructive">{text}</div>;
+}
 
 /* ---------- The frame the picture sits in ---------- */
 
@@ -495,9 +507,7 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
           clickToPlay={false}
           doubleClickToFullscreen={false}
           spaceKeyToPlayOrPause={false}
-          errorFallback={({ error }) => (
-            <div className="flex h-full items-center justify-center bg-background p-6 text-center text-sm text-destructive">{error.message}</div>
-          )}
+          errorFallback={({ error }) => <PlayerFailed message={error.message} />}
         />
         {(pill || (recompiling && !compileError)) && !styleError && (
           <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-sm" role="status">

@@ -2,8 +2,9 @@
 
 import { useStore } from 'zustand';
 import { libraryApi } from '@/components/cloud-library/api';
+import { isMediaFailure } from '@/lib/lyric-maker/media-error';
 import { makeLibrarySong, type LibrarySongState } from './library-song-store';
-import { audioLength, setLibrarySongProbe, useLyricMaker } from './store';
+import { audioLength, picksStarted, setLibrarySongProbe, useLyricMaker } from './store';
 
 /*
  * The song dialog wired to the real Library (components/cloud-library/api.ts) and to the page's store.
@@ -24,6 +25,7 @@ export const librarySong = makeLibrarySong(
       const { picked } = useLyricMaker.getState();
       return picked.kind === 'library' ? { space: picked.space, ref: picked.ref } : null;
     },
+    picksStarted,
     soundLength: audioLength,
     now: () => Date.now(),
     after: (ms, fn) => {
@@ -32,6 +34,20 @@ export const librarySong = makeLibrarySong(
     },
   },
 );
+
+/**
+ * A player error while a Library song is on the page: a failure to load its sound or picture asks for the
+ * links once more (then it plays silent, with the sentence and "Try again"). True when it was one: the
+ * page then shows the plain sentence, never the error's own words, which name the signed link.
+ */
+export const playerMediaFailed = (message: string): boolean => {
+  const s = useLyricMaker.getState();
+  if (s.picked.kind !== 'library') return false;
+  const picture = typeof s.picture.cover?.image === 'string' ? s.picture.cover.image : null;
+  if (!isMediaFailure(message, [s.song?.audioUrl, picture])) return false;
+  void librarySong.getState().mediaFailed();
+  return true;
+};
 
 /** The dialog's state in a component. */
 export const useLibrarySong = <T>(selector: (s: LibrarySongState) => T): T => useStore(librarySong, selector);

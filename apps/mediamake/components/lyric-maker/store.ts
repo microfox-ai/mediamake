@@ -24,7 +24,8 @@ import { openDevFolder } from '@/lib/stem-player/dev-folder';
 import { scanSongs } from '@/lib/transcript-cleaner/transcript';
 import type { SongEntry } from '@/lib/transcript-cleaner/types';
 import { cardOf, shelf } from '@/lib/lyric-maker/shelf';
-import type { LibrarySong } from './library-song-store';
+import { NO_SOUND, type LibrarySong } from './library-song-store';
+import { withoutLinks } from '@/lib/lyric-maker/media-error';
 import { liveCounts, sampleLines } from './live-cards';
 
 /*
@@ -200,8 +201,8 @@ type State = {
   pickFile: (transcript: File, audio: File | null) => Promise<void>;
   /** A Cloud Library song, read and checked by the song dialog (library-song-store.ts): its links are held in memory only. */
   pickLibrary: (song: LibrarySong) => Promise<void>;
-  /** The Library song on the page with new links to the same files: it plays on from where it was. */
-  resound: (at: { space: string; ref: string }, links: { sound: string | null; picture: string | null; length: number | null }) => void;
+  /** The Library song on the page with new links to the same files: it plays on from where it was. Null: silent, on the plain backdrop. */
+  resound: (at: { space: string; ref: string }, links: { sound: string | null; picture: string | null; length: number | null } | null) => void;
   /** The site's "Open my workspace": the folder opened last (in this page or the Remotion editor), else a new pick. */
   openWorkspace: (another?: boolean) => Promise<void>;
   /** "Open a folder" of transcripts. */
@@ -309,6 +310,10 @@ const plainPicture = (mode: PictureMode, note = plainNote(mode)): Picture => ({ 
 
 /** A pick, ready to land: the state it sets. */
 type Landing = Pick<State, 'picked' | 'manifest' | 'song' | 'frame' | 'picture' | 'pickSource'> & { folderSong?: string; typeSeen?: TypeSeen };
+/** How many picks of any kind have started: a Library pick still loading lets go when one starts after it. */
+let started = 0;
+export const picksStarted = () => started;
+
 /** Only the newest pick lands: a slow earlier one never overwrites it. */
 const picks = latest<Landing>();
 /** Blob URLs the page made for the pick on screen (its audio, a picture added to it): revoked when replaced. */
@@ -681,13 +686,15 @@ export const useLyricMaker = create<State>((set, get) => ({
   resound: (at, links) => {
     const { picked, manifest, song, picture } = get();
     if (picked.kind !== 'library' || picked.space !== at.space || picked.ref !== at.ref || !manifest || !song) return;
-    const duration = links.sound && links.length ? Math.max(links.length, ...manifest.lyrics.map(l => l.end)) : song.duration;
+    const sound = links?.sound ?? null;
+    const duration = sound && links?.length ? Math.max(links.length, ...manifest.lyrics.map(l => l.end)) : song.duration;
     // a compile of its own, so the player takes the new links and is put back where it was (the pick stays the same)
     filesVersion++;
     set({
-      manifest: { ...manifest, audio: { src: links.sound ?? '', duration } },
-      song: { title: song.title, duration, audioUrl: links.sound, ...(!links.sound && { audioNote: song.audioNote ?? noAudioNote }) },
-      ...(links.picture && picture.cover && { picture: { ...picture, cover: { image: links.picture }, thumb: links.picture } }),
+      manifest: { ...manifest, audio: { src: sound ?? '', duration } },
+      song: { title: song.title, duration, audioUrl: sound, ...(!sound && { audioNote: links ? (song.audioNote ?? noAudioNote) : NO_SOUND }) },
+      // none: the files couldn't be loaded, so the plain backdrop
+      ...(links?.picture ? { picture: { ...picture, cover: { image: links.picture }, thumb: links.picture, note: ARTWORK_NOTE } } : !links && { picture: plainPicture(picture.mode) }),
     });
   },
 
@@ -855,7 +862,9 @@ export const useLyricMaker = create<State>((set, get) => ({
 
   styleFailed: msg => {
     if (get().styleError) return;
-    set(s => ({ styleError: { message: msg || 'It stopped with an error.', back: s.lastPlayed } }));
+    // a Library song's links are never shown nor kept
+    const shown = get().picked.kind === 'library' ? withoutLinks(msg) : msg;
+    set(s => ({ styleError: { message: shown || 'It stopped with an error.', back: s.lastPlayed } }));
   },
 
   backToPlayed: () => {
@@ -943,6 +952,7 @@ function landPick(job: (keep: Keep) => Promise<Landing>): Promise<void> {
     revoke(mine);
     view?.dispose();
   };
+  started++;
   useLyricMaker.setState({ picking: true, pickError: null });
   // run() takes the ticket now, synchronously
   const running = picks.run(() => job(keep));
@@ -1092,6 +1102,8 @@ async function fileLanding(transcript: File, audio: File | null, keep: Keep): Pr
   };
 }
 
+const ARTWORK_NOTE = "The song's release artwork, from the Library.";
+
 /** A Library song, ready to land: its words, its sound and its release artwork, all as the dialog checked them. */
 function libraryLanding(song: LibrarySong): Landing {
   return {
@@ -1100,7 +1112,7 @@ function libraryLanding(song: LibrarySong): Landing {
     song: { title: song.title, duration: song.duration, audioUrl: song.sound, ...(!song.sound && { audioNote: song.soundNote ?? noAudioNote }) },
     frame: PLAIN_FRAME,
     picture: song.picture
-      ? { cover: { image: song.picture }, mode: 'dark', note: "The song's release artwork, from the Library.", choices: [], chosen: null, thumb: song.picture }
+      ? { cover: { image: song.picture }, mode: 'dark', note: ARTWORK_NOTE, choices: [], chosen: null, thumb: song.picture }
       : plainPicture('dark'),
     pickSource: null,
   };

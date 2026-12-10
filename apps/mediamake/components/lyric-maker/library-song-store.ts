@@ -34,8 +34,10 @@ export type LibrarySong = { space: string; ref: string; title: string; lines: Li
 /** What the dialog needs of the page. */
 export type SongPage = {
   land: (song: LibrarySong) => Promise<void>;
-  /** new links for the song on the page (the same files): its sound and picture again */
-  resound: (at: { space: string; ref: string }, links: { sound: string | null; picture: string | null; length: number | null }) => void;
+  /** new links for the song on the page (the same files): its sound and picture again; null: silent, on the plain backdrop */
+  resound: (at: { space: string; ref: string }, links: { sound: string | null; picture: string | null; length: number | null } | null) => void;
+  /** how many picks of any kind the page has started: one started after a Library pick began wins over it */
+  picksStarted: () => number;
   /** the Library song on the page; null when another kind of song is */
   onPage: () => { space: string; ref: string } | null;
   /** the sound's length in seconds, read from its first bytes; throws when it can't be played */
@@ -88,6 +90,8 @@ export type LibrarySongState = {
   beforePlay: () => Promise<void>;
   /** "Try again" under the song when its sound couldn't be had */
   retrySound: () => Promise<void>;
+  /** the player couldn't load the song's sound or picture: its links asked for once more, then it plays silent */
+  mediaFailed: () => Promise<void>;
 };
 
 /** A search waits for this pause in typing (ms). */
@@ -144,18 +148,22 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
   /** only the newest search and the newest pick land */
   let searches = 0;
   let picks = 0;
+  /** the song on the page: a load failure in the player asked for its links once already; it then played silent */
+  let mediaRetried = false;
+  let gaveUp = false;
 
   const store = createStore<LibrarySongState>()((set, get) => {
     /** Each song collection listed for the search (three at a time); one failing leaves the others. */
     const search = async (q: string) => {
       const collections = get().collections;
       if (!collections) return;
+      // a ticket first, a search shown from what was asked before included, so a slower one never lands over it
+      const mine = ++searches;
       const cached = found.get(q);
       if (cached) {
         set({ groups: cached, shown: q, loading: false });
         return;
       }
-      const mine = ++searches;
       set({ loading: true });
       const lists = await atMost(3, collections, c => api.list(listQuery({ space: c.space, collection: c.collection, q, files: 'has:transcript' })));
       if (mine !== searches) return;
@@ -208,11 +216,16 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
       }
     };
 
-    /** The song's links again (one call), its sound checked, handed to the page. */
-    const refreshLinks = async () => {
-      const picked = get().picked;
+    /** Still the song on the page, and the dialog's last pick. */
+    const current = (picked: LibrarySongState['picked']) => {
       const here = page.onPage();
-      if (!picked || !here || keyOf(here) !== keyOf(picked) || get().refreshing) return;
+      return !!picked && get().picked === picked && !!here && keyOf(here) === keyOf(picked);
+    };
+
+    /** The song's links again (one call), its sound checked, handed to the page. True when they were. */
+    const refreshLinks = async (): Promise<boolean> => {
+      const picked = get().picked;
+      if (!picked || !current(picked) || get().refreshing) return false;
       set({ refreshing: true });
       try {
         const slots = [picked.sound && 'master', picked.picture && 'artwork'].filter(Boolean).join(',');
@@ -224,16 +237,26 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
           if (!sound) throw new Error('no sound');
           length = await page.soundLength(sound);
         }
-        const still = page.onPage();
-        if (!still || keyOf(still) !== keyOf(picked)) return;
+        if (!current(picked)) return false;
         page.resound(picked, { sound, picture, length });
         set({ linksAt: page.now(), soundProblem: null });
+        return true;
       } catch (e) {
+        // another song landed meanwhile: nothing is said about it
+        if (!current(picked)) return false;
         const status = statusOf(e);
         set({ soundProblem: status === 401 || status === 403 ? troubleOf(e, '').message : NO_SOUND });
+        return false;
       } finally {
         set({ refreshing: false });
       }
+    };
+
+    /** The song plays silent on the plain backdrop, with the sentence and "Try again": nothing more is asked by itself. */
+    const giveUp = (picked: NonNullable<LibrarySongState['picked']>) => {
+      gaveUp = true;
+      page.resound(picked, null);
+      set(s => ({ soundProblem: s.soundProblem ?? NO_SOUND }));
     };
 
     return {
@@ -256,8 +279,10 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
         cancelWait?.();
         cancelWait = null;
         if (!open) {
+          // a song still loading is let go of: the song on the page stays
           searches++;
-          set({ open: false, loading: false });
+          picks++;
+          set({ open: false, loading: false, picking: null });
           return;
         }
         // a new opening asks again: what the Library holds may have changed meanwhile
@@ -288,9 +313,11 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
 
       pick: async row => {
         const mine = ++picks;
+        const startedAt = page.picksStarted();
         const at = { space: row.space, ref: row.ref };
         set({ picking: keyOf(at), pickProblem: null });
-        const stale = () => mine !== picks;
+        // a newer pick here, the dialog closed, or any pick started on the page since: this one lets go
+        const stale = () => mine !== picks || page.picksStarted() !== startedAt;
         try {
           // the transcript's words, uncut (a whole read stops at 60,000 characters)
           let text: string;
@@ -314,7 +341,7 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
           if (stale()) return;
           const end = Math.max(...words.lines.map(l => l.end));
           const lost = row.sound && !sound;
-          await page.land({
+          const landing = page.land({
             ...at,
             title: row.title,
             lines: words.lines,
@@ -323,7 +350,13 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
             picture,
             ...(lost && { soundNote: NO_SOUND }),
           });
-          if (stale()) return;
+          // it took its place among the page's picks: from here only a newer pick replaces it
+          if (mine === picks) set({ picking: null });
+          await landing;
+          const here = page.onPage();
+          if (!here || keyOf(here) !== keyOf(at)) return;
+          mediaRetried = false;
+          gaveUp = false;
           set({
             picked: { ...at, title: row.title, sound: row.sound, picture: row.picture },
             linksAt: page.now(),
@@ -333,7 +366,8 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
         } catch (e) {
           if (!stale()) set({ pickProblem: e instanceof Plain ? { message: e.message, again: false } : troubleOf(e, `open ${row.title}`) });
         } finally {
-          if (!stale()) set({ picking: null });
+          // overtaken by a pick on the page, it is no longer being opened either
+          if (mine === picks) set({ picking: null });
         }
       },
 
@@ -344,7 +378,20 @@ export function makeLibrarySong(api: SongApi, page: SongPage) {
       },
 
       retrySound: async () => {
-        if (!get().refreshing) await refreshLinks();
+        if (get().refreshing) return;
+        if (await refreshLinks()) {
+          // the person's own try: a load failure in the player may ask once more again
+          mediaRetried = false;
+          gaveUp = false;
+        }
+      },
+
+      mediaFailed: async () => {
+        const picked = get().picked;
+        if (!picked || !current(picked) || get().refreshing || gaveUp) return;
+        if (mediaRetried || get().soundProblem) return giveUp(picked);
+        mediaRetried = true;
+        if (!(await refreshLinks()) && current(picked)) giveUp(picked);
       },
     };
   });

@@ -82,8 +82,12 @@ function fake(over: Partial<SongApi> = {}, opts: { spaces?: SpaceOverview[]; row
   const landed: LibrarySong[] = [];
   const resounded: unknown[] = [];
   let onPage: { space: string; ref: string } | null = null;
+  /** picks the page started (any kind): a Library pick lands only when none started since it began */
+  let started = 0;
   const page: SongPage = {
+    picksStarted: () => started,
     land: async s => {
+      started++;
       landed.push(s);
       onPage = { space: s.space, ref: s.ref };
     },
@@ -107,7 +111,21 @@ function fake(over: Partial<SongApi> = {}, opts: { spaces?: SpaceOverview[]; row
     await settle();
   };
   const count = (name: string) => calls.filter(c => c[0] === name).length;
-  return { store, calls, count, landed, resounded, tick, setPage: (at: typeof onPage) => (onPage = at), addTime: (ms: number) => (clock += ms) };
+  return {
+    store,
+    calls,
+    count,
+    landed,
+    resounded,
+    tick,
+    setPage: (at: typeof onPage) => (onPage = at),
+    addTime: (ms: number) => (clock += ms),
+    /** the person picks a project, a file or the sample lines on the page */
+    pagePick: () => {
+      started++;
+      onPage = null;
+    },
+  };
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -384,4 +402,151 @@ test('a newer pick lands over a slower earlier one', async () => {
   await one;
   assert.deepEqual(f.landed.map(s => s.title), ['Open Road']);
   assert.equal(f.store.getState().picked?.title, 'Open Road');
+});
+
+/* ---------- fix round 1 ---------- */
+
+/** A call that waits until released. */
+function gate() {
+  let release: () => void = () => undefined;
+  const open = new Promise<void>(resolve => (release = resolve));
+  return { open, release: () => release() };
+}
+
+test('a slow search never lands over a search shown since from what was asked before', async () => {
+  const slow = gate();
+  const f = fake({
+    list: async query => {
+      const params = new URLSearchParams(query);
+      if (params.get('q') === 'ab') await slow.open;
+      return { total: 0, results: params.get('q') === 'ab' ? [song('Abacus Moon')] : [song('Paper Lanterns')] };
+    },
+  });
+  await opened(f);
+  f.store.getState().type('ab');
+  await f.tick(SEARCH_PAUSE);
+  assert.equal(f.store.getState().loading, true);
+  // back to the first list, from what was asked before
+  f.store.getState().type('');
+  await settle();
+  assert.equal(f.store.getState().shown, '');
+  slow.release();
+  await settle();
+  await settle();
+  assert.equal(f.store.getState().shown, '');
+  assert.deepEqual(titles(f)![0][1], ['Paper Lanterns']);
+  assert.equal(f.store.getState().loading, false);
+});
+
+test('a project, a file or the sample lines picked while a Library song loads: the later pick stays', async () => {
+  const slow = gate();
+  const f = fake({
+    read: async () => {
+      await slow.open;
+      return { text: words };
+    },
+  });
+  await opened(f);
+  const pick = f.store.getState().pick(f.store.getState().groups![0].rows[0]);
+  f.pagePick();
+  slow.release();
+  await pick;
+  assert.equal(f.landed.length, 0);
+  assert.equal(f.store.getState().picked, null);
+  assert.equal(f.store.getState().picking, null);
+  assert.equal(f.store.getState().pickProblem, null);
+});
+
+test('closing the dialog while a song loads cancels it: nothing lands, nothing is said', async () => {
+  const slow = gate();
+  const f = fake({
+    links: async () => {
+      await slow.open;
+      return { files: [{ slot: 'master', url: 'https://storage.invalid/master?sig=1' }] };
+    },
+  });
+  await opened(f);
+  const pick = f.store.getState().pick(f.store.getState().groups![0].rows[0]);
+  await settle();
+  f.store.getState().setOpen(false);
+  assert.equal(f.store.getState().picking, null);
+  slow.release();
+  await pick;
+  assert.equal(f.landed.length, 0);
+  assert.equal(f.store.getState().picked, null);
+  assert.equal(f.store.getState().pickProblem, null);
+  assert.equal(f.store.getState().open, false);
+});
+
+test('the sound failing in the player asks for the links once more; failing again, it plays silent with Try again', async () => {
+  const f = fake();
+  await opened(f);
+  await f.store.getState().pick(f.store.getState().groups![0].rows[0]);
+  assert.equal(f.count('links'), 1);
+
+  await f.store.getState().mediaFailed();
+  assert.equal(f.count('links'), 2);
+  assert.equal(f.resounded.length, 1);
+  assert.equal(f.store.getState().soundProblem, null);
+
+  // the new link fails in the player too: no second ask, the song plays silent on the plain backdrop
+  await f.store.getState().mediaFailed();
+  assert.equal(f.count('links'), 2);
+  assert.equal(f.store.getState().soundProblem, NO_SOUND);
+  assert.deepEqual(f.resounded.at(-1), { at: f.store.getState().picked, links: null });
+  await f.store.getState().mediaFailed();
+  assert.equal(f.count('links'), 2, 'never a loop');
+  assert.equal(f.resounded.length, 2);
+
+  // "Try again" asks once, and gives the player its sound back
+  await f.store.getState().retrySound();
+  assert.equal(f.count('links'), 3);
+  assert.equal(f.store.getState().soundProblem, null);
+  assert.notEqual((f.resounded.at(-1) as { links: unknown }).links, null);
+});
+
+test('the sound failing in the player, and the links not had again: the sentence, silent, one ask only', async () => {
+  let down = false;
+  const f = fake({
+    links: async (space, ref, slots) => {
+      f.calls.push(['links', space, ref, slots]);
+      if (down) throw new Error('offline');
+      return { files: slots.split(',').map(slot => ({ slot, url: `https://storage.invalid/${slot}?sig=x` })) };
+    },
+  });
+  await opened(f);
+  await f.store.getState().pick(f.store.getState().groups![0].rows[0]);
+  down = true;
+  await f.store.getState().mediaFailed();
+  assert.equal(f.count('links'), 2);
+  assert.equal(f.store.getState().soundProblem, NO_SOUND);
+  assert.deepEqual(f.resounded, [{ at: f.store.getState().picked, links: null }]);
+  await f.store.getState().mediaFailed();
+  assert.equal(f.count('links'), 2);
+});
+
+test("a refresh that fails for one song after another landed says nothing about the new one", async () => {
+  const slow = gate();
+  let n = 0;
+  const f = fake({
+    links: async (space, ref, slots) => {
+      f.calls.push(['links', space, ref, slots]);
+      if (++n === 2) {
+        await slow.open;
+        throw new Error('expired');
+      }
+      return { files: slots.split(',').map(slot => ({ slot, url: `https://storage.invalid/${slot}?sig=${n}` })) };
+    },
+  });
+  await opened(f);
+  await f.store.getState().pick(f.store.getState().groups![0].rows[0]);
+  f.addTime(LINKS_OLD + 1);
+  const refresh = f.store.getState().beforePlay();
+  // another Library song lands meanwhile
+  await f.store.getState().pick(f.store.getState().groups![1].rows[0]);
+  assert.equal(f.store.getState().picked?.title, 'Open Road');
+  slow.release();
+  await refresh;
+  assert.equal(f.store.getState().soundProblem, null);
+  assert.deepEqual(f.resounded, []);
 });
