@@ -24,6 +24,7 @@ import { openDevFolder } from '@/lib/stem-player/dev-folder';
 import { scanSongs } from '@/lib/transcript-cleaner/transcript';
 import type { SongEntry } from '@/lib/transcript-cleaner/types';
 import { cardOf, shelf } from '@/lib/lyric-maker/shelf';
+import type { LibrarySong } from './library-song-store';
 import { liveCounts, sampleLines } from './live-cards';
 
 /*
@@ -197,6 +198,10 @@ type State = {
   pickProject: (slug: string) => Promise<void>;
   /** A transcript file and its audio (none: the words play without sound). Not a transcript: says so, the pick stays. */
   pickFile: (transcript: File, audio: File | null) => Promise<void>;
+  /** A Cloud Library song, read and checked by the song dialog (library-song-store.ts): its links are held in memory only. */
+  pickLibrary: (song: LibrarySong) => Promise<void>;
+  /** The Library song on the page with new links to the same files: it plays on from where it was. */
+  resound: (at: { space: string; ref: string }, links: { sound: string | null; picture: string | null; length: number | null }) => void;
   /** The site's "Open my workspace": the folder opened last (in this page or the Remotion editor), else a new pick. */
   openWorkspace: (another?: boolean) => Promise<void>;
   /** "Open a folder" of transcripts. */
@@ -246,6 +251,11 @@ let loadsRunning = 0;
 let playerProbe: (() => unknown) | null = null;
 export const setPlayerProbe = (probe: (() => unknown) | null) => {
   playerProbe = probe;
+};
+/** What the song dialog tells a check in the browser (window.__lyricMaker.librarySong()); set by use-library-song.ts. */
+let librarySongProbe: (() => unknown) | null = null;
+export const setLibrarySongProbe = (probe: () => unknown) => {
+  librarySongProbe = probe;
 };
 /** What the References tab tells a check in the browser (window.__lyricMaker.references()); set by references-store.ts. */
 let referencesProbe: (() => unknown) | null = null;
@@ -318,7 +328,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const inProject = (path: string) => path.split('/').slice(1).join('/');
 
 /** An audio file's length, read by an <audio> element, which is let go of once it has answered. */
-const audioLength = async (url: string): Promise<number> => {
+export const audioLength = async (url: string): Promise<number> => {
   const audio = new Audio();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -423,6 +433,8 @@ export const useLyricMaker = create<State>((set, get) => ({
         looks: () => link?.probe() ?? null,
         // the references: how many are loaded, the filter, whether the study folder is open, the sheets shown
         references: () => referencesProbe?.() ?? null,
+        // the Library song dialog: what it listed, what is picked, its problems (never a link)
+        librarySong: () => librarySongProbe?.() ?? null,
       };
     }
     const params = new URLSearchParams(window.location.search);
@@ -662,6 +674,23 @@ export const useLyricMaker = create<State>((set, get) => ({
     await landPick(keep => fileLanding(transcript, audio, keep));
   },
 
+  pickLibrary: async song => {
+    await landPick(async () => libraryLanding(song));
+  },
+
+  resound: (at, links) => {
+    const { picked, manifest, song, picture } = get();
+    if (picked.kind !== 'library' || picked.space !== at.space || picked.ref !== at.ref || !manifest || !song) return;
+    const duration = links.sound && links.length ? Math.max(links.length, ...manifest.lyrics.map(l => l.end)) : song.duration;
+    // a compile of its own, so the player takes the new links and is put back where it was (the pick stays the same)
+    filesVersion++;
+    set({
+      manifest: { ...manifest, audio: { src: links.sound ?? '', duration } },
+      song: { title: song.title, duration, audioUrl: links.sound, ...(!links.sound && { audioNote: song.audioNote ?? noAudioNote }) },
+      ...(links.picture && picture.cover && { picture: { ...picture, cover: { image: links.picture }, thumb: links.picture } }),
+    });
+  },
+
   openWorkspace: async (another = false) => {
     if (!folderPickerHere()) {
       set({ pickError: 'Opening your workspace needs Chrome or Edge.' });
@@ -738,7 +767,8 @@ export const useLyricMaker = create<State>((set, get) => ({
   setPictureMode: mode => {
     const { picture } = get();
     const plain = !picture.cover && !picture.subject;
-    set({ picture: { ...picture, mode, ...(plain && get().picked.kind === 'file' && { note: plainNote(mode) }) } });
+    const kind = get().picked.kind;
+    set({ picture: { ...picture, mode, ...(plain && (kind === 'file' || kind === 'library') && { note: plainNote(mode) }) } });
   },
 
   addPicture: file => {
@@ -1058,6 +1088,20 @@ async function fileLanding(transcript: File, audio: File | null, keep: Keep): Pr
     song: { title, duration, audioUrl, ...(audioNote && { audioNote }) },
     frame: PLAIN_FRAME,
     picture: plainPicture('dark'),
+    pickSource: null,
+  };
+}
+
+/** A Library song, ready to land: its words, its sound and its release artwork, all as the dialog checked them. */
+function libraryLanding(song: LibrarySong): Landing {
+  return {
+    picked: { kind: 'library', space: song.space, ref: song.ref },
+    manifest: bareManifest({ slug: 'library-song', title: song.title, lines: song.lines, duration: song.duration, audio: song.sound ?? '' }),
+    song: { title: song.title, duration: song.duration, audioUrl: song.sound, ...(!song.sound && { audioNote: song.soundNote ?? noAudioNote }) },
+    frame: PLAIN_FRAME,
+    picture: song.picture
+      ? { cover: { image: song.picture }, mode: 'dark', note: "The song's release artwork, from the Library.", choices: [], chosen: null, thumb: song.picture }
+      : plainPicture('dark'),
     pickSource: null,
   };
 }

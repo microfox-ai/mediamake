@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ManifestSchema } from '../../../studio/src/kit/manifest';
 import type { ShelfCard } from './shelf';
-import { bareManifest, covers, coveringFirst, linesFromTranscript, scriptsOf, sectionStarts, type Line } from './transcript';
+import { bareManifest, covers, coveringFirst, linesFromLibraryText, linesFromTranscript, MAX_TRANSCRIPT_TEXT, scriptsOf, sectionStarts, type Line } from './transcript';
 
 const w = (text: string, start: number, end: number, extra: Record<string, unknown> = {}) => ({ text, start, end, ...extra });
 const line = (text: string): Line => ({ id: 'x', text, start: 0, end: 1, words: [] });
@@ -65,4 +65,67 @@ test('coveringFirst: the styles that cover the scripts first, then the others, e
   assert.deepEqual(coveringFirst(list, ['telugu']).map(c => c.id), ['b', 'd', 'a', 'c']);
   assert.deepEqual(coveringFirst(list, ['latin']).map(c => c.id), ['a', 'b', 'c', 'd']);
   assert.deepEqual(coveringFirst(list, []).map(c => c.id), ['a', 'b', 'c', 'd']);
+});
+
+/* ---------- Scribe's own shape (a Cloud Library song's transcript) ---------- */
+
+/** Scribe's words: a spacing entry between each two words, an audio event now and then, no marks. Invented lines. */
+const scribe = (...items: [string, number, number, ('word' | 'spacing' | 'audio_event')?][]) =>
+  items.map(([text, start, end, type = 'word']) => ({ text, start, end, type, speaker_id: 'speaker_0', logprob: -0.1 }));
+
+test("Scribe's shape: spacing and audio events are not words, and a line ends at a pause of 0.5 s", () => {
+  const words = scribe(
+    ['(music)', 0, 2, 'audio_event'],
+    ['under', 2, 2.3],
+    [' ', 2.3, 2.4, 'spacing'],
+    ['the', 2.4, 2.6],
+    [' ', 2.6, 2.7, 'spacing'],
+    ['blue', 2.7, 3],
+    [' ', 3, 4, 'spacing'],
+    ['sky', 4, 4.5],
+    [' ', 4.5, 4.6, 'spacing'],
+    ['again', 4.6, 5],
+  );
+  const lines = linesFromTranscript({ words });
+  assert.deepEqual(lines.map(l => l.text), ['under the blue', 'sky again']);
+  assert.deepEqual(lines.map(l => [l.start, l.end]), [[2, 3], [4, 5]]);
+});
+
+test("Scribe's shape: spacing entries never count towards the 8 words of a line", () => {
+  const items: [string, number, number, ('word' | 'spacing')?][] = [];
+  for (let n = 0; n < 10; n++) {
+    items.push([`w${n}`, n * 0.3, n * 0.3 + 0.2]);
+    items.push([' ', n * 0.3 + 0.2, n * 0.3 + 0.3, 'spacing']);
+  }
+  const lines = linesFromTranscript({ words: scribe(...items) });
+  assert.deepEqual(lines.map(l => l.words.length), [8, 2]);
+});
+
+test('a Library transcript read: a words list (the read cut by time), or a file with words, gives lines', () => {
+  const words = scribe(['hello', 0, 0.4], [' ', 0.4, 0.5, 'spacing'], ['there', 0.5, 1]);
+  const fromList = linesFromLibraryText(JSON.stringify(words));
+  assert.ok('lines' in fromList);
+  assert.deepEqual(fromList.lines.map(l => l.text), ['hello there']);
+  const fromFile = linesFromLibraryText(JSON.stringify({ language_code: 'eng', text: 'hello there', words }));
+  assert.ok('lines' in fromFile);
+  assert.deepEqual(fromFile.lines.map(l => l.text), ['hello there']);
+});
+
+test("a Library transcript that isn't one, has no words or is too large: one plain sentence, no lines", () => {
+  const problem = (text: string) => {
+    const out = linesFromLibraryText(text);
+    assert.ok('problem' in out, text.slice(0, 40));
+    return out.problem;
+  };
+  assert.match(problem('{"words": [{"text": "a", "start": 0'), /isn.t one the page can read/);
+  assert.match(problem('not json at all'), /isn.t one the page can read/);
+  assert.match(problem('{"segments": []}'), /isn.t one the page can read/);
+  assert.match(problem(JSON.stringify({ words: [{ text: 'a', start: '0', end: 1 }] })), /isn.t one the page can read/);
+  assert.match(problem(JSON.stringify({ words: [] })), /has no words/);
+  assert.match(problem(JSON.stringify(scribe([' ', 0, 1, 'spacing'], ['(music)', 1, 2, 'audio_event']))), /has no words/);
+  assert.match(problem(' '.repeat(MAX_TRANSCRIPT_TEXT + 1)), /too large/);
+  // never a prototype key from another person's file on the page
+  const sneaky = linesFromLibraryText('{"__proto__": {"polluted": true}, "words": [{"text": "hi", "start": 0, "end": 1}]}');
+  assert.ok('lines' in sneaky);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
 });

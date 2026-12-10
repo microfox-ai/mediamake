@@ -1,6 +1,7 @@
 import type { TranscriptFile } from '@/lib/transcript-cleaner/types';
 import { linesOf, wordsOf } from '@/lib/transcript-cleaner/transcript';
 import type { LyricManifest } from '@/lib/remotion-editor/types';
+import { parseTranscript } from './pick';
 import type { ShelfCard } from './shelf';
 
 export type Line = {
@@ -16,7 +17,7 @@ export type Picked =
   | { kind: 'sample'; styleId: string }
   | { kind: 'project'; slug: string }
   | { kind: 'file'; name: string } // <name>.transcript.json with its audio beside it
-  | { kind: 'library'; space: string; ref: string }; // a Library song (a later task)
+  | { kind: 'library'; space: string; ref: string }; // a Cloud Library song: its space and <collection>/<entry>
 
 /** With no marks, a new line starts at a pause this long (seconds) or after this many words. */
 const PAUSE = 0.5;
@@ -39,6 +40,30 @@ export const linesFromTranscript = (doc: TranscriptFile): Line[] => {
     .map(g => g.map(w => ({ text: w.text, start: w.start, end: w.end })))
     .sort((a, b) => a[0].start - b[0].start)
     .map((g, n) => ({ id: `t-${n}`, text: g.map(w => w.text).join(' '), start: g[0].start, end: g[g.length - 1].end, words: g }));
+};
+
+/** Past this much text a Library song's transcript is not read on the page. */
+export const MAX_TRANSCRIPT_TEXT = 5_000_000;
+
+/**
+ * A Cloud Library song's transcript, as the Library's read gives it: the words list (a read cut by time
+ * gives the list alone) or the whole file. It is another person's file: anything that isn't timed words
+ * is one plain sentence, and nothing of it lands.
+ */
+export const linesFromLibraryText = (text: string): { lines: Line[] } | { problem: string } => {
+  if (text.length > MAX_TRANSCRIPT_TEXT) return { problem: "This song's transcript is too large to play here." };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    raw = null;
+  }
+  const words = Array.isArray(raw) ? raw : (raw as { words?: unknown } | null)?.words;
+  if (Array.isArray(words) && !words.length) return { problem: "This song's transcript has no words." };
+  const doc = Array.isArray(words) ? parseTranscript(JSON.stringify({ words })) : null;
+  if (!doc) return { problem: "This song's transcript isn't one the page can read." };
+  const lines = linesFromTranscript(doc);
+  return lines.length ? { lines } : { problem: "This song's transcript has no words." };
 };
 
 /** A manifest the kit accepts, with no beats and no sections. */

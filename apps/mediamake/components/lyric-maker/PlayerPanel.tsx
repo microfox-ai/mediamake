@@ -35,6 +35,7 @@ import type { TypeScore } from '@/lib/lyric-maker/types';
 import { cn } from '@/lib/utils';
 import { PartStrip } from './PartStrip';
 import { NO_ENGINE, PLAIN_FRAME, setPlayerProbe, useLyricMaker, type Showing, type Stage } from './store';
+import { librarySong } from './use-library-song';
 
 /*
  * The big player in the middle pane: the picked song (or a style's own sample lines) played live with
@@ -310,6 +311,8 @@ function PlayerStage({ stage, showing }: { stage: Stage; showing: Showing }) {
       memory.playing = true;
       setPlaying(true);
       forgetLink();
+      // a Library song's links last an hour: old ones are asked for again, once
+      void librarySong.getState().beforePlay();
     };
     const onPause = () => {
       memory.playing = false;

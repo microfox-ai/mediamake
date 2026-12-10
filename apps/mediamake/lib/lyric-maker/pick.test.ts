@@ -210,5 +210,11 @@ test('openTab: a project landing from the link shows the project; a new folder t
   assert.equal(tabs(false, [{ landed: 'project' }], 'project'), 'project');
   assert.equal(tabs(true, [{ landed: 'project' }], 'project'), 'project');
   assert.equal(tabs(true, [{ chose: 'sample' }, { folder: true }], 'sample'), 'file');
-  assert.equal(tabs(false, [{ landed: 'library' }], 'library'), 'file');
+});
+
+test('openTab: a Library song landing shows its tab; chosen by hand it stays until a pick of another kind lands', () => {
+  assert.equal(tabs(false, [{ landed: 'library' }], 'library'), 'library');
+  assert.equal(tabs(true, [{ landed: 'library' }], 'library'), 'library');
+  assert.equal(tabs(false, [{ landed: 'file' }, { chose: 'library' }], 'file'), 'library');
+  assert.equal(tabs(false, [{ chose: 'library' }, { landed: 'project' }], 'project'), 'project');
 });

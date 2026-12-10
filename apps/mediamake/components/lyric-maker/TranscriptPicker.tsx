@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { CheckIcon, ChevronDownIcon, FileTextIcon, FolderOpenIcon, ImageIcon, Loader2Icon, MusicIcon, VolumeXIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, FileTextIcon, FolderOpenIcon, ImageIcon, LibraryIcon, Loader2Icon, MusicIcon, RefreshCwIcon, VolumeXIcon } from 'lucide-react';
 import { Chip } from '@/components/app-shell/explore';
 import { VideoThumb } from '@/components/catalog/video';
 import { Badge } from '@/components/ui/badge';
@@ -20,11 +20,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { clockOf, lineAt, openTab, sortDropped, tabAfter, type PickTab, type TabEvent, type TabMemory } from '@/lib/lyric-maker/pick';
 import type { ProjectEntry } from '@/lib/remotion-editor/types';
 import { cn } from '@/lib/utils';
+import { LibrarySongDialog } from './LibrarySongDialog';
 import { SAMPLE_NOTE, useLyricMaker } from './store';
+import { librarySong, useLibrarySong } from './use-library-song';
+import { useLooks } from './use-looks';
 
 /*
- * Whose words play: the style's own sample lines, one of the person's projects, or a transcript file
- * with its audio. Under it the song, its picture and the line under it saying which picture and why,
+ * Whose words play: the style's own sample lines, one of the person's projects, a transcript file with
+ * its audio, or (signed in, the Library open to the account) a song from the Cloud Library. Under it the song, its picture and the line under it saying which picture and why,
  * then the song's sections (a click jumps there), the time and the line being sung. Two files dropped
  * anywhere on the picker open them.
  */
@@ -35,6 +38,7 @@ const KINDS: [Kind, string][] = [
   ['sample', 'Sample lines'],
   ['project', 'A project'],
   ['file', 'A transcript file'],
+  ['library', 'A Library song'],
 ];
 
 /** Whether this browser can open a folder (Chrome, Edge); null until the browser says. */
@@ -247,6 +251,30 @@ function Files({ onFiles }: { onFiles: (files: File[]) => void }) {
   );
 }
 
+/* ---------- A Library song ---------- */
+
+function LibrarySong() {
+  // the Library song on screen, once its pick has landed
+  const onPage = useLyricMaker(s => (s.picked.kind === 'library' && s.song ? s.song.title : null));
+  const picked = useLibrarySong(s => s.picked);
+  const open = () => librarySong.getState().setOpen(true);
+  return (
+    <div className="flex flex-col gap-2">
+      {onPage && picked ? (
+        <PickedRow title={onPage} line="From your Library" onChange={open} />
+      ) : (
+        <div className="flex flex-col gap-3 rounded-xl border border-dashed p-4">
+          <Line>Play a song from your Library that has a transcript, with its sound and release artwork.</Line>
+          <Button size="sm" className="h-9 self-start" onClick={open}>
+            <LibraryIcon className="size-4" /> Choose a song
+          </Button>
+        </div>
+      )}
+      <LibrarySongDialog />
+    </div>
+  );
+}
+
 /* ---------- The song ---------- */
 
 function PictureControls() {
@@ -283,6 +311,14 @@ function PictureControls() {
     );
   }
 
+  if (kind === 'library') {
+    return (
+      <label className="flex h-8 cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground">
+        <Switch checked={picture.mode === 'light'} onCheckedChange={on => setPictureMode(on ? 'light' : 'dark')} aria-label="A light picture" />
+        Light
+      </label>
+    );
+  }
   if (kind !== 'file') return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -331,7 +367,10 @@ function Thumb({ id, title, src }: { id: string; title: string; src: string | nu
 function SongCard() {
   const song = useLyricMaker(s => s.song);
   const picture = useLyricMaker(s => s.picture);
-  const id = useLyricMaker(s => (s.picked.kind === 'project' ? s.picked.slug : s.picked.kind === 'file' ? s.picked.name : 'song'));
+  const id = useLyricMaker(s => (s.picked.kind === 'project' ? s.picked.slug : s.picked.kind === 'file' ? s.picked.name : s.picked.kind === 'library' ? s.picked.ref : 'song'));
+  const library = useLyricMaker(s => s.picked.kind === 'library');
+  const soundProblem = useLibrarySong(s => (library ? s.soundProblem : null));
+  const refreshing = useLibrarySong(s => s.refreshing);
   if (!song) return null;
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-3">
@@ -348,11 +387,23 @@ function SongCard() {
       </div>
       <PictureControls />
       <Line>{picture.note}</Line>
-      {song.audioNote && (
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <VolumeXIcon className="mt-px size-3.5 shrink-0" /> {song.audioNote}
-        </p>
+      {soundProblem ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" role="alert">
+          <span className="flex min-w-0 flex-1 items-start gap-1.5">
+            <VolumeXIcon className="mt-px size-3.5 shrink-0" /> {soundProblem}
+          </span>
+          <Button variant="outline" size="sm" className="h-8" onClick={() => void librarySong.getState().retrySound()} disabled={refreshing}>
+            {refreshing ? <Loader2Icon className="size-3.5 animate-spin" /> : <RefreshCwIcon className="size-3.5" />} Try again
+          </Button>
+        </div>
+      ) : (
+        song.audioNote && (
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <VolumeXIcon className="mt-px size-3.5 shrink-0" /> {song.audioNote}
+          </p>
+        )
       )}
+      {library && <Line>A Library song is not kept in the link.</Line>}
     </div>
   );
 }
@@ -400,10 +451,14 @@ export function TranscriptPicker() {
   const pickSample = useLyricMaker(s => s.pickSample);
   const pickFile = useLyricMaker(s => s.pickFile);
   const addPicture = useLyricMaker(s => s.addPicture);
+  // A Library song only for a signed-in member the Library is open to (no Library call is made to know it)
+  const canLibrary = useLooks(s => s.who === 'can');
+  const kinds = canLibrary ? KINDS : KINDS.filter(([value]) => value !== 'library');
   // the open tab: one the person chose by hand, while it holds; else what is picked (lib/lyric-maker/pick.ts)
   const [memory, setMemory] = useState<TabMemory>({ chosen: null });
   const tell = (event: TabEvent) => setMemory(m => tabAfter(m, event));
-  const kind = openTab(memory, pickedKind, !!folder);
+  const opened = openTab(memory, pickedKind, !!folder);
+  const kind = opened === 'library' && !canLibrary ? 'sample' : opened;
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
 
@@ -457,9 +512,10 @@ export function TranscriptPicker() {
         }}
         className="gap-3"
       >
-        <TabsList className="w-full">
-          {KINDS.map(([value, label]) => (
-            <TabsTrigger key={value} value={value} className="px-1.5 text-xs">
+        {/* four tabs don't fit a narrow pane in a row without cutting a name: two rows of two */}
+        <TabsList className={cn('w-full', kinds.length > 3 && 'grid h-auto grid-cols-2 gap-[3px]')}>
+          {kinds.map(([value, label]) => (
+            <TabsTrigger key={value} value={value} className={cn('px-1.5 text-xs', kinds.length > 3 && 'h-8')}>
               {label}
             </TabsTrigger>
           ))}
@@ -473,6 +529,11 @@ export function TranscriptPicker() {
         <TabsContent value="file">
           <Files onFiles={onFiles} />
         </TabsContent>
+        {canLibrary && (
+          <TabsContent value="library">
+            <LibrarySong />
+          </TabsContent>
+        )}
       </Tabs>
 
       {picking && (

@@ -17,10 +17,11 @@ import { useLyricMaker } from './store';
 
 const cards = shelf?.styles ?? [];
 
-/** The score as Claude takes it: tidy, with the picked project's slug. */
+/** The score as Claude takes it: tidy, with the picked project's slug, or a Library song's name (its own, on one line). */
 export const claudeText = (): string => {
-  const { score, picked } = useLyricMaker.getState();
-  return scoreText(tidy(score, cards), picked.kind === 'project' ? picked.slug : undefined);
+  const { score, picked, song } = useLyricMaker.getState();
+  const named = picked.kind === 'project' ? picked.slug : picked.kind === 'library' && song ? `the Library song "${song.title.replace(/\s+/g, ' ').trim()}"` : undefined;
+  return scoreText(tidy(score, cards), named);
 };
 
 /** Copies the text; false when the browser refuses or has no clipboard, so the page shows it to copy by hand. */
