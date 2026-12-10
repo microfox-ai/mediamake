@@ -120,7 +120,10 @@ On the dev server only, `window.__lyricMaker` holds:
 - `store`: the page's own state store (get or set it). It holds what the page plays, so it can hold a
   Library song's links: do not print it.
 - `live()`: `{ stills, players }` alive now.
-- `player()`: `{ frame, playing, durationInFrames, style, compiled }`.
+- `player()`: `{ frame, playing, durationInFrames, style, compiled }`. The player sets the first four (the
+  frame on screen, whether it plays, its length in frames, and the style drawn at that frame); before it
+  is on screen they read `0`, `false`, `0` and `null`. `compiled` is the store's count of how many times
+  the big preview compiled (`store.ts`), so it is always there.
 - `typeFile()`: `{ slug, text, file }` as last read or written for the picked project, or `null`.
 - `looks()`: who can save, the tab, what was listed (name, ref, space, styles), what is applied, and the
   last problems.
@@ -180,4 +183,5 @@ shelf's styles), `npm run mm -- type-check --studio`, `npm run mm -- typo check`
   `references.ts` and `references.json`, `sample-cache.ts`, `card-frames.ts`, `disk-watch.ts`,
   `media-error.ts`, `types.ts`.
 - Shared: `lib/remotion-editor/` (compiler, folder source, `server/lyrics-fs.ts`),
-  `app/api/dev-lyrics/*` (dev routes), `tools/typokinetics.mjs` (`index`, `engine`, `references`).
+  `app/api/dev-lyrics/*` (dev routes), `tools/typokinetics.mjs` at the repo root (`index`, `engine`,
+  `references`).
