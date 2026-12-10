@@ -6,6 +6,7 @@ import {
   dropLinkKeys,
   filterLooks,
   freeName,
+  isSafeScore,
   lookFields,
   lookFileText,
   lookRef,
@@ -200,4 +201,10 @@ test('filterLooks searches name, styles (by id and by name), suits and notes', (
   assert.deepEqual(names('slow'), ['Neon chant']);
   assert.deepEqual(names('rainy song'), ['Paper rain']);
   assert.deepEqual(names('kinetic rain'), []);
+});
+
+test('isSafeScore: a string option is at most 500 characters', () => {
+  assert.equal(isSafeScore({ default: ['kinetic', { words: 'a'.repeat(500) }] }), true);
+  assert.equal(isSafeScore({ default: ['kinetic', { words: 'a'.repeat(501) }] }), false);
+  assert.equal(isSafeScore({ default: ['kinetic', { group: { words: 'a'.repeat(501) } }] }), false);
 });

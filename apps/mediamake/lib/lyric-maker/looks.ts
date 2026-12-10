@@ -111,7 +111,8 @@ const OPTION_DEPTH = 3;
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 
-const isScalar = (value: unknown) => typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 2000);
+/** A string is at most 500 characters, as the cards' text options allow (score.ts allowed). */
+const isScalar = (value: unknown) => typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 500);
 
 /** Options: JSON scalars, or groups of them as dotted option names make (`comet.speed` → { comet: { speed } }). */
 const isOptions = (value: unknown, depth = 1): boolean =>

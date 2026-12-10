@@ -177,6 +177,25 @@ export const playable = (score: TypeScore, cards: ShelfCard[]): TypeScore => {
   return out;
 };
 
+/**
+ * A score from someone else (a share link, a look read from the Library) as the page takes it: a style
+ * the shelf lacks becomes its bare id (its options would be text no card asked for), and a style on the
+ * shelf keeps only the options its card declares, their values as saved. The one way such a score in.
+ */
+export const foreignScore = (score: TypeScore, cards: readonly ShelfCard[]): TypeScore => {
+  const declaredRef = (ref: StyleRef): StyleRef => {
+    const style = styleOf(ref);
+    if (!style) return NO_STYLE;
+    const card = cards.find(c => c.id === style.id);
+    let options: Options = {};
+    if (card) for (const [name, value] of flat(style.options)) if (card.options?.some(o => o.name === name)) options = withPath(options, name.split('.'), value);
+    return refOf(style.id, options);
+  };
+  const out: TypeScore = { default: declaredRef(score.default) };
+  for (const [section, ref] of ownEntries(score)) if (section !== 'default' && ref !== undefined) out[section] = declaredRef(ref);
+  return out;
+};
+
 /** The styles the score names that the shelf lacks, each once. */
 export const unknownStyles = (score: TypeScore, ids: readonly string[]): string[] => {
   const known = new Set(ids);

@@ -17,7 +17,8 @@ import {
   type LookRow,
 } from '@/lib/lyric-maker/looks';
 import { sameScore, parseTypeFile } from '@/lib/lyric-maker/type-file';
-import { styleOf } from '@/lib/lyric-maker/score';
+import { foreignScore, styleOf } from '@/lib/lyric-maker/score';
+import type { ShelfCard } from '@/lib/lyric-maker/shelf';
 import type { Region, TypeScore } from '@/lib/lyric-maker/types';
 import { tierHasFeature, type MemberTier } from '@/lib/memberships/tiers';
 
@@ -50,7 +51,7 @@ export type LooksPage = {
   /** the engine version the page runs */
   engine: () => Promise<string>;
   /** the styles on the shelf */
-  shelfIds: readonly string[];
+  cards: readonly ShelfCard[];
   /** the picked song's sections (base labels) */
   songSections: () => string[];
   /** lays a score on the page, and plays it */
@@ -242,7 +243,8 @@ export function makeLooks(api: LooksApi, page: LooksPage) {
       const file = parseTypeFile(read.text);
       // another person's look is not trusted: a score that isn't safe (a prototype key, a path for an id) is never laid
       if (!file || !isSafeScore(file.score) || !styleOf(file.score.default)) throw new Unreadable(UNREADABLE);
-      const { score, missing } = applyLook(file, page.shelfIds, page.songSections());
+      // and its options are only those the shelf's cards declare (foreignScore)
+      const { score, missing } = applyLook({ ...file, score: foreignScore(file.score, page.cards) }, page.cards.map(card => card.id), page.songSections());
       page.lay(score, file.picture);
       const entry = ref.split('/')[1];
       return { name: name ?? nameOfFile(read.file?.name) ?? entry, space, entry, score, missing };

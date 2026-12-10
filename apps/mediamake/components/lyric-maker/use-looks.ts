@@ -4,7 +4,7 @@ import { useStore } from 'zustand';
 import { libraryApi, uploadFiles } from '@/components/cloud-library/api';
 import { dropLinkKeys, readLink } from '@/lib/lyric-maker/looks';
 import { songLabels } from '@/lib/lyric-maker/playhead';
-import { playable, tidy } from '@/lib/lyric-maker/score';
+import { foreignScore, playable, tidy } from '@/lib/lyric-maker/score';
 import { shelf } from '@/lib/lyric-maker/shelf';
 import { sameScore } from '@/lib/lyric-maker/type-file';
 import type { Line } from '@/lib/lyric-maker/transcript';
@@ -49,7 +49,7 @@ export const looks = makeLooks(
       };
     },
     engine: () => engineVersion(useLyricMaker.getState().engine),
-    shelfIds: cards.map(card => card.id),
+    cards,
     songSections: () => {
       const s = useLyricMaker.getState();
       return s.manifest ? [...songLabels(s.manifest.sections ?? [], s.manifest.lyrics as Line[], baseOf(s))] : [];
@@ -109,7 +109,8 @@ export function startLink(): PageLink {
   const link = readLink(new URLSearchParams(window.location.search));
   looks.setState({ linkBad: link.bad });
   void looks.getState().ask();
-  brought = link.score ? playable(link.score, cards) : null;
+  // someone else's score: only the options the shelf's cards declare, then only values they allow
+  brought = link.score ? playable(foreignScore(link.score, cards), cards) : null;
   if (brought) looks.setState({ fromShare: true });
   const ready = link.look ? openLink(link.look) : Promise.resolve();
   useLyricMaker.subscribe((s, prev) => {

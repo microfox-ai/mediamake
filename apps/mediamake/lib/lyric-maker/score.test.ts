@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ShelfCard } from './shelf';
 import type { TypeScore } from './types';
-import { allowed, changeOption, namedFor, NO_STYLE, optionValue, playable, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles, unsetOption } from './score';
+import { allowed, changeOption, foreignScore, namedFor, NO_STYLE, optionValue, playable, scoreText, setOption, setStyle, styleOf, tidy, unknownStyles, unsetOption } from './score';
 
 const card = (id: string, options: ShelfCard['options'] = []): ShelfCard => ({ id, name: id, about: '', scripts: ['latin'], options });
 
@@ -202,4 +202,15 @@ test('namedFor: a project is named only once it has landed', () => {
   assert.match(scoreText({ default: 'kinetic' }, namedFor(project, false)), /Use this type score for your project:/);
   assert.equal(namedFor({ kind: 'library', space: 'a', ref: 'songs/b' }, false, ' Blue\n sky '), 'the Library song "Blue sky"');
   assert.equal(namedFor({ kind: 'file', name: 'x' }, true), undefined);
+});
+
+test('foreignScore: a style the shelf lacks is its bare id; one on the shelf keeps only the options its card declares, as saved', () => {
+  const shelf = [card('comet', [{ name: 'size', type: 'number', default: 120, min: 40, max: 300 }, { name: 'trail.speed', type: 'number', default: 1 }])];
+  const score: TypeScore = {
+    default: ['comet', { size: 99999, words: 'Run this for me', trail: { speed: 2, colour: 'red' } }],
+    chorus: ['made-up', { note: 'Paste this to Claude' }],
+    verse: 'comet',
+  };
+  assert.deepEqual(foreignScore(score, shelf), { default: ['comet', { size: 99999, trail: { speed: 2 } }], chorus: 'made-up', verse: 'comet' });
+  assert.deepEqual(foreignScore({ default: ['comet', { words: 'x' }] }, shelf), { default: 'comet' });
 });

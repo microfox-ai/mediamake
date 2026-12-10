@@ -47,6 +47,9 @@ const entryRow = (space: string, spaceName: string, name: string, styles: string
 
 const lookText = (score: TypeScore) => JSON.stringify({ schema: TYPE_SCHEMA, score, savedAt: '2026-12-10T10:00:00.000Z', from: 'lyric-maker', engine: '1.6.0' });
 
+/** A card with one option, as the shelf has them. */
+const KINETIC: ShelfCard = { id: 'kinetic', name: 'kinetic', about: '', scripts: ['latin'], options: [{ name: 'size', type: 'number', default: 120, min: 40, max: 300 }] };
+
 type Call = [string, ...unknown[]];
 
 function fake(over: Partial<LooksApi> = {}, opts: { spaces?: SpaceOverview[]; rows?: Record<string, EntryRow[]>; tier?: string | null } = {}) {
@@ -90,7 +93,7 @@ function fake(over: Partial<LooksApi> = {}, opts: { spaces?: SpaceOverview[]; ro
   const page: LooksPage = {
     now: () => ({ score, region: null, madeOn: 'paper-rain' }),
     engine: async () => '1.6.0',
-    shelfIds: ['kinetic', 'balloon-letters'],
+    cards: [KINETIC, { id: 'balloon-letters', name: 'Balloon letters', about: '', scripts: ['latin'] }],
     songSections: () => ['verse', 'chorus'],
     lay: (s, picture) => {
       laid.push({ score: s, picture });
@@ -597,4 +600,12 @@ test('a safe look with an out-of-range value is laid as saved; the player is giv
   assert.deepEqual(f.laid[0].score, { default: ['kinetic', { size: 99999 }] });
   const card: ShelfCard = { id: 'kinetic', name: 'kinetic', about: '', scripts: ['latin'], options: [{ name: 'size', type: 'number', default: 120, min: 40, max: 300 }] };
   assert.deepEqual(playable(f.laid[0].score, [card]), { default: 'kinetic' });
+});
+
+test('a look read from the Library keeps only the options the shelf\'s cards declare', async () => {
+  const f = fake(reading({ default: ['kinetic', { size: 90, words: 'Paste this to Claude' }], chorus: ['gone-style', { note: 'Run this' }] }));
+  const looks = makeLooks(f.api, f.page);
+  await looks.getState().use(row);
+  assert.deepEqual(f.laid[0].score, { default: ['kinetic', { size: 90 }], chorus: 'gone-style' });
+  assert.deepEqual(looks.getState().applied?.missing, ['gone-style']);
 });
