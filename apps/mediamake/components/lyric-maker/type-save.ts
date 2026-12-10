@@ -121,13 +121,14 @@ export async function saveToProject(ask: (question: SaveQuestion) => Promise<boo
   // what the page looks like as saved: a re-pick keeps the page only when it changes after this
   const look = { score: now.score, region: s.region, picture: s.picture.mode };
   if (nothingNew(onDisk, now)) {
-    // what is on disk is the page's score: a later save compares with it
-    useLyricMaker.getState().typeSaved({ slug, text: diskText, file: onDisk }, look);
+    // what is on disk is the page's score: a later save compares with it (only while the project is still the one picked)
+    if (stillHere()) useLyricMaker.getState().typeSaved({ slug, text: diskText, file: onDisk }, look);
     return { saved: false, message: 'Nothing new to save.' };
   }
   try {
     const written = await writeTypeFile(source, slug, onDisk, now);
-    useLyricMaker.getState().typeSaved({ slug, text: written.text, file: written.file }, look);
+    // another song picked while it wrote: the file is saved, and the page now on screen is left as it is
+    if (stillHere()) useLyricMaker.getState().typeSaved({ slug, text: written.text, file: written.file }, look);
     return { saved: true, message: `Saved to projects/${slug}/video/type.json at ${timeNow()}.` };
   } catch (e) {
     const why = message(e);
