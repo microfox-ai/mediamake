@@ -120,6 +120,18 @@ export function registerLibraryReadTools(server: McpServer, client: MediamakeCli
   );
 
   server.registerTool(
+    'get_library_config',
+    {
+      title: "Get a Library collection's config",
+      description:
+        "A collection's config: what is true of every entry, kept once for the whole collection (a songs collection's artist name and description, the artist's photo, store and social links, the usual label, language and genres). Read it before filling an entry and use it, never copy it into each entry; an entry's own value wins. A media value has a link to the file, good for an hour. Also says whether you may change it (the space's owner and its admins only).",
+      inputSchema: { projectId, collection: librarySlug("A collection's id") },
+      annotations: READ,
+    },
+    safe(async ({ projectId, collection }) => json(await ask(() => client.get(at('', { space: projectId, config: collection }))))),
+  );
+
+  server.registerTool(
     'read_library_entry',
     {
       title: 'Read a text of a Library entry',

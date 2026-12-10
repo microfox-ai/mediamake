@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "projectsync",
   "display_name": "MediaMake Spaces",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Keep your MediaMake spaces in the cloud: your personal space and each project space's brand kits, productions, release kits, media and shared assets, under each space's permissions. Was ProjectSync.",
   "long_description": "Connects Claude to your MediaMake account with a MediaMake API key, and reads and writes files on this computer. Every production (a video's code and outputs), release kit (a YouTube upload pack, a DistroKid release) and media file belongs to one space (your personal space, or a project's), and your role there decides: anyone it is shared with reads, owners and editors upload and change, only the owner deletes. Claude asks you each time whether files go up as a production, a release or media, and to which project. Media is never analysed on the way in.",
   "icon": "icon.png",
@@ -188,8 +188,16 @@
       "description": "What was already made from an exact file (its transcript, its stems), before paying again."
     },
     {
+      "name": "get_library_config",
+      "description": "A collection's config: what is true of every entry (a songs collection's artist and the artist's links)."
+    },
+    {
       "name": "save_library_entry",
       "description": "Add or change a Library entry. Saves nothing until the person agreed to the sentence it gives."
+    },
+    {
+      "name": "save_library_config",
+      "description": "Change a collection's config, by the space's owner or an admin. Saves nothing until the person agreed."
     }
   ],
   "keywords": [

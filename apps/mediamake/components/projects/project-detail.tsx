@@ -345,7 +345,7 @@ export function ProjectDetail({
 
         <TabsContent value="brand">
           {project ? (
-            <BrandTab projectId={projectId} projectName={personal ? 'Your brand' : project.displayName} canEdit={role === 'owner' || role === 'editor'} me={me} used={storage?.brand} />
+            <BrandTab projectId={projectId} projectName={personal ? 'Your brand' : project.displayName} canEdit={role === 'owner' || role === 'admin' || role === 'editor'} me={me} used={storage?.brand} />
           ) : (
             <Loading />
           )}

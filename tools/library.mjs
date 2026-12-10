@@ -61,6 +61,28 @@
  *   mm library trash <collection>/<entry> [--yes]
  *   mm library rename <collection> "<new name>" [--yes]         its name, by the space's owner (its id stays)
  *   mm library prefs <collection> --file=<prefs.md> [--yes]    the owner's preferences for whoever fills it
+ *   mm library config <collection>          the collection's config: what is true of every entry (a songs
+ *                                            collection's artist, the artist's photo and store links). Read it
+ *                                            before filling an entry; a shared collection's too.
+ *   mm library config <collection> [--set <field>=<value>]… [--json=<config.json>] [--file <field>=<path>]…
+ *        [--rev=<n>] [--yes]                 changes it, by the space's owner or an admin: only the fields named
+ *                                            change (--set <field>= clears one). --file uploads a picture or any
+ *                                            file for a media field. Without --yes nothing is saved: it prints
+ *                                            the one sentence to ask the person.
+ *   mm library sync-links <collection> [--only=<platform>[,<platform>…]] [--no-new] [--yes]
+ *                                            a songs collection's store links, from the platforms its config
+ *                                            lists (Artist store links): each platform is read for the artist's
+ *                                            songs, a song here gets the links it lacks and a song that is not
+ *                                            here becomes a new one (--no-new: links only). Without --yes
+ *                                            nothing is saved: it prints what it found and the one sentence to
+ *                                            ask the person. The platforms without a public catalogue are read
+ *                                            by Claude on MediaMake's own key, within a monthly ceiling.
+ *   mm library sync-links <collection> --auto=<day|week|off> [--yes]
+ *                                            whether it goes on by itself, set by the space's owner or an
+ *                                            admin after a first sync: every day (or week) the new releases
+ *                                            get the links they lack and a new release that is not here is
+ *                                            added, without asking each time. Without --yes nothing changes:
+ *                                            it prints the one sentence to ask the person.
  *   mm library headshot <collection> <picture file or https link> [--yes]   the picture on the collection's card
  *   mm library headshot <collection> --clear [--yes]                         takes it off
  *   mm library usage [--days=30] [--all]     what you used and its estimated cost (--all: admins, everyone's)
@@ -800,6 +822,75 @@ async function prefs(env, [collection], flags) {
   return 0;
 }
 
+async function config(env, [collection], flags) {
+  if (!SLUG.test(String(collection ?? ''))) throw new Error('Which collection? mm library config <collection>');
+  const space = await spaceFor(env, flags);
+  const changing = listOf(flags.set).length || listOf(flags.file).length || typeof flags.json === 'string';
+  if (!changing) {
+    const read = await api(env, 'GET', query({ space: space.id, config: collection }));
+    if (flags.json === true) return console.log(JSON.stringify(read, null, 2)), 0;
+    console.log(`The config of ${read.name} (${read.collection}) in the ${space.name} space${read.shared ? `, shared by ${read.shared.by}` : ''}:\n`);
+    let group = '';
+    for (const field of read.fields) {
+      if (field.group !== group) console.log(`${group ? '\n' : ''}## ${(group = field.group)}`);
+      const value = read.config.fields[field.key];
+      console.log(`- ${field.label} (${field.key}, ${field.kind}): ${configLine(field, value)}`);
+    }
+    const extra = Object.entries(read.config.extra ?? {});
+    if (extra.length) console.log(`\n## Other details\n${extra.map(([key, value]) => `- ${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('\n')}`);
+    console.log(read.canChange ? `\nChange it: mm library config ${collection} --set <field>=<value> (a dry run, then --yes).` : '\nOnly the owner and the admins of its space change it.');
+    return 0;
+  }
+  const fields = { ...(typeof flags.json === 'string' ? JSON.parse(fs.readFileSync(flags.json, 'utf8')) : {}), ...fieldsFrom(listOf(flags.set)) };
+  const local = [];
+  for (const file of listOf(flags.file).map(pair => {
+    const at = pair.indexOf('=');
+    if (at < 1) throw new Error(`--file takes <field>=<path>, not "${pair}"`);
+    return { key: pair.slice(0, at).trim(), path: path.resolve(pair.slice(at + 1)) };
+  })) {
+    const stat = fs.statSync(file.path, { throwIfNoEntry: false });
+    if (!stat?.isFile()) throw new Error(`No file at ${file.path}`);
+    const one = { key: file.key, path: file.path, name: path.basename(file.path), size: stat.size, sha256: await sha256Of(file.path) };
+    local.push(one);
+    fields[one.key] = { sha256: one.sha256, name: one.name };
+  }
+  const rev = flags.rev !== undefined && Number.isInteger(Number(flags.rev)) ? Number(flags.rev) : undefined;
+  const body = { action: 'config', space: space.id, collection, fields, ...(rev !== undefined && { rev }) };
+  if (!flags.yes) {
+    const dry = await api(env, 'POST', '', { ...body, dry: true });
+    if (flags.json === true) return console.log(JSON.stringify(dry, null, 2)), 0;
+    console.log(dry.ask);
+    for (const warning of dry.warnings) console.log(`  ! ${warning}`);
+    for (const file of local) console.log(`  ↑ ${file.name} (${sizeOf(file.size)}) goes up to the ${space.name} space's storage`);
+    console.log('\nNothing was saved. Show the person the lines above, and after they agree: add --yes.');
+    return 0;
+  }
+  if (local.length) {
+    const started = await api(env, 'POST', '/files', { action: 'start', space: space.id, files: local.map(f => ({ sha256: f.sha256, size: f.size, name: f.name })) });
+    for (const upload of started.uploads) {
+      const file = local.find(f => f.sha256 === upload.sha256);
+      const res = await fetch(upload.uploadUrl, { method: 'PUT', headers: { ...upload.headers, 'Content-Length': String(file.size) }, body: Readable.toWeb(fs.createReadStream(file.path)), duplex: 'half', signal: AbortSignal.timeout(60 * 60 * 1000) });
+      if (!res.ok) throw new Error(`Storage refused ${file.name} (${res.status}). Nothing was changed: run it again.`);
+    }
+    await api(env, 'POST', '/files', { action: 'finish', space: space.id, sha256s: local.map(f => f.sha256), device: placeName(env) });
+  }
+  const saved = await api(env, 'POST', '', body);
+  if (flags.json === true) return console.log(JSON.stringify(saved, null, 2)), 0;
+  console.log(saved.saved ? `✔ The config of ${collection} in the ${space.name} space is saved (${saved.changes.length} ${saved.changes.length === 1 ? 'change' : 'changes'}, revision ${saved.rev}).` : `Nothing to change in the config of ${collection}.`);
+  for (const warning of saved.warnings) console.log(`  ! ${warning}`);
+  return 0;
+}
+
+/** A config value in one line, for `mm library config`. */
+export function configLine(field, value) {
+  if (value === undefined || value === null || value === '') return 'not set';
+  if (field.kind === 'media') return value.url ? `${value.name} (${value.url})` : value.name;
+  if (field.kind === 'links' && Array.isArray(value)) return value.map(link => `${link.platform} ${link.url}`).join(', ');
+  if (Array.isArray(value)) return value.join(', ');
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value).replace(/\s+/g, ' ');
+}
+
 async function headshot(env, [collection, source], flags) {
   if (!SLUG.test(String(collection ?? ''))) throw new Error('Which collection? mm library headshot <collection> <picture file or https link>');
   const space = await spaceFor(env, flags);
@@ -931,11 +1022,114 @@ async function notes(env, [raw], flags) {
   return 0;
 }
 
+/** What a sync read and would save, as lines (docs/library.md › Syncing store links). */
+export function syncLines(status, reads, planned) {
+  const lines = [];
+  const how = { direct: 'by code', claude: 'by Claude', none: 'not read' };
+  for (const platform of status.platforms) {
+    const read = reads[platform.id];
+    const found = read?.tracks?.length ?? 0;
+    const said = !read ? 'not read this time' : read.error ? `could not be read: ${read.error}` : found ? `${found} song ${found === 1 ? 'page' : 'pages'}${read.note ? ` (${read.note})` : ''}` : (read.note ?? 'nothing found');
+    lines.push(`  ${platform.name} (${read && read.by !== 'none' ? how[read.by === 'claude' ? 'claude' : 'direct'] : how[platform.reads]}): ${platform.reads === 'none' ? platform.how : said}`);
+  }
+  if (!planned) return lines;
+  const { changes, songs, notes } = planned.plan;
+  if (changes.length) lines.push('', `New links for ${changes.length} ${changes.length === 1 ? 'song' : 'songs'} here:`);
+  for (const change of changes) lines.push(`  ${change.title}: ${[...change.add.map(link => link.platform), ...(change.isrc ? [`ISRC ${change.isrc}`] : [])].join(', ')}`);
+  if (songs.length) lines.push('', `${songs.length} ${songs.length === 1 ? 'song that is' : 'songs that are'} not here yet:`);
+  for (const song of songs) lines.push(`  ${song.title}${song.fields?.isrc ? ` (${song.fields.isrc})` : ''}: ${song.links.map(link => link.platform).join(', ')}`);
+  if (notes?.length) lines.push('', ...notes.map(note => `  ! ${note}`));
+  return lines;
+}
+
+/** The sentence a sync asks, for the plan as it will be saved (`mm library sync-links --no-new` leaves the new songs out). */
+export function syncSentence(plan, where) {
+  const many = (count, one, more = `${one}s`) => `${count} ${count === 1 ? one : more}`;
+  const links = plan.changes.reduce((sum, change) => sum + change.add.length, 0);
+  const codes = plan.changes.filter(change => !change.add.length && change.isrc).length;
+  const parts = [links && `${many(links, 'store link')} to ${many(plan.changes.filter(change => change.add.length).length, 'song')}`, codes && `the ISRC of ${many(codes, 'song')}`, plan.songs.length && many(plan.songs.length, 'new song')].filter(Boolean);
+  if (!parts.length) return `Nothing new for the ${where.collection} collection of the ${where.space} space: every song has the links the platforms list.`;
+  return `Add ${parts.join(' and ')} to the ${where.collection} collection of the ${where.space} space (cloud)?`;
+}
+
+/** What `--auto` was given: `off`, `day` or `week` (a bare --auto is every day), else null. */
+export function autoEvery(flag) {
+  const text = flag === true ? 'day' : String(flag ?? '').trim().toLowerCase();
+  return { off: 'off', day: 'day', daily: 'day', week: 'week', weekly: 'week' }[text] ?? null;
+}
+
+/** What `mm library sync-links --auto` says: the sentence to ask, or what changed. `answer` is the app's. */
+export function autoLines(every, answer, where, yes) {
+  if (!yes) return [answer.ask, 'Nothing was changed. Show the person the sentence, and after they agree: add --yes.'];
+  const lines = [every === 'off' ? `✔ The ${where.collection} collection of the ${where.space} space no longer syncs its store links by itself.` : `✔ The ${where.collection} collection of the ${where.space} space syncs its store links by itself every ${every}.`];
+  if (answer.auto && !answer.autoReady) lines.push('  ! The schedule is not set up on this deployment yet (CRON_SECRET): it starts running once that is added.');
+  return lines;
+}
+
+async function syncLinks(env, [collection], flags) {
+  if (!SLUG.test(String(collection ?? ''))) throw new Error('Which collection? mm library sync-links <collection>');
+  const space = await spaceFor(env, flags);
+  const at = signedIn(env);
+  // a platform Claude reads can take minutes: these calls wait longer than the others
+  const sync = body => call('POST', `${at.url}/api/library/sync`, at.key, { space: space.id, collection, device: placeName(env), ...body }, { timeoutMs: 310_000 });
+  if (flags.auto !== undefined) {
+    const every = autoEvery(flags.auto);
+    if (!every) throw new Error('--auto is day, week or off');
+    const answer = await sync({ step: 'auto', every, ...(flags.yes && { yes: true }) });
+    if (flags.json) return console.log(JSON.stringify(answer, null, 2)), 0;
+    const status = await api(env, 'GET', `/sync${query({ space: space.id, collection })}`);
+    for (const line of autoLines(every, answer, { collection: status.name, space: space.name }, flags.yes === true)) console.log(line);
+    return 0;
+  }
+  const status = await api(env, 'GET', `/sync${query({ space: space.id, collection })}`);
+  if (!status.platforms.length) {
+    console.log(`The ${status.name} collection of the ${space.name} space lists no platform yet.\nAdd the artist's page on each store to its config: mm library config ${collection} --set 'artistLinks=[{"platform":"Spotify","url":"https://open.spotify.com/artist/…"}]' (a dry run, then --yes).`);
+    return 0;
+  }
+  const only = listOf(flags.only).flatMap(value => value.split(',')).map(value => value.trim().toLowerCase()).filter(Boolean);
+  const wanted = status.platforms.filter(platform => platform.reads !== 'none' && (!only.length || only.includes(platform.id) || only.includes(platform.name.toLowerCase())));
+  if (!wanted.length) throw new Error(`None of those is a platform it lists that can be read. It lists: ${status.platforms.map(platform => platform.id).join(', ')}.`);
+  const reads = {};
+  const read = async (platform, titles) => {
+    reads[platform.id] = await sync({ step: 'read', platform: platform.id, titles }).catch(error => ({ platform: platform.id, name: platform.name, by: 'none', tracks: [], error: error instanceof Error ? error.message : String(error) }));
+    if (!flags.json) console.error(`  read ${platform.name}`);
+  };
+  const pool = async (list, size, work) => {
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(size, list.length) }, async () => {
+      while (next < list.length) await work(list[next++]);
+    }));
+  };
+  if (!flags.json) console.error(`Reading ${wanted.length} ${wanted.length === 1 ? 'platform' : 'platforms'} for ${status.artist || 'the artist'}'s songs (${status.songs} here):`);
+  // the platforms code reads come first: the songs they list are what Claude is asked to find on the others
+  await pool(wanted.filter(platform => platform.reads === 'direct'), 4, platform => read(platform, []));
+  const titles = [...new Set(Object.values(reads).flatMap(answer => answer.tracks.filter(track => !track.linkOnly).map(track => track.title)))];
+  await pool(wanted.filter(platform => platform.reads === 'claude'), 3, platform => read(platform, titles));
+  const lines = Object.values(reads).map(({ platform, name, by, error }) => ({ platform, name, by, ...(error && { error }) }));
+  const planned = await sync({ step: 'plan', tracks: Object.values(reads).flatMap(answer => answer.tracks), reads: lines });
+  const plan = { ...planned.plan, songs: flags['no-new'] ? [] : planned.plan.songs };
+  const sentence = syncSentence(plan, { collection: status.name, space: space.name });
+  const nothing = !plan.changes.length && !plan.songs.length;
+  if (!flags.yes || nothing) {
+    if (flags.json) return console.log(JSON.stringify({ reads: Object.fromEntries(Object.entries(reads).map(([id, answer]) => [id, { ...answer, tracks: answer.tracks.length }])), plan, ask: sentence, nothing }, null, 2)), 0;
+    for (const line of syncLines(status, reads, { plan })) console.log(line);
+    if (status.auto) console.log(`\nIt also syncs by itself every ${status.auto.every}, for the new releases.`);
+    console.log(`\n${sentence}`);
+    if (!nothing) console.log('Nothing was saved. Show the person the lines above, and after they agree: add --yes.');
+    return 0;
+  }
+  const saved = await sync({ step: 'apply', plan, reads: lines, agent: flags.agent === true || env.CLAUDECODE === '1' });
+  if (flags.json) return console.log(JSON.stringify(saved, null, 2)), 0;
+  console.log(`✔ Added ${saved.links} store ${saved.links === 1 ? 'link' : 'links'} and ${saved.songs} new ${saved.songs === 1 ? 'song' : 'songs'} to the ${status.name} collection of the ${space.name} space.`);
+  for (const line of saved.failed) console.log(`  ! Not saved: ${line}`);
+  return saved.failed.length ? 1 : 0;
+}
+
 async function usage(env, flags) {
   const got = await api(env, 'GET', `/usage${query({ days: flags.days, all: flags.all ? 1 : undefined })}`);
   if (flags.json || flags.all) return console.log(JSON.stringify(got, null, 2)), 0;
   const t = got.total;
-  console.log(`Since ${got.since}: ${t.uploads} uploads (${sizeOf(t.uploadedBytes)}), ${t.fetches} fetches and ${t.reads} reads (${sizeOf(t.fetchedBytes)}), ${t.searches} searches, ${t.saves} saves, ${t.fills} AI fills.`);
+  console.log(`Since ${got.since}: ${t.uploads} uploads (${sizeOf(t.uploadedBytes)}), ${t.fetches} fetches and ${t.reads} reads (${sizeOf(t.fetchedBytes)}), ${t.searches} searches, ${t.saves} saves, ${t.fills} AI fills${t.syncs ? `, ${t.syncs} Claude reads for link syncs` : ''}.`);
   console.log(`Estimated cost to MediaMake: $${got.cost.toFixed(4)} (storage not counted here).`);
   return 0;
 }
@@ -974,10 +1168,14 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       return trash(env, rest, flags);
     case 'rename':
       return rename(env, rest, flags);
+    case 'config':
+      return config(env, rest, flags);
     case 'prefs':
       return prefs(env, rest, flags);
     case 'headshot':
       return headshot(env, rest, flags);
+    case 'sync-links':
+      return syncLinks(env, rest, flags);
     case 'usage':
       return usage(env, flags);
     case 'use':

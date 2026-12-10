@@ -55,7 +55,7 @@ export function aliasFor(slug: string, sourceName: string, taken: ReadonlySet<st
 }
 
 /** What someone can do through a share: an editor share makes editors of the receiving space's owner and editors only. */
-export const roleThrough = (share: Pick<ShareRecord, 'role'>, roleThere: 'owner' | 'editor' | 'viewer'): ShareRole => (share.role === 'editor' && roleThere !== 'viewer' ? 'editor' : 'viewer');
+export const roleThrough = (share: Pick<ShareRecord, 'role'>, roleThere: 'owner' | 'admin' | 'editor' | 'viewer'): ShareRole => (share.role === 'editor' && roleThere !== 'viewer' ? 'editor' : 'viewer');
 
 /** An entry its owner keeps to their own space: marked "Internal only", and the share does not say otherwise. */
 export const hiddenFromShare = (entry: Pick<EntryRecord, 'fields'>, share: Pick<ShareRecord, 'internal'>): boolean => !share.internal && typeof entry.fields?.use === 'string' && /^internal only$/i.test(entry.fields.use.trim());

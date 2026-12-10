@@ -1,5 +1,8 @@
 import type { DeviceFile, DeviceView } from '@/lib/cloud-library/devices';
 import type { ListedCard, RequestView } from '@/lib/cloud-library/listing';
+import type { Applied, Planned, PlatformRead, SyncStatus } from '@/lib/cloud-library/link-run';
+import type { AutoEvery, AutoView } from '@/lib/cloud-library/link-auto';
+import type { PlatformTrack, SyncPlan } from '@/lib/cloud-library/link-sync';
 import type { ShareNotes, ShareRole, ShareView } from '@/lib/cloud-library/shares';
 import type { CollectionView, EntryAnswer, EntryRow, SpaceOverview, TemplateCard } from '@/lib/cloud-library/view';
 
@@ -32,11 +35,21 @@ export const libraryApi = {
   /** Deletes a collection with its entries. The space's owner, with its name typed. */
   deleteCollection: (space: string, collection: string, confirm: string) => call<{ deleted: true; name: string; entries: number }>('/api/library', post({ action: 'delete-collection', space, collection, confirm })),
   setPrefs: (space: string, collection: string, prefs: string) => call<object>('/api/library', post({ action: 'prefs', space, collection, prefs })),
+  /** A collection's config: only the keys sent change, null or "" clears one. The space's owner and admins. */
+  setConfig: (space: string, collection: string, fields: Record<string, unknown>, rev?: number) =>
+    call<{ saved: boolean; ask: string; changes: { what: string }[]; warnings: string[]; rev: number }>('/api/library', post({ action: 'config', space, collection, fields, rev })),
   setHeadshot: (space: string, collection: string, picture: { sha256?: string; url?: string }) => call<object>('/api/library', post({ action: 'headshot', space, collection, ...picture })),
   /** The grid's columns for everyone in the space (an empty list: the template's). Owners and editors. */
   setColumns: (space: string, collection: string, columns: string[]) => call<{ ok: true; columns: string[] }>('/api/library', post({ action: 'columns', space, collection, columns })),
   fill: (body: { space: string; collection: string; files: { name: string; slot?: string; text?: string }[]; have: Record<string, unknown> }) =>
     call<{ fields?: Record<string, unknown>; notes?: string; unread?: string[]; left?: number; off?: string }>('/api/library/fill', post({ ...body, device: 'web' })),
+  /** Syncing a songs collection's store links (app/api/library/sync): what it would read, one platform's songs, what would be saved, and the save. */
+  syncStatus: (space: string, collection: string) => call<SyncStatus>(`/api/library/sync?space=${space}&collection=${collection}`),
+  syncRead: (space: string, collection: string, platform: string, titles: string[]) => call<SyncRead & { left: number }>('/api/library/sync', post({ space, collection, step: 'read', platform, titles, device: 'web' })),
+  syncPlan: (space: string, collection: string, tracks: PlatformTrack[], reads: SyncReadLine[]) => call<Omit<Planned, 'spend'> & { left: number }>('/api/library/sync', post({ space, collection, step: 'plan', tracks, reads, device: 'web' })),
+  /** Whether the sync goes on by itself: the owner or an admin picked it on the page, which is their yes. */
+  syncAuto: (space: string, collection: string, every: AutoEvery | 'off') => call<{ ask: string; auto?: AutoView; autoReady: boolean }>('/api/library/sync', post({ space, collection, step: 'auto', every, yes: true, device: 'web' })),
+  syncApply: (space: string, collection: string, plan: Pick<SyncPlan, 'changes' | 'songs' | 'counts'>, reads: SyncReadLine[]) => call<Applied>('/api/library/sync', post({ space, collection, step: 'apply', plan, reads, device: 'web' })),
   list: (query: string) => call<{ total: number; results: EntryRow[] }>(`/api/library/entries?${query}`),
   entry: (space: string, ref: string) => call<EntryAnswer>(`/api/library/entries?space=${space}&ref=${ref}`),
   save: (body: { space: string; collection: string; slug?: string; fields?: Record<string, unknown>; files?: { slot: string; sha256: string; name: string }[]; removeFiles?: { slot: string; sha256: string }[]; rev?: number }) =>
@@ -73,6 +86,10 @@ export const libraryApi = {
     return call<{ total: number; results: DeviceFile[] }>(`/api/library/devices?${query}`);
   },
 };
+
+/** One platform as a sync read it, and the line of it the collection keeps. */
+export type SyncRead = Omit<PlatformRead, 'spend' | 'model'>;
+export type SyncReadLine = Pick<PlatformRead, 'platform' | 'name' | 'by' | 'error'>;
 
 /** A browser hashes a file in memory, so past this size a file goes up with `mm library save` instead. */
 export const MAX_BROWSER_FILE = 2_000_000_000;

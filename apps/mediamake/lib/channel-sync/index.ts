@@ -271,7 +271,7 @@ export function limitOf(project: unknown): number {
 
 /** What `GET /api/channel-sync` answers. */
 export interface ChannelSyncStatus {
-  project: { id: string; name: string; role: 'owner' | 'editor' | 'viewer' };
+  project: { id: string; name: string; role: 'owner' | 'admin' | 'editor' | 'viewer' };
   limitBytes: number;
   usedBytes: number;
   counts: Record<SyncWhat, number> & { files: number };

@@ -263,7 +263,7 @@ export function RunsTab({
 
   if (!runs || !todos) return error ? <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">{error}</p> : <Loader2Icon className="size-4 animate-spin text-muted-foreground" aria-label="Loading" />;
 
-  const canWork = runs.role === 'owner' || runs.role === 'editor';
+  const canWork = runs.role === 'owner' || runs.role === 'admin' || runs.role === 'editor';
   const skills = boardSkills(cards);
   // a skill whose last card went away
   const picked = skill && skills.some(each => each.skill === skill) ? skill : null;

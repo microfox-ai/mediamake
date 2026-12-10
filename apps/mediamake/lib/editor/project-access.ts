@@ -1,7 +1,11 @@
 import { ObjectId } from 'mongodb';
 import type { Db } from 'mongodb';
 
-export type ProjectRole = 'owner' | 'editor' | 'viewer';
+/**
+ * A project's roles. An admin is an editor who also looks after the space's settings that are not
+ * one entry's, such as a Library collection's config; editors change entries; viewers read.
+ */
+export type ProjectRole = 'owner' | 'admin' | 'editor' | 'viewer';
 
 /**
  * Returns the role of `clientId` on the given project, or null if the project
@@ -30,9 +34,14 @@ export async function getProjectRole(
   }
 }
 
-/** True when the role may write to the project (owners and editors). */
+/** True when the role may write to the project (owners, admins and editors). */
 export function canWrite(role: ProjectRole | null): boolean {
-  return role === 'owner' || role === 'editor';
+  return role === 'owner' || role === 'admin' || role === 'editor';
+}
+
+/** True when the role looks after what belongs to the whole space, such as a collection's config: its owner and admins. */
+export function canAdminister(role: ProjectRole | null | undefined): boolean {
+  return role === 'owner' || role === 'admin';
 }
 
 /** True when the role may delete from the project: its owner only. */

@@ -146,7 +146,7 @@ export async function projectCards(db: Db, clientId: string): Promise<ProjectCar
 export interface ProjectAccessView {
   projectId: string;
   displayName: string;
-  myRole: 'owner' | 'editor' | 'viewer';
+  myRole: 'owner' | 'admin' | 'editor' | 'viewer';
   isOwner: boolean;
   owner: Person;
   members: MemberPerson[];

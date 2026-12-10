@@ -52,12 +52,23 @@ export interface CollectionView {
   shared?: { by: string; from: string; collection: string; role: ShareRole };
   /** The grid's columns as the space chose them, in order (./index CollectionRecord `columns`). */
   columns?: string[];
+  /** The fields of its config (./config): what belongs to the whole collection. */
+  configFields?: FieldView[];
+  /** Its config's values, read with the space in full (a stored file's link is fresh for an hour). */
+  config?: ConfigView;
+}
+export interface ConfigView {
+  fields: Record<string, FieldValue>;
+  extra: Record<string, unknown>;
+  rev: number;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 export interface SpaceView {
   id: string;
   name: string;
   personal: boolean;
-  role: 'owner' | 'editor' | 'viewer';
+  role: 'owner' | 'admin' | 'editor' | 'viewer';
 }
 export interface SpaceOverview {
   space: SpaceView;
@@ -118,7 +129,9 @@ export interface UsageAll {
   byCollection: UsageRow[];
 }
 
-export const canChange = (space: Pick<SpaceView, 'role'> | null | undefined): boolean => space?.role === 'owner' || space?.role === 'editor';
+export const canChange = (space: Pick<SpaceView, 'role'> | null | undefined): boolean => space?.role === 'owner' || space?.role === 'admin' || space?.role === 'editor';
+/** Whether the space may change a collection's config: its owner and admins, in the space that owns the collection. */
+export const canConfigure = (space: Pick<SpaceView, 'role'> | null | undefined, collection?: { shared?: unknown } | null): boolean => !collection?.shared && (space?.role === 'owner' || space?.role === 'admin');
 
 /**
  * The space as it stands for one collection. In a shared collection nobody here is its owner: an

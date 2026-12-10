@@ -72,6 +72,7 @@ export function AvatarStack({ people, max = 4, className }: { people: Pick<Perso
 
 const ROLE_TONE: Record<ProjectRole, string> = {
   owner: 'border-foreground/20 bg-foreground text-background',
+  admin: 'border-sky-600/30 bg-sky-500/10 text-sky-800 dark:text-sky-200',
   editor: 'border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200',
   viewer: 'border-border bg-muted text-muted-foreground',
 };
@@ -392,7 +393,7 @@ export function ProjectAccessPanel({ projectId, me, onChanged, onLeft, className
             </div>
             {view.isOwner ? (
               <>
-                <RoleSelect value={member.role} disabled={busy === member.clientId} label={`Role of ${member.name}`} onChange={next => void change(member.clientId, `${member.name} is now ${next === 'editor' ? 'an editor' : 'a viewer'}.`, () => call('PATCH', '/api/project/share', { projectId, clientId: member.clientId, role: next }))} />
+                <RoleSelect value={member.role} disabled={busy === member.clientId} label={`Role of ${member.name}`} onChange={next => void change(member.clientId, `${member.name} is now ${next === 'admin' ? 'an admin' : next === 'editor' ? 'an editor' : 'a viewer'}.`, () => call('PATCH', '/api/project/share', { projectId, clientId: member.clientId, role: next }))} />
                 <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-destructive" aria-label={`Remove ${member.name}`} title="Remove" disabled={busy === member.clientId} onClick={() => void change(member.clientId, `Removed ${member.name}.`, () => call('DELETE', '/api/project/share', { projectId, clientId: member.clientId }))}>
                   <XIcon />
                 </Button>
@@ -421,7 +422,7 @@ export function ProjectAccessPanel({ projectId, me, onChanged, onLeft, className
       </ul>
 
       <dl className="grid gap-1.5 text-xs text-muted-foreground">
-        {(['owner', 'editor', 'viewer'] as ProjectRole[]).map(each => (
+        {(['owner', 'admin', 'editor', 'viewer'] as ProjectRole[]).map(each => (
           <div key={each} className="flex gap-2">
             <dt className="w-12 shrink-0 font-medium text-foreground">{ROLE_INFO[each].label}</dt>
             <dd>{ROLE_INFO[each].can}</dd>

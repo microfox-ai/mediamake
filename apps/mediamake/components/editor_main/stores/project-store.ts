@@ -42,7 +42,7 @@ export interface CurrentProject {
   /** true when the session user owns the project */
   isOwned: boolean;
   /** role of the session user when they are a shared member, undefined when owner */
-  sharedRole?: 'editor' | 'viewer';
+  sharedRole?: 'admin' | 'editor' | 'viewer';
 }
 
 interface ProjectState {

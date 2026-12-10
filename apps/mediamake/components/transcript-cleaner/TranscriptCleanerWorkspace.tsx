@@ -14,6 +14,7 @@ import type { MarkKind } from '@/lib/transcript-cleaner/types';
 import { MarksPanel } from './MarksPanel';
 import { SongsPanel } from './SongsPanel';
 import { LinesEditor } from './LinesEditor';
+import { LyricsPanel } from './LyricsPanel';
 import { Stage } from './Stage';
 import { WordTimeline } from './WordTimeline';
 import { isLong } from './WordMenu';
@@ -25,7 +26,8 @@ import { RATES, useTranscriptStore } from './store';
  * they're sung, pause where something is off and mark it, drag the words' times on the timeline, or right-click a word
  * to delete, rewrite or re-line it. Everything is saved as a revision beside the transcript, and "Copy for Claude"
  * gives the text to paste in the chat; Claude changes the transcript. A song that's right is marked clean (a green
- * check in the song list). In development the folder can be named in the link:
+ * check in the song list). Beside the revision, the song's written lyrics and its captions (when its folder has them)
+ * show to check heard words against, the line being sung lit. In development the folder can be named in the link:
  * ?path=/Users/…/Downloads/GIZ&song=<song folder>.
  */
 
@@ -421,6 +423,24 @@ function Center() {
   );
 }
 
+/** The right column: the open revision, and under it the song's written lyrics and captions to check words against. */
+function RightColumn() {
+  // kept while songs change (the tab picked and following stay as they were)
+  const open = useTranscriptStore(s => !!s.root);
+  if (!open) return <MarksPanel />;
+  return (
+    <ResizablePanelGroup direction="vertical" autoSaveId="transcript-cleaner-right">
+      <ResizablePanel defaultSize={45} minSize={15}>
+        <MarksPanel />
+      </ResizablePanel>
+      <ResizableHandle />
+      <ResizablePanel defaultSize={55} minSize={12}>
+        <LyricsPanel />
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  );
+}
+
 export function TranscriptCleanerWorkspace() {
   const init = useTranscriptStore(s => s.init);
   const flushSave = useTranscriptStore(s => s.flushSave);
@@ -457,7 +477,7 @@ export function TranscriptCleanerWorkspace() {
         </ResizablePanel>
         <ResizableHandle />
         <ResizablePanel defaultSize={23} minSize={16} maxSize={40}>
-          <MarksPanel />
+          <RightColumn />
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>

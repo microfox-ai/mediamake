@@ -187,8 +187,11 @@ export const config = {
    *   checks FEEDBACK_HOOK_SECRET itself)
    * - space/github/webhook (GitHub's deliveries to MediaMake's GitHub App; the
    *   route checks their signature with GITHUB_APP_WEBHOOK_SECRET itself)
+   * - library/sync/cron (Vercel's hourly call for the collections that sync
+   *   their store links by themselves; the route checks CRON_SECRET itself
+   *   and never reads x-client-id)
    *
    * Note: Webhooks are NOT excluded - they use API key authentication too!
    */
-  matcher: '/api/((?!login|signup|auth|session|dev-session|dev-lyrics|dev-reveal|dev-library|dev-ladder|catalog|feedback-hook|space/github/webhook).*)',
+  matcher: '/api/((?!login|signup|auth|session|dev-session|dev-lyrics|dev-reveal|dev-library|dev-ladder|catalog|feedback-hook|space/github/webhook|library/sync/cron).*)',
 };

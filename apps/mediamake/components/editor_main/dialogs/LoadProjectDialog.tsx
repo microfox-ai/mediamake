@@ -33,7 +33,7 @@ interface Project {
   createdAt: string;
   updatedAt: string;
   isOwned?: boolean;
-  sharedRole?: 'editor' | 'viewer';
+  sharedRole?: 'admin' | 'editor' | 'viewer';
   sharedWith?: Array<{ clientId: string; role: string }>;
 }
 

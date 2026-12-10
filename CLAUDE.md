@@ -341,9 +341,21 @@ upload, download and search is counted. The media library above stays the comput
   with what would change, and add `--yes` only after they agree. The same for `new`, `rename`, `trash` and `prefs`.
 - Never guess an ISRC, a release date or a link, and never a credit you were not given. Nothing in a
   template is required: leave a field empty.
+- What is true of a whole collection (a songs collection's artist, photo and store links) is its
+  config: read it first (`mm library config <collection>`, `get_library_config`) and never copy it into
+  each entry. Only the space's owner and its admins change it, the same way as a save: the sentence
+  first, `--yes` (`yes: true`) after they agree.
 - When a save stops on private details in a file, tell the user what was found. `--private-ok` only on
   their word. Never a key or a password in a field or a file.
 - A song has one master, one lyrics and one transcript. Replacing one is the owner's decision.
+- A songs collection's store links come from the platforms its config lists: `mm library sync-links <collection>`
+  reads each one and prints what it would add (links for the songs here, the songs that are not here yet) and the
+  sentence to ask; `--yes` only after they agree, `--no-new` to leave the new songs out. Never copy a link into a
+  song by hand that the sync did not find.
+- A collection syncs by itself (every day or week, for its new releases) only when the owner of its space or an
+  admin switched that on: Sync by itself on its Config tab, or `mm library sync-links <collection>
+  --auto=<day|week|off>`, which prints the sentence to ask; `--yes` only after they agree. Never switch it on for
+  them, and never put the sync on any other schedule (a routine, a cron of your own).
 - Before paying for a result again, ask what was made from the file: `mm library made-from <file>
   [--slot=transcript]`. Saving a result, say what it was made from (`--made-from=transcript=master:<tool>`).
   `mm library use <collection>/<entry> --into=<project>` puts an entry's files in a production's input.

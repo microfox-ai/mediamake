@@ -18,7 +18,7 @@ export const LIBRARY_SCHEMA = 'mediamake.cloud-library/v1';
 
 /* ---------- templates ---------- */
 
-export const FIELD_KINDS = ['text', 'longtext', 'choice', 'date', 'number', 'tags', 'links', 'playlists', 'parts', 'group'] as const;
+export const FIELD_KINDS = ['text', 'longtext', 'choice', 'date', 'number', 'tags', 'links', 'playlists', 'parts', 'group', 'media'] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export const FILE_TYPES = ['audio', 'video', 'image', 'text', 'json', 'document', 'other'] as const;
@@ -78,6 +78,12 @@ export interface Template {
   slots: TemplateSlot[];
   /** How an AI fills this collection: Markdown, given with the collection's overview. */
   guide: string;
+  /**
+   * The collection's config: what belongs to the whole collection, not to one entry (a songs
+   * collection's artist and the artist's store links). The same kinds as entries' fields, plus
+   * `media` (a file the space stores). Left out: every collection gets CONFIG_FIELDS.
+   */
+  config?: TemplateField[];
   /** Field keys an earlier version had and this one dropped: a collection made from that version no longer shows them (its entries keep their values). */
   retired?: string[];
 }
@@ -99,7 +105,18 @@ export interface SongPart {
   what?: string;
   energy?: string;
 }
-export type FieldValue = string | number | string[] | StoreLink[] | PlaylistLink[] | SongPart[] | Record<string, string | string[]>;
+/**
+ * A media field's value: a file uploaded to the space's storage (its SHA-256 and name; a page is
+ * given a fresh link to it each time it reads, since a stored link would expire), or an https link.
+ */
+export interface MediaValue {
+  sha256?: string;
+  url?: string;
+  name: string;
+  size?: number;
+  contentType?: string;
+}
+export type FieldValue = string | number | string[] | StoreLink[] | PlaylistLink[] | SongPart[] | Record<string, string | string[]> | MediaValue;
 
 /** A file in a slot: the bytes are `library_files`' (by sha256), this is its place in one entry. */
 export interface SlotFile {
@@ -164,6 +181,12 @@ export interface CollectionRecord {
   columns?: string[];
   /** The lists that learn: list name → value → how often it was used. */
   learned: Record<string, Record<string, number>>;
+  /** What belongs to the whole collection (Template.config): changed by the space's owner and admins only. */
+  config?: CollectionConfig;
+  /** The last sync of its store links (./link-sync): when, and what each platform gave. */
+  linkSync?: LinkSyncRecord;
+  /** Set while its store links sync by themselves (./link-auto): how often, and who switched it on. */
+  autoSync?: AutoSyncRecord;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
@@ -172,6 +195,45 @@ export interface CollectionRecord {
 
 /** The Library's refusal to an account below the cohort (./access): pure here, so a page can tell it apart. */
 export const NEEDS_COHORT = 'The Library is open to Cohort members for now.';
+
+/**
+ * A songs collection whose store links sync by themselves (./link-auto). The owner or an admin of
+ * its space switches it on: that is the yes for every run, and each run saves under their name
+ * and counts on their month of syncing with Claude.
+ */
+export interface AutoSyncRecord {
+  every: 'day' | 'week';
+  /** Who switched it on, and when. */
+  by: string;
+  since: string;
+  /** When the last automatic run started, and the last one that asked Claude. */
+  lastAt?: string;
+  claudeAt?: string;
+  /** Why the last run could not sync, when it could not. */
+  note?: string;
+}
+
+/** What the last sync of a songs collection's store links did. Names and counts only. */
+export interface LinkSyncRecord {
+  at: string;
+  /** Set when it ran by itself (./link-auto). */
+  auto?: boolean;
+  /** Store links added to songs that were there, and new songs made. */
+  links: number;
+  songs: number;
+  /** By platform id: the songs it listed, how it was read (`code`, `claude`), and why it could not be, when it could not. */
+  platforms: Record<string, { name: string; found: number; by: string; error?: string }>;
+}
+
+/** A collection's config as it is kept: its values, the keys no config field names, and its history. */
+export interface CollectionConfig {
+  fields: Record<string, FieldValue>;
+  extra: Record<string, unknown>;
+  rev: number;
+  updatedAt: string;
+  updatedBy: string;
+  history: HistoryLine[];
+}
 
 export const HISTORY_KEPT = 100;
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -334,6 +396,33 @@ function cleanLinks(raw: unknown, label: string, known: Record<string, number> |
   return out;
 }
 
+/**
+ * A media value as it is kept: a stored file by its SHA-256 (the store checks the space has it and
+ * adds its size and type), or an https link. A bare string is a link, or a SHA-256.
+ */
+export function cleanMedia(raw: unknown, label: string, warnings: string[]): MediaValue | undefined {
+  if (raw == null || raw === '') return undefined;
+  const row = (typeof raw === 'string' ? (SHA256.test(raw.trim().toLowerCase()) ? { sha256: raw } : { url: raw }) : raw) as Record<string, unknown>;
+  if (typeof row !== 'object' || Array.isArray(row)) return undefined;
+  const sha256 = text(row.sha256, 64).toLowerCase();
+  const url = text(row.url, 2000);
+  if (sha256) {
+    if (!SHA256.test(sha256)) {
+      warnings.push(`${label}: "${sha256}" is not a SHA-256, so the file was left out`);
+      return undefined;
+    }
+    return { sha256, name: text(row.name, 200) || sha256.slice(0, 12) };
+  }
+  if (url) {
+    if (!/^https:\/\/[^\s"'<>]{4,2000}$/.test(url)) {
+      warnings.push(`${label}: a link to a file starts with https://, so "${url}" was left out`);
+      return undefined;
+    }
+    return { url, name: text(row.name, 200) || decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || 'file').slice(0, 200) };
+  }
+  return undefined;
+}
+
 function cleanField(field: TemplateField, raw: unknown, learned: CollectionRecord['learned'], warnings: string[]): FieldValue | undefined {
   const known = field.learns ? learned[field.learns] : undefined;
   switch (field.kind) {
@@ -391,6 +480,8 @@ function cleanField(field: TemplateField, raw: unknown, learned: CollectionRecor
       }
       return parts.length ? parts : undefined;
     }
+    case 'media':
+      return cleanMedia(raw, field.label, warnings);
     case 'group': {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
       const out: Record<string, string | string[]> = {};
@@ -448,6 +539,7 @@ function fieldLine(field: TemplateField, value: FieldValue): string {
     return `${field.label}: ${[...byPlatform].map(([platform, count]) => `${platform} (${count})`).join(', ')}`;
   }
   if (field.kind === 'parts') return `${field.label}: ${(value as SongPart[]).map(part => (part.start != null ? `${part.name} ${clock(part.start)}` : part.name)).join(', ')}`;
+  if (field.kind === 'media') return `${field.label}: ${(value as MediaValue).name}`;
   if (field.kind === 'group') return `${field.label}: ${Object.entries(value as Record<string, string | string[]>).map(([key, v]) => `${key} ${Array.isArray(v) ? v.join(', ') : v}`).join('; ').slice(0, 300)}`;
   if (Array.isArray(value)) return `${field.label}: ${(value as string[]).join(', ')}`;
   return `${field.label}: ${value}`;
@@ -807,7 +899,7 @@ export function readPart(content: string, type: FileType, ask: ReadAsk = {}): { 
 
 /* ---------- usage: who used what, and what it costs ---------- */
 
-export const USAGE_ACTIONS = ['upload', 'fetch', 'read', 'search', 'save', 'fill'] as const;
+export const USAGE_ACTIONS = ['upload', 'fetch', 'read', 'search', 'save', 'fill', 'sync'] as const;
 export type UsageAction = (typeof USAGE_ACTIONS)[number];
 
 /** One line per action, in `library_usage`. Names and sizes only: never a file's content or a search's words. */
@@ -824,9 +916,11 @@ export interface UsageLine {
   via?: string;
   action: UsageAction;
   bytes?: number;
-  /** fill: the model's tokens. */
+  /** fill and sync: the model's tokens. */
   tokensIn?: number;
   tokensOut?: number;
+  /** sync: the web searches Claude ran to find a platform's song pages. */
+  webSearches?: number;
 }
 
 /**
@@ -853,10 +947,18 @@ export interface UsageSum {
   fills: number;
   tokensIn: number;
   tokensOut: number;
+  /** Claude's calls for syncing store links (./link-claude), counted apart from the fills: they have their own monthly ceiling. */
+  syncs: number;
+  syncTokensIn: number;
+  syncTokensOut: number;
+  webSearches: number;
 }
-export const emptySum = (): UsageSum => ({ uploads: 0, uploadedBytes: 0, fetches: 0, fetchedBytes: 0, reads: 0, searches: 0, saves: 0, fills: 0, tokensIn: 0, tokensOut: 0 });
+export const emptySum = (): UsageSum => ({ uploads: 0, uploadedBytes: 0, fetches: 0, fetchedBytes: 0, reads: 0, searches: 0, saves: 0, fills: 0, tokensIn: 0, tokensOut: 0, syncs: 0, syncTokensIn: 0, syncTokensOut: 0, webSearches: 0 });
 
-export function addUsage(sum: UsageSum, line: Pick<UsageLine, 'action' | 'bytes' | 'tokensIn' | 'tokensOut'>): UsageSum {
+/** What Anthropic charges for one web search, in US dollars. */
+export const WEB_SEARCH_USD = 0.01;
+
+export function addUsage(sum: UsageSum, line: Pick<UsageLine, 'action' | 'bytes' | 'tokensIn' | 'tokensOut' | 'webSearches'>): UsageSum {
   const bytes = Number(line.bytes) || 0;
   if (line.action === 'upload') {
     sum.uploads += 1;
@@ -873,6 +975,11 @@ export function addUsage(sum: UsageSum, line: Pick<UsageLine, 'action' | 'bytes'
     sum.fills += 1;
     sum.tokensIn += Number(line.tokensIn) || 0;
     sum.tokensOut += Number(line.tokensOut) || 0;
+  } else if (line.action === 'sync') {
+    sum.syncs += 1;
+    sum.syncTokensIn += Number(line.tokensIn) || 0;
+    sum.syncTokensOut += Number(line.tokensOut) || 0;
+    sum.webSearches += Number(line.webSearches) || 0;
   }
   return sum;
 }
@@ -887,9 +994,13 @@ export function sumBy(lines: UsageLine[], key: 'clientId' | 'device' | 'space' |
   return out;
 }
 
-/** What a sum of usage costs, estimated: downloads, searches and AI fills. Storage is costed apart (it stands, it isn't an action). */
+/** What Claude's part of the link syncs in a sum costs, estimated: its tokens at the fill's prices, and its web searches. */
+export const syncCostOf = (sum: Pick<UsageSum, 'syncTokensIn' | 'syncTokensOut' | 'webSearches'>, prices: Pick<Prices, 'fillPerMillionTokensIn' | 'fillPerMillionTokensOut'> = DEFAULT_PRICES): number =>
+  ((sum.syncTokensIn || 0) / 1e6) * prices.fillPerMillionTokensIn + ((sum.syncTokensOut || 0) / 1e6) * prices.fillPerMillionTokensOut + (sum.webSearches || 0) * WEB_SEARCH_USD;
+
+/** What a sum of usage costs, estimated: downloads, searches, AI fills and link syncs. Storage is costed apart (it stands, it isn't an action). */
 export function costOf(sum: UsageSum, prices: Prices = DEFAULT_PRICES): number {
-  const cost = (sum.fetchedBytes / 1e9) * prices.downloadPerGb + (sum.searches / 1000) * prices.searchPer1000 + (sum.tokensIn / 1e6) * prices.fillPerMillionTokensIn + (sum.tokensOut / 1e6) * prices.fillPerMillionTokensOut;
+  const cost = (sum.fetchedBytes / 1e9) * prices.downloadPerGb + (sum.searches / 1000) * prices.searchPer1000 + (sum.tokensIn / 1e6) * prices.fillPerMillionTokensIn + (sum.tokensOut / 1e6) * prices.fillPerMillionTokensOut + syncCostOf(sum, prices);
   return Math.round(cost * 10_000) / 10_000;
 }
 
