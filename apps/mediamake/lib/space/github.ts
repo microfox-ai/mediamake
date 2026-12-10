@@ -253,6 +253,21 @@ export async function removeCollaborator(token: string, repo: string, login: str
   return removed.ok || withdrawn;
 }
 
+/**
+ * Who is on a repo and who is invited to it, by GitHub login: what a project's People tab shows
+ * as each member's "accepted the invitation" step. Null when GitHub can't be asked (no access,
+ * the token no longer works).
+ */
+export async function repoPeople(token: string, repo: string, fetcher: Fetch = fetch): Promise<{ on: string[]; invited: string[] } | null> {
+  if (!REPO.test(repo)) return null;
+  const call = github(token, fetcher);
+  const [on, pending] = await Promise.all([call('GET', `/repos/${repo}/collaborators?affiliation=direct&per_page=100`), call('GET', `/repos/${repo}/invitations?per_page=100`)]);
+  if (!on.ok || !pending.ok) return null;
+  const logins = (body: unknown, pick: (entry: Record<string, unknown>) => unknown) =>
+    (Array.isArray(body) ? (body as Record<string, unknown>[]) : []).map(pick).filter((login): login is string => typeof login === 'string');
+  return { on: logins(on.body, entry => entry.login), invited: logins(pending.body, entry => (entry.invitee as { login?: unknown } | undefined)?.login) };
+}
+
 /* ---------- what an add or a removal does on GitHub ---------- */
 
 const APP_SETTINGS = 'github.com/settings/installations';

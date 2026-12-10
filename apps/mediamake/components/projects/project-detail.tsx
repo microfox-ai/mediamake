@@ -357,10 +357,7 @@ export function ProjectDetail({
 
         {!personal && (
           <TabsContent value="people">
-            <section className="max-w-xl rounded-xl border bg-card p-4">
-              <h2 className="text-sm font-semibold">{role === 'owner' ? 'Share and manage access' : 'Who has access'}</h2>
-              <ProjectAccessPanel projectId={projectId} me={me} onLeft={() => router.push('/app/spaces')} className="mt-3" />
-            </section>
+            <ProjectAccessPanel projectId={projectId} me={me} layout="page" onLeft={() => router.push('/app/spaces')} />
           </TabsContent>
         )}
 

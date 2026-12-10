@@ -628,7 +628,7 @@ test('share moves an item into the project\'s space: the repo is made, MediaMake
   assert.ok(hubFiles('ann/mediamake-space').includes('skills/make-zone-outro/SKILL.md'), 'what the dry run listed went up');
   assert.equal(projectRepos[PROJECT], 'ann/mediamake-anime-music-zone');
   assert.match(done.out, /invited to Anime Music Zone's repo on GitHub: Bob/);
-  assert.match(done.out, /Cy has no GitHub account linked to MediaMake/);
+  assert.match(done.out, /Cy has no GitHub account linked to MediaMake, so isn't invited to Anime Music Zone's repo on GitHub yet/);
   assert.ok(hubFiles('ann/mediamake-anime-music-zone').includes('skills/make-zone-intro/SKILL.md'));
   assert.ok(!hubFiles('ann/mediamake-space').includes('skills/make-zone-intro/SKILL.md'));
   // still loaded on her computer, now from the project's space
@@ -653,6 +653,8 @@ test('a member\'s sync accepts the invitation, clones the project\'s space and l
   const got1 = await ann.space(['sync']);
   assert.equal(got1.status, 0, got1.out);
   assert.match(got1.out, /Project Anime Music Zone: pulled 1 change/);
+  // a sync names the project a member without a linked GitHub account waits on, once a person
+  assert.equal(got1.out.match(/Cy has no GitHub account linked to MediaMake, so isn't invited to Anime Music Zone's repo on GitHub yet/g)?.length, 1, got1.out);
   assert.equal(fs.readFileSync(path.join(ann.projectDir(zone), 'skills', 'make-zone-intro', 'notes.md'), 'utf8'), 'From Bob.\n');
 
   const status = await bob.space([]);
