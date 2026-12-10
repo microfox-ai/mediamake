@@ -25,6 +25,8 @@ type LayerName = keyof typeof PREVIEW_LAYERS;
 
 const ENTRY = `projects/${PREVIEW_SLUG}/video/index.tsx`;
 const PREVIEW_MODULE = '@mediamake/engine/typokinetics/preview';
+/** The shelf's style loader, the one its TypeScore scene waits on: a style loaded through it draws at once. */
+const STYLES_MODULE = '@mediamake/engine/typokinetics/useStyles';
 
 const isProjectPath = (p: string) => p.startsWith('projects/');
 
@@ -83,15 +85,18 @@ export const withEngine = (engine: ProjectSource, workspace: ProjectSource): Pro
   ...(workspace.writeSwap && { writeSwap: (slug, file) => workspace.writeSwap!(slug, file) }),
 });
 
-/** projects/_lyric-maker/video/index.tsx: two lines that default-export previewProject(<input as JSON>) and export { shelf }. */
+/** projects/_lyric-maker/video/index.tsx: lines that default-export previewProject(<input as JSON>) and export { shelf } and the shelf's loadStyles. */
 export const previewEntry = (input: PreviewInputJson): string =>
-  `import { previewProject, shelf } from '${PREVIEW_MODULE}';\nexport default previewProject(${JSON.stringify(input)});\nexport { shelf };\n`;
+  `import { previewProject, shelf } from '${PREVIEW_MODULE}';\nexport default previewProject(${JSON.stringify(input)});\nexport { shelf };\nexport { loadStyles } from '${STYLES_MODULE}';\n`;
 
 export type Preview = {
   Video: React.ComponentType<Record<string, unknown>>;
   kit: KitApi;
   layerKeys: Record<LayerName, string | undefined>;
   shelf: ShelfApi;
+  /** Fetches and runs the named styles (once a compile), so the video draws them at once; an id the shelf lacks rejects. */
+  loadStyles: (ids: string[]) => Promise<Record<string, unknown>>;
+  /** The files it was compiled from, with their modified times; a style loaded later adds its own. */
   files: Record<string, number>;
   width: number;
   height: number;
@@ -113,6 +118,7 @@ export const compilePreview = async (source: ProjectSource, input: PreviewInputJ
       Object.entries(PREVIEW_LAYERS).map(([layer, name]) => [layer, keyOf(name)]),
     ) as Preview['layerKeys'],
     shelf: compiled.entry.shelf as ShelfApi,
+    loadStyles: compiled.entry.loadStyles as Preview['loadStyles'],
     files: compiled.files,
     width: project.width,
     height: project.height,

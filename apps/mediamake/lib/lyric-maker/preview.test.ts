@@ -189,3 +189,13 @@ test('compilePreview: the real studio\'s preview compiles, its styles stay lazy'
   const styleFiles = Object.keys(preview.files).filter(f => f.startsWith('src/typokinetics/'));
   assert.ok(styleFiles.length < 30, `${styleFiles.length} files of the shelf compiled`);
 });
+
+test('compilePreview: loadStyles fetches the styles a score names, from the same code the video runs; an unknown id rejects', async () => {
+  const preview = await compilePreview(studioSource(), input);
+  const before = Object.keys(preview.files).filter(f => f.startsWith('src/typokinetics/soft-fade/')).length;
+  assert.equal(before, 0, 'not fetched before it is asked for');
+  const styles = await preview.loadStyles(['soft-fade']);
+  assert.deepEqual(Object.keys(styles), ['soft-fade']);
+  assert.ok(Object.keys(preview.files).some(f => f.startsWith('src/typokinetics/soft-fade/')), 'its files are watched once fetched');
+  await assert.rejects(preview.loadStyles(['no-such-style']), /No typokinetic "no-such-style"/);
+});

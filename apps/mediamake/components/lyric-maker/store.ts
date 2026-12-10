@@ -3,12 +3,14 @@
 import { create } from 'zustand';
 import { isAbortError } from '@/lib/local-media/file-access';
 import { hostedSource, loadEngineIndex } from '@/lib/lyric-maker/hosted-source';
-import { compilePreview, pictureOf, withEngine, type Preview } from '@/lib/lyric-maker/preview';
+import { cardDuration } from '@/lib/lyric-maker/card-frames';
+import { framesOf, sampleScore } from '@/lib/lyric-maker/playhead';
+import { compilePreview, pictureOf, PREVIEW_SLUG, withEngine, type Preview } from '@/lib/lyric-maker/preview';
 import { linkWith } from '@/lib/lyric-maker/link';
 import { audioPresent, coverThumb, fallbackPicture, imageUrl, latest, parseTranscript, playable, songNameOf } from '@/lib/lyric-maker/pick';
 import { NO_STYLE, setStyle, styleOf } from '@/lib/lyric-maker/score';
 import { readFilters, type StyleFilters } from '@/lib/lyric-maker/search';
-import { bareManifest, linesFromTranscript, type Picked } from '@/lib/lyric-maker/transcript';
+import { bareManifest, linesFromTranscript, type Line, type Picked } from '@/lib/lyric-maker/transcript';
 import type { PreviewInputJson, TypeScore } from '@/lib/lyric-maker/types';
 import { compileProject } from '@/lib/remotion-editor/compile';
 import { loadFolders, rememberedEngine, rememberFolder } from '@/lib/remotion-editor/folder-history';
@@ -19,7 +21,8 @@ import { getSubdir, pickFolder, readFileIn, requestReadWrite } from '@/lib/revis
 import { openDevFolder } from '@/lib/stem-player/dev-folder';
 import { scanSongs } from '@/lib/transcript-cleaner/transcript';
 import type { SongEntry } from '@/lib/transcript-cleaner/types';
-import { liveCounts } from './live-cards';
+import { cardOf } from '@/lib/lyric-maker/shelf';
+import { liveCounts, sampleLines } from './live-cards';
 
 /*
  * State of the /lyric-maker page: where the styles' code comes from (the repo on `next dev`, else the
@@ -52,6 +55,27 @@ export type Picture = {
   /** a still of it for the song's card, as a URL; null when there is none (the card shows the song's name) */
   thumb: string | null;
 };
+/**
+ * What the big player plays: the preview compiled for what is picked, with the words, the length and
+ * the sound it was compiled for, so a pick that is still compiling never mixes into the one playing.
+ */
+export type Stage = {
+  preview: Preview;
+  /** the picked words; null for sample lines (each style brings its own) */
+  manifest: LyricManifest | null;
+  durationInFrames: number;
+  sound: boolean;
+  /** the pick it was compiled for (`landed` then) */
+  landed: number;
+  /** what it was compiled from, so the disk can be watched */
+  source: ProjectSource;
+  key: string;
+};
+/** The score the player draws, once its styles are loaded; with sample lines, the sample of the style it plays. */
+export type Showing = { score: TypeScore; sample: { manifest: LyricManifest; durationInFrames: number } | null };
+/** A style that couldn't be loaded or threw while it drew, and the score "Back to …" puts back. */
+export type StyleError = { message: string; back: TypeScore };
+
 /** A folder of transcripts opened on this computer, each with whether its audio is beside it. */
 export type SongFolder = { name: string; handle: FileSystemDirectoryHandle; songs: SongEntry[] };
 
@@ -90,13 +114,23 @@ type State = {
   score: TypeScore;
   /** the section whose style the cards set */
   focus: string;
+  /** the big player's compiled preview (the stage's); `phase` and `error` say how its compile went */
   preview: Preview | null;
+  stage: Stage | null;
+  showing: Showing | null;
+  /** the style whose files are loading, while they load: the player keeps the last frame meanwhile */
+  loadingStyle: string | null;
+  styleError: StyleError | null;
+  /** grows each time a style is picked: the player plays the section in focus from its start */
+  cue: number;
   /** the small preview every style card draws with, compiled once; null until then, or when it failed */
   cards: Preview | null;
   /** why the cards' preview didn't compile */
   cardsError: string | null;
   /** the last score that drew without an error */
   played: TypeScore;
+  /** the one before it: where "Back to …" goes when `played` throws while it draws */
+  lastPlayed: TypeScore;
   phase: 'idle' | 'loading' | 'ready' | 'error';
   error: string | null;
   filters: StyleFilters;
@@ -135,6 +169,20 @@ type State = {
   addPicture: (file: File) => void;
   /** Asks the player to jump to `t` seconds. */
   jumpTo: (t: number) => void;
+  /**
+   * Brings the big player up to date: compiles its preview again only when what it is compiled from
+   * changed (the engine, the pick, the picture, the sound, a file on disk), then loads the score's
+   * styles. Only the newest call lands; a failed newest leaves what was playing.
+   */
+  refreshPlayer: () => Promise<void>;
+  /** "Try again" after a compile that failed. */
+  recompile: () => void;
+  /** A style threw while it drew. */
+  styleFailed: (message: string) => void;
+  /** "Back to <the last style that played>" (or "Clear this style"). */
+  backToPlayed: () => void;
+  /** On `next dev`: a changed file of the styles' code compiles the preview again. */
+  checkDisk: () => Promise<void>;
 };
 
 /** The cards' preview: small, on a plain dark backdrop, silent. Each card gives it its own style. */
@@ -142,6 +190,57 @@ const CARDS_INPUT: PreviewInputJson = { id: 'cards', width: 480, height: 270, fp
 
 /** The cards' preview compiles once a page load, failed or not. */
 let cardsLoading = false;
+
+/** Only the newest of the big player's loads (a compile, a score's styles) lands. */
+const playerLoads = latest<{ stage: Stage; showing: Showing; score: TypeScore }>();
+/** The compile running, by what it compiles: a load started meanwhile for the same thing waits on it. */
+let compiling: { key: string; promise: Promise<Stage> } | null = null;
+/** Grows when a file on disk changed, or after a failed compile's "Try again": both compile again. */
+let filesVersion = 0;
+/** How many times the big preview compiled, for a check in the browser. */
+let compiles = 0;
+/** Loads of the big player running. */
+let loadsRunning = 0;
+/** What the player tells a check in the browser (window.__lyricMaker.player()); set by the player. */
+let playerProbe: (() => unknown) | null = null;
+export const setPlayerProbe = (probe: (() => unknown) | null) => {
+  playerProbe = probe;
+};
+
+/** A compile that failed (not a style): its message, and "Try again". */
+class CompileFailed extends Error {}
+
+/** An object's number, for a key that changes when the object does. */
+let nextId = 0;
+const numbered = new WeakMap<object, number>();
+const numberOf = (o: object | null) => {
+  if (!o) return 0;
+  if (!numbered.has(o)) numbered.set(o, ++nextId);
+  return numbered.get(o)!;
+};
+
+/** What the big player would be compiled from now; null when nothing can play (no engine, or no style picked). */
+const playerTarget = (s: State) => {
+  if (!s.engine || !styleOf(s.score.default)) return null;
+  const sample = s.picked.kind === 'sample';
+  const sound = !sample && !!s.song?.audioUrl;
+  const frame = sample ? PLAIN_FRAME : s.frame;
+  const input: PreviewInputJson = {
+    id: 'player',
+    ...frame,
+    ...(!sample && s.picture.cover && { cover: s.picture.cover }),
+    ...(!sample && s.picture.subject && { subject: s.picture.subject }),
+    picture: s.picture.mode,
+    // the score arrives as prop edits; this one only lets the project compile
+    score: { default: 'kinetic' },
+    ...(!sound && { audio: false as const }),
+  };
+  // a project picked is compiled over its own files, so its pictures resolve to the URLs its card uses
+  const source = !sample && s.pickSource ? withEngine(s.engine, s.pickSource) : s.engine;
+  const key = JSON.stringify({ engine: numberOf(s.engine), pick: numberOf(s.pickSource), landed: s.landed, files: filesVersion, input });
+  const durationInFrames = sample ? 1 : Math.max(1, framesOf(s.song?.duration ?? 0, frame.fps));
+  return { key, input, source, sound, sample, manifest: sample ? null : s.manifest, durationInFrames, landed: s.landed };
+};
 
 /** Sample lines and transcript files play in a 1920 × 1080 frame at 30 fps. */
 export const PLAIN_FRAME: Frame = { width: 1920, height: 1080, fps: 30 };
@@ -237,9 +336,15 @@ export const useLyricMaker = create<State>((set, get) => ({
   score: { default: NO_STYLE },
   focus: 'default',
   preview: null,
+  stage: null,
+  showing: null,
+  loadingStyle: null,
+  styleError: null,
+  cue: 0,
   cards: null,
   cardsError: null,
   played: { default: NO_STYLE },
+  lastPlayed: { default: NO_STYLE },
   phase: 'idle',
   error: null,
   filters: {},
@@ -252,7 +357,11 @@ export const useLyricMaker = create<State>((set, get) => ({
     if (get().phase !== 'idle') return;
     if (REPO_AVAILABLE) {
       // lets a check in the browser read and set the page's state
-      (window as unknown as { __lyricMaker?: object }).__lyricMaker = { store: useLyricMaker, live: liveCounts };
+      (window as unknown as { __lyricMaker?: object }).__lyricMaker = {
+        store: useLyricMaker,
+        live: liveCounts,
+        player: () => ({ frame: 0, playing: false, durationInFrames: 0, style: null, ...(playerProbe?.() as object | undefined), compiled: compiles }),
+      };
     }
     const params = new URLSearchParams(window.location.search);
     const style = params.get('style') || NO_STYLE;
@@ -317,10 +426,17 @@ export const useLyricMaker = create<State>((set, get) => ({
 
   pickStyle: id => {
     const { score, focus, picked } = get();
-    const next = setStyle(score, focus, id);
-    // sample lines are the default style's own
-    set({ score: next, ...(focus === 'default' && picked.kind === 'sample' && { picked: { kind: 'sample', styleId: id } }) });
-    if (focus === 'default') writeLink(get());
+    let next = setStyle(score, focus, id);
+    // the default always has a style once one is picked: a section's alone can't play
+    const noDefault = !styleOf(next.default);
+    if (noDefault) next = setStyle(next, 'default', id);
+    // sample lines are the default style's own; the player plays the section in focus from its start
+    set(s => ({
+      score: next,
+      cue: s.cue + 1,
+      ...((focus === 'default' || noDefault) && picked.kind === 'sample' && { picked: { kind: 'sample' as const, styleId: id } }),
+    }));
+    if (focus === 'default' || noDefault) writeLink(get());
   },
 
   pickSample: () => {
@@ -510,7 +626,129 @@ export const useLyricMaker = create<State>((set, get) => ({
   },
 
   jumpTo: t => set(s => ({ time: t, seek: { t, n: (s.seek?.n ?? 0) + 1 } })),
+
+  refreshPlayer: async () => {
+    const s = get();
+    const target = playerTarget(s);
+    if (!target) {
+      // nothing to play: a load still running is overtaken (it lands nothing), and what was compiled is kept for the next pick
+      void playerLoads.run(() => Promise.reject(new Error('nothing to play'))).catch(() => undefined);
+      set({ showing: null, loadingStyle: null, styleError: null });
+      return;
+    }
+    const score = s.score;
+    const toShow = target.sample ? sampleScore(score, s.focus) : score;
+    const restaged = s.stage?.key !== target.key;
+    // already showing it, with nothing newer loading: nothing to do
+    if (!restaged && !loadsRunning && s.showing && JSON.stringify(s.showing.score) === JSON.stringify(toShow)) return;
+    const shown = styleOf(toShow[s.focus] ?? toShow.default)?.id ?? null;
+    set({ ...(restaged ? { phase: 'loading' as const, error: null } : {}), loadingStyle: restaged ? null : shown });
+    loadsRunning++;
+    try {
+      const out = await playerLoads.run(async () => {
+        let stage: Stage;
+        try {
+          stage = restaged ? await compileStage(target) : s.stage!;
+        } catch (e) {
+          throw new CompileFailed(message(e));
+        }
+        let sample: Showing['sample'] = null;
+        let lines = (stage.manifest?.lyrics ?? []) as Line[];
+        if (target.sample) {
+          const id = styleOf(toShow.default)!.id;
+          lines = await sampleLines(s.engine!, id);
+          const fps = stage.preview.fps;
+          const end = Math.max(...lines.map(l => l.end));
+          sample = {
+            manifest: bareManifest({ slug: `sample-${id}`, title: cardOf(id)?.name ?? id, lines, duration: end, audio: '' }),
+            durationInFrames: cardDuration(lines, fps),
+          };
+        }
+        await stage.preview.loadStyles(stage.preview.shelf.styleIds(toShow, lines));
+        return { stage, showing: { score: toShow, sample }, score };
+      });
+      if ('stale' in out) return;
+      const { stage, showing } = out.value;
+      set(now => {
+        const moved = JSON.stringify(now.played) !== JSON.stringify(out.value.score);
+        return {
+          stage,
+          preview: stage.preview,
+          phase: 'ready',
+          error: null,
+          showing,
+          loadingStyle: null,
+          styleError: null,
+          ...(moved && { played: out.value.score, lastPlayed: now.played }),
+        };
+      });
+    } catch (e) {
+      if (e instanceof CompileFailed) set({ phase: 'error', error: e.message, loadingStyle: null });
+      else set(now => ({ loadingStyle: null, styleError: { message: message(e), back: now.played } }));
+    } finally {
+      loadsRunning--;
+    }
+  },
+
+  recompile: () => {
+    filesVersion++;
+    void get().refreshPlayer();
+  },
+
+  styleFailed: msg => {
+    if (get().styleError) return;
+    set(s => ({ styleError: { message: msg || 'It stopped with an error.', back: s.lastPlayed } }));
+  },
+
+  backToPlayed: () => {
+    const { styleError, picked } = get();
+    if (!styleError) return;
+    const back = styleError.back;
+    const id = styleOf(back.default)?.id ?? NO_STYLE;
+    set({ score: back, played: back, styleError: null, ...(picked.kind === 'sample' && { picked: { kind: 'sample', styleId: id } }) });
+    writeLink(get());
+  },
+
+  checkDisk: async () => {
+    const { stage, engineFrom } = get();
+    if (engineFrom !== 'repo' || !stage) return;
+    const files = await stage.source.listFiles(PREVIEW_SLUG).catch(() => null);
+    if (!files || get().stage !== stage) return;
+    const now = new Map(files.map(f => [f.path, f.mtime]));
+    // the preview's own entry lives only in memory: the styles' code is what is watched
+    const changed = Object.entries(stage.preview.files).some(([file, mtime]) => !file.startsWith('projects/') && now.get(file) !== mtime);
+    if (!changed) return;
+    filesVersion++;
+    await get().refreshPlayer();
+  },
 }));
+
+/** Compiles the big player's preview for `target`; a load started meanwhile for the same thing waits on this one. */
+function compileStage(target: NonNullable<ReturnType<typeof playerTarget>>): Promise<Stage> {
+  if (compiling?.key === target.key) return compiling.promise;
+  const promise = compilePreview(target.source, target.input).then(preview => {
+    compiles++;
+    return {
+      preview,
+      manifest: target.manifest,
+      durationInFrames: target.durationInFrames,
+      sound: target.sound,
+      landed: target.landed,
+      source: target.source,
+      key: target.key,
+    };
+  });
+  const mine = { key: target.key, promise };
+  compiling = mine;
+  // done or failed, the next load for the same thing compiles again only if this one failed
+  promise.then(
+    () => undefined,
+    () => {
+      if (compiling === mine) compiling = null;
+    },
+  );
+  return promise;
+}
 
 /** What a pick's job makes that must be let go of if the pick doesn't land: blob URLs, a folder view. */
 type Keep = { blob: (blob: Blob) => string; view: (source: ProjectSource) => ProjectSource };

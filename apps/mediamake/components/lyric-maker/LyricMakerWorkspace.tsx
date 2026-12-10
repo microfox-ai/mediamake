@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftIcon, SearchIcon, XIcon } from 'lucide-react';
-import { VideoThumb } from '@/components/catalog/video';
 import { Hint, isTextField } from '@/components/revisions/keyboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,12 +10,13 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { styleOf } from '@/lib/lyric-maker/score';
 import { searchStyles, type StyleFilters } from '@/lib/lyric-maker/search';
-import { cardOf, shelf } from '@/lib/lyric-maker/shelf';
+import { shelf } from '@/lib/lyric-maker/shelf';
 import { cn } from '@/lib/utils';
 import { Filters } from './Filters';
+import { PlayerPanel } from './PlayerPanel';
 import { Section, SidePanel } from './SidePanel';
-import { NO_ENGINE, useLyricMaker } from './store';
-import { cards, StylesPanel, useFocusedStyle } from './StylesPanel';
+import { useLyricMaker } from './store';
+import { cards, StylesPanel } from './StylesPanel';
 
 /*
  * /lyric-maker, the Lyric Maker: browse the shelf of typography styles, play any of them over a song,
@@ -157,21 +157,12 @@ function LeftPane({ narrow = false }: { narrow?: boolean }) {
   );
 }
 
-/** The player's place, and the score under it. */
+/** The player, and the score under it. */
 function PlayerPane() {
-  const id = useFocusedStyle();
-  const card = id ? cardOf(id) : undefined;
-  const noEngine = useLyricMaker(s => s.phase === 'error' && !s.engine);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
-        {card && !noEngine ? (
-          <VideoThumb id={card.id} title={card.name} className="rounded-xl border" />
-        ) : (
-          <div className="flex aspect-video w-full items-center justify-center rounded-xl border bg-muted p-6 text-center text-sm text-muted-foreground">
-            {noEngine ? NO_ENGINE : 'Pick a style to play it.'}
-          </div>
-        )}
+        <PlayerPanel />
         <Section title="Score" line="The style for the whole song, and one for each part of it (verse, chorus…) once you pick a song." />
       </div>
     </div>

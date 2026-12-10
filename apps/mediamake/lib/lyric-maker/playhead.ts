@@ -1,0 +1,139 @@
+/**
+ * The pure half of the Lyric Maker's player: the song's sections as spans of time, the section at a
+ * time, the loop over the section in focus, the next and previous section for `[` and `]`, a step of
+ * a frame or a second, and the part strip's geometry (a time as a place on it, and one band a style
+ * showing when it draws). Times are seconds; frames are at the frame's fps.
+ */
+import type { StyleRef, TypeScore } from './types';
+
+/** A stretch of the song: its section's label as the song names it, its base name (chorus-2 → chorus), and its times. */
+export type Span = { label: string; base: string; from: number; to: number };
+/** A stretch of time, from `from` up to (not at) `to`. */
+export type Window = { from: number; to: number };
+/** The frames a loop plays: from `start` up to (not at) `end`. */
+export type Loop = { start: number; end: number };
+/** One style's band on the strip: the windows in which it draws. */
+export type Band = { id: string; windows: Window[] };
+
+type SectionLike = { label: string; from: number; to: number };
+type LineLike = { start: number; end: number; metadata?: Record<string, unknown> };
+
+/** A loop is never shorter than this, so a very short section still loops (seconds). */
+const SHORTEST_LOOP = 0.5;
+/** `[` this soon after a section starts goes to the one before it, as a music player does (seconds). */
+const JUST_STARTED = 0.5;
+const EPSILON = 1e-6;
+
+export const framesOf = (seconds: number, fps: number): number => Math.round(seconds * fps);
+export const secondsOf = (frame: number, fps: number): number => frame / fps;
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+/**
+ * The song's sections in song order, cut to the song: the manifest's own, else runs of lines that name
+ * one (`metadata.section`), each from its first line's start to the next run's (the last to the song's
+ * end). `base` is the shelf's baseLabel.
+ */
+export const sectionSpans = (sections: SectionLike[], lines: LineLike[], base: (label: string) => string, duration: number): Span[] => {
+  const cut = (spans: Span[]) =>
+    spans.filter(s => s.from < duration).map(s => ({ ...s, to: Math.min(s.to, duration) }));
+  if (sections.length) {
+    return cut([...sections].sort((a, b) => a.from - b.from).map(s => ({ label: s.label, base: base(s.label), from: s.from, to: s.to })));
+  }
+  const runs: Span[] = [];
+  for (const line of [...lines].sort((a, b) => a.start - b.start)) {
+    const own = line.metadata?.section;
+    if (typeof own !== 'string' || own.trim() === '') continue;
+    const last = runs[runs.length - 1];
+    if (last && last.base === base(own)) continue;
+    if (last) last.to = line.start;
+    runs.push({ label: own.trim(), base: base(own), from: line.start, to: duration });
+  }
+  return cut(runs);
+};
+
+/** The section at `t`: from its start up to, not at, its end. Null outside them. */
+export const sectionAt = (spans: Span[], t: number): Span | null => spans.find(s => s.from <= t && t < s.to) ?? null;
+
+/**
+ * The stretch the section in focus loops: of the sections with that base name, the one the playhead is
+ * in, else the first. For the default (the whole song), the section the playhead is in. Null when none.
+ */
+export const focusSpan = (spans: Span[], focus: string, t: number): Span | null => {
+  if (focus === 'default') return sectionAt(spans, t);
+  const named = spans.filter(s => s.base === focus);
+  return named.find(s => s.from <= t && t < s.to) ?? named[0] ?? null;
+};
+
+/** A stretch's frames, cut to the song; never shorter than half a second (or the whole song, when it is shorter). */
+export const loopWindow = (span: Pick<Window, 'from' | 'to'>, fps: number, durationInFrames: number): Loop => {
+  const shortest = Math.min(durationInFrames, Math.ceil(SHORTEST_LOOP * fps));
+  let start = clamp(framesOf(span.from, fps), 0, durationInFrames);
+  let end = clamp(framesOf(span.to, fps), 0, durationInFrames);
+  if (end - start < shortest) {
+    end = Math.min(durationInFrames, start + shortest);
+    start = Math.max(0, end - shortest);
+  }
+  return { start, end };
+};
+
+/** Where a looping playhead goes: back to the loop's start once it is outside the loop; null while inside, or with no loop. */
+export const loopTarget = (frame: number, loop: Loop | null): number | null =>
+  loop && (frame < loop.start || frame >= loop.end) ? loop.start : null;
+
+/** `]`: the next section's start; on the last section (or with none) the playhead stays. */
+export const nextStart = (spans: Span[], t: number): number => spans.find(s => s.from > t + EPSILON)?.from ?? t;
+
+/**
+ * `[`: the start of the section the playhead is in, or of the one before when it has only just started
+ * (the song's start counts as one); at the very start it stays.
+ */
+export const prevStart = (spans: Span[], t: number): number => {
+  const stops = [0, ...spans.map(s => s.from)].filter(at => at <= t - JUST_STARTED);
+  return stops.length ? Math.max(...stops) : 0;
+};
+
+/** A step of `by` frames either way, never off the song (its last frame is the length less one). */
+export const stepFrame = (frame: number, by: number, durationInFrames: number): number =>
+  clamp(frame + by, 0, Math.max(0, durationInFrames - 1));
+
+/** A time as a place on the strip, 0 to 1. */
+export const positionOf = (t: number, duration: number): number => (duration > 0 ? clamp(t / duration, 0, 1) : 0);
+
+/** A place on the strip, 0 to 1, as a time on the song. */
+export const timeAt = (position: number, duration: number): number => clamp(position, 0, 1) * duration;
+
+/**
+ * One band a style, in the order the parts first name it: the windows its parts draw in (`windows[i]`
+ * is `parts[i]`'s, from the shelf's partWindows), cut to the song, merged where they touch.
+ */
+export const bandsOf = (parts: { id: string }[], windows: Window[][], duration: number): Band[] => {
+  const byId = new Map<string, Window[]>();
+  parts.forEach((part, i) => {
+    const own = byId.get(part.id) ?? [];
+    for (const w of windows[i] ?? []) {
+      const from = Math.max(0, w.from);
+      const to = Math.min(duration, w.to);
+      if (to > from) own.push({ from, to });
+    }
+    byId.set(part.id, own);
+  });
+  const bands: Band[] = [];
+  for (const [id, own] of byId) {
+    const merged: Window[] = [];
+    for (const w of own.sort((a, b) => a.from - b.from)) {
+      const last = merged[merged.length - 1];
+      if (last && w.from <= last.to + EPSILON) last.to = Math.max(last.to, w.to);
+      else merged.push({ ...w });
+    }
+    if (merged.length) bands.push({ id, windows: merged });
+  }
+  return bands;
+};
+
+/** The style drawing at `t`; null where none does. */
+export const styleAt = (bands: Band[], t: number): string | null =>
+  bands.find(b => b.windows.some(w => w.from <= t && t < w.to))?.id ?? null;
+
+/** Sample lines play one style: the focused section's (the default's when it has none), as the whole score. */
+export const sampleScore = (score: TypeScore, focus: string): TypeScore => ({ default: (score[focus] ?? score.default) as StyleRef });
