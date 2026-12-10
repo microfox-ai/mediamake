@@ -7,7 +7,7 @@ works signed out. A song, a picture or a transcript picked from the computer nev
 rendered here: the player is the only way anything is seen.
 
 ```
-┌ ← Lyric Maker   [ Search styles…  / ]  [unit][star][suits][script][traits…]  12 of 74 styles ┐
+┌ ← Lyric Maker   [ Search styles…  / ]  [Unit][Star][Suits][More][Script*][Mixes] 12 of 74 ┐
 ├───────────────────────┬──────────────────────────────────────┬───────────────────────────────┤
 │ [Styles|My looks|Refs]│  player (the style drawn live)       │ Transcript                    │
 │ Styles: cards, still  │  ▶ time · picture dark/light         │  ( Sample lines | A project | │
@@ -20,14 +20,15 @@ rendered here: the player is the only way anything is seen.
 │                       │  [Save to project] [Copy for Claude] │  ("Show all N" → References)  │
 │                       │  [Save as a look] [Copy share link]  │                               │
 └───────────────────────┴──────────────────────────────────────┴───────────────────────────────┘
- filters apply to the Styles tab only            resizable panes (saved by the browser)
+ Filters show on the Styles tab only (off it they are hidden). *Script appears only when the picked
+ song has a non-Latin script; More holds every other trait group. Panes resize (saved by the browser).
 
  375 px (under 900 px wide): one pane at a time, three tabs  [ Browse | Player | Details ]
  Browse = the left pane with its own Styles / My looks / References row; Details = the right pane.
 ```
 
-"A Library song" shows only for a member the Cloud Library is open to (Cohort, for now). "Save as a look"
-and "My looks" need the same. Everything else works for anyone.
+"A Library song" shows only for a member the Cloud Library is open to (Cohort, for now; on the dev server, any signed-in
+account). "Save as a look" and "My looks" need the same. Everything else works for anyone.
 
 ## Where everything comes from
 
@@ -78,7 +79,7 @@ replaces in `earlier`, newest first, **ten at most**, and writes nothing when no
 Guards on the write path:
 - The path must match `TYPE_PATH`: one plain project folder name (no slash, backslash, `%`, leading dot)
   and `video/type.json`. The folder source, the dev server's route and the file's own checks use that one
-  pattern. Nothing else in a project is written (the editor's `video/edits.json` is another page's).
+  pattern. This page writes nothing else in a project. (The shared dev route also writes the editor's `video/edits.json` and new files under `input/swaps/`: those are another page's.)
 - The project's `video` folder must exist already; nothing is made.
 - Before a save the file is read again. If it changed since the page last read or wrote it (Claude or
   another tab), or it is not a score this page can read, the page asks before keeping it as an earlier one.
@@ -133,7 +134,7 @@ None of the functions returns a signed link or note text.
   - My looks: one list when the tab is first opened, again on Refresh and after a save (up to 200);
     using a look, or opening `?look=`, is one read; a save is the Library's own question first.
   - A Library song: opening the dialog reads the spaces once and lists each song collection once; a search
-    waits for a 300 ms pause and 2 letters, and one asked before in the same opening is not asked again;
+    waits for a 300 ms pause and at least 2 letters (or none: an empty box lists everything), and one asked before in the same opening is not asked again;
     a pick is one read and one call for the links.
 - A share link carries up to 4,000 characters of score.
 
@@ -155,4 +156,23 @@ shelf's styles), `npm run mm -- type-check --studio`, `npm run mm -- typo check`
 - No rendering from the page, and no sample videos: a card draws and plays its style live.
 - No pin links for references (the study has none) and no clips play.
 - The catalog entry (`app/lyric-maker`) is held until the page was used on a real video.
-- Saved looks and Library songs are for Cohort members for now.
+- Saved looks and Library songs are for Cohort members for now (on the dev server, any signed-in account).
+
+## Code
+
+- `app/(public)/lyric-maker/page.tsx`: the route; it renders `LyricMakerWorkspace`.
+- `components/lyric-maker/store.ts`: the page's state (engine, song, score, filters, link) and the
+  `window.__lyricMaker` probes. `live-cards.ts` (which cards draw, and each style's sample lines),
+  `type-save.ts` (Copy for Claude, Save to project), `looks-store.ts` and `use-looks.ts` (saved looks),
+  `library-song-store.ts` and `use-library-song.ts` (the Library song dialog), `references-store.ts`
+  (the study folder and the list).
+- Panes: `LyricMakerWorkspace.tsx` (header, layout, phone tabs), `Filters.tsx`, `StylesPanel.tsx`,
+  `StyleCard.tsx`, `LooksPanel.tsx`, `ReferencesPanel.tsx`, `PlayerPanel.tsx`, `PartStrip.tsx`,
+  `ScoreRows.tsx`, `SidePanel.tsx`, `TranscriptPicker.tsx`, `OptionControls.tsx`, `LibrarySongDialog.tsx`,
+  `SaveLookDialog.tsx`, `CopyByHand.tsx`.
+- `lib/lyric-maker/`: `shelf.ts`, `search.ts`, `score.ts`, `link.ts`, `looks.ts` (looks and the share
+  link), `type-file.ts`, `transcript.ts`, `pick.ts`, `playhead.ts`, `preview.ts`, `hosted-source.ts`,
+  `references.ts` and `references.json`, `sample-cache.ts`, `card-frames.ts`, `disk-watch.ts`,
+  `media-error.ts`, `types.ts`.
+- Shared: `lib/remotion-editor/` (compiler, folder source, `server/lyrics-fs.ts`),
+  `app/api/dev-lyrics/*` (dev routes), `tools/typokinetics.mjs` (`index`, `engine`, `references`).
