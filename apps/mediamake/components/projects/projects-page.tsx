@@ -35,6 +35,8 @@ import { BrandKitSheet } from '@/components/projects/BrandKitSheet';
 import { GenerationsSheet } from '@/components/projects/GenerationsSheet';
 import { AvatarStack, ProjectAccessSheet, RoleBadge } from '@/components/projects/project-access';
 import { SpacesExplainer } from '@/components/projects/spaces-explainer';
+import { PeopleOverviewPanel } from '@/components/projects/people-overview';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { SpaceView } from '@/lib/space/space';
 import { StorageCapAdmin, StorageMeter, type MemberStorageState } from '@/components/projects/storage-meter';
 import { canWrite } from '@/lib/editor/project-access';
@@ -43,6 +45,8 @@ import { formatBytes } from '@/lib/projects/storage';
 import { cn } from '@/lib/utils';
 
 type View = 'grid' | 'list';
+/** The page's two views: the spaces, or everyone on the ones the member owns (`?view=people`). */
+type PageView = 'spaces' | 'people';
 const VIEW_KEY = 'mediamake.projects.view';
 
 // A space opens on its own page in the app: what it keeps, and who has access.
@@ -77,6 +81,7 @@ export function ProjectsPage({
   const [scope, setScope] = React.useState<ProjectScope>('all');
   const [sort, setSort] = React.useState<ProjectSort>('activity');
   const [view, setView] = React.useState<View>('grid');
+  const [pageView, setPageView] = React.useState<PageView>('spaces');
 
   const [sharing, setSharing] = React.useState<ProjectCard | null>(null);
   const [brand, setBrand] = React.useState<ProjectCard | null>(null);
@@ -102,12 +107,21 @@ export function ProjectsPage({
 
   React.useEffect(() => {
     void load();
+    if (new URLSearchParams(window.location.search).get('view') === 'people') setPageView('people');
     try {
       if (window.localStorage.getItem(VIEW_KEY) === 'list') setView('list');
     } catch {
       // a private window: the grid it is
     }
   }, [load]);
+
+  const pickPage = (next: PageView) => {
+    setPageView(next);
+    const url = new URL(window.location.href);
+    if (next === 'people') url.searchParams.set('view', 'people');
+    else url.searchParams.delete('view');
+    window.history.replaceState(null, '', url);
+  };
 
   const pickView = (next: View) => {
     setView(next);
@@ -133,6 +147,9 @@ export function ProjectsPage({
   const filtered = !!query.trim() || scope !== 'all';
   const actions = { share: setSharing, brand: setBrand, takes: setTakes, rename: setNaming };
   const cap = storage?.cap ?? null;
+  // everyone on the spaces they own: each account once, and the invites
+  const owned = all.filter(card => card.role === 'owner');
+  const peopleCount = new Set(owned.flatMap(card => card.members.map(member => member.clientId))).size + owned.reduce((sum, card) => sum + card.invites, 0);
 
   return (
     <SidebarInset>
@@ -151,6 +168,21 @@ export function ProjectsPage({
           </Button>
         </div>
 
+        <Tabs value={pageView} onValueChange={next => pickPage(next as PageView)}>
+          <TabsList>
+            <TabsTrigger value="spaces" className="flex-none px-3">
+              Spaces {data && <span className="text-xs font-normal tabular-nums text-muted-foreground">{all.length + (personal ? 1 : 0)}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="people" className="flex-none px-3">
+              People {data && <span className="text-xs font-normal tabular-nums text-muted-foreground">{peopleCount}</span>}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {pageView === 'people' ? (
+          <PeopleOverviewPanel />
+        ) : (
+          <>
         <StorageMeter storage={storage} />
 
         <div className="flex flex-wrap items-center gap-2">
@@ -252,6 +284,8 @@ export function ProjectsPage({
         {isAdmin && <StorageCapAdmin />}
 
         <SpacesExplainer canSync={canSync} className="mt-6" />
+          </>
+        )}
       </div>
 
       <ProjectAccessSheet project={sharing} me={data?.clientId} onClose={() => setSharing(null)} onChanged={() => void load()} />

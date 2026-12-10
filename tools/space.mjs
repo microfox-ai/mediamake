@@ -1045,7 +1045,12 @@ export function findProject(remote, wanted) {
  * A project's space, connected here: the one MediaMake knows, else a new private repo
  * (<you>/mediamake-<project>) that MediaMake is told about. Then the project's members are invited.
  */
-async function ensureProjectSpace(entry, env, { loud = false } = {}) {
+/**
+ * Connects a project's space here when it isn't yet, and invites its new members on GitHub.
+ * `noGithub`, when given, collects the members with no GitHub account linked by name, with the
+ * projects they wait on, for one line a person at the end (a sync goes through every project).
+ */
+async function ensureProjectSpace(entry, env, { loud = false, noGithub } = {}) {
   const project = { id: entry.projectId, name: entry.name };
   const have = localSpaces(env).find(s => s.id === project.id);
   let space = have;
@@ -1065,15 +1070,24 @@ async function ensureProjectSpace(entry, env, { loud = false } = {}) {
     space = await connectProject(project, repo, env);
     console.log(`✔ ${entry.name}'s space: ${repo} → ${tilde(space.dir)}`);
   }
-  if (entry.role !== 'viewer' && entry.members && hasGh() && parseRepo(space.repo)?.github) announceInvites(entry, inviteMembers(space.repo, entry.members), loud);
+  if (entry.role !== 'viewer' && entry.members && hasGh() && parseRepo(space.repo)?.github) announceInvites(entry, inviteMembers(space.repo, entry.members), loud, noGithub);
   return space;
 }
-const announceInvites = (entry, { invited, failed, noGithub }, loud = false) => {
+const announceInvites = (entry, { invited, failed, noGithub }, loud = false, collect) => {
   if (loud && !invited.length && !failed.length && !noGithub.length) console.log(`✔ everyone on ${entry.name} is already invited to its repo on GitHub.`);
   if (invited.length) console.log(`✔ invited to ${entry.name}'s repo on GitHub: ${invited.join(', ')}. Their next mm space sync connects it.`);
   if (failed.length) console.log(`⚠ could not invite ${failed.join(', ')}: only the repo's owner can invite.`);
-  if (noGithub.length) console.log(`⚠ ${noGithub.join(', ')} ${noGithub.length === 1 ? 'has' : 'have'} no GitHub account linked to MediaMake, so ${noGithub.length === 1 ? "isn't" : "aren't"} invited yet: they link it under Account in the app.`);
+  if (collect) for (const name of noGithub) collect.set(name, [...(collect.get(name) ?? []), entry.name]);
+  else if (noGithub.length) sayNoGithub(noGithub, [entry.name]);
 };
+/** "A", "A and B", "A, B and C". */
+const andList = list => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+/** The members not invited for want of a linked GitHub account, naming the projects they wait on. */
+function sayNoGithub(names, projects) {
+  const one = names.length === 1;
+  const where = projects.length === 1 ? `${projects[0]}'s repo` : `the repos of ${andList(projects)}`;
+  console.log(`⚠ ${andList(names)} ${one ? 'has' : 'have'} no GitHub account linked to MediaMake, so ${one ? "isn't" : "aren't"} invited to ${where} on GitHub yet: they link it under Account in the app, then the next mm space sync invites them.`);
+}
 
 /** Links a space's skills and says what was linked or needs a look. */
 function afterChange(space) {
@@ -1173,16 +1187,19 @@ async function discover(env) {
   const remote = await remoteSpaces(env);
   if (!remote) return;
   const here = new Set(localSpaces(env).map(s => s.id));
+  /** Who waits on a linked GitHub account, by name, and on which projects: one line each once every project is done. */
+  const noGithub = new Map();
   for (const entry of remote.projects ?? []) {
     if (!entry.space?.repo) continue;
     try {
       const isNew = !here.has(entry.projectId);
-      const space = await ensureProjectSpace(entry, env);
+      const space = await ensureProjectSpace(entry, env, { noGithub });
       if (isNew) afterChange(space);
     } catch (error) {
       console.log(`⚠ ${entry.name}: ${error instanceof Error ? error.message.split('\n')[0] : error}${hasGh() ? '' : ` Accept the invitation at https://github.com/${entry.space.repo}/invitations first.`}`);
     }
   }
+  for (const [name, projects] of noGithub) sayNoGithub([name], projects);
   await discoverLinked(remote, env);
 }
 

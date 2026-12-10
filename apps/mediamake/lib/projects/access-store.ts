@@ -31,7 +31,8 @@ const iso = (value: unknown) => {
 
 const projects = (db: Db) => db.collection<ProjectDoc>('projects');
 
-function person(clientId: string, user: User | null | undefined, withEmail: boolean): Person {
+/** What the page shows of an account; the email only when `withEmail`. */
+export function person(clientId: string, user: User | null | undefined, withEmail: boolean): Person {
   return {
     clientId,
     name: user?.name || user?.githubLogin || user?.email?.split('@')[0] || clientId,
@@ -41,7 +42,7 @@ function person(clientId: string, user: User | null | undefined, withEmail: bool
 }
 
 /** The accounts behind some client ids. One without a user record (from before sign-in) is absent. */
-async function usersOf(db: Db, clientIds: string[]): Promise<Map<string, User>> {
+export async function usersOf(db: Db, clientIds: string[]): Promise<Map<string, User>> {
   const ids = [...new Set(clientIds.filter(Boolean))];
   if (!ids.length) return new Map();
   try {
@@ -184,7 +185,7 @@ export async function accessView(db: Db, project: ProjectDoc, clientId: string):
 }
 
 /** Whether an account's membership opens cloud projects (Plus and above). True when it can't be told. */
-async function opensCloudProjects(clientId: string): Promise<boolean> {
+export async function opensCloudProjects(clientId: string): Promise<boolean> {
   try {
     return canUseCloudProjects(await getViewerTier({ clientId }));
   } catch {
