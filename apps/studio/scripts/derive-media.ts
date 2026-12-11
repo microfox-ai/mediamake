@@ -15,22 +15,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
-import ffprobeInstaller from '@ffprobe-installer/ffprobe';
 import { z } from 'zod';
+import { FFMPEG, FFPROBE } from './ff.ts';
 import { DIRS, shown } from './paths.ts';
-
-
-// The system ffmpeg usually has more decoders (AV1 via dav1d) than the bundled one.
-const which = (bin: string, fallback: string) => {
-  try {
-    return execFileSync('which', [bin]).toString().trim() || fallback;
-  } catch {
-    return fallback;
-  }
-};
-const FFMPEG = which('ffmpeg', ffmpegInstaller.path);
-const FFPROBE = which('ffprobe', ffprobeInstaller.path);
 
 const Aspect = z.union([z.literal('keep'), z.string().regex(/^\d+:\d+$/)]);
 const ImageSpec = z.object({

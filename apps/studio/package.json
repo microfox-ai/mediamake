@@ -76,6 +76,7 @@
     "test:workspace": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/workspace.test.ts scripts/workspace-node.test.ts",
     "test:notes": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/notes.test.ts",
     "test:figcraft": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/figcraft.test.ts",
+    "test:which": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test scripts/which.test.ts",
     "test:generated": "node --test scripts/generated.test.mjs"
   },
   "dependencies": {

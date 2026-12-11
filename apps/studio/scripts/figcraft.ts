@@ -9,12 +9,12 @@
  * layer travels, and writing the command script (`figcraft-cli run`) from a variant, its laid-out
  * text and its baked layers. scripts/thumbs.ts renders the layers and runs the script.
  */
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Box, Layer, ResolvedVariant, TextLayer } from '../thumbnails/spec.ts';
 import type { TextLayout } from '../thumbnails/layers/Text.tsx';
+import { onPath } from './which.ts';
 
 /** One step of a `figcraft-cli run` script; `as` names it for `{ "$ref": name }` in later steps. */
 export type Step = { command: string; params: Record<string, unknown>; as?: string };
@@ -54,8 +54,8 @@ export const FX_BLEND: Record<string, string | undefined> = {
 /** The installed figcraft-cli: $FIGCRAFT_CLI, then the PATH, then ~/.local/bin. */
 export const figcraftCli = (env: NodeJS.ProcessEnv = process.env): string | undefined => {
   if (env.FIGCRAFT_CLI && fs.existsSync(env.FIGCRAFT_CLI)) return env.FIGCRAFT_CLI;
-  const which = spawnSync('which', ['figcraft-cli'], { encoding: 'utf8' });
-  if (which.status === 0 && which.stdout.trim()) return which.stdout.trim();
+  const found = onPath('figcraft-cli');
+  if (found) return found;
   const local = path.join(os.homedir(), '.local', 'bin', 'figcraft-cli');
   return fs.existsSync(local) ? local : undefined;
 };
