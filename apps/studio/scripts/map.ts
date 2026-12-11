@@ -16,19 +16,10 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ffprobeInstaller from '@ffprobe-installer/ffprobe';
 import { z } from 'zod';
 import { ManifestSchema, type Manifest } from '../src/kit/manifest.ts';
+import { FFPROBE } from './ff.ts';
 import { DIRS, ROOT, shown } from './paths.ts';
-
-const which = (bin: string, fallback: string) => {
-  try {
-    return execFileSync('which', [bin]).toString().trim() || fallback;
-  } catch {
-    return fallback;
-  }
-};
-const FFPROBE = which('ffprobe', ffprobeInstaller.path);
 
 const ShotSchema = z.object({
   id: z.string(),

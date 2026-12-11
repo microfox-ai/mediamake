@@ -1,22 +1,17 @@
 /**
- * ff: the ffmpeg and ffprobe the review scripts run (the system's when installed, else the npm
+ * ff: the ffmpeg and ffprobe the studio's scripts run (the system's when installed, else the npm
  * ones), a runner that returns ffmpeg's log (where filters such as blackdetect report), and one
  * probe for a media file.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import ffprobeInstaller from '@ffprobe-installer/ffprobe';
+import { onPath } from './which.ts';
 
-const which = (bin: string, fallback: string) => {
-  try {
-    return execFileSync('which', [bin], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || fallback;
-  } catch {
-    return fallback;
-  }
-};
-
-export const FFMPEG = which('ffmpeg', ffmpegInstaller.path);
-export const FFPROBE = which('ffprobe', ffprobeInstaller.path);
+// The system's first: it has more decoders (AV1 via dav1d) and filters than the npm builds, which
+// are old (on Windows a 2018 ffmpeg, whose ebur128 + silencedetect chain measures nothing).
+export const FFMPEG = onPath('ffmpeg') ?? ffmpegInstaller.path;
+export const FFPROBE = onPath('ffprobe') ?? ffprobeInstaller.path;
 
 /** Runs ffmpeg and returns its log (stderr). Throws with the last lines of the log when it fails. */
 export function ffmpegLog(args: string[]): string {
