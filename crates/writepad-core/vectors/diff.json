@@ -1,0 +1,246 @@
+[
+  {
+    "id": "d01",
+    "a": "a\nb\nc\n",
+    "b": "a\nb\nc\n",
+    "hunks": [
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 3,
+        "new_start": 0,
+        "new_len": 3
+      }
+    ]
+  },
+  {
+    "id": "d02",
+    "a": "",
+    "b": "",
+    "hunks": []
+  },
+  {
+    "id": "d03",
+    "a": "a\nb\n",
+    "b": "a\nb\nc\n",
+    "hunks": [
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 2,
+        "new_start": 0,
+        "new_len": 2
+      },
+      {
+        "tag": "insert",
+        "old_start": 2,
+        "old_len": 0,
+        "new_start": 2,
+        "new_len": 1
+      }
+    ]
+  },
+  {
+    "id": "d04",
+    "a": "a\nb\nc\n",
+    "b": "a\nc\n",
+    "hunks": [
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 1,
+        "new_start": 0,
+        "new_len": 1
+      },
+      {
+        "tag": "delete",
+        "old_start": 1,
+        "old_len": 1,
+        "new_start": 1,
+        "new_len": 0
+      },
+      {
+        "tag": "equal",
+        "old_start": 2,
+        "old_len": 1,
+        "new_start": 1,
+        "new_len": 1
+      }
+    ]
+  },
+  {
+    "id": "d05",
+    "a": "a\nb\nc\n",
+    "b": "a\nB\nc\n",
+    "hunks": [
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 1,
+        "new_start": 0,
+        "new_len": 1
+      },
+      {
+        "tag": "replace",
+        "old_start": 1,
+        "old_len": 1,
+        "new_start": 1,
+        "new_len": 1
+      },
+      {
+        "tag": "equal",
+        "old_start": 2,
+        "old_len": 1,
+        "new_start": 2,
+        "new_len": 1
+      }
+    ]
+  },
+  {
+    "id": "d06",
+    "a": "",
+    "b": "x\ny\n",
+    "hunks": [
+      {
+        "tag": "insert",
+        "old_start": 0,
+        "old_len": 0,
+        "new_start": 0,
+        "new_len": 2
+      }
+    ]
+  },
+  {
+    "id": "d07",
+    "a": "x\ny\n",
+    "b": "",
+    "hunks": [
+      {
+        "tag": "delete",
+        "old_start": 0,
+        "old_len": 2,
+        "new_start": 0,
+        "new_len": 0
+      }
+    ]
+  },
+  {
+    "id": "d08",
+    "a": "a\nb",
+    "b": "a\nb\n",
+    "hunks": [
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 1,
+        "new_start": 0,
+        "new_len": 1
+      },
+      {
+        "tag": "replace",
+        "old_start": 1,
+        "old_len": 1,
+        "new_start": 1,
+        "new_len": 1
+      }
+    ]
+  },
+  {
+    "id": "d09",
+    "a": "a\r\nb\r\n",
+    "b": "a\nb\n",
+    "hunks": [
+      {
+        "tag": "replace",
+        "old_start": 0,
+        "old_len": 2,
+        "new_start": 0,
+        "new_len": 2
+      }
+    ]
+  },
+  {
+    "id": "d10",
+    "a": "é\n日本\n",
+    "b": "é\n日本語\n",
+    "hunks": [
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 1,
+        "new_start": 0,
+        "new_len": 1
+      },
+      {
+        "tag": "replace",
+        "old_start": 1,
+        "old_len": 1,
+        "new_start": 1,
+        "new_len": 1
+      }
+    ]
+  },
+  {
+    "id": "d11",
+    "a": "b\n",
+    "b": "a\nb\n",
+    "hunks": [
+      {
+        "tag": "insert",
+        "old_start": 0,
+        "old_len": 0,
+        "new_start": 0,
+        "new_len": 1
+      },
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 1,
+        "new_start": 1,
+        "new_len": 1
+      }
+    ]
+  },
+  {
+    "id": "d12",
+    "a": "1\n2\n3\n4\n5\n",
+    "b": "1\n3\n4\nX\n5\n",
+    "hunks": [
+      {
+        "tag": "equal",
+        "old_start": 0,
+        "old_len": 1,
+        "new_start": 0,
+        "new_len": 1
+      },
+      {
+        "tag": "delete",
+        "old_start": 1,
+        "old_len": 1,
+        "new_start": 1,
+        "new_len": 0
+      },
+      {
+        "tag": "equal",
+        "old_start": 2,
+        "old_len": 2,
+        "new_start": 1,
+        "new_len": 2
+      },
+      {
+        "tag": "insert",
+        "old_start": 4,
+        "old_len": 0,
+        "new_start": 3,
+        "new_len": 1
+      },
+      {
+        "tag": "equal",
+        "old_start": 4,
+        "old_len": 1,
+        "new_start": 4,
+        "new_len": 1
+      }
+    ]
+  }
+]
