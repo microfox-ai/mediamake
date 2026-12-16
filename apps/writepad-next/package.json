@@ -1,0 +1,48 @@
+{
+  "name": "writepad-next",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Writepad: a Markdown-first writing workspace. Standalone app; see docs/.",
+  "scripts": {
+    "wasm": "node scripts/build-wasm.mjs",
+    "predev": "node scripts/build-wasm.mjs --if-missing",
+    "dev": "next dev -p 3100",
+    "prebuild": "node scripts/build-wasm.mjs --if-missing",
+    "build": "next build",
+    "start": "next start -p 3100",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:rust": "cargo test --manifest-path ../../crates/Cargo.toml"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^2.0.53",
+    "@ai-sdk/google": "^2.0.17",
+    "@ai-sdk/openai": "^2.0.0",
+    "@codemirror/lang-markdown": "^6.5.0",
+    "@codemirror/language-data": "^6.5.2",
+    "@tiptap/extension-code-block": "^3.3.0",
+    "@tiptap/extension-link": "^3.3.0",
+    "@tiptap/markdown": "^3.3.0",
+    "@tiptap/react": "^3.3.0",
+    "@tiptap/starter-kit": "^3.3.0",
+    "@uiw/codemirror-theme-vscode": "^4.25.9",
+    "@uiw/react-codemirror": "^4.25.9",
+    "ai": "^5.0.52",
+    "lucide-react": "^0.542.0",
+    "mongodb": "^6.19.0",
+    "next": "15.5.9",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "vitest": "^3.2.0"
+  }
+}

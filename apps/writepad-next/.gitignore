@@ -1,0 +1,8 @@
+node_modules/
+.next/
+.data/
+lib/core/wasm-gen/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
