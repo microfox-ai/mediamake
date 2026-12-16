@@ -1,0 +1,216 @@
+[
+  {
+    "id": "b01",
+    "md": "# Title\n\nSome text.\n",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "# Title"
+      },
+      {
+        "kind": "paragraph",
+        "text": "Some text."
+      }
+    ]
+  },
+  {
+    "id": "b02",
+    "md": "para one\n\npara two\n",
+    "blocks": [
+      {
+        "kind": "paragraph",
+        "text": "para one"
+      },
+      {
+        "kind": "paragraph",
+        "text": "para two"
+      }
+    ]
+  },
+  {
+    "id": "b03",
+    "md": "- a\n- b\n\n- c\n",
+    "blocks": [
+      {
+        "kind": "list",
+        "text": "- a\n- b\n\n- c"
+      }
+    ]
+  },
+  {
+    "id": "b04",
+    "md": "```rust\nfn main() {}\n```\n",
+    "blocks": [
+      {
+        "kind": "code",
+        "text": "```rust\nfn main() {}\n```"
+      }
+    ]
+  },
+  {
+    "id": "b05",
+    "md": "> quote\n> more\n",
+    "blocks": [
+      {
+        "kind": "blockquote",
+        "text": "> quote\n> more"
+      }
+    ]
+  },
+  {
+    "id": "b06",
+    "md": "---\ntitle: x\n---\n\n# H\n",
+    "blocks": [
+      {
+        "kind": "metadata",
+        "text": "---\ntitle: x\n---"
+      },
+      {
+        "kind": "heading",
+        "text": "# H"
+      }
+    ]
+  },
+  {
+    "id": "b07",
+    "md": "| a | b |\n|---|---|\n| 1 | 2 |\n",
+    "blocks": [
+      {
+        "kind": "table",
+        "text": "| a | b |\n|---|---|\n| 1 | 2 |"
+      }
+    ]
+  },
+  {
+    "id": "b08",
+    "md": "<div>\nhi\n</div>\n\npara\n",
+    "blocks": [
+      {
+        "kind": "html",
+        "text": "<div>\nhi\n</div>"
+      },
+      {
+        "kind": "paragraph",
+        "text": "para"
+      }
+    ]
+  },
+  {
+    "id": "b09",
+    "md": "a\n\n---\n\nb\n",
+    "blocks": [
+      {
+        "kind": "paragraph",
+        "text": "a"
+      },
+      {
+        "kind": "rule",
+        "text": "---"
+      },
+      {
+        "kind": "paragraph",
+        "text": "b"
+      }
+    ]
+  },
+  {
+    "id": "b10",
+    "md": "Text[^1]\n\n[^1]: Note.\n",
+    "blocks": [
+      {
+        "kind": "paragraph",
+        "text": "Text[^1]"
+      },
+      {
+        "kind": "footnote",
+        "text": "[^1]: Note."
+      }
+    ]
+  },
+  {
+    "id": "b11",
+    "md": "See [a].\n\n[a]: http://x.test\n",
+    "blocks": [
+      {
+        "kind": "paragraph",
+        "text": "See [a]."
+      },
+      {
+        "kind": "raw",
+        "text": "[a]: http://x.test"
+      }
+    ]
+  },
+  {
+    "id": "b12",
+    "md": "# T\r\n\r\ntext\r\n",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "# T"
+      },
+      {
+        "kind": "paragraph",
+        "text": "text"
+      }
+    ]
+  },
+  {
+    "id": "b13",
+    "md": "",
+    "blocks": []
+  },
+  {
+    "id": "b14",
+    "md": "\n\n",
+    "blocks": []
+  },
+  {
+    "id": "b15",
+    "md": "1. one\n   ```\n   code\n   ```\n2. two\n",
+    "blocks": [
+      {
+        "kind": "list",
+        "text": "1. one\n   ```\n   code\n   ```\n2. two"
+      }
+    ]
+  },
+  {
+    "id": "b16",
+    "md": "# 章\n\n日本語の段落。\n",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "# 章"
+      },
+      {
+        "kind": "paragraph",
+        "text": "日本語の段落。"
+      }
+    ]
+  },
+  {
+    "id": "b17",
+    "md": "Title\n=====\n\ntext\n",
+    "blocks": [
+      {
+        "kind": "heading",
+        "text": "Title\n====="
+      },
+      {
+        "kind": "paragraph",
+        "text": "text"
+      }
+    ]
+  },
+  {
+    "id": "b18",
+    "md": "    code\n",
+    "blocks": [
+      {
+        "kind": "code",
+        "text": "    code"
+      }
+    ]
+  }
+]

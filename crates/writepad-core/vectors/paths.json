@@ -1,0 +1,305 @@
+[
+  {
+    "id": "p01",
+    "input": "chapters/one.md",
+    "ok": true
+  },
+  {
+    "id": "p02",
+    "input": "a",
+    "ok": true
+  },
+  {
+    "id": "p03",
+    "input": "Books/Book 1/Arc 1/Chapter 1.md",
+    "ok": true
+  },
+  {
+    "id": "p04",
+    "input": "world/characters/élise.md",
+    "ok": true
+  },
+  {
+    "id": "p05",
+    "input": "日本語/章.md",
+    "ok": true
+  },
+  {
+    "id": "p06",
+    "input": ".writepad/project.toml",
+    "ok": true
+  },
+  {
+    "id": "p07",
+    "input": "notes/v1.2.final.md",
+    "ok": true
+  },
+  {
+    "id": "p08",
+    "input": "a-b_c/d~e.md",
+    "ok": true
+  },
+  {
+    "id": "p09",
+    "input": "CONSOLE/readme.md",
+    "ok": true
+  },
+  {
+    "id": "p10",
+    "input": "x/aux1.md",
+    "ok": true
+  },
+  {
+    "id": "p11",
+    "input": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+    "ok": true
+  },
+  {
+    "id": "p12",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": true
+  },
+  {
+    "id": "p13",
+    "input": "songs/🎵.md",
+    "ok": true
+  },
+  {
+    "id": "p14",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "ok": true
+  },
+  {
+    "id": "p15",
+    "input": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "ok": true
+  },
+  {
+    "id": "e01",
+    "input": "",
+    "ok": false,
+    "error": "empty"
+  },
+  {
+    "id": "e02",
+    "input": "a\u0000b",
+    "ok": false,
+    "error": "control_char"
+  },
+  {
+    "id": "e03",
+    "input": "a\nb",
+    "ok": false,
+    "error": "control_char"
+  },
+  {
+    "id": "e04",
+    "input": "a\\b",
+    "ok": false,
+    "error": "backslash"
+  },
+  {
+    "id": "e05",
+    "input": "\\\\server\\share\\x",
+    "ok": false,
+    "error": "backslash"
+  },
+  {
+    "id": "e06",
+    "input": "/etc/passwd",
+    "ok": false,
+    "error": "absolute"
+  },
+  {
+    "id": "e07",
+    "input": "//server/share/x",
+    "ok": false,
+    "error": "absolute"
+  },
+  {
+    "id": "e08",
+    "input": "C:/Users/x",
+    "ok": false,
+    "error": "drive_letter"
+  },
+  {
+    "id": "e09",
+    "input": "c:x",
+    "ok": false,
+    "error": "drive_letter"
+  },
+  {
+    "id": "e10",
+    "input": "../secret",
+    "ok": false,
+    "error": "dot_segment"
+  },
+  {
+    "id": "e11",
+    "input": "a/../b",
+    "ok": false,
+    "error": "dot_segment"
+  },
+  {
+    "id": "e12",
+    "input": "a/./b",
+    "ok": false,
+    "error": "dot_segment"
+  },
+  {
+    "id": "e13",
+    "input": "..",
+    "ok": false,
+    "error": "dot_segment"
+  },
+  {
+    "id": "e14",
+    "input": ".",
+    "ok": false,
+    "error": "dot_segment"
+  },
+  {
+    "id": "e15",
+    "input": "a//b",
+    "ok": false,
+    "error": "empty_segment"
+  },
+  {
+    "id": "e16",
+    "input": "a/b/",
+    "ok": false,
+    "error": "empty_segment"
+  },
+  {
+    "id": "e17",
+    "input": "ab:c/d",
+    "ok": false,
+    "error": "invalid_char"
+  },
+  {
+    "id": "e18",
+    "input": "a/b?c",
+    "ok": false,
+    "error": "invalid_char"
+  },
+  {
+    "id": "e19",
+    "input": "a/b*c",
+    "ok": false,
+    "error": "invalid_char"
+  },
+  {
+    "id": "e20",
+    "input": "a/<x>",
+    "ok": false,
+    "error": "invalid_char"
+  },
+  {
+    "id": "e21",
+    "input": "a/\"q\"",
+    "ok": false,
+    "error": "invalid_char"
+  },
+  {
+    "id": "e22",
+    "input": "a|b",
+    "ok": false,
+    "error": "invalid_char"
+  },
+  {
+    "id": "e23",
+    "input": "a/b.",
+    "ok": false,
+    "error": "trailing_dot_or_space"
+  },
+  {
+    "id": "e24",
+    "input": "a/b ",
+    "ok": false,
+    "error": "trailing_dot_or_space"
+  },
+  {
+    "id": "e25",
+    "input": "a /b",
+    "ok": false,
+    "error": "trailing_dot_or_space"
+  },
+  {
+    "id": "e26",
+    "input": "CON",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e27",
+    "input": "con.txt",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e28",
+    "input": "dir/NUL",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e29",
+    "input": "aux.md",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e30",
+    "input": "COM1.md",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e31",
+    "input": "LPT9",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e32",
+    "input": "prn.tar.gz",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e33",
+    "input": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "ok": false,
+    "error": "segment_too_long"
+  },
+  {
+    "id": "e34",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": false,
+    "error": "segment_too_long"
+  },
+  {
+    "id": "e35",
+    "input": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "ok": false,
+    "error": "path_too_long"
+  },
+  {
+    "id": "e36",
+    "input": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+    "ok": false,
+    "error": "too_deep"
+  },
+  {
+    "id": "e37",
+    "input": "/",
+    "ok": false,
+    "error": "absolute"
+  },
+  {
+    "id": "e38",
+    "input": "a/",
+    "ok": false,
+    "error": "control_char"
+  }
+]
