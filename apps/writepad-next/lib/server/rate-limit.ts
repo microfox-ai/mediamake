@@ -8,7 +8,7 @@ const LIMITS: Record<Bucket, { max: number; windowMs: number }> = {
 };
 
 const g = globalThis as unknown as { __wpHits?: Map<string, number[]> };
-const hits = (g.__wpHits ??= new Map());
+const hits: Map<string, number[]> = (g.__wpHits ??= new Map());
 
 /**
  * Sliding-window limiter keyed by principal. In memory: correct for one server
