@@ -6,7 +6,7 @@ Written for whoever (a person or their Claude) integrates `apps/writepad-next` i
 
 | Claim | Status |
 |---|---|
-| Writepad runs on its own (build, start, Mongo storage, auth, MCP) | Verified locally, see `docs/FINAL_AUDIT.md` |
+| Writepad runs on its own (build, start, Mongo storage, auth, MCP) | Verified locally, see `qa/PRODUCTION_READINESS_REPORT.md` |
 | Writepad reads MediaMake's login (`session_token` cookie, then `GET {MEDIAMAKE_URL}/api/me`) | Verified **only against a stand-in** (`scripts/dev-mediamake-shell.mjs`). **Never run against the real MediaMake.** The shape of the real `/api/me` response must be checked first. |
 | The MediaMake-side files (nav entry, `/mcp/writepad` proxy, catalog cards, OAuth resource path) | Type-checked and unit-tested (11 tests) in a throw-away copy of `apps/mediamake`. **Never run in the real app** (it needs Redis/Mongo/secrets). One unrelated existing test (`items.test.ts`, Windows path separator) fails there; not caused by this. |
 | Real AI provider calls (Anthropic/OpenAI/Gemini) | **Not verified.** Only a mock model has run. |
@@ -51,7 +51,7 @@ How the hosted MCP works: Claude connects to `{MediaMake}/mcp/writepad` and sign
 ## 3. Things for MediaMake admins to decide or do
 
 - Register the OAuth client (only for `WRITEPAD_AUTH=mediamake`).
-- Set Writepad's store listing: README, description, tags, cover/icon via `catalog_set_listing` / `catalog_upload_picture` (draft text in `docs/STORE_LISTING.md` if present).
+- Set Writepad's store listing: README, description, tags, cover/icon via `catalog_set_listing` / `catalog_upload_picture`.
 - Audience and stage. MediaMake's rule is "we publish nothing we don't use": Beta/limited until something real is made with it.
 - `.github/` path filter so CI runs for `apps/writepad-next` and `crates/` (single code owner).
 - Shared rate limiting: Writepad's limiter is in memory per instance (see audit). Use MediaMake's Upstash Redis before running more than one instance.
