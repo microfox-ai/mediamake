@@ -56,7 +56,7 @@ Open <http://localhost:3000>, sign in with any name, click **Writepad** in the s
 The stand-in (`scripts/dev-mediamake-shell.mjs`) imitates only the login, `/api/me` and the rewrite; it is **not MediaMake**,
 listens on 127.0.0.1, and refuses to run with `NODE_ENV=production`. Add `-- --live-ai` to use your own provider key instead of the offline mock model.
 
-**With the real MediaMake.** It needs a full monorepo install (`npm ci`, which needs the lockfile PR in `docs/deps-pr/`) and MediaMake's own
+**With the real MediaMake.** It needs a full monorepo install (`npm ci`, which needs a `deps/` lockfile PR, see the README) and MediaMake's own
 `.env` (Upstash Redis, etc.), which are yours to supply. Then, in two terminals:
 
 ```bash

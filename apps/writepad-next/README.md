@@ -5,7 +5,7 @@ You write in a **Preview** editor or in plain **Markdown**; the Markdown text is
 never rewrites a part you did not touch. History, AI help (your own provider key), an MCP endpoint and a CLI let
 people and AI agents work on the same project.
 
-Status and honest limits are in [docs/STATUS.md](docs/STATUS.md), the requirement-by-requirement check in [docs/ACCEPTANCE_AUDIT.md](docs/ACCEPTANCE_AUDIT.md), and hosting notes in [docs/DEPLOY.md](docs/DEPLOY.md). Read those before relying on anything.
+Hosting notes are in [docs/DEPLOY.md](docs/DEPLOY.md), operations in [qa/RUNBOOK.md](qa/RUNBOOK.md), and what was tested (and what was not) in [qa/PRODUCTION_READINESS_REPORT.md](qa/PRODUCTION_READINESS_REPORT.md). Read those before relying on anything.
 
 ## What is where
 
@@ -55,8 +55,7 @@ On Windows, put `%USERPROFILE%\.cargo\bin` on `PATH` (Git Bash: `export PATH="$U
 `apps/*` is part of the repository's npm workspaces, so adding this app makes `npm ci` at the repository root fail
 ("Missing: writepad-next from lock file"). Installing with `--workspaces=false` writes this app's own
 `package-lock.json` and leaves the root one alone, which is what the repository rules require. Before this can merge,
-a `deps/` pull request must add the app to the root lockfile. That change is prepared and checked in `docs/deps-pr/`
-(a patch plus the exact steps); it is not applied here because the lockfile may change only in a `deps/<what>` PR.
+a `deps/` pull request must add the app to the root lockfile. That change is not applied here because the lockfile may change only in a `deps/<what>` PR: on such a branch run `npm install` at the repository root and commit only `package-lock.json`.
 
 ## Configuration
 
@@ -133,4 +132,4 @@ Three layers, each inspired by a tool people already know (ideas only, no code c
 **Themes.** Light, Dark and System (follows the device, live). Choose in Settings (Appearance) or with the sun/moon/monitor switch in every top bar. The choice is kept in this browser (`localStorage` key `wp-theme`); a script in `<head>` applies it before the first paint, so there is no flash. All colours are tokens in `app/globals.css`; components never hard-code a colour, so a theme is one block of values. Markdown mode switches its syntax colours too.
 
 ### Look and feel, second pass
-Screenshots of the current design are in `docs/screenshots/identity-*.png` (Light and Dark). The writing font (Serif or Sans) is a setting under Settings > Appearance, next to Light, Dark and System.
+The writing font (Serif or Sans) is a setting under Settings > Appearance, next to Light, Dark and System.

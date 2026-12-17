@@ -39,10 +39,10 @@ No AI key is configured on the server: each user adds their own provider key in 
 
 ## 2. The MediaMake-side integration (kept out of the tree)
 
-Saved in `docs/mediamake-integration/`:
+The integration code is **not part of this pull request** (kept separate on purpose; `apps/mediamake` is untouched). It consists of a patch and a few new files for `apps/mediamake`; ask the author for it. What it contains:
 
-- `mediamake-integration.patch`: `git apply` it from the repo root. Changes `apps/mediamake/`: `next.config.ts` (rewrites `/writepad` to `WRITEPAD_ORIGIN`), `lib/app-shell/nav.ts` + `components/app-shell/app-shell-sidebar.tsx` (a Writepad entry, shown when `NEXT_PUBLIC_WRITEPAD=1`, a plain link not `<Link>`), `lib/mcp/oauth.ts` (adds `/mcp/writepad` to the OAuth protected-resource paths), `lib/catalog/items.ts` (two catalog cards, only when `WRITEPAD_ORIGIN` is set).
-- `new-files/`: new files the patch does not include. Copy them to the same paths **without the `.txt` suffix**: `app/mcp/writepad/route.ts`, `lib/mcp/writepad.ts` (+ tests), `lib/catalog/writepad*.test.ts`, and `public/catalog/writepad-cover.png` / `writepad-icon.png`.
+- A patch to `apps/mediamake/`: `next.config.ts` (rewrites `/writepad` to `WRITEPAD_ORIGIN`), a Writepad entry in the app-shell navigation and sidebar (shown only when `WRITEPAD_ORIGIN` is set), the OAuth resource path `/mcp/writepad`, and store cards from `writepadItems()` in the catalog (also gated on `WRITEPAD_ORIGIN`).
+- New files: `app/mcp/writepad/route.ts` (the hosted MCP proxy), `lib/mcp/writepad.ts`, their tests, and the store cover and icon images.
 
 Behaviour with no env vars set: MediaMake is unchanged (no entry, no cards, no route).
 
