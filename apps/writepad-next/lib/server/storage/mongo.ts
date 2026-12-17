@@ -56,6 +56,12 @@ export class MongoStorage implements Storage {
     return true;
   }
 
+  async countNodes(o: string, pid: string) { return (await this.col('wp_nodes')).countDocuments({ ownerId: o, projectId: pid }); }
+  async getNodesByPathKeys(o: string, pid: string, keys: string[]) {
+    if (!keys.length) return [];
+    const rows = await (await this.col('wp_nodes')).find({ ownerId: o, projectId: pid, pathKey: { $in: keys } }, { projection: { content: 0 } }).toArray();
+    return rows.map((r) => fromRow<NodeMeta>(r)!);
+  }
   async listNodes(o: string, pid: string) {
     const rows = await (await this.col('wp_nodes')).find({ ownerId: o, projectId: pid }, { projection: { content: 0 } }).sort({ path: 1 }).toArray();
     return rows.map((r) => fromRow<NodeMeta>(r)!);

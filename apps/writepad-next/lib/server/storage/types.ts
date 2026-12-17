@@ -29,6 +29,10 @@ export interface Storage {
   // nodes
   listNodes(ownerId: string, projectId: string): Promise<NodeMeta[]>;
   listNodesWithContent(ownerId: string, projectId: string): Promise<NodeRec[]>;
+  /** How many nodes the project has, without reading them. */
+  countNodes(ownerId: string, projectId: string): Promise<number>;
+  /** Only the nodes whose path key is in `pathKeys` (an unindexed project listing is O(n); this is O(keys)). */
+  getNodesByPathKeys(ownerId: string, projectId: string, pathKeys: string[]): Promise<NodeMeta[]>;
   getNode(ownerId: string, projectId: string, id: string): Promise<NodeRec | null>;
   getNodeByPath(ownerId: string, projectId: string, path: string): Promise<NodeRec | null>;
   /** Throws StorageConflict when the path (case-insensitive) already exists. */
