@@ -105,7 +105,7 @@ export function compose(editor: Editor, state: SyncState, editorJson: JSONConten
 
   for (const node of editorJson.content ?? []) {
     const raw = (node.attrs as { bid?: number | null } | undefined)?.bid;
-    let bid = typeof raw === 'number' && raw >= 0 && raw < state.src.length && !seen.has(raw) ? raw : null;
+    const bid = typeof raw === 'number' && raw >= 0 && raw < state.src.length && !seen.has(raw) ? raw : null;
     if (bid !== null) seen.add(bid);
 
     let text: string;

@@ -141,7 +141,7 @@ export async function importProject(ctx: Ctx, zip: Buffer, name?: string): Promi
       const m = meta.get(e.name);
       const text = e.data.toString('utf8');
       try {
-        const node = await createNodeInternal(ctx, project, { path: e.name, kind: 'doc', type: m?.type ?? null, contextRole: m?.contextRole ?? null, content: text.replace(/^﻿/, '') });
+        const node = await createNodeInternal(ctx, project, { path: e.name, kind: 'doc', type: m?.type ?? null, contextRole: m?.contextRole ?? null, content: text.replace(/^\uFEFF/, '') });
         if (m?.final) await ctx.storage.updateNodeMeta(owner, project.id, node.id, { final: true });
         documents++;
       } catch (err) { skipped.push({ name: e.name.slice(0, 120), reason: (err as { message?: string }).message ?? 'could not be imported' }); }

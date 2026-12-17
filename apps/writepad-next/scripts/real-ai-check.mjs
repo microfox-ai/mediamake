@@ -41,7 +41,7 @@ async function call(method, url, body) {
   const r = await fetch(BASE + url, { method, headers: { origin: BASE, 'content-type': 'application/json', cookie: jar.join('; ') }, body: body === undefined ? undefined : JSON.stringify(body) });
   const sc = r.headers.getSetCookie?.() ?? []; for (const c of sc) jar.push(c.split(';')[0]);
   const text = await r.text(); for (const k of secrets) if (text.includes(k)) leaked.push(`${method} ${url}`);
-  let json = null; try { json = JSON.parse(text); } catch {}
+  let json = null; try { json = JSON.parse(text); } catch { /* not JSON: leave null */ }
   return { status: r.status, json };
 }
 
@@ -49,7 +49,7 @@ async function call(method, url, body) {
 async function stream(url, body) {
   const t0 = Date.now();
   const r = await fetch(BASE + url, { method: 'POST', headers: { origin: BASE, 'content-type': 'application/json', cookie: jar.join('; ') }, body: JSON.stringify(body) });
-  if (!r.ok) { const t = await r.text(); for (const k of secrets) if (t.includes(k)) leaked.push('POST ' + url); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, events: [], code: j?.error?.code }; }
+  if (!r.ok) { const t = await r.text(); for (const k of secrets) if (t.includes(k)) leaked.push('POST ' + url); let j = null; try { j = JSON.parse(t); } catch { /* not JSON: leave null */ } return { status: r.status, events: [], code: j?.error?.code }; }
   const events = []; const times = []; let buf = '';
   const dec = new TextDecoder();
   for await (const chunk of r.body) {
