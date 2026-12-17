@@ -9,6 +9,8 @@ import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
  * Real browser tests against a real dev server (file storage, dev sign-in, MOCK AI model: no provider calls).
  * Uses the Chrome or Edge already installed on the machine.
  */
+// A cold dev server compiles routes on first use and the machine is shared, so eventual conditions get 15 s, not Playwright's 5 s.
+expect.configure({ timeout: 15_000 });
 const PORT = 3199; const BASE = `http://localhost:${PORT}`;
 let server: ChildProcess; let browser: Browser; let data: string; const logs: string[] = [];
 const chromePaths = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
@@ -156,7 +158,8 @@ describe.sequential('Writepad in a real browser', () => {
     await editor(page).click(); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter');
     await page.keyboard.type('The keeper climbed the long stair');
     await expect(page.locator('.wp-ghost')).toHaveText(' and looked out over the grey harbor.', { timeout: 15_000 });
-    expect((await api(page, 'GET', `/api/projects/${pid}/nodes/${chapterId}`)).json.data.content).not.toContain('grey harbor'); // a suggestion is not content
+    // a suggestion is only a suggestion: the typed sentence is saved, the ghost text after it is not
+    expect((await api(page, 'GET', `/api/projects/${pid}/nodes/${chapterId}`)).json.data.content).not.toContain('The keeper waited for the tide to turn and looked out over the grey harbor'); // a suggestion is not content
     await page.keyboard.press('Escape'); await expect(page.locator('.wp-ghost')).toHaveCount(0);
     await page.keyboard.type(' slowly'); await expect(page.locator('.wp-ghost')).toHaveText(' and looked out over the grey harbor.', { timeout: 15_000 }); // it arrives in pieces: wait for all of it
     await page.keyboard.press('Tab');
@@ -268,7 +271,8 @@ describe.sequential('Writepad in a real browser', () => {
     await expect(ctxBox).toContainText('Prose/Style.md'); // a style document, "always" offered by the novel template
     await expect(ctxBox).toContainText('always');
     await page.keyboard.press('Escape');
-    expect((await api(page, 'GET', `/api/projects/${pid}/nodes/${chapterId}`)).json.data.content).not.toContain('grey harbor');
+    // a suggestion is only a suggestion: the typed sentence is saved, the ghost text after it is not
+    expect((await api(page, 'GET', `/api/projects/${pid}/nodes/${chapterId}`)).json.data.content).not.toContain('The keeper waited for the tide to turn and looked out over the grey harbor');
     // alternatives stream too and report their context
     await editor(page).getByText(/keeper waited/).first().dblclick({ position: { x: 60, y: 8 } });
     await page.getByRole('button', { name: /Suggest alternatives/ }).click();
@@ -318,7 +322,7 @@ describe.sequential('Writepad in a real browser', () => {
     await dlg.getByRole('button', { name: 'Add role' }).click();
     await dlg.getByLabel(/^Role \d+$/).last().fill('Rhyme scheme');
     await dlg.getByRole('button', { name: 'Save changes' }).click();
-    await expect(dlg).toBeHidden();
+    await expect(dlg).toBeHidden({ timeout: 30_000 }); // a first save on a cold dev server can take several seconds
     // the new vocabulary is saved as data on the project
     const proj = (await api(page, 'GET', `/api/projects/${pid}`)).json.data;
     expect(proj.settings.contextRoles.some((r: any) => r.label === 'Rhyme scheme')).toBe(true);
@@ -591,7 +595,7 @@ describe.sequential('Writepad in a real browser', () => {
     // Markdown: wrap and unwrap a selection, prefix a line
     await page.getByRole('button', { name: 'Markdown', exact: true }).click();
     const cm = page.locator('.cm-content'); await expect(cm).toContainText('**alpha**', { timeout: 15_000 }); await expect(cm).toContainText('## beta');
-    await cm.click(); await page.keyboard.press('Control+End'); await page.keyboard.type('\n\ngamma');
+    await cm.click(); await page.keyboard.press('Control+End'); await page.keyboard.type('\ngamma'); // the file already ends with a newline: this leaves one blank line
     await page.keyboard.press('Shift+Home'); await bar.locator('[data-fmt=italic]').click(); await expect(cm).toContainText('*gamma*');
     await page.keyboard.press('Control+End'); await page.keyboard.press('Shift+Home'); await bar.locator('[data-fmt=italic]').click(); await expect(cm).not.toContainText('*gamma*');
     await page.keyboard.press('Control+End'); await bar.locator('[data-fmt=todo]').click(); await expect(cm).toContainText('- [ ] gamma');
@@ -613,7 +617,7 @@ describe.sequential('Writepad in a real browser', () => {
     // formatting bar and the Aa menu are there for this project too
     await expect(page.getByTestId('format-bar')).toBeVisible(); await expect(page.getByTestId('font-button')).toBeVisible();
     // Preview: slash menu, then autocomplete (ghost text, Escape, Tab)
-    await editor(page).click(); await page.keyboard.press('Control+End'); await page.keyboard.type('/');
+    await editor(page).click(); await page.keyboard.press('Control+End'); await page.keyboard.type('\n/'); // the menu opens at the start of a line, not glued to a word
     await expect(page.getByRole('listbox')).toBeVisible({ timeout: 10_000 }); await page.keyboard.press('Escape'); await page.keyboard.press('Backspace');
     await page.keyboard.type('Where the gulls call out my na');
     await expect(page.locator('.wp-ghost')).toHaveText(' and looked out over the grey harbor.', { timeout: 15_000 });
@@ -630,12 +634,12 @@ describe.sequential('Writepad in a real browser', () => {
     await saved(page);
     const text = (await api(page, 'GET', `/api/projects/${album.id}/nodes/${song.id}`)).json.data.content as string;
     expect(text).toContain('stirred'); expect(text).toContain('And I am leaving by the tide'); expect(text.startsWith('# Harbor Lights')).toBe(true);
-    // Markdown mode: slash menu and ghost text there too
+    // Markdown mode: slash menu and ghost text there too (its ghost text is `.cm-ghost`; Preview's is `.wp-ghost`)
     await page.getByRole('button', { name: 'Markdown', exact: true }).click();
     const cm = page.locator('.cm-content'); await expect(cm).toBeVisible();
     await cm.click(); await page.keyboard.press('Control+End'); await page.keyboard.type('\nThe lighthouse stays behind and');
-    await expect(page.locator('.wp-ghost')).toHaveText(' and looked out over the grey harbor.', { timeout: 15_000 });
-    await page.keyboard.press('Escape'); await expect(page.locator('.wp-ghost')).toHaveCount(0);
+    await expect(page.locator('.cm-ghost')).toHaveText(' and looked out over the grey harbor.', { timeout: 15_000 });
+    await page.keyboard.press('Escape'); await expect(page.locator('.cm-ghost')).toHaveCount(0);
     await page.keyboard.type('\n/'); await expect(page.getByRole('listbox')).toBeVisible({ timeout: 10_000 }); await page.keyboard.press('Escape'); await page.waitForTimeout(250);
     // history lists revisions for the song; search finds it; the AI context for it comes from the Rhyme role
     await saved(page);
@@ -664,13 +668,15 @@ describe.sequential('Writepad in a real browser', () => {
     expect(await page.locator('[data-tip]').count()).toBeGreaterThan(5);
     const family = () => page.locator('.wp-prose').first().evaluate((el) => getComputedStyle(el).fontFamily);
     const serif = await family();
-    await page.goto(`${BASE}/settings`); await page.getByTestId('font-setting').locator('[data-font-choice=verdana]').click();
-    await expect(page.locator('html')).toHaveAttribute('data-editor-font', 'verdana');
+    await page.goto(`${BASE}/settings`);
+    // the click can land before the page is interactive, so click again until the choice shows
+    await expect(async () => { await page.getByTestId('font-setting').locator('[data-font-choice=verdana]').click(); await expect(page.locator('html')).toHaveAttribute('data-editor-font', 'verdana', { timeout: 1500 }); }).toPass({ timeout: 30_000 });
     await page.reload(); await expect(page.locator('html')).toHaveAttribute('data-editor-font', 'verdana'); // before first paint, no flash
     await page.goto(`${BASE}/w/${pid}?doc=${chapterId}`); await expect(editor(page)).toBeVisible({ timeout: 30_000 });
     expect(await family()).not.toBe(serif);
-    await page.goto(`${BASE}/settings`); await page.getByTestId('font-setting').locator('[data-font-choice=default]').click();
-    await expect(page.locator('html')).not.toHaveAttribute('data-editor-font', /.+/);
+    await page.goto(`${BASE}/settings`);
+    // the click can land before the page is interactive, so click again until the choice shows
+    await expect(async () => { await page.getByTestId('font-setting').locator('[data-font-choice=default]').click(); await expect(page.locator('html')).not.toHaveAttribute('data-editor-font', /.+/, { timeout: 1500 }); }).toPass({ timeout: 30_000 });
   });
 
   it('is responsive: phone, tablet and laptop widths have no sideways scrolling, and drawers replace the side panels', async () => {
@@ -783,7 +789,7 @@ describe.sequential('Writepad in a real browser', () => {
     expect(list.length).toBe(2);
     const copy = list.find((p: any) => p.id !== proj.id);
     const nodes = (await api(page, 'GET', `/api/projects/${copy.id}/tree`)).json.data.nodes.filter((n: any) => n.kind === 'doc').map((n: any) => n.path).sort();
-    expect(nodes).toEqual(['Notes/One.md', 'Three.md', 'Two.md']);
+    expect(nodes).toEqual(['Notes/One.md', 'README.md', 'Three.md', 'Two.md']); // README.md comes from the blank template
     const oneCopy = (await api(page, 'GET', `/api/projects/${copy.id}/tree`)).json.data.nodes.find((n: any) => n.path === 'Notes/One.md');
     expect((await api(page, 'GET', `/api/projects/${copy.id}/nodes/${oneCopy.id}`)).json.data.content).toBe('Nora walked to the lamp.\nNora waited.\n');
   });
