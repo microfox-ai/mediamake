@@ -4,7 +4,19 @@
  */
 export interface TableData { head: string[]; align: ('left' | 'center' | 'right' | null)[]; rows: string[][] }
 
-const DELIM = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+/**
+ * Is this the `| --- | :-: |` line under a table header? Linear time: trim, drop one outer pipe each side, split, and test each
+ * cell with a regex that has no nested repetition. (The earlier single regex backtracked quadratically: a line of 100,000 spaces
+ * took about 6 seconds, which would freeze the editor on a hostile or pasted document.)
+ */
+export function isDelimiterRow(line: string): boolean {
+  let t = line.trim();
+  if (t.startsWith('|')) t = t.slice(1);
+  if (t.endsWith('|')) t = t.slice(0, -1);
+  if (t === '') return false;
+  for (const cell of t.split('|')) if (!/^:?-+:?$/.test(cell.trim())) return false;
+  return true;
+}
 
 /** Splits a row on `|` that are not escaped (`\|`) and not inside a code span. */
 function cells(line: string): string[] {
@@ -23,7 +35,7 @@ function cells(line: string): string[] {
 
 export function parseTable(src: string): TableData | null {
   const lines = src.replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim() !== '');
-  if (lines.length < 2 || !lines[0].includes('|') || !DELIM.test(lines[1]) || !lines[1].includes('-')) return null;
+  if (lines.length < 2 || !lines[0].includes('|') || !isDelimiterRow(lines[1]) || !lines[1].includes('-')) return null;
   const head = cells(lines[0]); const d = cells(lines[1]);
   if (head.length !== d.length || head.length === 0) return null;
   const align = d.map((x) => (x.startsWith(':') && x.endsWith(':') ? 'center' : x.endsWith(':') ? 'right' : x.startsWith(':') ? 'left' : null));
