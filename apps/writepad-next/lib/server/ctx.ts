@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { getCore } from '../core/server';
 import type { Core } from '../core/types';
 import type { Principal } from './auth';
+import { mockModelFactory } from './ai/mock';
 import { getStorage } from './storage';
 import type { Storage } from './storage/types';
 
@@ -17,6 +18,6 @@ export interface Ctx {
 }
 
 export const makeCtx = (principal: Principal, overrides: Partial<Ctx> = {}): Ctx =>
-  ({ principal, storage: getStorage(), core: getCore(), now: () => new Date(), ...overrides });
+  ({ principal, storage: getStorage(), core: getCore(), now: () => new Date(), aiFactory: mockModelFactory(), ...overrides });
 
 export const newId = (prefix: string) => `${prefix}_${randomBytes(9).toString('base64url')}`;

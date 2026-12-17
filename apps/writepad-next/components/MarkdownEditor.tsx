@@ -2,7 +2,7 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { EditorView } from '@codemirror/view';
-import { vscodeDark } from '@uiw/codemirror-theme-vscode';
+import { writepadSyntax } from '@/lib/editor/cm-theme';
 import CodeMirror, { type ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 
@@ -19,10 +19,10 @@ export const MarkdownEditor = forwardRef<MarkdownHandle, { value: string; onChan
       v.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: 'start', yMargin: 40 }) }); v.focus();
     },
   }));
-  const extensions = useMemo(() => [markdown({ base: markdownLanguage, codeLanguages: languages }), EditorView.lineWrapping, ...extraExtensions], [extraExtensions]);
+  const extensions = useMemo(() => [markdown({ base: markdownLanguage, codeLanguages: languages }), writepadSyntax, EditorView.lineWrapping, ...extraExtensions], [extraExtensions]);
   return (
-    <div className="h-full overflow-auto" data-testid="markdown-editor">
-      <CodeMirror ref={cm} value={value} onChange={onChange} theme={vscodeDark} extensions={extensions} height="100%" style={{ height: '100%' }} basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: true, searchKeymap: true }} />
+    <div className="wp-page h-full overflow-auto" data-testid="markdown-editor">
+      <CodeMirror ref={cm} value={value} onChange={onChange} theme="none" extensions={extensions} height="100%" style={{ height: '100%' }} basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: true, searchKeymap: true }} />
     </div>
   );
 });

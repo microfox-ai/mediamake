@@ -5,6 +5,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { loadCore } from '@/lib/core/browser';
 import type { Core } from '@/lib/core/types';
 import { previewExtensions } from '@/lib/editor/extensions';
+import { SelectionToolbar } from '@/lib/editor/bubble';
 import { SlashCommand } from '@/lib/editor/slash';
 import { compose, loadPreview, type SyncState } from '@/lib/editor/sync';
 
@@ -37,7 +38,7 @@ export const PreviewEditor = forwardRef<PreviewHandle, { value: string; rev: num
     if (md !== valueRef.current) { lastEmitted.current = md; cb.current.onChange(md); }
   };
 
-  const extensions = useMemo(() => [...previewExtensions(), SlashCommand, ...extra], [extra]);
+  const extensions = useMemo(() => [...previewExtensions(), ...(extra.some((e) => e.name === 'slashCommand') ? [] : [SlashCommand]), SelectionToolbar, ...extra], [extra]);
   const editor = useEditor({
     extensions, immediatelyRender: false,
     editorProps: { attributes: { class: 'wp-prose', 'aria-label': 'Document, Preview mode', spellcheck: 'true' } },
@@ -70,6 +71,6 @@ export const PreviewEditor = forwardRef<PreviewHandle, { value: string; rev: num
 
   useEffect(() => () => { if (pending.current) clearTimeout(pending.current); }, []);
 
-  if (!core || !editor) return <div className="p-10 text-sm text-mute">Loading editor...</div>;
-  return <div className="h-full overflow-auto" data-testid="preview-editor"><EditorContent editor={editor} /></div>;
+  if (!core || !editor) return <div className="mx-auto max-w-[44rem] space-y-3 px-9 pt-14" aria-label="Loading editor"><div className="wp-skel h-9 w-2/5" /><div className="wp-skel h-4 w-full" /><div className="wp-skel h-4 w-11/12" /><div className="wp-skel h-4 w-3/5" /></div>;
+  return <div className="wp-page h-full overflow-auto" data-testid="preview-editor"><EditorContent editor={editor} /></div>;
 });

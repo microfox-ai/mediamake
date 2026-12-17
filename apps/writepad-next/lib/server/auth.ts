@@ -9,6 +9,8 @@ export interface Principal {
   id: string;
   /** How they authenticated. Cookie sessions need CSRF checks; bearer tokens do not. */
   via: 'session' | 'token';
+  /** A name to show in the header, only when the login provider has one. Never used for authorization. */
+  label?: string;
 }
 
 /** Everything that can say "who is this request?" sits behind this interface. */
@@ -78,7 +80,8 @@ export const normalizeDevUser = (raw: string): string | null => {
   return USER_ID.test(id) ? id : null;
 };
 
-const providers: AuthProvider[] = [bearerTokenAuth, sessionCookieAuth];
+// MediaMake's own session (integrated mode) is checked last and does nothing unless WRITEPAD_AUTH=mediamake-session.
+const providers: AuthProvider[] = [{ authenticate: async (req) => (await import('./service-auth')).serviceAuth.authenticate(req) }, bearerTokenAuth, sessionCookieAuth, { authenticate: async (req) => (await import('./mediamake-session')).mediamakeSessionAuth.authenticate(req) }];
 
 export async function authenticate(req: Request): Promise<Principal> {
   for (const p of providers) {

@@ -10,15 +10,55 @@ pub const MAX_PATH_BYTES: usize = 1024;
 pub const MAX_SEGMENT_BYTES: usize = 255;
 pub const MAX_DEPTH: usize = 64;
 
-const RESERVED: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+/// Windows device names. A file called any of these (with any extension, and even with
+/// spaces before the dot) cannot be created on Windows, so a project that uses one could not
+/// be exported or checked out there.
+const RESERVED: [&str; 32] = [
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "CONIN$",
+    "CONOUT$",
+    "COM0",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT0",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
 ];
+
+/// Characters that change the visual order of text. In a file name they make
+/// `gnp.exe` look like `exe.png`, so they are never allowed.
+fn is_bidi_control(c: char) -> bool {
+    matches!(c as u32, 0x061c | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
     Empty,
     ControlChar,
+    BidiControl,
     Backslash,
     Absolute,
     DriveLetter,
@@ -38,6 +78,7 @@ impl PathError {
         match self {
             PathError::Empty => "empty",
             PathError::ControlChar => "control_char",
+            PathError::BidiControl => "bidi_control",
             PathError::Backslash => "backslash",
             PathError::Absolute => "absolute",
             PathError::DriveLetter => "drive_letter",
@@ -58,8 +99,14 @@ pub fn validate_path(input: &str) -> Result<&str, PathError> {
     if input.is_empty() {
         return Err(PathError::Empty);
     }
-    if input.chars().any(|c| (c as u32) < 0x20 || c as u32 == 0x7f) {
+    if input
+        .chars()
+        .any(|c| (c as u32) < 0x20 || (0x7f..=0x9f).contains(&(c as u32)))
+    {
         return Err(PathError::ControlChar);
+    }
+    if input.chars().any(is_bidi_control) {
+        return Err(PathError::BidiControl);
     }
     if input.contains('\\') {
         return Err(PathError::Backslash);
@@ -96,7 +143,12 @@ pub fn validate_path(input: &str) -> Result<&str, PathError> {
         if segment.ends_with('.') || segment.ends_with(' ') {
             return Err(PathError::TrailingDotOrSpace);
         }
-        let stem = segment.split('.').next().unwrap_or("");
+        // Windows ignores spaces before the dot: "CON .txt" is the device CON.
+        let stem = segment
+            .split('.')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(' ');
         if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
             return Err(PathError::ReservedName);
         }

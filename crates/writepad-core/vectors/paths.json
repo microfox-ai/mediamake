@@ -301,5 +301,182 @@
     "input": "a/",
     "ok": false,
     "error": "control_char"
+  },
+  {
+    "id": "e39",
+    "input": "a/photo‮gnp.exe",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e40",
+    "input": "a‎b.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e41",
+    "input": "‏a.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e42",
+    "input": "chapter؜.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e43",
+    "input": "x/⁦y⁩.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e44",
+    "input": "x/‪y.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e45",
+    "input": "x/‫y.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e46",
+    "input": "x/‬y.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e47",
+    "input": "x/‭y.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e48",
+    "input": "x/⁧y.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e49",
+    "input": "x/⁨y.md",
+    "ok": false,
+    "error": "bidi_control"
+  },
+  {
+    "id": "e50",
+    "input": "a/b.md",
+    "ok": false,
+    "error": "control_char"
+  },
+  {
+    "id": "e51",
+    "input": "a/b.md",
+    "ok": false,
+    "error": "control_char"
+  },
+  {
+    "id": "e52",
+    "input": "a/COM0.md",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e53",
+    "input": "lpt0",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e54",
+    "input": "CONIN$",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e55",
+    "input": "out/conout$.txt",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e56",
+    "input": "COM¹.md",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e57",
+    "input": "LPT²",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e58",
+    "input": "x/com³.tar.gz",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e59",
+    "input": "x/CON .txt",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "e60",
+    "input": "x/nul  .md",
+    "ok": false,
+    "error": "reserved_name"
+  },
+  {
+    "id": "p60",
+    "input": "COM10.md",
+    "ok": true
+  },
+  {
+    "id": "p61",
+    "input": "LPT10/notes.md",
+    "ok": true
+  },
+  {
+    "id": "p62",
+    "input": "CONIN/a.md",
+    "ok": true
+  },
+  {
+    "id": "p63",
+    "input": "my CON.md",
+    "ok": true
+  },
+  {
+    "id": "p64",
+    "input": "COM¹a.md",
+    "ok": true
+  },
+  {
+    "id": "p65",
+    "input": "a‍b.md",
+    "ok": true
+  },
+  {
+    "id": "p66",
+    "input": "Ünïcödé/Ça va.md",
+    "ok": true
+  },
+  {
+    "id": "p67",
+    "input": "عربي/فصل.md",
+    "ok": true
+  },
+  {
+    "id": "p68",
+    "input": "שלום/עולם.md",
+    "ok": true
   }
 ]

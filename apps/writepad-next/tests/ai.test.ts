@@ -128,7 +128,7 @@ describe('autocomplete and alternatives', () => {
   it('maps provider failures to safe errors that never contain the key', async () => {
     const { ctx, p, chapter } = await connected('ac3');
     for (const [status, want] of [[401, 'ai_key_rejected'], [429, 'ai_provider_busy'], [404, 'ai_model_not_found'], [500, 'ai_provider_error']] as const) {
-      const err = await autocomplete({ ...ctx, aiFactory: mock(http(status)) }, p.id, chapter.id, { before: 'The lighthouse keeper woke early and', after: '' }).catch((e) => e as AppError);
+      const err = await autocomplete({ ...ctx, aiFactory: mock(http(status)) }, p.id, chapter.id, { before: 'The lighthouse keeper woke early and', after: '' }).then(() => null, (e) => e as AppError) as AppError;
       expect(err.code).toBe(want);
       expect(JSON.stringify({ m: err.message, d: err.details })).not.toContain('SUPERSECRET');
     }

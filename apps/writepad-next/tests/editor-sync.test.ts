@@ -35,6 +35,7 @@ const CORPUS: Record<string, string> = {
   crlf: '# Title\r\n\r\nA paragraph.\r\n\r\n- a\r\n- b\r\n', quote: '> quoted\n> text\n\nplain\n', rule: 'a\n\n---\n\nb\n',
   linkRef: 'See [a][1].\n\n[1]: http://example.com\n', unicode: '# Café 日本語\n\nÉlan — “quotes” 🎵\n', indented: '    indented code\n\nafter\n',
   setext: 'Title\n=====\n\ntext\n', footnote: 'Text[^1].\n\n[^1]: note\n', headings: '# One\n## Two\n### Three\n',
+  tasks: '- [ ] open\n- [x] done\n  - [ ] nested\n\nAfter.\n', callout: '> **Note:** remember the tide\n',
 };
 
 describe('opening Preview and saving without edits is byte-identical', () => {

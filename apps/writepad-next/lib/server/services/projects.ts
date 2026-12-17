@@ -23,7 +23,7 @@ export async function createProject(ctx: Ctx, input: { name: string; description
   const now = ctx.now().toISOString();
   const project: Project = {
     id: newId('prj'), ownerId: owner, name: input.name.trim(), description: (input.description ?? '').trim(), template: template.id,
-    settings: input.settings ?? { nodeTypes: template.nodeTypes, contextRoles: template.contextRoles },
+    settings: input.settings ?? { nodeTypes: template.nodeTypes, contextRoles: template.contextRoles, aiGuidance: template.aiGuidance },
     createdAt: now, updatedAt: now,
   };
   await ctx.storage.insertProject(project);
