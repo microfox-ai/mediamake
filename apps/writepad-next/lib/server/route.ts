@@ -128,6 +128,10 @@ export function defineRoute<P extends ZodType | undefined, Q extends ZodType | u
         const retry = e.code === 'rate_limited' ? { 'retry-after': String((e.details as { retryAfterSec: number }).retryAfterSec) } : undefined;
         return finish(json(e.status, { ok: false, error: { code: e.code, message: e.message, details: e.details } }, retry), e.code);
       }
+      if (e instanceof Error && /^Mongo(ServerSelection|Network|NotConnected|Topology)/.test(e.name)) {
+        logEvent('error', 'storage_unavailable', { rid, error: e.name });
+        return finish(json(503, { ok: false, error: { code: 'storage_unavailable', message: 'The service is temporarily unavailable. Try again in a moment.' } }, { 'retry-after': '5' }), 'storage_unavailable');
+      }
       const id = randomBytes(6).toString('hex');
       logEvent('error', 'unhandled', { rid, ref: id, error: e instanceof Error ? e.name : 'unknown' });
       return finish(json(500, { ok: false, error: { code: 'internal', message: `Something went wrong (ref ${id})` } }), 'internal');
