@@ -34,14 +34,40 @@ export function runPreview(id: FormatId, e: Editor) {
 const WRAP: Partial<Record<FormatId, string>> = { bold: '**', italic: '*', strike: '~~', code: '`' };
 const PREFIX: Partial<Record<FormatId, string>> = { h1: '# ', h2: '## ', h3: '### ', bullet: '- ', number: '1. ', todo: '- [ ] ', quote: '> ' };
 
+export interface TextChange { from: number; to?: number; insert?: string }
+export interface WrapPlan { changes: TextChange[]; anchor: number; head: number }
+
+const runLen = (text: string, pos: number, ch: string, dir: 1 | -1) => { let n = 0; for (let i = dir === 1 ? pos : pos - 1; i >= 0 && i < text.length && text[i] === ch; i += dir) n++; return n; };
+
+/**
+ * Toggles an inline marker around text[from, to). Taking it off works whether the markers sit outside the selection
+ * (select `gamma` in `*gamma*`) or inside it (select the whole `*gamma*`). One `*` is italic, two are bold, three are both,
+ * so italic counts as present only for an odd run, and toggling it never turns bold into italic by accident.
+ */
+export function planWrap(text: string, from: number, to: number, wrap: string): WrapPlan {
+  const n = wrap.length;
+  const odd = wrap === '*';
+  const present = (run: number) => (odd ? run % 2 === 1 : true);
+  // markers just outside the selection
+  if (text.slice(Math.max(0, from - n), from) === wrap && text.slice(to, to + n) === wrap
+    && present(runLen(text, from, wrap[0], -1)) && present(runLen(text, to, wrap[0], 1))) {
+    return { changes: [{ from: from - n, to: from }, { from: to, to: to + n }], anchor: from - n, head: to - n };
+  }
+  // markers inside the selection
+  const sel = text.slice(from, to);
+  if (sel.length > 2 * n && sel.startsWith(wrap) && sel.endsWith(wrap) && present(runLen(sel, 0, wrap[0], 1)) && present(runLen(sel, sel.length, wrap[0], -1))) {
+    return { changes: [{ from, to: from + n }, { from: to - n, to }], anchor: from, head: to - 2 * n };
+  }
+  return { changes: [{ from, insert: wrap }, { from: to, insert: wrap }], anchor: from + n, head: to + n };
+}
+
 /** Markdown mode: wrap the selection (or put a marker at the start of each selected line); doing it twice takes it off again. */
 export function runMarkdown(id: FormatId, view: EditorView) {
   const { state } = view; const sel = state.selection.main;
   const wrap = WRAP[id];
   if (wrap) {
-    const before = state.doc.sliceString(Math.max(0, sel.from - wrap.length), sel.from); const after = state.doc.sliceString(sel.to, sel.to + wrap.length);
-    if (before === wrap && after === wrap) view.dispatch({ changes: [{ from: sel.from - wrap.length, to: sel.from }, { from: sel.to, to: sel.to + wrap.length }], selection: { anchor: sel.from - wrap.length, head: sel.to - wrap.length } });
-    else view.dispatch({ changes: [{ from: sel.from, insert: wrap }, { from: sel.to, insert: wrap }], selection: { anchor: sel.from + wrap.length, head: sel.to + wrap.length } });
+    const plan = planWrap(state.doc.toString(), sel.from, sel.to, wrap);
+    view.dispatch({ changes: plan.changes, selection: { anchor: plan.anchor, head: plan.head } });
   } else if (PREFIX[id]) {
     const marker = PREFIX[id]!; const first = state.doc.lineAt(sel.from); const last = state.doc.lineAt(sel.to);
     const lines: { from: number; text: string }[] = []; for (let n = first.number; n <= last.number; n++) { const l = state.doc.line(n); lines.push({ from: l.from, text: l.text }); }
