@@ -67,6 +67,7 @@ export const mediamakeSessionAuth: AuthProvider = {
         const tier = typeof me?.tier === 'string' ? me.tier.toLowerCase() : '';
         if (typeof me?.clientId === 'string' && me.clientId && (!cfg.allowedTiers || cfg.allowedTiers.includes(tier))) {
           id = userIdFor(me.clientId);
+  // eslint-disable-next-line no-control-regex -- rejecting control characters in a redirect target is the point of this test
           if (typeof me.name === 'string') label = me.name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || undefined;
         }
       }

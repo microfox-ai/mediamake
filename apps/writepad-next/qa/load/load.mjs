@@ -18,7 +18,7 @@ const H = (u) => ({ 'x-writepad-service-key': conn.serviceKey, 'x-writepad-media
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 async function call(u, m, p, body) {
   const t = performance.now();
-  try { const r = await fetch(BASE + p, { method: m, headers: H(u), body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000) }); const tx = await r.text(); let j = null; try { j = JSON.parse(tx); } catch {} return { s: r.status, ms: performance.now() - t, j }; }
+  try { const r = await fetch(BASE + p, { method: m, headers: H(u), body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000) }); const tx = await r.text(); let j = null; try { j = JSON.parse(tx); } catch { /* not JSON: leave null */ } return { s: r.status, ms: performance.now() - t, j }; }
   catch { return { s: 0, ms: performance.now() - t, j: null }; }
 }
 const pct = (a, p) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };

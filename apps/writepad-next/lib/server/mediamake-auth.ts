@@ -67,6 +67,7 @@ export const clearStateCookie = () => cookie('', 0);
 
 /** Only same-site relative paths: never an absolute URL, a protocol-relative one or a backslash trick. */
 export function safeNext(next: string | undefined): string {
+  // eslint-disable-next-line no-control-regex -- rejecting control characters in a redirect target is the point of this test
   if (!next || next.length > 300 || !next.startsWith('/') || next.startsWith('//') || next.includes('\\') || /[\u0000-\u001f]/.test(next)) return '/';
   return next;
 }

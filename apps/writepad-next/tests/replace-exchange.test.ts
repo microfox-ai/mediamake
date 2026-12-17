@@ -3,7 +3,7 @@ import { FileStorage } from '@/lib/server/storage/file';
 import { as, rmDir, tmpDir } from './helpers';
 import { createProject } from '@/lib/server/services/projects';
 import { createNode } from '@/lib/server/services/nodes';
-import { readDocument, saveDocument } from '@/lib/server/services/documents';
+import { readDocument } from '@/lib/server/services/documents';
 import { listRevisions } from '@/lib/server/services/revisions';
 import { replaceInProject, buildMatcher } from '@/lib/server/services/replace';
 import { exportProject, importProject, readZip, writeZip } from '@/lib/server/services/exchange';

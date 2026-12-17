@@ -15,7 +15,7 @@ export function Explorer({ project, nodes, selectedId, onOpen, reload, onDeleted
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [dlg, setDlg] = useState<Dlg>(null);
   useEffect(() => { try { setOpen(new Set(JSON.parse(sessionStorage.getItem(key) ?? '[]'))); } catch { /* ignore */ } }, [key]);
-  const toggle = (p: string, force?: boolean) => setOpen((s) => { const n = new Set(s); (force ?? !n.has(p)) ? n.add(p) : n.delete(p); try { sessionStorage.setItem(key, JSON.stringify([...n])); } catch { /* ignore */ } return n; });
+  const toggle = (p: string, force?: boolean) => setOpen((s) => { const n = new Set(s); if (force ?? !n.has(p)) n.add(p); else n.delete(p); try { sessionStorage.setItem(key, JSON.stringify([...n])); } catch { /* ignore */ } return n; });
 
   const selected = nodes.find((n) => n.id === selectedId);
   useEffect(() => { // reveal the open document
