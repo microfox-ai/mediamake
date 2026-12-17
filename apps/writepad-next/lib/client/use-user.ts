@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from './api';
+import { INTEGRATED, loginUrl } from './base';
 
-export interface Me { id: string; via: string; devAuth: boolean }
+export interface Me { id: string; via: string; label?: string; devAuth: boolean }
 
 /** `undefined` = loading, `null` = signed out. */
 export function useUser(): Me | null | undefined {
@@ -14,6 +15,7 @@ export function useUser(): Me | null | undefined {
 }
 
 export async function signOut() {
+  if (INTEGRATED) { window.location.href = '/app'; return; } // signing out of MediaMake is MediaMake's job
   await api('POST', '/api/auth/logout');
-  window.location.href = '/login';
+  window.location.href = loginUrl();
 }

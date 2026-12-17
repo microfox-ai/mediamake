@@ -8,10 +8,10 @@ const iso = z.string();
 
 export const nodeType = z.strictObject({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), label: name });
 export const contextRole = z.strictObject({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), label: name, description: z.string().max(300).optional(), always: z.boolean().optional() });
-export const projectSettings = z.strictObject({ nodeTypes: z.array(nodeType).max(60), contextRoles: z.array(contextRole).max(30) });
+export const projectSettings = z.strictObject({ nodeTypes: z.array(nodeType).max(60), contextRoles: z.array(contextRole).max(30), aiGuidance: z.string().max(2000).optional() });
 
 export const projectOut = z.object({ id, name: z.string(), description: z.string(), template: z.string(), settings: projectSettings, createdAt: iso, updatedAt: iso });
-export const nodeMetaOut = z.object({ id, path: z.string(), kind: z.enum(['folder', 'doc']), type: z.string().nullable(), contextRole: z.string().nullable(), hash: z.string(), version: z.number(), createdAt: iso, updatedAt: iso });
+export const nodeMetaOut = z.object({ id, path: z.string(), kind: z.enum(['folder', 'doc']), type: z.string().nullable(), contextRole: z.string().nullable(), final: z.boolean().default(false), hash: z.string(), version: z.number(), createdAt: iso, updatedAt: iso });
 export const nodeOut = nodeMetaOut.extend({ content: z.string() });
 export const revisionMetaOut = z.object({ id, nodeId: id, path: z.string(), version: z.number(), hash: z.string(), author: z.object({ kind: z.enum(['human', 'ai', 'agent']), name: z.string() }), note: z.string(), label: z.string().nullable(), auto: z.boolean(), createdAt: iso });
 export const revisionOut = revisionMetaOut.extend({ content: z.string() });

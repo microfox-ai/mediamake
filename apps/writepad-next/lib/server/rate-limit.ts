@@ -15,9 +15,17 @@ const hits: Map<string, number[]> = (g.__wpHits ??= new Map());
  * process. A multi-instance deployment needs a shared store (e.g. Redis); this is
  * listed in the docs as a production requirement.
  */
+const MAX_KEYS = 10_000;
+const LONGEST_WINDOW_MS = Math.max(...Object.values(LIMITS).map((l) => l.windowMs));
+/** Drops principals with no request inside the longest window, so idle users do not accumulate in memory forever. */
+function sweep(now: number) {
+  for (const [k, ts] of hits) if (!ts.length || now - ts[ts.length - 1] >= LONGEST_WINDOW_MS) hits.delete(k);
+}
+
 export function enforceRate(principalId: string, bucket: Bucket, now = Date.now()) {
   const { max, windowMs } = LIMITS[bucket];
   const key = `${bucket}:${principalId}`;
+  if (hits.size > MAX_KEYS) sweep(now);
   const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
   if (recent.length >= max) {
     hits.set(key, recent);

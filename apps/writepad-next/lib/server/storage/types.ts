@@ -30,7 +30,7 @@ export interface Storage {
   getNodeByPath(ownerId: string, projectId: string, path: string): Promise<NodeRec | null>;
   /** Throws StorageConflict when the path (case-insensitive) already exists. */
   insertNode(n: NodeRec): Promise<void>;
-  updateNodeMeta(ownerId: string, projectId: string, id: string, patch: Partial<Pick<NodeRec, 'type' | 'contextRole' | 'updatedAt'>>): Promise<NodeRec | null>;
+  updateNodeMeta(ownerId: string, projectId: string, id: string, patch: Partial<Pick<NodeRec, 'type' | 'contextRole' | 'updatedAt' | 'final'>>): Promise<NodeRec | null>;
   /** Writes content only if `version` still equals `expectedVersion` (atomic compare-and-set). */
   saveContent(ownerId: string, projectId: string, id: string, expectedVersion: number, next: { content: string; hash: string; updatedAt: string }): Promise<SaveContentResult>;
   /** Renames `from` and everything below it to `to`. Callers check for collisions first. */

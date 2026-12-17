@@ -27,6 +27,19 @@ export interface RouteSpec<P extends ZodType | undefined, Q extends ZodType | un
     query: Q extends ZodType ? z.infer<Q> : Obj;
     body: B extends ZodType ? z.infer<B> : undefined;
   }) => Promise<z.input<O>>;
+  /**
+   * For protocols with their own envelope (JSON-RPC for MCP): the validated output is sent as the
+   * body as it is, and `null` means "accepted, no content" (202). Auth, rate limits, size caps and
+   * strict input checks are the same as for every other route.
+   */
+  rawJson?: boolean;
+  /**
+   * The handler returns an async iterable of events instead of one value. Each event is checked with `output`,
+   * then sent as one line of JSON (NDJSON). Anything thrown BEFORE the first event is an ordinary JSON error with
+   * its real status (e.g. 409 "connect a provider"); after that, a failure becomes a final `{type:"error"}` line.
+   * The request's abort signal ends the iteration.
+   */
+  stream?: boolean;
   /** Optional: set cookies etc. on the response. */
   respond?: (res: Response, data: z.output<O>) => Response;
 }
@@ -73,8 +86,29 @@ export function defineRoute<P extends ZodType | undefined, Q extends ZodType | u
       }
 
       const data = await spec.handler({ req, principal, params, query, body } as never);
+      if (spec.stream) {
+        const it = (data as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+        const first = await it.next();
+        const enc = new TextEncoder();
+        const line = (v: unknown) => enc.encode(`${JSON.stringify(v)}\n`);
+        return new Response(new ReadableStream<Uint8Array>({
+          async start(c) {
+            try {
+              for (let r = first; !r.done; r = await it.next()) c.enqueue(line(spec.output.parse(r.value)));
+            } catch (e) {
+              const ae = e instanceof AppError ? e : null;
+              if (!ae) console.error('[writepad] stream error:', e instanceof Error ? e.message : 'unknown');
+              try { c.enqueue(line({ type: 'error', code: ae?.code ?? 'internal', message: ae?.message ?? 'Something went wrong' })); } catch { /* client gone */ }
+            }
+            try { c.close(); } catch { /* client gone */ }
+          },
+          cancel() { void it.return?.(undefined); },
+        }), { status: 200, headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+      }
       const shaped = spec.output.parse(data); // strips fields the schema does not name; throws if the shape is wrong
-      const res = json(200, { ok: true, data: shaped });
+      const res = spec.rawJson
+        ? shaped === null ? new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } }) : json(200, shaped)
+        : json(200, { ok: true, data: shaped });
       return spec.respond ? spec.respond(res, shaped) : res;
     } catch (e) {
       if (e instanceof AppError) {

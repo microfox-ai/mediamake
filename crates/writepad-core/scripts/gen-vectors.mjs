@@ -72,6 +72,41 @@ write('paths', [
   bad('e36', rep('d', 65), 'too_deep'),
   bad('e37', '/', 'absolute'),
   bad('e38', 'a/\u007f', 'control_char'),
+  // Bidi controls make "gnp.exe" read as "exe.png": never allowed in a name.
+  bad('e39', 'a/photo\u202Egnp.exe', 'bidi_control'),
+  bad('e40', 'a\u200Eb.md', 'bidi_control'),
+  bad('e41', '\u200Fa.md', 'bidi_control'),
+  bad('e42', 'chapter\u061C.md', 'bidi_control'),
+  bad('e43', 'x/\u2066y\u2069.md', 'bidi_control'),
+  bad('e44', 'x/\u202Ay.md', 'bidi_control'),
+  bad('e45', 'x/\u202By.md', 'bidi_control'),
+  bad('e46', 'x/\u202Cy.md', 'bidi_control'),
+  bad('e47', 'x/\u202Dy.md', 'bidi_control'),
+  bad('e48', 'x/\u2067y.md', 'bidi_control'),
+  bad('e49', 'x/\u2068y.md', 'bidi_control'),
+  // C1 control characters
+  bad('e50', 'a/\u0085b.md', 'control_char'),
+  bad('e51', 'a/\u009Fb.md', 'control_char'),
+  // More Windows device names
+  bad('e52', 'a/COM0.md', 'reserved_name'),
+  bad('e53', 'lpt0', 'reserved_name'),
+  bad('e54', 'CONIN$', 'reserved_name'),
+  bad('e55', 'out/conout$.txt', 'reserved_name'),
+  bad('e56', 'COM\u00B9.md', 'reserved_name'),
+  bad('e57', 'LPT\u00B2', 'reserved_name'),
+  bad('e58', 'x/com\u00B3.tar.gz', 'reserved_name'),
+  bad('e59', 'x/CON .txt', 'reserved_name'),
+  bad('e60', 'x/nul  .md', 'reserved_name'),
+  // Near misses and look-alikes stay valid
+  ok('p60', 'COM10.md'),
+  ok('p61', 'LPT10/notes.md'),
+  ok('p62', 'CONIN/a.md'),
+  ok('p63', 'my CON.md'),
+  ok('p64', 'COM\u00B9a.md'),
+  ok('p65', 'a\u200Db.md'), // zero-width joiner is used by real scripts and emoji; allowed
+  ok('p66', 'Ünïcödé/Ça va.md'),
+  ok('p67', 'عربي/فصل.md'), // right-to-left text itself is fine; only the invisible overrides are not
+  ok('p68', 'שלום/עולם.md'),
 ]);
 
 // ---------- hashes (expected values from Node's crypto) ----------

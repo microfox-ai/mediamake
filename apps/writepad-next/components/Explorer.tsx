@@ -1,5 +1,5 @@
 'use client';
-import { ChevronDown, ChevronRight, File as FileIcon, FilePlus, Folder, FolderOpen, FolderPlus } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, FilePlus, FileText, Folder, FolderOpen, FolderPlus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api, baseName } from '@/lib/client/api';
 import type { NodeMeta, Project } from '@/lib/client/types';
@@ -31,17 +31,19 @@ export function Explorer({ project, nodes, selectedId, onOpen, reload, onDeleted
     const isOpen = open.has(n.path); const sel = n.id === selectedId; const role = n.contextRole;
     return (
       <li key={n.id}>
-        <div className={cx('group flex items-center gap-1 rounded px-1.5 py-[3px] text-[13px]', sel ? 'bg-accent/20 text-ink' : 'text-[#c9d1d9] hover:bg-panel2')} style={{ paddingLeft: 6 + depth * 14 }}>
+        <div className={cx('group flex items-center gap-1 rounded-md px-1.5 py-[3px] text-[13px] transition-colors', sel ? 'relative bg-hover text-ink before:absolute before:inset-y-1 before:left-0 before:w-[2.5px] before:rounded-full before:bg-accent' : 'text-ink/90 hover:bg-hover')} style={{ paddingLeft: 6 + depth * 14 }}>
           {n.kind === 'folder' ? (
             <button className="flex min-w-0 flex-1 items-center gap-1 text-left" onClick={() => toggle(n.path)} aria-expanded={isOpen}>
-              {isOpen ? <ChevronDown size={13} className="shrink-0 text-mute" /> : <ChevronRight size={13} className="shrink-0 text-mute" />}
-              {isOpen ? <FolderOpen size={14} className="shrink-0 text-[#54aeff]" /> : <Folder size={14} className="shrink-0 text-[#54aeff]" />}
+              {isOpen ? <ChevronDown size={13} className="shrink-0 text-faint" /> : <ChevronRight size={13} className="shrink-0 text-faint" />}
+              {isOpen ? <FolderOpen size={14} className="shrink-0 text-folder" /> : <Folder size={14} className="shrink-0 fill-folder/25 text-folder" />}
               <span className="truncate">{baseName(n.path)}</span>
+              {n.final && <span className="ml-1 shrink-0 rounded bg-ok/20 px-1 text-[10px] text-ok2" title="Final variation">Final</span>}
               {role && <span className="ml-1 shrink-0 rounded bg-ok/20 px-1 text-[10px] text-ok2" title="AI context role">{roleLabel(role) ?? role}</span>}
             </button>
           ) : (
             <button className="flex min-w-0 flex-1 items-center gap-1 pl-[14px] text-left" onClick={() => onOpen(n)}>
-              <FileIcon size={14} className="shrink-0 text-mute" /><span className="truncate">{baseName(n.path)}</span>
+              <FileText size={14} className="shrink-0 text-mute" /><span className="truncate">{baseName(n.path)}</span>
+              {n.final && <span className="ml-1 shrink-0 rounded bg-ok/20 px-1 text-[10px] text-ok2" title="Final variation">Final</span>}
               {effectiveRole(nodes, n.path) && <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-ok2" title="Offered to the AI as context" />}
             </button>
           )}
@@ -52,7 +54,7 @@ export function Explorer({ project, nodes, selectedId, onOpen, reload, onDeleted
             else setDlg({ t: a, node: n });
           }} /></span>
         </div>
-        {n.kind === 'folder' && isOpen && <ul>{byDir(n.path).map((c) => row(c, depth + 1))}</ul>}
+        {n.kind === 'folder' && isOpen && <ul className="wp-tree-children" style={{ ['--guide' as string]: `${12 + depth * 14}px` }}>{byDir(n.path).map((c) => row(c, depth + 1))}</ul>}
       </li>
     );
   };
@@ -60,12 +62,12 @@ export function Explorer({ project, nodes, selectedId, onOpen, reload, onDeleted
   const top = byDir('');
   return (
     <div className="flex h-full flex-col" data-testid="explorer">
-      <div className="flex items-center justify-between px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-mute">
-        <span>Explorer</span>
-        <span className="flex gap-1"><button aria-label="New document" title="New document" className="hover:text-ink" onClick={() => setDlg({ t: 'new', kind: 'doc', dir: '' })}><FilePlus size={14} /></button><button aria-label="New folder" title="New folder" className="hover:text-ink" onClick={() => setDlg({ t: 'new', kind: 'folder', dir: '' })}><FolderPlus size={14} /></button></span>
+      <div className="flex h-9 items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-wider text-mute">
+        <span>{project.name}</span>
+        <span className="flex gap-0.5"><button aria-label="New document" data-tip="New document" data-tip-side="left" className="rounded p-1 hover:bg-hover hover:text-ink" onClick={() => setDlg({ t: 'new', kind: 'doc', dir: '' })}><FilePlus size={14} /></button><button aria-label="New folder" data-tip="New folder" data-tip-side="left" className="rounded p-1 hover:bg-hover hover:text-ink" onClick={() => setDlg({ t: 'new', kind: 'folder', dir: '' })}><FolderPlus size={14} /></button><button aria-label="Collapse all folders" data-tip="Collapse all" data-tip-side="left" className="rounded p-1 hover:bg-hover hover:text-ink" onClick={() => { setOpen(new Set()); try { sessionStorage.setItem(key, '[]'); } catch { /* ignore */ } }}><ChevronsDownUp size={14} /></button></span>
       </div>
-      <div className="flex-1 overflow-auto px-1 pb-4">
-        {top.length === 0 ? <p className="px-3 py-4 text-xs text-mute">Empty project. Use the icons above to add a document or folder.</p> : <ul>{top.map((n) => row(n, 0))}</ul>}
+      <div className="flex-1 overflow-auto px-1.5 pb-4">
+        {top.length === 0 ? <p className="px-3 py-4 text-xs text-mute">Empty project. Use the icons above to add a document or folder.</p> : <ul className="wp-tree">{top.map((n) => row(n, 0))}</ul>}
       </div>
       {dlg?.t === 'new' && <NewNodeDialog project={project} dir={dlg.dir} kind={dlg.kind} onClose={() => setDlg(null)} onDone={(n) => { reload(); if (n.kind === 'doc') onOpen(n); }} />}
       {dlg?.t === 'rename' && <RenameDialog project={project} node={dlg.node} onClose={() => setDlg(null)} onDone={reload} />}

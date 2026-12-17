@@ -30,7 +30,7 @@ export interface SyncState {
 
 export interface Composed { markdown: string; changed: number[]; added: number }
 
-const SUPPORTED = new Set(['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'horizontalRule']);
+const SUPPORTED = new Set(['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote', 'codeBlock', 'horizontalRule']);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const lf = (s: string) => s.replace(/\r\n/g, '\n');

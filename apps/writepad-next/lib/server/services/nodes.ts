@@ -36,6 +36,7 @@ export async function createNodeInternal(ctx: Ctx, project: Project, input: NewN
   checkRefs(project, input.type, input.contextRole);
   const content = input.kind === 'doc' ? (input.content ?? '') : '';
   if (input.kind === 'doc' && Buffer.byteLength(content) > LIMITS.docBytes) throw invalid('too_large', 'Document too large');
+  if (content.includes('\u0000')) throw invalid('bad_content', 'Document contains a NUL character');
   const existing = await ctx.storage.listNodes(owner, project.id);
   const byKey = new Map(existing.map((n) => [n.pathKey, n]));
   if (existing.length >= LIMITS.nodesPerProject) throw conflict('node_limit', 'This project has reached its item limit');
@@ -53,7 +54,7 @@ export async function createNodeInternal(ctx: Ctx, project: Project, input: NewN
   }
   const node = make(input.path, input.kind, { type: input.type ?? null, contextRole: input.contextRole ?? null, content, hash: ctx.core.contentHash(content) });
   try { await ctx.storage.insertNode(node); } catch (e) { if (e instanceof StorageConflict) throw conflict('exists', 'Something with that name already exists'); throw e; }
-  if (node.kind === 'doc') await recordRevision(ctx, node, { kind: 'human', name: owner }, 'save', 'Created');
+  if (node.kind === 'doc') await recordRevision(ctx, node, ctx.principal.via === 'token' ? { kind: 'agent', name: 'agent' } : { kind: 'human', name: owner }, 'save', 'Created');
   await ctx.storage.updateProject(owner, project.id, { updatedAt: now });
   return node;
 }

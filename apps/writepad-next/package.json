@@ -7,21 +7,32 @@
     "wasm": "node scripts/build-wasm.mjs",
     "predev": "node scripts/build-wasm.mjs --if-missing",
     "dev": "next dev -p 3100",
+    "dev:integrated": "node scripts/dev-integrated.mjs",
+    "dev:shell": "node scripts/dev-mediamake-shell.mjs",
+    "ai:check": "node scripts/real-ai-check.mjs",
     "prebuild": "node scripts/build-wasm.mjs --if-missing",
     "build": "next build",
     "start": "next start -p 3100",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
-    "test:rust": "cargo test --manifest-path ../../crates/Cargo.toml"
+    "test:rust": "cargo test --manifest-path ../../crates/Cargo.toml",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "cli": "node cli/writepad.mjs",
+    "test:all": "npm run type-check && npm test && npm run test:e2e"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^2.0.53",
     "@ai-sdk/google": "^2.0.17",
     "@ai-sdk/openai": "^2.0.0",
     "@codemirror/lang-markdown": "^6.5.0",
+    "@codemirror/language": "^6.13.1",
     "@codemirror/language-data": "^6.5.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
     "@tiptap/extension-code-block": "^3.3.0",
     "@tiptap/extension-link": "^3.3.0",
+    "@tiptap/extension-list": "^3.35.2",
     "@tiptap/markdown": "^3.3.0",
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.3.0",
@@ -38,6 +49,7 @@
     "zod": "^4.1.11"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^22",
     "@types/react": "^19",
@@ -46,5 +58,8 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^3.2.0"
+  },
+  "bin": {
+    "writepad": "./cli/writepad.mjs"
   }
 }

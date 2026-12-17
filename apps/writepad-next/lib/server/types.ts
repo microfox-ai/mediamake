@@ -3,7 +3,11 @@ export type NodeKind = 'folder' | 'doc';
 
 export interface NodeType { id: string; label: string }
 export interface ContextRole { id: string; label: string; description?: string; /** Always offered to the AI first (e.g. a style guide), within the token budget. */ always?: boolean }
-export interface ProjectSettings { nodeTypes: NodeType[]; contextRoles: ContextRole[] }
+export interface ProjectSettings {
+  nodeTypes: NodeType[]; contextRoles: ContextRole[];
+  /** Plain-language instructions for the AI about this kind of writing (a novel's voice, a song's rhyme and meter). User data, like the roles: nothing in the code knows what a song is. */
+  aiGuidance?: string;
+}
 
 export interface Project {
   id: string;
@@ -29,6 +33,8 @@ export interface NodeRec {
   type: string | null;
   /** A user-defined context role id (see ProjectSettings.contextRoles), or null. Applies to the folder/doc and everything below it. */
   contextRole: string | null;
+  /** Marks the one document in its folder that the writer chose as the final variation. Absent = not final. */
+  final?: boolean;
   content: string;
   hash: string;
   version: number;
