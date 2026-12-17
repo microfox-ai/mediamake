@@ -39,6 +39,8 @@ export class FileStorage implements Storage {
   private clone<T>(v: T): T { return structuredClone(v); }
 
   // Every method below is synchronous inside, so each call is atomic in this process.
+  async ping() { /* the file adapter lives in this process: if we are running, it is reachable */ }
+
   async listProjects(o: string) { return this.clone(this.db.projects.filter((p) => p.ownerId === o).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))); }
   async getProject(o: string, id: string) { return this.clone(this.db.projects.find((p) => p.ownerId === o && p.id === id) ?? null); }
   async insertProject(p: Project) { this.db.projects.push(this.clone(p)); this.persist(); }

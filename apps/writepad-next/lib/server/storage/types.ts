@@ -15,6 +15,9 @@ export type SaveContentResult =
  * local JSON) and MongoDB. Both pass the same conformance tests.
  */
 export interface Storage {
+  /** Cheap round trip to the store, for the readiness probe. Throws when the store cannot be reached. */
+  ping(): Promise<void>;
+
   // projects
   listProjects(ownerId: string): Promise<Project[]>;
   getProject(ownerId: string, id: string): Promise<Project | null>;
