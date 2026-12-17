@@ -15,6 +15,8 @@ export function servicesSuite(name: string, getStorage: () => Storage) {
     const alice = () => as(getStorage(), 'alice');
     const bob = () => as(getStorage(), 'bob');
 
+    it('answers a ping (the readiness probe)', async () => { await expect(getStorage().ping()).resolves.toBeUndefined(); });
+
     it('creates projects from templates and lists them per owner', async () => {
       const p = await createProject(alice(), { name: 'My Novel', template: 'novel' });
       const tree = await getTree(alice(), p.id);

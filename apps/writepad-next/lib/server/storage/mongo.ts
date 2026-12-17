@@ -34,6 +34,8 @@ export class MongoStorage implements Storage {
   private async col(name: string): Promise<Collection<Document>> { await this.ready; return this.db.collection(name); }
   async close() { await this.client.close(); }
 
+  async ping() { await this.ready; await this.db.command({ ping: 1 }); }
+
   async listProjects(o: string) { return (await (await this.col('wp_projects')).find({ ownerId: o }).sort({ updatedAt: -1 }).toArray()).map((r) => fromRow<Project>(r)!); }
   async getProject(o: string, id: string) { return fromRow<Project>(await (await this.col('wp_projects')).findOne({ _id: id as never, ownerId: o })); }
   async insertProject(p: Project) { await (await this.col('wp_projects')).insertOne(toRow(p) as Document); }

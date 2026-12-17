@@ -4,6 +4,7 @@ import { z, type ZodType } from 'zod';
 import { AppError, tooLarge } from './errors';
 import { assertSameOrigin, authenticate, type Principal } from './auth';
 import { enforceRate, type Bucket } from './rate-limit';
+import { logEvent, requestId, who } from './log';
 
 const MAX_BODY_BYTES_DEFAULT = 3_000_000; // a 2 MB document plus JSON overhead
 
@@ -57,9 +58,21 @@ export function defineRoute<P extends ZodType | undefined, Q extends ZodType | u
   spec: RouteSpec<P, Q, B, O>,
 ) {
   return async (req: Request, ctx: { params: Promise<Obj> }): Promise<Response> => {
+    const rid = requestId(req.headers.get('x-request-id'), () => randomBytes(8).toString('hex'));
+    const started = Date.now();
+    let who_ = 'anonymous';
+    const finish = (res: Response, code?: string): Response => {
+      res.headers.set('x-request-id', rid);
+      const status = res.status;
+      logEvent(status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', 'request', {
+        rid, method: req.method, path: new URL(req.url).pathname.replace(/[A-Za-z0-9_-]{20,}/g, ':id'), status, ms: Date.now() - started, user: who_, code,
+      });
+      return res;
+    };
     try {
       const write = req.method !== 'GET' && req.method !== 'HEAD';
       const principal: Principal = spec.auth === 'none' ? { id: 'anonymous', via: 'session' } : await authenticate(req);
+      who_ = who(principal.id);
       if (spec.auth !== 'none' && write && principal.via === 'session') assertSameOrigin(req);
       enforceRate(spec.auth === 'none' ? (req.headers.get('x-forwarded-for') ?? 'anon') : principal.id, spec.rate ?? (write ? 'write' : 'read'));
 
@@ -91,7 +104,7 @@ export function defineRoute<P extends ZodType | undefined, Q extends ZodType | u
         const first = await it.next();
         const enc = new TextEncoder();
         const line = (v: unknown) => enc.encode(`${JSON.stringify(v)}\n`);
-        return new Response(new ReadableStream<Uint8Array>({
+        return finish(new Response(new ReadableStream<Uint8Array>({
           async start(c) {
             try {
               for (let r = first; !r.done; r = await it.next()) c.enqueue(line(spec.output.parse(r.value)));
@@ -103,21 +116,21 @@ export function defineRoute<P extends ZodType | undefined, Q extends ZodType | u
             try { c.close(); } catch { /* client gone */ }
           },
           cancel() { void it.return?.(undefined); },
-        }), { status: 200, headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+        }), { status: 200, headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } }));
       }
       const shaped = spec.output.parse(data); // strips fields the schema does not name; throws if the shape is wrong
       const res = spec.rawJson
         ? shaped === null ? new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } }) : json(200, shaped)
         : json(200, { ok: true, data: shaped });
-      return spec.respond ? spec.respond(res, shaped) : res;
+      return finish(spec.respond ? spec.respond(res, shaped) : res);
     } catch (e) {
       if (e instanceof AppError) {
         const retry = e.code === 'rate_limited' ? { 'retry-after': String((e.details as { retryAfterSec: number }).retryAfterSec) } : undefined;
-        return json(e.status, { ok: false, error: { code: e.code, message: e.message, details: e.details } }, retry);
+        return finish(json(e.status, { ok: false, error: { code: e.code, message: e.message, details: e.details } }, retry), e.code);
       }
       const id = randomBytes(6).toString('hex');
-      console.error(`[writepad] unhandled error ${id}:`, e instanceof Error ? e.message : 'unknown');
-      return json(500, { ok: false, error: { code: 'internal', message: `Something went wrong (ref ${id})` } });
+      logEvent('error', 'unhandled', { rid, ref: id, error: e instanceof Error ? e.name : 'unknown' });
+      return finish(json(500, { ok: false, error: { code: 'internal', message: `Something went wrong (ref ${id})` } }), 'internal');
     }
   };
 }
