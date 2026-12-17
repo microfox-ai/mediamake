@@ -75,3 +75,19 @@ describe('request ids and logs', () => {
     expect(requestId('bad id!', () => 'made')).toBe('made');
   });
 });
+
+describe('database connectivity errors', () => {
+  it('become a 503 with Retry-After and no internals, while other errors stay a 500 with a reference', async () => {
+    const { defineRoute } = await import('@/lib/server/route');
+    const { z } = await import('zod');
+    const mk = (err: Error) => defineRoute({ auth: 'none', output: z.object({}), handler: async () => { throw err; } });
+    const net = Object.assign(new Error('connect ECONNREFUSED 10.1.2.3:27017 mongodb://user:pw@host'), { name: 'MongoServerSelectionError' });
+    const r = await mk(net)(new Request('http://localhost:3100/x'), { params: Promise.resolve({}) });
+    expect(r.status).toBe(503);
+    expect(r.headers.get('retry-after')).toBe('5');
+    expect(await r.text()).not.toMatch(/10\.1\.2\.3|pw|mongodb:\/\//);
+    const other = await mk(new Error('boom: secret detail'))(new Request('http://localhost:3100/x'), { params: Promise.resolve({}) });
+    expect(other.status).toBe(500);
+    expect(await other.text()).not.toContain('secret detail');
+  });
+});

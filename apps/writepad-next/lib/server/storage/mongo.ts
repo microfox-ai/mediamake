@@ -11,11 +11,16 @@ const subtree = (p: string) => ({ $regex: `^${escapeRegex(p)}(/|$)` });
 export class MongoStorage implements Storage {
   private client: MongoClient;
   private db!: Db;
-  private ready: Promise<void>;
+  /** The connect-and-index step. Cleared when it fails, so the NEXT call tries again (a database that was down at boot must not stay broken until a restart). */
+  private starting: Promise<void> | null = null;
 
   constructor(uri: string, private dbName: string) {
     this.client = new MongoClient(uri, { serverSelectionTimeoutMS: 8000 });
-    this.ready = this.init();
+  }
+
+  private get ready(): Promise<void> {
+    if (!this.starting) this.starting = this.init().catch((e) => { this.starting = null; throw e; });
+    return this.starting;
   }
 
   private async init() {
