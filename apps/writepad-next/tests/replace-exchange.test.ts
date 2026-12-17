@@ -5,7 +5,7 @@ import { createProject } from '@/lib/server/services/projects';
 import { createNode } from '@/lib/server/services/nodes';
 import { readDocument } from '@/lib/server/services/documents';
 import { listRevisions } from '@/lib/server/services/revisions';
-import { replaceInProject, buildMatcher } from '@/lib/server/services/replace';
+import { replaceInProject, buildMatcher, REPLACE_LIMITS } from '@/lib/server/services/replace';
 import { exportProject, importProject, readZip, writeZip } from '@/lib/server/services/exchange';
 
 let dir: string; let storage: FileStorage;
@@ -134,5 +134,99 @@ describe('export and import', () => {
     const before = (await storage.listProjects('x5')).length;
     await importProject(as(storage, 'x5-other'), (await exportProject(mine.ctx, mine.p.id)).zip);
     expect((await storage.listProjects('x5')).length).toBe(before); // an import only ever makes a new project for the importer
+  });
+});
+
+describe('search and replace: limits, samples and statuses (pinned by mutation testing)', () => {
+  const codeOf = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e as { code: string }).code);
+
+  it('accepts inputs exactly at each limit and rejects one past it, with the right error', async () => {
+    const { ctx, p, doc } = await setup('lim1'); await doc('a.md', 'x');
+    const run = (find: string, replace: string) => codeOf(replaceInProject(ctx, p.id, { find, replace, apply: false }));
+    expect(await run('', 'y')).toBe('empty_find');
+    expect(await run('x'.repeat(REPLACE_LIMITS.findChars), 'y')).toBe('ok');
+    expect(await run('x'.repeat(REPLACE_LIMITS.findChars + 1), 'y')).toBe('find_too_long');
+    expect(await run('x', 'y'.repeat(REPLACE_LIMITS.replaceChars))).toBe('ok');
+    expect(await run('x', 'y'.repeat(REPLACE_LIMITS.replaceChars + 1))).toBe('replace_too_long');
+    expect(await run('x', 'a\u0000b')).toBe('bad_content');
+    await expect(replaceInProject(ctx, p.id, { find: '', replace: 'y', apply: false })).rejects.toThrow('Enter the text to find');
+    await expect(replaceInProject(ctx, p.id, { find: 'x'.repeat(201), replace: 'y', apply: false })).rejects.toThrow('too long');
+  });
+
+  it('shows up to 3 changed lines per document, with 1-based line numbers, trimmed and cut at 200 characters', async () => {
+    const { ctx, p, doc } = await setup('smp');
+    await doc('s.md', ['  alpha cat  ', 'plain', 'cat two', 'cat three', 'cat four ' + 'z'.repeat(300)].join('\n'));
+    const r = await replaceInProject(ctx, p.id, { find: 'cat', replace: 'dog', apply: false });
+    const d = r.documents[0];
+    expect(d.count).toBe(4);
+    expect(d.samples).toHaveLength(3);
+    expect(d.samples.map((x) => x.line)).toEqual([1, 3, 4]);
+    expect(d.samples[0]).toEqual({ line: 1, before: 'alpha cat', after: 'alpha dog' });
+    const long = (await replaceInProject(ctx, p.id, { find: 'four', replace: 'FOUR', apply: false })).documents[0].samples[0];
+    expect(long.line).toBe(5); expect(long.before.length).toBe(200); expect(long.after.length).toBe(200);
+  });
+
+  it('counts CRLF and LF files by line, and gives no line samples when the replacement adds line breaks', async () => {
+    const { ctx, p, doc } = await setup('crlf');
+    await doc('w.md', 'one cat\r\ntwo\r\nthree cat');
+    const same = (await replaceInProject(ctx, p.id, { find: 'cat', replace: 'dog', apply: false })).documents[0];
+    expect(same.samples.map((x) => x.line)).toEqual([1, 3]);
+    const split = (await replaceInProject(ctx, p.id, { find: 'cat', replace: 'a\nb', apply: false })).documents[0];
+    expect(split.count).toBe(2); expect(split.samples).toEqual([]);
+  });
+
+  it('limits to the chosen documents only', async () => {
+    const { ctx, p, doc } = await setup('only');
+    const a = await doc('a.md', 'cat'); await doc('b.md', 'cat');
+    const r = await replaceInProject(ctx, p.id, { find: 'cat', replace: 'dog', apply: false, nodeIds: [a.id] });
+    expect(r.documents.map((d) => d.path)).toEqual(['a.md']);
+    expect(r.totalMatches).toBe(1);
+  });
+
+  it('stops at the match cap: exactly the cap is fine, one more is reported as truncated, and nothing partial is applied', async () => {
+    const { ctx, p, doc } = await setup('cap');
+    const d1 = await doc('cap.md', 'qzx '.repeat(REPLACE_LIMITS.matches)); // a token the seeded README cannot contain
+    const ok = await replaceInProject(ctx, p.id, { find: 'qzx', replace: 'b', apply: false });
+    expect(ok.truncated).toBe(false); expect(ok.totalMatches).toBe(REPLACE_LIMITS.matches);
+    await doc('one-more.md', 'qzx');
+    const over = await replaceInProject(ctx, p.id, { find: 'qzx', replace: 'b', apply: true });
+    expect(over.truncated).toBe(true);
+    expect(over.totalMatches).toBe(REPLACE_LIMITS.matches); // the second file would have crossed the cap, so it is left out
+    expect((await readDocument(ctx, p.id, d1.id)).content).toBe('b '.repeat(REPLACE_LIMITS.matches));
+  });
+
+  it('stops at the document cap', async () => {
+    const { ctx, p } = await setup('docs');
+    const now = new Date().toISOString();
+    const rows = Array.from({ length: REPLACE_LIMITS.documents + 1 }, (_, i) => ({ id: `doc_cap${i}`, projectId: p.id, ownerId: 'docs', path: `f${i}.md`, pathKey: `f${i}.md`, kind: 'doc' as const, type: null, contextRole: null, content: 'cat', hash: 'h', version: 1, createdAt: now, updatedAt: now }));
+    const real = storage.listNodesWithContent.bind(storage);
+    storage.listNodesWithContent = async () => rows; // 501 matching documents without writing 501 files
+    try {
+      const r = await replaceInProject(ctx, p.id, { find: 'cat', replace: 'dog', apply: false });
+      expect(r.documents).toHaveLength(REPLACE_LIMITS.documents);
+      expect(r.truncated).toBe(true);
+    } finally { storage.listNodesWithContent = real; }
+  });
+
+  it('reports a document that changed after it was read as a conflict and leaves the newer text alone', async () => {
+    const { ctx, p, doc } = await setup('race');
+    const a = await doc('a.md', 'cat one');
+    const real = storage.listNodesWithContent.bind(storage);
+    storage.listNodesWithContent = async (...args: Parameters<typeof real>) => {
+      const rows = await real(...args); // the replace has now "read" version 1 ...
+      await storage.saveContent('race', p.id, a.id, 1, { content: 'cat one, edited by someone else', hash: 'h2', updatedAt: new Date().toISOString() }); // ... and a writer gets in first
+      return rows;
+    };
+    try {
+      const r = await replaceInProject(ctx, p.id, { find: 'cat', replace: 'dog', apply: true });
+      expect(r.documents[0].status).toBe('conflict');
+    } finally { storage.listNodesWithContent = real; }
+    expect((await readDocument(ctx, p.id, a.id)).content).toBe('cat one, edited by someone else');
+  });
+
+  it('matches case-insensitively by default and as a whole word on request', () => {
+    expect('Cat cat CAT'.match(buildMatcher('cat', false, false))).toHaveLength(3);
+    expect('Cat cat CAT'.match(buildMatcher('cat', true, false))).toHaveLength(1);
+    expect('cat concat cat-s'.match(buildMatcher('cat', false, true))).toHaveLength(2);
   });
 });
