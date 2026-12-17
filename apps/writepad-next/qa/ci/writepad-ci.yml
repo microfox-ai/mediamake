@@ -1,0 +1,59 @@
+# PROPOSAL, not active: copy to .github/workflows/writepad-ci.yml in a PR reviewed by the .github code owner.
+# Each command was run locally on Windows 11 (see qa/PRODUCTION_READINESS_REPORT.md). This file has NOT been run on
+# GitHub Actions, and nothing was run on Linux: expect to adjust it on the first CI run.
+name: Writepad checks
+on:
+  pull_request:
+    paths: ['apps/writepad-next/**', 'crates/**', '.github/workflows/writepad-ci.yml']
+  push:
+    branches: [main]
+    paths: ['apps/writepad-next/**', 'crates/**']
+permissions: { contents: read }
+concurrency: { group: writepad-${{ github.ref }}, cancel-in-progress: true }
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown, components: 'clippy, rustfmt' }
+      - run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+        working-directory: crates
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/writepad-next } }
+    services:
+      mongo: { image: 'mongo:8', ports: ['27017:27017'] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/writepad-next/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - run: npm ci --workspaces=false
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+        env: { WRITEPAD_TEST_MONGODB_URI: 'mongodb://127.0.0.1:27017' }
+      - run: npm run coverage
+      # google fonts are fetched at build time: retry once, a network blip is not a code failure
+      - run: npm run build || (sleep 20 && npm run build)
+      - name: Failure injection (database outage)
+        run: node qa/chaos/db-outage.mjs
+      - name: Dependency advisories (production)
+        run: npm audit --workspaces=false --omit=dev --audit-level=critical
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: web
+    defaults: { run: { working-directory: apps/writepad-next } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/writepad-next/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - run: npm ci --workspaces=false && npx playwright install --with-deps chromium
+      - run: npx vitest run --config vitest.e2e.config.ts
