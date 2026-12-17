@@ -166,6 +166,8 @@ describe.sequential('Writepad in a real browser', () => {
     await expect(editor(page)).toContainText('slowly and looked out over the grey harbor.');
     await expect(page.locator('.wp-ghost')).toHaveCount(0);
     await saved(page);
+    // "saved" can be shown before the accepted text has gone out, so wait for the server itself to hold it
+    await expect.poll(async () => (await api(page, 'GET', `/api/projects/${pid}/nodes/${chapterId}`)).json.data.content, { timeout: 30_000 }).toContain('slowly and looked out over the grey harbor.');
   });
 
   it('alternatives replace only the selected word', async () => {
