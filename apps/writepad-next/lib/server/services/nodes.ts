@@ -37,10 +37,11 @@ export async function createNodeInternal(ctx: Ctx, project: Project, input: NewN
   const content = input.kind === 'doc' ? (input.content ?? '') : '';
   if (input.kind === 'doc' && Buffer.byteLength(content) > LIMITS.docBytes) throw invalid('too_large', 'Document too large');
   if (content.includes('\u0000')) throw invalid('bad_content', 'Document contains a NUL character');
-  const existing = await ctx.storage.listNodes(owner, project.id);
-  const byKey = new Map(existing.map((n) => [n.pathKey, n]));
-  if (existing.length >= LIMITS.nodesPerProject) throw conflict('node_limit', 'This project has reached its item limit');
-  for (const parent of parentsOf(input.path)) {
+  // O(depth), not O(project size): count the nodes, and read only the ancestors of the new path.
+  if ((await ctx.storage.countNodes(owner, project.id)) >= LIMITS.nodesPerProject) throw conflict('node_limit', 'This project has reached its item limit');
+  const ancestors = parentsOf(input.path);
+  const byKey = new Map((await ctx.storage.getNodesByPathKeys(owner, project.id, ancestors.map(pathKey))).map((n) => [n.pathKey, n]));
+  for (const parent of ancestors) {
     const hit = byKey.get(pathKey(parent));
     if (hit && hit.kind === 'doc') throw conflict('parent_is_document', `"${parent}" is a document, not a folder`);
   }

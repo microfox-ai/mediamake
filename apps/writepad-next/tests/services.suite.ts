@@ -17,6 +17,32 @@ export function servicesSuite(name: string, getStorage: () => Storage) {
 
     it('answers a ping (the readiness probe)', async () => { await expect(getStorage().ping()).resolves.toBeUndefined(); });
 
+    it('countNodes and getNodesByPathKeys read only what they are asked for, per owner', async () => {
+      const p = await createProject(alice(), { name: 'Scoped reads', template: 'blank' });
+      await createNode(alice(), p.id, { path: 'A/B/c.md', kind: 'doc' });
+      const st = getStorage();
+      const total = (await getTree(alice(), p.id)).nodes.length;
+      expect(await st.countNodes('alice', p.id)).toBe(total);
+      expect(await st.countNodes('bob', p.id)).toBe(0); // another owner sees nothing
+      const hit = await st.getNodesByPathKeys('alice', p.id, ['a', 'a/b', 'nope']);
+      expect(hit.map((n) => n.path).sort()).toEqual(['A', 'A/B']);
+      expect(hit.every((n) => !('content' in n))).toBe(true);
+      expect(await st.getNodesByPathKeys('bob', p.id, ['a'])).toEqual([]);
+      expect(await st.getNodesByPathKeys('alice', p.id, [])).toEqual([]);
+    });
+
+    it('creating a node does not list the whole project (cost follows depth, not project size)', async () => {
+      const p = await createProject(alice(), { name: 'Big', template: 'blank' });
+      for (let i = 0; i < 30; i++) await createNode(alice(), p.id, { path: `Many/f${i}.md`, kind: 'doc' });
+      const st = getStorage();
+      const orig = st.listNodes.bind(st); let listed = 0; st.listNodes = (...a: Parameters<typeof orig>) => { listed++; return orig(...a); };
+      try {
+        await createNode(alice(), p.id, { path: 'Many/Deep/er/x.md', kind: 'doc' });
+        expect(listed).toBe(0);
+        expect(await code(createNode(alice(), p.id, { path: 'Many/f1.md/inside.md', kind: 'doc' }))).toBe('parent_is_document'); // still enforced
+      } finally { st.listNodes = orig; }
+    });
+
     it('creates projects from templates and lists them per owner', async () => {
       const p = await createProject(alice(), { name: 'My Novel', template: 'novel' });
       const tree = await getTree(alice(), p.id);

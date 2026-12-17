@@ -61,6 +61,8 @@ export class FileStorage implements Storage {
   }
 
   private nodesOf(o: string, pid: string) { return this.db.nodes.filter((n) => n.ownerId === o && n.projectId === pid); }
+  async countNodes(o: string, pid: string) { return this.nodesOf(o, pid).length; }
+  async getNodesByPathKeys(o: string, pid: string, keys: string[]) { const want = new Set(keys); return this.nodesOf(o, pid).filter((n) => want.has(n.pathKey)).map((n) => this.clone(meta(n))); }
   async listNodes(o: string, pid: string) { return this.nodesOf(o, pid).map((n) => this.clone(meta(n))).sort((a, b) => a.path.localeCompare(b.path)); }
   async listNodesWithContent(o: string, pid: string) { return this.clone(this.nodesOf(o, pid)); }
   async getNode(o: string, pid: string, id: string) { return this.clone(this.nodesOf(o, pid).find((n) => n.id === id) ?? null); }

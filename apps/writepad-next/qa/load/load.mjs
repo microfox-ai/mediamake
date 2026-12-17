@@ -25,14 +25,15 @@ const pct = (a, p) => { if (!a.length) return 0; const s = [...a].sort((x, y) =>
 const rss = () => { try { const pid = execSync('netstat -ano').toString().split('\n').find((l) => l.includes(`:${port} `) && l.includes('LISTENING')).trim().split(/\s+/).pop(); return Math.round(+execSync(`tasklist /FI "PID eq ${pid}" /FO CSV /NH`).toString().split('","')[4].replace(/[^0-9]/g, '') / 1024); } catch { return -1; } };
 
 const mc = await MongoClient.connect(conn.mongo); const db = mc.db(conn.db);
+const RUN = Date.now().toString(36); // ids are unique per run so the runner can be repeated on one database
 const users = [];
 async function provision(n) {
   while (users.length < n) {
-    const u = `qa-user-${users.length}`;
+    const u = `qa-user-${RUN}-${users.length}`;
     const p = (await call(u, 'POST', '/api/projects', { name: 'QA', template: 'blank' })).j.data;
     const owner = (await db.collection('wp_projects').findOne({ _id: p.id })).ownerId;
     const now = new Date().toISOString(); const docs = []; const ver = {};
-    for (let i = 0; i < 20; i++) { const body = `Chapter ${i} lamp harbor. `.repeat(80); const id = `doc_q${users.length}_${i}`; ver[id] = 1; docs.push({ _id: id, projectId: p.id, ownerId: owner, path: `d${i}.md`, pathKey: `d${i}.md`, kind: 'doc', type: null, contextRole: null, content: body, hash: sha(body), version: 1, createdAt: now, updatedAt: now }); }
+    for (let i = 0; i < 20; i++) { const body = `Chapter ${i} lamp harbor. `.repeat(80); const id = `doc_q${RUN}_${users.length}_${i}`; ver[id] = 1; docs.push({ _id: id, projectId: p.id, ownerId: owner, path: `d${i}.md`, pathKey: `d${i}.md`, kind: 'doc', type: null, contextRole: null, content: body, hash: sha(body), version: 1, createdAt: now, updatedAt: now }); }
     await db.collection('wp_nodes').insertMany(docs); users.push({ u, p: p.id, docs: Object.keys(ver), ver });
   }
 }
@@ -47,7 +48,7 @@ const mix = async (x) => {
 async function level(C, seconds, label) {
   await provision(C); const lat = []; const c = { r429: 0, e5: 0, net: 0, e4: 0 }; const per = {}; const m0 = rss(); const t0 = performance.now(); const end = t0 + seconds * 1000;
   await Promise.all(users.slice(0, C).map(async (x) => { while (performance.now() < end) { const [n, r] = await mix(x); if (r.s === 429) c.r429++; else if (r.s >= 500) c.e5++; else if (r.s === 0) c.net++; else if (r.s >= 400 && !(n === 'save' && r.s === 409)) c.e4++; else { lat.push(r.ms); (per[n] ??= []).push(r.ms); } } }));
-  const wall = performance.now() - t0; const row = { label, users: C, seconds, ok: lat.length, rps: +(lat.length / (wall / 1000)).toFixed(0), p50: +pct(lat, 50).toFixed(0), p95: +pct(lat, 95).toFixed(0), p99: +pct(lat, 99).toFixed(0), ...c, errorRate: +(((c.e5 + c.net) / Math.max(1, lat.length + c.e5 + c.net)) * 100).toFixed(3), rssMB: `${m0}->${rss()}` };
+  const wall = performance.now() - t0; const row = { label, users: C, seconds, ok: lat.length, rps: +(lat.length / (wall / 1000)).toFixed(0), p50: +pct(lat, 50).toFixed(0), p95: +pct(lat, 95).toFixed(0), p99: +pct(lat, 99).toFixed(0), ...c, errorRate: +(((c.e5 + c.net) / Math.max(1, lat.length + c.e5 + c.net)) * 100).toFixed(3), rssMB: `${m0}->${rss()}`, p95By: Object.fromEntries(Object.entries(per).map(([k, v]) => [k, +pct(v, 95).toFixed(0)])) };
   console.log(JSON.stringify(row)); return row;
 }
 const rows = [];
