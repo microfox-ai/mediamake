@@ -33,23 +33,23 @@ boundary held under every probe I wrote, and it survives a database outage. It i
 | Authorization matrix | **every route x method** (found by scanning the folder): no credentials -> 401, forged cookie/token -> 401, cookie write from another or no origin -> refused. Verified it fails when a route is made public | `tests/authz-matrix.test.ts` |
 | Failure injection | production build vs a private `mongod`: **18/18** (DB dies mid-run; DB down at boot) | `node qa/chaos/db-outage.mjs` |
 | Dependency audit (production) | before: 2 critical, 4 high. **After: 0 critical, 3 high, 7 moderate** | `npm audit --workspaces=false --omit=dev` |
-| SBOM | 155 components, CycloneDX | `qa/sbom.cdx.json` |
+| SBOM | 155 production components, CycloneDX (not committed: regenerate) | `npm sbom --workspaces=false --sbom-format cyclonedx --omit=dev` |
 | Secret scan | 0 real secrets in the full git history of these paths (pattern + entropy scan I wrote; **not** gitleaks) | |
 
 ## Bugs found and fixed (each one commit plus a regression test)
 
 | Finding | Why it mattered | Commit |
 |---|---|---|
-| **Database down at boot was never recovered**: the failed connection was cached, so the app stayed broken until restarted | An outage during a deploy would have turned into a prolonged one | `08982118` |
-| Database outage returned a generic 500 after 8 s | Now 503 + `Retry-After`, no connection details | `08982118` |
-| **Table-delimiter regex was quadratic (ReDoS)**: a line of 100,000 spaces froze the tab for 6.5 s | A pasted or hostile document could hang a user's editor | `9ee56931` |
-| Markdown italic/bold toggle corrupted text (`*x*` became `**x**`) | Silent text corruption | `b50caa5b` |
-| No health or readiness endpoint | Orchestrators could not tell live from ready | `5cfb3ded` |
-| No request IDs or structured logs | Incidents could not be traced | `5cfb3ded` |
-| Creating a node listed the whole project (O(n)); importing n files was O(n^2) | Slowed with project size | `5036b1eb` |
-| Two critical dependency advisories (`next`, `mongodb`) | Request smuggling, SRV/OIDC host bypass | `69d2ad92` |
-| Missing security headers; unbounded rate-limit map | Earlier in the audit | baseline `d506ef20` |
-| Many test-suite faults (shared state, clicks before hydration, wrong selectors) | Suite was flaky, not the product | `c52e062c` and later |
+| **Database down at boot was never recovered**: the failed connection was cached, so the app stayed broken until restarted | An outage during a deploy would have turned into a prolonged one | `0f25ddd9` |
+| Database outage returned a generic 500 after 8 s | Now 503 + `Retry-After`, no connection details | `0f25ddd9` |
+| **Table-delimiter regex was quadratic (ReDoS)**: a line of 100,000 spaces froze the tab for 6.5 s | A pasted or hostile document could hang a user's editor | `73f4f641` |
+| Markdown italic/bold toggle corrupted text (`*x*` became `**x**`) | Silent text corruption | `dcb85aad` |
+| No health or readiness endpoint | Orchestrators could not tell live from ready | `5c91c46b` |
+| No request IDs or structured logs | Incidents could not be traced | `5c91c46b` |
+| Creating a node listed the whole project (O(n)); importing n files was O(n^2) | Slowed with project size | `4fe0bcac` |
+| Two critical dependency advisories (`next`, `mongodb`) | Request smuggling, SRV/OIDC host bypass | `45598d74` |
+| Missing security headers; unbounded rate-limit map | Earlier in the audit | baseline `47288c30` |
+| Many test-suite faults (shared state, clicks before hydration, wrong selectors) | Suite was flaky, not the product | `640792cd` and later |
 
 ## Load, spike and soak (one instance, production build, throwaway database, load generator on the same machine)
 
@@ -123,5 +123,4 @@ installed here. That is a gap, not a pass.
 
 ## Files
 
-`qa/SYSTEM_MAP.md`, `THREAT_MODEL.md`, `TEST_PLAN.md`, `PROGRESS.md` (findings with status), `RUNBOOK.md`, `ci/writepad-ci.yml`,
-`chaos/db-outage.mjs`, `load/serve.mjs` + `load/load.mjs`, `sbom.cdx.json`, this report. Commits: `git log --oneline d506ef20..prod-readiness`.
+`qa/SYSTEM_MAP.md`, `THREAT_MODEL.md`, `TEST_PLAN.md`, `RUNBOOK.md`, `ci/writepad-ci.yml`, `chaos/db-outage.mjs`, `load/serve.mjs` + `load/load.mjs`, and this report.
