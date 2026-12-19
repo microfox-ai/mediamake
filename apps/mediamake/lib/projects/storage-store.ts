@@ -3,6 +3,7 @@ import { getViewerTier } from '@/lib/access';
 import type { MemberTier } from '@/lib/memberships/tiers';
 import { getDatabase } from '@/lib/mongodb';
 import { BUNDLE_COLLECTION, type BundleDoc } from '@/lib/projectsync';
+import { writepadBytes } from '@/lib/writepad/store';
 import { bundleBytes, noRoomFor, storageCap, type StorageRaise } from './storage';
 
 /** What is stored for cloud projects, counted, and the caps admins raised (see ./storage). */
@@ -78,6 +79,8 @@ export async function storageUsedBy(db: Db, ownerId: string): Promise<{ total: n
     byProject[doc.projectId] = (byProject[doc.projectId] ?? 0) + bundleBytes(doc);
   }
   for (const row of [...media, ...library]) byProject[row._id] = (byProject[row._id] ?? 0) + (Number(row.bytes) || 0);
+  // Writepad's repositories (lib/writepad): each file's content once per repository
+  for (const [space, bytes] of Object.entries(await writepadBytes(db, ids))) byProject[space] = (byProject[space] ?? 0) + bytes;
   return { total: Object.values(byProject).reduce((a, b) => a + b, 0), byProject };
 }
 
@@ -89,6 +92,8 @@ export interface SpaceStorage {
   media: number;
   /** The Cloud Library's files of this space. */
   library: number;
+  /** Writepad's synced writing projects in this space (lib/writepad). */
+  writepad: number;
   total: number;
 }
 
@@ -101,7 +106,7 @@ export async function spaceStorage(db: Db, projectId: string): Promise<SpaceStor
       .find({ projectId, ...LIVE }, { projection: { 'versions.files.key': 1, 'versions.files.size': 1 } })
       .toArray()
       .then(docs => docs.reduce((sum, doc) => sum + bundleBytes(doc), 0));
-  const [project, productions, releases, media, library] = await Promise.all([
+  const [project, productions, releases, media, library, writepad] = await Promise.all([
     ObjectId.isValid(projectId) ? db.collection('projects').findOne({ _id: new ObjectId(projectId) }, { projection: { 'brandKit.assets.size': 1 } }) : null,
     bundles('production'),
     bundles('release'),
@@ -115,9 +120,10 @@ export async function spaceStorage(db: Db, projectId: string): Promise<SpaceStor
       .aggregate<{ bytes: number }>([{ $match: { space: projectId, state: 'stored' } }, { $group: { _id: null, bytes: { $sum: '$size' } } }])
       .toArray()
       .then(sumOf),
+    writepadBytes(db, [projectId]).then(bytes => bytes[projectId] ?? 0),
   ]);
   const brand = ((project?.brandKit?.assets ?? []) as { size?: number }[]).reduce((sum, asset) => sum + (Number(asset.size) || 0), 0);
-  return { brand, productions, releases, media, library, total: brand + productions + releases + media + library };
+  return { brand, productions, releases, media, library, writepad, total: brand + productions + releases + media + library + writepad };
 }
 
 export interface MemberStorage {
