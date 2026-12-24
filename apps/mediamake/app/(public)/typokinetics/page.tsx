@@ -4,7 +4,7 @@ import { TypokineticsWorkspace } from '@/components/typokinetics/TypokineticsWor
 export const metadata: Metadata = {
   title: 'Typokinetics · MediaMake',
   description:
-    'Browse the typography styles, play any of them live over your song, set a style for each part of it and save the result',
+    'Pick the look of your lyrics: word effects, layouts and font mixes, each playing live. Add what you like to a cart with your notes and copy it as one prompt',
 };
 
 export default function TypokineticsPage() {

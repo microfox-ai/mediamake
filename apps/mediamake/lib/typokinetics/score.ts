@@ -3,8 +3,7 @@
  * label), each a style's id or its id with options. Pure: the page's store calls these.
  */
 import type { CardOption, ShelfCard } from './shelf';
-import type { Picked } from './transcript';
-import type { StyleRef, TypeScore } from './types';
+import type { Picked, StyleRef, TypeScore } from './types';
 
 type Options = Record<string, unknown>;
 

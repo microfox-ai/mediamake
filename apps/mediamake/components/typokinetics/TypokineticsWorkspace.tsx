@@ -1,39 +1,38 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeftIcon, SearchIcon, XIcon } from 'lucide-react';
+import { ArrowLeftIcon, PlusIcon, SearchIcon, ShoppingBagIcon, StarIcon, TypeIcon, XIcon } from 'lucide-react';
+import { Chip } from '@/components/app-shell/explore';
+import { findGoogleFont, FontPicker } from '@/components/editor/presets/form/inputs/font-picker';
 import { Hint, isTextField } from '@/components/revisions/keyboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { styleOf } from '@/lib/typokinetics/score';
-import { searchStyles, type StyleFilters } from '@/lib/typokinetics/search';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { findLooks, fontLook, groupsOf, kindOf, KINDS, type Look, type LookKind } from '@/lib/typokinetics/catalog';
+import { linesFromText, MOST_LINES, SAMPLE_TEXT } from '@/lib/typokinetics/lines';
 import { shelf } from '@/lib/typokinetics/shelf';
 import { cn } from '@/lib/utils';
-import { Filters } from './Filters';
-import { LooksPanel } from './LooksPanel';
-import type { LeftTab } from './looks-store';
-import { looks, startLink, useLooks } from './use-looks';
-import { PlayerPanel } from './PlayerPanel';
-import { ReferencesPanel } from './ReferencesPanel';
-import { useReferences } from './references-store';
-import { ScoreRows } from './ScoreRows';
-import { Section, SidePanel } from './SidePanel';
-import { useTypokinetics } from './store';
-import { cards, StylesPanel } from './StylesPanel';
+import { CartPanel } from './CartPanel';
+import { FontMixBuilder } from './FontMixBuilder';
+import { useLivePane } from './live-cards';
+import { LookCard } from './LookCard';
+import { LookDialog } from './LookDialog';
+import { CATALOG, MOST_WORDS_TEXT, REPO_AVAILABLE, useSelector } from './selector-store';
 
 /*
- * /typokinetics, Typokinetics: browse the shelf of typography styles, play any of them over a song,
- * set a style for each section of it (the score) and save the result. The styles on the left, the
- * player with the score under it in the middle, the song and the chosen style's options on the right;
- * under 900 px wide the three are tabs.
+ * /typokinetics, Typokinetics: a place to pick the look of a song's lyrics. Three kinds of look are
+ * browsed (word effects, layouts, font mixes), each one playing on its card; a star keeps one, + Add
+ * puts it in the cart with a note on how it is meant to be used, and the cart copies as one prompt
+ * for an AI. Every look can be seen in any Google font and on the person's own words.
  */
 
-const NARROW = '(max-width: 899px)';
+const NARROW = '(max-width: 1023px)';
 
-/** Whether the page is narrower than 900 px; null until the browser says. */
+/** Whether the page is narrower than 1024 px (the cart is then a sheet); null until the browser says. */
 function useNarrow(): boolean | null {
   const [narrow, setNarrow] = useState<boolean | null>(null);
   useEffect(() => {
@@ -46,82 +45,57 @@ function useNarrow(): boolean | null {
   return narrow;
 }
 
-const filtersOn = (f: StyleFilters) => !!(f.q?.trim() || f.unit || f.lead || f.suits || f.script || f.mixes || Object.values(f.traits ?? {}).some(words => words.length));
+/** The looks of a tab: the shelf's, with the person's own font mixes first among the font mixes. */
+function useLooks(kind: LookKind): Look[] {
+  const mixes = useSelector(s => s.mixes);
+  return useMemo(() => (kind === 'fonts' ? [...mixes.map(fontLook), ...CATALOG.fonts] : CATALOG[kind]), [kind, mixes]);
+}
 
 /* ---------- The header ---------- */
 
-function Search({ onSearch }: { onSearch: () => void }) {
-  const filters = useTypokinetics(s => s.filters);
-  const setFilters = useTypokinetics(s => s.setFilters);
-  const tab = useLooks(s => s.tab);
-  const onLooks = tab === 'looks';
-  const shown = useMemo(() => searchStyles(cards, filters).length, [filters]);
+function Search() {
+  const kind = useSelector(s => s.kind);
+  const q = useSelector(s => s.q);
+  const setQ = useSelector(s => s.setQ);
   const input = useRef<HTMLInputElement>(null);
-
   // "/" jumps to the search, as on Explore
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || isTextField(e.target)) return;
       e.preventDefault();
-      onSearch();
       input.current?.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onSearch]);
-
+  }, []);
+  const label = `Search ${kindOf(kind).label.toLowerCase()}`;
   return (
-    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-1">
-      <div className="relative min-w-0 flex-1 sm:max-w-md">
-        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          ref={input}
-          type="search"
-          value={filters.q ?? ''}
-          onChange={e => {
-            onSearch();
-            setFilters({ ...filters, q: e.target.value });
-          }}
-          onKeyDown={e => {
-            if (e.key !== 'Escape') return;
-            e.preventDefault();
-            if (filters.q) setFilters({ ...filters, q: '' });
-            else e.currentTarget.blur();
-          }}
-          placeholder={onLooks ? 'Search your looks: a name, a style, a feel…' : tab === 'references' ? 'Search references: a word, a move, a feel…' : 'Search styles: a feel, a word, a section…'}
-          aria-label={onLooks ? 'Search your looks' : tab === 'references' ? 'Search references' : 'Search styles'}
-          className="h-9 pl-9 pr-9"
-        />
-        <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
-      </div>
-      {/* on a phone, a row of their own under the search that scrolls sideways inside itself */}
-      {/* they filter the styles only: off the Styles tab they keep their place on a wide screen (no jump) and go on a phone */}
-      <Filters
-        inert={tab !== 'styles'}
-        className={cn(
-          'order-last -mx-2 w-[calc(100%+1rem)] overflow-x-auto px-2 sm:order-none sm:mx-0 sm:w-auto sm:flex-wrap sm:overflow-visible sm:px-0',
-          tab !== 'styles' && 'max-sm:hidden sm:invisible',
-        )}
+    <div className="relative min-w-0 flex-1 sm:max-w-md">
+      <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        ref={input}
+        type="search"
+        value={q}
+        onChange={e => setQ(e.target.value)}
+        onKeyDown={e => {
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          if (q) setQ('');
+          else e.currentTarget.blur();
+        }}
+        placeholder={`${label}: a feel, a word, a font…`}
+        aria-label={label}
+        className="h-9 pl-9 pr-9"
       />
-      {shelf && tab === 'styles' && (
-        <p className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground" aria-live="polite">
-          <span>
-            {filtersOn(filters) ? `${shown} of ${cards.length}` : cards.length} styles
-          </span>
-          {filtersOn(filters) && (
-            <button type="button" onClick={() => setFilters({})} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-              <XIcon className="size-3.5" /> Clear
-            </button>
-          )}
-        </p>
-      )}
+      <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border px-1.5 font-mono text-[10px] text-muted-foreground sm:block">/</kbd>
     </div>
   );
 }
 
-function Header({ onSearch }: { onSearch: () => void }) {
+function Header({ onCart }: { onCart?: () => void }) {
+  const count = useSelector(s => s.cart.items.length);
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-2 py-2">
+    <header className="flex shrink-0 items-center gap-x-3 border-b px-2 py-2">
       <Hint label="Back to the app" side="bottom">
         <Button asChild variant="ghost" size="sm" className="h-8 px-2" aria-label="Back to the app">
           <Link href="/app">
@@ -129,140 +103,255 @@ function Header({ onSearch }: { onSearch: () => void }) {
           </Link>
         </Button>
       </Hint>
-      <span className="text-sm font-semibold sm:mr-2">Typokinetics</span>
-      <Search onSearch={onSearch} />
+      <span className="hidden text-sm font-semibold sm:mr-2 sm:inline">Typokinetics</span>
+      <Search />
+      {onCart && (
+        <Button variant={count ? 'default' : 'outline'} size="sm" className="ml-auto h-9 shrink-0 gap-1.5" onClick={onCart}>
+          <ShoppingBagIcon className="size-4" />
+          Cart
+          <span className="tabular-nums" aria-label={`${count} in the cart`}>
+            {count}
+          </span>
+        </Button>
+      )}
     </header>
   );
 }
 
-/* ---------- The panes ---------- */
+/* ---------- What every look is shown in ---------- */
 
-/** On a phone the pane's own tabs are a second level under the page's: plain words, the open one underlined. */
-const SUB_LIST = 'h-9 w-full justify-start gap-5 rounded-none border-b bg-transparent p-0';
-const SUB_TRIGGER =
-  'h-9 flex-none rounded-none border-0 border-b-2 border-transparent px-0 text-xs text-muted-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:text-muted-foreground dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent';
-
-/** Styles, My looks and References. */
-function LeftPane({ narrow = false }: { narrow?: boolean }) {
-  const tab = useLooks(s => s.tab);
+/** The font every look that can take one is drawn in. */
+function PreviewFont() {
+  const kind = useSelector(s => s.kind);
+  const font = useSelector(s => s.font);
+  const setFont = useSelector(s => s.setFont);
+  const off = kind === 'fonts';
   return (
-    <Tabs value={tab} onValueChange={value => looks.getState().showTab(value as LeftTab)} className="h-full min-h-0 gap-0">
-      <div className={cn('shrink-0', narrow ? 'px-4 pb-1 pt-1' : 'p-4 pb-3')}>
-        <TabsList className={cn('w-full', narrow && SUB_LIST)}>
-          {[
-            ['styles', 'Styles'],
-            ['looks', 'My looks'],
-            ['references', 'References'],
-          ].map(([value, label]) => (
-            <TabsTrigger key={value} value={value} className={cn(narrow && SUB_TRIGGER)}>
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+    <div className={cn('flex min-w-0 flex-1 items-center gap-1 sm:flex-none', off && 'opacity-50')} title={off ? 'A font mix is always shown in its own fonts' : undefined}>
+      <div className={cn('min-w-0 flex-1 sm:w-52 sm:flex-none', off && 'pointer-events-none')} aria-disabled={off}>
+        <FontPicker value={font ?? undefined} valueFormat="fontFamily" placeholder="Each look's own font" onChange={value => setFont(findGoogleFont(value)?.fontFamily ?? null)} className="h-8 text-xs" />
       </div>
-      <TabsContent value="styles" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
-        <StylesPanel />
-      </TabsContent>
-      <TabsContent value="looks" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
-        <Section title="My looks" line="Save a look you like (a style for each part of a song, with its settings) and it shows here, ready for another song or to share." />
-        <LooksPanel />
-      </TabsContent>
-      <TabsContent value="references" className="min-h-0 overflow-y-auto px-4 pb-4 pt-1">
-        <Section title="References" line="The videos the styles were studied from, each with the styles made from it." className="mb-3" />
-        <ReferencesPanel />
-      </TabsContent>
-    </Tabs>
+      {font && !off && (
+        <Hint label="Back to each look's own font">
+          <Button variant="ghost" className="size-8 p-0 text-muted-foreground" onClick={() => setFont(null)}>
+            <XIcon className="size-3.5" />
+          </Button>
+        </Hint>
+      )}
+    </div>
   );
 }
 
-/** The player, and the score under it. */
-function PlayerPane() {
+/** The words every look is shown on: the person's own lines, or each look's sample. */
+function PreviewWords() {
+  const words = useSelector(s => s.words);
+  const setWords = useSelector(s => s.setWords);
+  const lines = useMemo(() => linesFromText(words).length, [words]);
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
-        <PlayerPanel />
-        <Section title="Score" className="gap-3">
-          <ScoreRows />
-        </Section>
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" className={cn('h-8 shrink-0 gap-1.5 text-xs font-normal', lines > 0 && 'border-foreground')}>
+          <TypeIcon className="size-3.5" />
+          {lines > 0 ? `Your words · ${lines} ${lines === 1 ? 'line' : 'lines'}` : 'Your words'}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-80 flex-col gap-2">
+        <div>
+          <p className="text-sm font-medium">See the looks on your own words</p>
+          <p className="text-xs text-muted-foreground">A line a row, up to {MOST_LINES} lines. Empty: each look shows its sample.</p>
+        </div>
+        <Textarea value={words} onChange={e => setWords(e.target.value)} maxLength={MOST_WORDS_TEXT} rows={5} placeholder={SAMPLE_TEXT} aria-label="Your words" className="resize-none text-sm" />
+        {words && (
+          <Button variant="ghost" size="sm" className="h-7 self-start px-2 text-xs" onClick={() => setWords('')}>
+            Back to the samples
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/* ---------- The tabs and what they filter by ---------- */
+
+function Toolbar() {
+  const kind = useSelector(s => s.kind);
+  const setKind = useSelector(s => s.setKind);
+  const starredOnly = useSelector(s => s.starredOnly);
+  const setStarredOnly = useSelector(s => s.setStarredOnly);
+  const stars = useSelector(s => s.stars.length);
+  const mixes = useSelector(s => s.mixes.length);
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
+      <Tabs value={kind} onValueChange={value => setKind(value as LookKind)} className="max-w-full">
+        <TabsList className="max-w-full">
+          {KINDS.map(k => (
+            <TabsTrigger key={k.kind} value={k.kind} className="gap-1.5 px-2.5 sm:px-3">
+              {k.label}
+              <span className="text-xs tabular-nums opacity-60">{CATALOG[k.kind].length + (k.kind === 'fonts' ? mixes : 0)}</span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <Button variant="outline" size="sm" aria-pressed={starredOnly} onClick={() => setStarredOnly(!starredOnly)} className="h-8 gap-1.5 text-xs font-normal aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">
+        <StarIcon className={cn('size-3.5', !starredOnly && stars > 0 && 'text-amber-500')} fill={stars > 0 ? 'currentColor' : 'none'} />
+        Starred
+        <span className="tabular-nums opacity-70">{stars}</span>
+      </Button>
+      <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+        <PreviewFont />
+        <PreviewWords />
       </div>
     </div>
+  );
+}
+
+/** The filter words of the open tab, and how many looks show. */
+function Groups({ looks, shown }: { looks: Look[]; shown: number }) {
+  const kind = useSelector(s => s.kind);
+  const group = useSelector(s => s.group[s.kind]);
+  const setGroup = useSelector(s => s.setGroup);
+  const q = useSelector(s => s.q);
+  const setQ = useSelector(s => s.setQ);
+  const starredOnly = useSelector(s => s.starredOnly);
+  const setStarredOnly = useSelector(s => s.setStarredOnly);
+  const groups = useMemo(() => groupsOf(looks), [looks]);
+  const narrowed = !!(q.trim() || group || starredOnly);
+  return (
+    <div className="flex shrink-0 items-center gap-3 px-4 pt-3">
+      <div role="group" aria-label={`Kinds of ${kindOf(kind).label.toLowerCase()}`} className="-mx-4 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+        <Chip small active={!group} onClick={() => setGroup(undefined)}>
+          All
+        </Chip>
+        {groups.map(g => (
+          <Chip key={g.group} small active={group === g.group} onClick={() => setGroup(group === g.group ? undefined : g.group)}>
+            <span className="whitespace-nowrap">{g.group}</span>
+            <span className="text-[11px] tabular-nums opacity-60">{g.count}</span>
+          </Chip>
+        ))}
+      </div>
+      <p className="hidden shrink-0 items-center gap-2 pb-1 text-xs text-muted-foreground sm:flex" aria-live="polite">
+        {narrowed ? `${shown} of ${looks.length}` : looks.length}
+        {narrowed && (
+          <button
+            type="button"
+            onClick={() => {
+              setQ('');
+              setGroup(undefined);
+              setStarredOnly(false);
+            }}
+            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <XIcon className="size-3.5" /> Clear
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/* ---------- The looks ---------- */
+
+function Empty({ kind, starredOnly }: { kind: LookKind; starredOnly: boolean }) {
+  const one = kindOf(kind).one;
+  return (
+    <div className="flex flex-col items-center gap-1 py-16 text-center">
+      <p className="text-sm font-medium">{starredOnly ? `No starred ${one} fits` : `No ${one} fits`}</p>
+      <p className="max-w-sm text-xs text-muted-foreground">
+        {starredOnly ? 'The star on a card keeps it here. Turn Starred off to see them all.' : 'Try another word, or clear the search.'}
+      </p>
+    </div>
+  );
+}
+
+function Looks() {
+  const kind = useSelector(s => s.kind);
+  const q = useSelector(s => s.q);
+  const group = useSelector(s => s.group[s.kind]);
+  const starredOnly = useSelector(s => s.starredOnly);
+  const stars = useSelector(s => s.stars);
+  const phase = useSelector(s => s.phase);
+  const error = useSelector(s => s.error);
+  const cardsError = useSelector(s => s.cardsError);
+  const looks = useLooks(kind);
+  const shown = useMemo(() => findLooks(looks, { q, group, starred: starredOnly ? new Set(stars) : undefined }), [looks, q, group, starredOnly, stars]);
+  const [building, setBuilding] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  useLivePane(list);
+  // a style draws live only once the styles' code is there: say so when it isn't
+  const trouble = shown.some(look => look.style) ? (phase === 'error' ? error : cardsError ? "The styles can't be played right now: their names stand in for them." : null) : null;
+
+  return (
+    <>
+      <Groups looks={looks} shown={shown.length} />
+      {/* the cards' pane is found from the inner block, which is there whether or not there are cards yet */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2">
+       <div ref={list}>
+        <p className="mb-3 max-w-2xl text-xs text-muted-foreground">{kindOf(kind).line}</p>
+        {kind !== 'fonts' && !shelf && (
+          <p className="mb-3 rounded-md border px-3 py-2 text-xs text-muted-foreground">
+            The list of styles is missing{REPO_AVAILABLE ? ': run `node tools/typokinetics.mjs index` and reload.' : '.'}
+          </p>
+        )}
+        {trouble && <p className="mb-3 rounded-md border px-3 py-2 text-xs text-muted-foreground">{trouble}</p>}
+        {kind === 'fonts' &&
+          (building ? (
+            <div className="mb-5">
+              <FontMixBuilder onClose={() => setBuilding(false)} />
+            </div>
+          ) : (
+            <Button variant="outline" size="sm" className="mb-4 h-8 gap-1.5" onClick={() => setBuilding(true)}>
+              <PlusIcon className="size-3.5" /> Build your own mix
+            </Button>
+          ))}
+        {shown.length === 0 ? (
+          <Empty kind={kind} starredOnly={starredOnly} />
+        ) : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-4 gap-y-6">
+            {shown.map(look => (
+              <LookCard key={look.key} look={look} />
+            ))}
+          </div>
+        )}
+       </div>
+      </div>
+    </>
   );
 }
 
 /* ---------- The page ---------- */
 
 export function TypokineticsWorkspace() {
-  const init = useTypokinetics(s => s.init);
+  const init = useSelector(s => s.init);
   const narrow = useNarrow();
-  const picked = useTypokinetics(s => styleOf(s.score.default)?.id ?? null);
-  const [tab, setTab] = useState(() => (picked ? 'player' : 'styles'));
-  const showStyles = useCallback(() => setTab('styles'), []);
-  // on a phone, "Show all" under Example references opens the Browse tab's References
-  const asked = useReferences(s => s.asked);
+  const [cartOpen, setCartOpen] = useState(false);
   useEffect(() => {
-    if (asked) setTab('styles');
-  }, [asked]);
-
-  useEffect(() => {
-    // the link first: a ?s= score is the page's from the start, a ?look= is read once
-    void init(startLink());
+    void init();
   }, [init]);
-
-  // on a phone, a style once picked is seen on the player
-  const lastPicked = useRef(picked);
-  useEffect(() => {
-    if (picked && picked !== lastPicked.current) setTab('player');
-    lastPicked.current = picked;
-  }, [picked]);
 
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden bg-background">
-      <Header onSearch={showStyles} />
-      {narrow === null ? null : narrow ? (
-        <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-          <div className="shrink-0 px-4 py-2">
-            <TabsList className="w-full">
-              <TabsTrigger value="styles">Browse</TabsTrigger>
-              <TabsTrigger value="player">Player</TabsTrigger>
-              <TabsTrigger value="details">Details</TabsTrigger>
-            </TabsList>
-          </div>
-          <TabsContent value="styles" className="relative min-h-0">
-            <div className="absolute inset-0">
-              <LeftPane narrow />
-            </div>
-          </TabsContent>
-          <TabsContent value="player" className="relative min-h-0">
-            <div className="absolute inset-0">
-              <PlayerPane />
-            </div>
-          </TabsContent>
-          <TabsContent value="details" className="relative min-h-0">
-            <div className="absolute inset-0">
-              <SidePanel />
-            </div>
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <ResizablePanelGroup
-          direction="horizontal"
-          /* the panes' sizes are kept under the page's first name (Lyric Maker), so they outlive the rename */
-          autoSaveId="lyric-maker"
-          className="min-h-0 flex-1"
-        >
-          <ResizablePanel defaultSize={35} minSize={20} maxSize={45}>
-            <LeftPane />
-          </ResizablePanel>
-          <ResizableHandle />
-          <ResizablePanel defaultSize={40} minSize={30}>
-            <PlayerPane />
-          </ResizablePanel>
-          <ResizableHandle />
-          <ResizablePanel defaultSize={25} minSize={16} maxSize={40}>
-            <SidePanel />
-          </ResizablePanel>
-        </ResizablePanelGroup>
+      <Header onCart={narrow ? () => setCartOpen(true) : undefined} />
+      <div className="flex min-h-0 flex-1">
+        <main className="flex min-w-0 flex-1 flex-col">
+          <Toolbar />
+          <Looks />
+        </main>
+        {narrow === false && (
+          <aside className="w-[22rem] shrink-0 border-l bg-muted/20">
+            <CartPanel />
+          </aside>
+        )}
+      </div>
+      {narrow && (
+        <Sheet open={cartOpen} onOpenChange={setCartOpen}>
+          <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
+            <SheetTitle className="sr-only">Cart</SheetTitle>
+            <SheetDescription className="sr-only">The looks you picked, with your notes.</SheetDescription>
+            <CartPanel sheet />
+          </SheetContent>
+        </Sheet>
       )}
+      <LookDialog />
     </div>
   );
 }

@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addToCart, cartPrompt, EMPTY_CART, inCart, MOST_ITEMS, MOST_NOTE, parseCart, parseStars, removeFromCart, setCartNote, setItemNote, toggleStar } from './cart';
+import { fontLook, type Look } from './catalog';
+import { customMix } from './font-mixes';
+
+const look = (kind: Look['kind'], id: string, over: Partial<Look> = {}): Look => ({
+  key: `${kind}/${id}`,
+  kind,
+  id,
+  name: id,
+  about: `About ${id}.`,
+  group: 'Group',
+  tags: [],
+  prompt: `The ${id} prompt.`,
+  ...over,
+});
+
+const GLOW = look('effect', 'chant-glow', { name: 'Chant Glow' });
+const POP = look('effect', 'word-pop', { name: 'Word Pop' });
+const BOX = look('layout', 'four-lines-box', { name: 'Four lines in a box' });
+const MINE = fontLook(customMix('pair', [{ family: 'Lobster', weight: 400 }, { family: 'Inter', weight: 500 }])!);
+
+test('a look is added once, with the font it was seen in, and taken away by its key', () => {
+  let cart = addToCart(EMPTY_CART, GLOW, 'Bebas Neue');
+  assert.deepEqual(cart.items, [{ key: 'effect/chant-glow', kind: 'effect', id: 'chant-glow', name: 'Chant Glow', note: '', prompt: 'The chant-glow prompt.', font: 'Bebas Neue' }]);
+  assert.equal(addToCart(cart, GLOW), cart);
+  cart = addToCart(cart, BOX);
+  assert.equal(cart.items[1].font, undefined);
+  assert.ok(inCart(cart, 'layout/four-lines-box'));
+  cart = removeFromCart(cart, 'effect/chant-glow');
+  assert.deepEqual(cart.items.map(item => item.key), ['layout/four-lines-box']);
+  assert.equal(EMPTY_CART.items.length, 0);
+});
+
+test('a font mix carries no preview font; one I built carries its faces', () => {
+  const cart = addToCart(EMPTY_CART, MINE, 'Bebas Neue');
+  assert.equal(cart.items[0].font, undefined);
+  assert.equal(cart.items[0].mix?.faces[0].family, 'Lobster');
+});
+
+test('a cart holds a set number of looks, and a note a set number of letters', () => {
+  let cart = EMPTY_CART;
+  for (let n = 0; n < MOST_ITEMS + 5; n++) cart = addToCart(cart, look('effect', `style-${n}`));
+  assert.equal(cart.items.length, MOST_ITEMS);
+  cart = setItemNote(cart, 'effect/style-0', 'x'.repeat(MOST_NOTE + 10));
+  assert.equal(cart.items[0].note.length, MOST_NOTE);
+  assert.equal(setCartNote(cart, 'y'.repeat(MOST_NOTE + 10)).note.length, MOST_NOTE);
+});
+
+test('the prompt groups the picks by kind, puts my note first and ends with the note on all of it', () => {
+  let cart = addToCart(addToCart(addToCart(EMPTY_CART, BOX), GLOW, 'Bebas Neue'), POP);
+  cart = setItemNote(cart, 'effect/chant-glow', '  for the chorus  ');
+  cart = setCartNote(cart, 'Keep it calm.');
+  const prompt = cartPrompt(cart, key => [GLOW, POP, BOX].find(l => l.key === key));
+  assert.ok(prompt.startsWith('# Lyric typography: the look I want\n'));
+  // effects before layouts, whatever order they were added in
+  assert.ok(prompt.indexOf('## Word effects (2)') < prompt.indexOf('## Layouts (1)'));
+  assert.ok(prompt.includes('### 1. Chant Glow\nMy note: for the chorus\nI looked at it in the font Bebas Neue.\n\nThe chant-glow prompt.'));
+  assert.ok(prompt.includes('### 2. Word Pop\n\nThe word-pop prompt.'));
+  assert.ok(prompt.includes('More than one word effect is picked'));
+  assert.ok(!prompt.includes('More than one layout is picked'));
+  assert.ok(!prompt.includes('## Font mixes'));
+  assert.ok(prompt.endsWith('## My note on all of it\n\nKeep it calm.\n'));
+});
+
+test('the prompt reads a look as the shelf has it now, and as it was added when the shelf lost it', () => {
+  const cart = addToCart(EMPTY_CART, GLOW);
+  assert.ok(cartPrompt(cart, () => ({ ...GLOW, prompt: 'A newer prompt.' })).includes('A newer prompt.'));
+  assert.ok(cartPrompt(cart, () => undefined).includes('The chant-glow prompt.'));
+  assert.equal(cartPrompt(EMPTY_CART, () => undefined), '');
+});
+
+test('a stored cart is checked: what is not a cart item is left out', () => {
+  const cart = setCartNote(setItemNote(addToCart(addToCart(EMPTY_CART, GLOW, 'Bebas Neue'), MINE), 'effect/chant-glow', 'chorus'), 'all');
+  assert.deepEqual(parseCart(JSON.stringify(cart)), cart);
+  assert.deepEqual(parseCart(null), EMPTY_CART);
+  assert.deepEqual(parseCart('{not json'), EMPTY_CART);
+  assert.deepEqual(parseCart('{"items":"no"}'), EMPTY_CART);
+  const odd = { items: [{ key: 'effect/../x', name: 'x', prompt: 'p' }, { key: 'effect/ok', name: 'Ok', prompt: 'p', note: 5 }, { key: 'effect/ok', name: 'Twice', prompt: 'p' }, null], note: 7 };
+  assert.deepEqual(parseCart(JSON.stringify(odd)), { items: [{ key: 'effect/ok', kind: 'effect', id: 'ok', name: 'Ok', note: '', prompt: 'p' }], note: '' });
+});
+
+test('stars: added, taken away, and checked when read back', () => {
+  let stars = toggleStar([], 'effect/chant-glow');
+  stars = toggleStar(stars, 'layout/one-word');
+  assert.deepEqual(stars, ['effect/chant-glow', 'layout/one-word']);
+  assert.deepEqual(toggleStar(stars, 'effect/chant-glow'), ['layout/one-word']);
+  assert.deepEqual(parseStars(JSON.stringify([...stars, 'effect/chant-glow', 5, 'nonsense'])), stars);
+  assert.deepEqual(parseStars('{'), []);
+  assert.deepEqual(parseStars(null), []);
+});

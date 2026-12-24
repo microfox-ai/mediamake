@@ -3,7 +3,7 @@
  * ask together share one read, a read that fails is read again on the next ask, and what was read is
  * checked before a card draws with it.
  */
-import type { Line } from './transcript';
+import type { Line } from './lines';
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
