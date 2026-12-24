@@ -4,12 +4,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { copyText } from './type-save';
 
 /*
  * Copying with a way out: the clipboard first; when the browser refuses, the same text in a dialog,
- * selected, to copy by hand. "Copy for Claude" and the two links under the score all copy this way.
+ * selected, to copy by hand. The cart's prompt and a look's own prompt copy this way.
  */
+
+/** Copies the text; false when the browser refuses or has no clipboard, so the page shows it to copy by hand. */
+export const copyText = async (text: string): Promise<boolean> => {
+  try {
+    if (!navigator.clipboard?.writeText) return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** What the dialog shows: its title, and what the text is (for the field's label). */
 export type ByHand = { title: string; label: string; text: string };

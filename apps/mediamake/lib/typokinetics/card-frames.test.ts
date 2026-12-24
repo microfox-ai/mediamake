@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cardDuration, stillFrame } from './card-frames';
-import type { Line } from './transcript';
+import type { Line } from './lines';
 
 const line = (id: string, start: number, end: number, words: [string, number, number][]): Line => ({
   id,

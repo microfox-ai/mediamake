@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { sampleCache } from '@/lib/typokinetics/sample-cache';
-import type { Line } from '@/lib/typokinetics/transcript';
+import type { Line } from '@/lib/typokinetics/lines';
 import type { ProjectSource } from '@/lib/remotion-editor/source';
 
 /*

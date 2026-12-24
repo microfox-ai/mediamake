@@ -1,5 +1,12 @@
 // Plain copies of the studio's shelf types: the page compiles the studio's code in the browser, so the app imports none of it.
-import type { Line } from './transcript';
+import type { Line } from './lines';
+
+/** What a score was made over, as a saved type file's "Copy for Claude" named it. */
+export type Picked =
+  | { kind: 'sample'; styleId: string }
+  | { kind: 'project'; slug: string }
+  | { kind: 'file'; name: string }
+  | { kind: 'library'; space: string; ref: string };
 
 /** A style's id, or its id with options that override its defaults. */
 export type StyleRef = string | [string, Record<string, unknown>];

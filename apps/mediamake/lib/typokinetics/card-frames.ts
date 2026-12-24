@@ -2,7 +2,7 @@
  * The frames a style card plays from its sample lines: how long it runs, and the one frame its still
  * shows (the first line whole on screen).
  */
-import type { Line } from './transcript';
+import type { Line } from './lines';
 
 /** A card plays to the end of its last line, then half a second more. */
 const TAIL = 0.5;
