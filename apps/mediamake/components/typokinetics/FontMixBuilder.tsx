@@ -36,12 +36,19 @@ const START: Record<FontMixKind, Face[]> = {
 
 const KINDS: FontMixKind[] = ['single', 'pair', 'group'];
 
+/** What a face of a mix is for. */
+export const faceName = (kind: FontMixKind, i: number): string => (kind === 'single' ? 'Font' : kind === 'pair' ? (i === 0 ? 'Hero' : 'Normal') : `Shot ${i + 1}`);
+
+/** The face a group gets when another is asked for. */
+export const ANOTHER_FACE: Face = { family: 'Oswald', weight: 600 };
+
 /** The weight a font has that is nearest the one asked for. */
 const nearest = (weights: string[], wanted: number): number => weights.map(Number).reduce((best, weight) => (Math.abs(weight - wanted) < Math.abs(best - wanted) ? weight : best), Number(weights[0] ?? 400));
 
 const toggle = 'h-8 px-2.5 text-xs aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background';
 
-function FaceRow({ label, face, onChange, onRemove }: { label: string; face: Face; onChange: (face: Face) => void; onRemove?: () => void }) {
+/** One face of a mix: its font (any Google font, shown in its own face), weight, italic and capitals. */
+export function FaceRow({ label, face, onChange, onRemove }: { label: string; face: Face; onChange: (face: Face) => void; onRemove?: () => void }) {
   const variants = useFontVariants(findGoogleFont(face.family));
   const style = face.italic ? 'italic' : 'normal';
   const weights = variants?.[style] ?? variants?.normal ?? [];
@@ -102,7 +109,7 @@ export function FontMixBuilder({ onClose }: { onClose: () => void }) {
   const mixesFull = useSelector(s => s.mixes.length >= MOST_MIXES);
   const list = faces[kind];
   const setFace = (i: number, face: Face) => setFaces(all => ({ ...all, [kind]: all[kind].map((old, n) => (n === i ? face : old)) }));
-  const labelOf = (i: number) => (kind === 'single' ? 'Font' : kind === 'pair' ? (i === 0 ? 'Hero' : 'Normal') : `Shot ${i + 1}`);
+  const labelOf = (i: number) => faceName(kind, i);
 
   return (
     <section aria-label="Build your own font mix" className="grid gap-4 rounded-xl border bg-card p-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -137,7 +144,7 @@ export function FontMixBuilder({ onClose }: { onClose: () => void }) {
           ))}
         </ul>
         {kind === 'group' && list.length < FACES.group.most && (
-          <Button variant="outline" size="sm" className="h-8 self-start" onClick={() => setFaces(all => ({ ...all, group: [...all.group, { family: 'Oswald', weight: 600 }] }))}>
+          <Button variant="outline" size="sm" className="h-8 self-start" onClick={() => setFaces(all => ({ ...all, group: [...all.group, ANOTHER_FACE] }))}>
             <PlusIcon className="size-3.5" /> Another font
           </Button>
         )}

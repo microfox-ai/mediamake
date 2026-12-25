@@ -90,6 +90,37 @@ const build =
     });
   };
 
+/** How a person adjusted a layout: `size` times as big (1 is the layout's own), lifted by `lift` of the frame's height (down when below 0). */
+export type Tune = { size?: number; lift?: number };
+
+/** A block may grow until it is this much of the frame, each way. */
+const MOST_OF_FRAME = 0.98;
+
+/**
+ * The shots with each one's words made bigger or smaller together, about the middle of the block they
+ * form, and moved up or down. A block never grows past the frame and never leaves it: where the layout
+ * already fills the frame, a bigger size changes nothing.
+ */
+export const tuneShots = (shots: Shot[], frame: Frame, measure: Measure, tune: Tune): Shot[] => {
+  const wanted = tune.size ?? 1;
+  const lift = tune.lift ?? 0;
+  if (wanted === 1 && lift === 0) return shots;
+  return shots.map(shot => {
+    if (!shot.items.length) return shot;
+    const left = Math.min(...shot.items.map(item => item.x));
+    const right = Math.max(...shot.items.map(item => item.x + measure(item.text, item.size)));
+    const top = Math.min(...shot.items.map(item => item.y));
+    const bottom = Math.max(...shot.items.map(item => item.y + item.size));
+    const [width, height] = [Math.max(right - left, 1), Math.max(bottom - top, 1)];
+    const most = Math.min((frame.width * MOST_OF_FRAME) / width, (frame.height * MOST_OF_FRAME) / height);
+    const scale = wanted > 1 ? Math.max(1, Math.min(wanted, most)) : wanted;
+    const from = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    const inside = (value: number, half: number, all: number) => (half * 2 >= all ? value : Math.min(Math.max(value, half), all - half));
+    const to = { x: inside(from.x, (width * scale) / 2, frame.width), y: inside(from.y - lift * frame.height, (height * scale) / 2, frame.height) };
+    return { ...shot, items: shot.items.map(item => ({ ...item, x: to.x + (item.x - from.x) * scale, y: to.y + (item.y - from.y) * scale, size: item.size * scale })) };
+  });
+};
+
 /** The shot on screen at a time, or null between shots. */
 export const shotAt = (shots: Shot[], t: number): Shot | null => shots.find(shot => t >= shot.from && t < shot.to) ?? null;
 

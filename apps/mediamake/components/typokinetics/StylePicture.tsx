@@ -6,6 +6,7 @@ import { cardDuration, stillFrame } from '@/lib/typokinetics/card-frames';
 import { styleRef, type Look } from '@/lib/typokinetics/catalog';
 import { bareManifest, lastEnd, linesFromText, type Line } from '@/lib/typokinetics/lines';
 import { scoreEdits, type Preview } from '@/lib/typokinetics/preview';
+import { changedValues } from '@/lib/typokinetics/settings';
 import { emptyEdits } from '@/lib/remotion-editor/types';
 import { failCard, useCountAlive, useSampleLines, type Slot } from './live-cards';
 import { useSelector } from './selector-store';
@@ -13,7 +14,8 @@ import { useSelector } from './selector-store';
 /*
  * A look drawn by one of the shelf's styles (every word effect, and the layouts that are whole
  * styles): the style itself, live, over its own sample lines or the words the person typed, in its own
- * font or the one picked for the page. A still, or the lines playing.
+ * font or the one the page is tried in, with the settings the person changed on it. A still, or the
+ * lines playing.
  */
 
 /** Catches a style that throws while it draws, so only its own picture shows it. */
@@ -104,6 +106,7 @@ function useStyleLines(id: string, active: boolean): Line[] | null {
 
 function LiveFrame({ look, slot, preview, lines }: { look: Look; slot: Exclude<Slot, 'none'>; preview: Preview; lines: Line[] }) {
   const font = useSelector(s => s.font);
+  const values = useSelector(s => s.settings[look.key]);
   const id = look.style!;
   const live = useMemo(
     () =>
@@ -111,7 +114,7 @@ function LiveFrame({ look, slot, preview, lines }: { look: Look; slot: Exclude<S
         component: preview.Video,
         inputProps: {
           manifest: bareManifest({ slug: `card-${id}`, title: id, lines, duration: lastEnd(lines), audio: '' }),
-          edits: { ...emptyEdits(), props: scoreEdits(preview, { default: styleRef(look, font) }).props },
+          edits: { ...emptyEdits(), props: scoreEdits(preview, { default: styleRef(look, font, changedValues(look, values)) }).props },
         },
         durationInFrames: cardDuration(lines, preview.fps),
         still: stillFrame(lines, preview.fps),
@@ -120,7 +123,7 @@ function LiveFrame({ look, slot, preview, lines }: { look: Look; slot: Exclude<S
         height: preview.height,
         errorFallback: (({ error }) => <Failed id={id} error={error} />) as ErrorFallback,
       }) satisfies LiveProps,
-    [preview, lines, id, look, font],
+    [preview, lines, id, look, font, values],
   );
   return slot === 'player' ? <LivePlayer {...live} /> : <LiveStill {...live} />;
 }

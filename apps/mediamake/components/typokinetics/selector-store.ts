@@ -3,19 +3,23 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { addToCart, CART_KEY, EMPTY_CART, parseCart, parseStars, removeFromCart, setCartNote, setItemNote, STARS_KEY, toggleStar, type Cart } from '@/lib/typokinetics/cart';
-import { catalogOf, fontLook, KINDS, type Look, type LookKind } from '@/lib/typokinetics/catalog';
+import { catalogOf, findLooks, fontLook, KINDS, type Look, type LookKind } from '@/lib/typokinetics/catalog';
 import { parseMix, type FontMix } from '@/lib/typokinetics/font-mixes';
 import { hostedSource, loadEngineIndex } from '@/lib/typokinetics/hosted-source';
 import { compilePreview, type Preview } from '@/lib/typokinetics/preview';
+import { parseSettings, resetValues, SETTINGS_KEY, setValue, type AllValues } from '@/lib/typokinetics/settings';
 import { shelf } from '@/lib/typokinetics/shelf';
+import { byStars, NOTHING_WAITING, parseStarsAnswer, parseWaiting, starScore, STARS_WAITING_KEY, waitingAfter, type StarsAnswer, type Waiting } from '@/lib/typokinetics/stars';
 import type { PreviewInputJson } from '@/lib/typokinetics/types';
 import { repoSource, type ProjectSource } from '@/lib/remotion-editor/source';
 import { liveCounts } from './live-cards';
 
 /*
  * State of the /typokinetics page: the kind of look being browsed (word effects, layouts, font mixes),
- * the search, the font and the words every look is drawn in, the stars, and the cart of looks with
- * their notes. Stars, the cart and the preview's font and words are kept in this browser. The link
+ * the search, the look that is open, what every look is tried in (a font, the person's words, a
+ * frame), the settings changed on a look, the stars with their counts, and the cart of looks with
+ * their notes. The cart, the settings and what looks are tried in are kept in this browser; a star is
+ * kept there too, and on the account of a signed-in member, where it counts for everyone. The link
  * carries the tab, the search and the open look: ?tab=layout&q=box&open=layout/four-lines-box.
  */
 
@@ -31,6 +35,13 @@ const MIXES_KEY = 'mediamake:typokinetics-mixes';
 export const MOST_MIXES = 30;
 /** Typed preview words: at most this many letters are kept. */
 export const MOST_WORDS_TEXT = 600;
+
+/** The frame a plain layout is tried in. */
+export type FrameShape = 'wide' | 'tall' | 'square';
+const SHAPES: FrameShape[] = ['wide', 'tall', 'square'];
+
+/** Where the stars are counted (under /api/catalog, which works signed out). */
+const STARS_URL = '/api/catalog/typokinetics-stars';
 
 /** Every look on the page, by kind. */
 export const CATALOG: Record<LookKind, Look[]> = catalogOf(shelf?.styles ?? []);
@@ -57,16 +68,31 @@ type State = {
   /** The filter word of each tab. */
   group: Partial<Record<LookKind, string>>;
   starredOnly: boolean;
-  /** The font every look that can take one is drawn in; null for each look's own. */
+  /** The font every look that can take one is tried in; null for each look's own. Never part of the cart. */
   font: string | null;
   /** Words typed to see in every look; empty for each look's own sample lines. */
   words: string;
+  /** The frame a plain layout is tried in. */
+  frame: FrameShape;
+  /** The settings changed on a look, by its key. */
+  settings: AllValues;
 
+  /** The looks this person starred. */
   stars: string[];
+  /** How many members starred each look; empty until the server says. */
+  counts: Record<string, number>;
+  /** Their stars that are in those counts: the ones kept on their account. */
+  counted: string[];
+  /** Whether they are signed in; null until the server says. */
+  signedIn: boolean | null;
+  /** Stars given and taken away that the account has not been told yet. */
+  waiting: Waiting;
+  /** Each look's stars when the list was last put in order: a star just given doesn't move its card away. */
+  order: Record<string, number>;
   cart: Cart;
   /** The font mixes the person built, newest first. */
   mixes: FontMix[];
-  /** The look whose dialog is open. */
+  /** The look that is open in the view. */
   open: string | null;
 
   init: () => Promise<void>;
@@ -76,6 +102,11 @@ type State = {
   setStarredOnly: (on: boolean) => void;
   setFont: (font: string | null) => void;
   setWords: (words: string) => void;
+  setFrame: (frame: FrameShape) => void;
+  /** Sets one setting of a look; a value equal to the look's own is not kept. */
+  setSetting: (look: Look, name: string, value: unknown) => void;
+  /** Puts a look's settings (or only the named ones) back to its own. */
+  resetSettings: (key: string, names?: string[]) => void;
   star: (key: string) => void;
   add: (look: Look) => void;
   remove: (key: string) => void;
@@ -119,16 +150,27 @@ const readMixes = (): FontMix[] => {
   }
 };
 
-/** The font and words last used, checked. */
-const readPreview = (): { font: string | null; words: string } => {
+/** The font, words and frame last used, checked. */
+const readPreview = (): { font: string | null; words: string; frame: FrameShape } => {
   try {
-    const raw = JSON.parse(read(PREVIEW_KEY) ?? 'null') as { font?: unknown; words?: unknown } | null;
+    const raw = JSON.parse(read(PREVIEW_KEY) ?? 'null') as { font?: unknown; words?: unknown; frame?: unknown } | null;
     return {
       font: typeof raw?.font === 'string' && raw.font && raw.font.length <= 80 ? raw.font : null,
       words: typeof raw?.words === 'string' ? raw.words.slice(0, MOST_WORDS_TEXT) : '',
+      frame: SHAPES.find(shape => shape === raw?.frame) ?? 'wide',
     };
   } catch {
-    return { font: null, words: '' };
+    return { font: null, words: '', frame: 'wide' };
+  }
+};
+
+/** The server's word on the stars: every look's count and, signed in, the caller's own. Null when it can't say. */
+const askStars = async (send?: { on: boolean; keys: string[] }): Promise<StarsAnswer | null> => {
+  try {
+    const res = await fetch(STARS_URL, send ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(send) } : { cache: 'no-store' });
+    return res.ok ? parseStarsAnswer(await res.json()) : null;
+  } catch {
+    return null;
   }
 };
 
@@ -160,7 +202,58 @@ export const useSelector = create<State>((set, get) => {
     set({ cart });
     store(CART_KEY, cart);
   };
-  const savePreview = () => store(PREVIEW_KEY, { font: get().font, words: get().words });
+  const savePreview = () => store(PREVIEW_KEY, { font: get().font, words: get().words, frame: get().frame });
+  const setSettings = (settings: AllValues) => {
+    if (settings === get().settings) return;
+    set({ settings });
+    store(SETTINGS_KEY, settings);
+  };
+  const setWaiting = (waiting: Waiting) => {
+    set({ waiting });
+    store(STARS_WAITING_KEY, waiting);
+  };
+  /** The list is put in order by the stars as they are now. */
+  const rank = () => {
+    const { counts, stars, counted } = get();
+    const order: Record<string, number> = {};
+    for (const key of new Set([...Object.keys(counts), ...stars])) {
+      const score = starScore(key, counts, stars, counted);
+      if (score > 0) order[key] = score;
+    }
+    set({ order });
+  };
+
+  /** How many stars each look has, and for a signed-in member their own: what waited in this browser is sent first. */
+  let starsTouched = 0;
+  const loadStars = async () => {
+    const touched = starsTouched;
+    let answer = await askStars();
+    if (!answer) return; // the counts are unknown: the stars of this browser are all there is
+    let sent = true;
+    if (answer.mine) {
+      const { waiting } = get();
+      const mine = answer.mine;
+      const batches = [
+        { on: true, keys: waiting.on.filter(key => byKey.has(key) && !mine.includes(key)) },
+        { on: false, keys: waiting.off.filter(key => mine.includes(key)) },
+      ];
+      for (const batch of batches) {
+        if (!batch.keys.length) continue;
+        const next = await askStars(batch);
+        if (next?.mine) answer = next;
+        else sent = false;
+      }
+    }
+    const mine = answer.mine;
+    if (mine && sent && touched === starsTouched) {
+      // the account's stars are the stars now; a star on a mix of the person's own stays in this browser
+      const stars = [...new Set([...mine.filter(key => byKey.has(key)), ...get().stars.filter(key => !byKey.has(key))])];
+      set({ stars, counts: answer.counts, counted: mine, signedIn: true });
+      store(STARS_KEY, stars);
+      setWaiting(NOTHING_WAITING);
+    } else set({ counts: answer.counts, counted: mine ?? [], signedIn: !!mine });
+    rank();
+  };
 
   const loadCards = async () => {
     const { engine } = get();
@@ -187,7 +280,14 @@ export const useSelector = create<State>((set, get) => {
     starredOnly: false,
     font: null,
     words: '',
+    frame: 'wide',
+    settings: {},
     stars: [],
+    counts: {},
+    counted: [],
+    signedIn: null,
+    waiting: NOTHING_WAITING,
+    order: {},
     cart: EMPTY_CART,
     mixes: [],
     open: null,
@@ -208,6 +308,7 @@ export const useSelector = create<State>((set, get) => {
       const open = asked && (byKey.has(asked) || lookIn(asked, mixes, cart)) ? asked : null;
       const kind = isKind(tab) ? tab : open ? (open.split('/')[0] as LookKind) : 'effect';
       const group = params.get('group');
+      const stars = parseStars(read(STARS_KEY));
       set({
         phase: 'loading',
         kind,
@@ -215,12 +316,16 @@ export const useSelector = create<State>((set, get) => {
         group: group && CATALOG[kind].some(look => look.group === group) ? { [kind]: group } : {},
         starredOnly: params.get('starred') === '1',
         open,
-        stars: parseStars(read(STARS_KEY)),
+        stars,
+        waiting: parseWaiting(read(STARS_WAITING_KEY), stars),
+        settings: parseSettings(read(SETTINGS_KEY)),
         cart,
         mixes,
         ...readPreview(),
       });
+      rank();
       writeLink(get());
+      void loadStars();
       if (REPO_AVAILABLE && params.get('engine') !== 'site') set({ engine: repoSource, phase: 'ready' });
       else {
         const index = await loadEngineIndex();
@@ -230,8 +335,12 @@ export const useSelector = create<State>((set, get) => {
       void loadCards();
     },
 
-    setKind: kind => setLinked({ kind }),
-    setQ: q => setLinked({ q }),
+    setKind: kind => {
+      setLinked({ kind });
+      rank();
+    },
+    // a search is for the list: the open look closes
+    setQ: q => setLinked({ q, open: null }),
     setGroup: group => setLinked({ group: { ...get().group, [get().kind]: group } }),
     setStarredOnly: starredOnly => setLinked({ starredOnly }),
     setFont: font => {
@@ -242,12 +351,39 @@ export const useSelector = create<State>((set, get) => {
       set({ words: words.slice(0, MOST_WORDS_TEXT) });
       savePreview();
     },
+    setFrame: frame => {
+      set({ frame });
+      savePreview();
+    },
+    setSetting: (look, name, value) => setSettings(setValue(get().settings, look, name, value)),
+    resetSettings: (key, names) => setSettings(resetValues(get().settings, key, names)),
     star: key => {
+      const on = !get().stars.includes(key);
       const stars = toggleStar(get().stars, key);
+      starsTouched++;
       set({ stars });
       store(STARS_KEY, stars);
+      // a mix of the person's own is not on the shelf: its star stays in this browser
+      if (!byKey.has(key)) return;
+      if (!get().signedIn) return setWaiting(waitingAfter(get().waiting, key, on));
+      // signed in: it counts at once, and the account is told
+      const before = { counts: get().counts, counted: get().counted };
+      const wasCounted = before.counted.includes(key);
+      if (on !== wasCounted)
+        set({
+          counts: { ...before.counts, [key]: Math.max(0, (before.counts[key] ?? 0) + (on ? 1 : -1)) },
+          counted: on ? [...before.counted, key] : before.counted.filter(one => one !== key),
+        });
+      void askStars({ on, keys: [key] }).then(answer => {
+        if (answer?.mine) set({ counts: answer.counts, counted: answer.mine });
+        else {
+          // not saved: the count goes back, and the star waits for the next visit
+          set(before);
+          setWaiting(waitingAfter(get().waiting, key, on));
+        }
+      });
     },
-    add: look => setCart(addToCart(get().cart, look, get().font)),
+    add: look => setCart(addToCart(get().cart, look)),
     remove: key => setCart(removeFromCart(get().cart, key)),
     note: (key, text) => setCart(setItemNote(get().cart, key, text)),
     cartNote: text => setCart(setCartNote(get().cart, text)),
@@ -267,9 +403,16 @@ export const useSelector = create<State>((set, get) => {
       set({ mixes, stars });
       store(MIXES_KEY, mixes);
       store(STARS_KEY, stars);
+      setSettings(resetValues(get().settings, key));
       if (get().open === key && !get().cart.items.some(item => item.key === key)) setLinked({ open: null });
     },
-    openLook: open => setLinked({ open }),
+    // a look opens on its own tab (one opened from the cart may be of another kind)
+    openLook: open => {
+      const kind = open?.split('/')[0] ?? null;
+      const moved = isKind(kind) && kind !== get().kind;
+      setLinked(moved ? { open, kind } : { open });
+      if (moved) rank();
+    },
   };
 });
 
@@ -290,3 +433,28 @@ export const useLook = (key: string | null): Look | undefined => {
 
 /** The same, outside a component. */
 export const lookNow = (key: string): Look | undefined => lookIn(key, useSelector.getState().mixes, useSelector.getState().cart);
+
+/** The looks of a tab: the shelf's, with the person's own font mixes first among the font mixes. */
+export function useTabLooks(kind: LookKind): Look[] {
+  const mixes = useSelector(s => s.mixes);
+  return useMemo(() => (kind === 'fonts' ? [...mixes.map(fontLook), ...CATALOG.fonts] : CATALOG[kind]), [kind, mixes]);
+}
+
+/** The open tab's looks, and the ones the search, the filter word and Starred leave, the most starred first. */
+export function useShownLooks(): { looks: Look[]; shown: Look[] } {
+  const kind = useSelector(s => s.kind);
+  const q = useSelector(s => s.q);
+  const group = useSelector(s => s.group[s.kind]);
+  const starredOnly = useSelector(s => s.starredOnly);
+  const stars = useSelector(s => s.stars);
+  const order = useSelector(s => s.order);
+  const looks = useTabLooks(kind);
+  const shown = useMemo(
+    () => byStars(findLooks(looks, { q, group, starred: starredOnly ? new Set(stars) : undefined }), key => order[key] ?? 0),
+    [looks, q, group, starredOnly, stars, order],
+  );
+  return { looks, shown };
+}
+
+/** How many stars a look shows: everyone's count, and the person's own star when it is not counted yet. */
+export const useStarCount = (key: string): number => useSelector(s => starScore(key, s.counts, s.stars, s.counted));

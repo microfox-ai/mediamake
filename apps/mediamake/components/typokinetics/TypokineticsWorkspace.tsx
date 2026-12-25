@@ -1,33 +1,31 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeftIcon, PlusIcon, SearchIcon, ShoppingBagIcon, StarIcon, TypeIcon, XIcon } from 'lucide-react';
+import { ArrowLeftIcon, PlusIcon, SearchIcon, ShoppingBagIcon, StarIcon, XIcon } from 'lucide-react';
 import { Chip } from '@/components/app-shell/explore';
-import { findGoogleFont, FontPicker } from '@/components/editor/presets/form/inputs/font-picker';
 import { Hint, isTextField } from '@/components/revisions/keyboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
-import { findLooks, fontLook, groupsOf, kindOf, KINDS, type Look, type LookKind } from '@/lib/typokinetics/catalog';
-import { linesFromText, MOST_LINES, SAMPLE_TEXT } from '@/lib/typokinetics/lines';
+import { groupsOf, kindOf, KINDS, type Look, type LookKind } from '@/lib/typokinetics/catalog';
 import { shelf } from '@/lib/typokinetics/shelf';
 import { cn } from '@/lib/utils';
 import { CartPanel } from './CartPanel';
 import { FontMixBuilder } from './FontMixBuilder';
 import { useLivePane } from './live-cards';
 import { LookCard } from './LookCard';
-import { LookDialog } from './LookDialog';
-import { CATALOG, MOST_WORDS_TEXT, REPO_AVAILABLE, useSelector } from './selector-store';
+import { LookView, useOpenLook } from './LookView';
+import { CATALOG, REPO_AVAILABLE, useSelector, useShownLooks } from './selector-store';
+import { TryFont, TryWords } from './TryIn';
 
 /*
  * /typokinetics, Typokinetics: a place to pick the look of a song's lyrics. Three kinds of look are
- * browsed (word effects, layouts, font mixes), each one playing on its card; a star keeps one, + Add
- * puts it in the cart with a note on how it is meant to be used, and the cart copies as one prompt
- * for an AI. Every look can be seen in any Google font and on the person's own words.
+ * browsed (word effects, layouts, font mixes), each one playing on its card, the most starred first.
+ * A card opens its look in the view, with its settings beside it; a star keeps one, + Add puts it in
+ * the cart with a note on how it is meant to be used, and the cart copies as one prompt for an AI.
+ * Every look can be tried in any Google font and on the person's own words: neither is copied.
  */
 
 const NARROW = '(max-width: 1023px)';
@@ -43,12 +41,6 @@ function useNarrow(): boolean | null {
     return () => query.removeEventListener('change', update);
   }, []);
   return narrow;
-}
-
-/** The looks of a tab: the shelf's, with the person's own font mixes first among the font mixes. */
-function useLooks(kind: LookKind): Look[] {
-  const mixes = useSelector(s => s.mixes);
-  return useMemo(() => (kind === 'fonts' ? [...mixes.map(fontLook), ...CATALOG.fonts] : CATALOG[kind]), [kind, mixes]);
 }
 
 /* ---------- The header ---------- */
@@ -118,59 +110,6 @@ function Header({ onCart }: { onCart?: () => void }) {
   );
 }
 
-/* ---------- What every look is shown in ---------- */
-
-/** The font every look that can take one is drawn in. */
-function PreviewFont() {
-  const kind = useSelector(s => s.kind);
-  const font = useSelector(s => s.font);
-  const setFont = useSelector(s => s.setFont);
-  const off = kind === 'fonts';
-  return (
-    <div className={cn('flex min-w-0 flex-1 items-center gap-1 sm:flex-none', off && 'opacity-50')} title={off ? 'A font mix is always shown in its own fonts' : undefined}>
-      <div className={cn('min-w-0 flex-1 sm:w-52 sm:flex-none', off && 'pointer-events-none')} aria-disabled={off}>
-        <FontPicker value={font ?? undefined} valueFormat="fontFamily" placeholder="Each look's own font" onChange={value => setFont(findGoogleFont(value)?.fontFamily ?? null)} className="h-8 text-xs" />
-      </div>
-      {font && !off && (
-        <Hint label="Back to each look's own font">
-          <Button variant="ghost" className="size-8 p-0 text-muted-foreground" onClick={() => setFont(null)}>
-            <XIcon className="size-3.5" />
-          </Button>
-        </Hint>
-      )}
-    </div>
-  );
-}
-
-/** The words every look is shown on: the person's own lines, or each look's sample. */
-function PreviewWords() {
-  const words = useSelector(s => s.words);
-  const setWords = useSelector(s => s.setWords);
-  const lines = useMemo(() => linesFromText(words).length, [words]);
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className={cn('h-8 shrink-0 gap-1.5 text-xs font-normal', lines > 0 && 'border-foreground')}>
-          <TypeIcon className="size-3.5" />
-          {lines > 0 ? `Your words · ${lines} ${lines === 1 ? 'line' : 'lines'}` : 'Your words'}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-80 flex-col gap-2">
-        <div>
-          <p className="text-sm font-medium">See the looks on your own words</p>
-          <p className="text-xs text-muted-foreground">A line a row, up to {MOST_LINES} lines. Empty: each look shows its sample.</p>
-        </div>
-        <Textarea value={words} onChange={e => setWords(e.target.value)} maxLength={MOST_WORDS_TEXT} rows={5} placeholder={SAMPLE_TEXT} aria-label="Your words" className="resize-none text-sm" />
-        {words && (
-          <Button variant="ghost" size="sm" className="h-7 self-start px-2 text-xs" onClick={() => setWords('')}>
-            Back to the samples
-          </Button>
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 /* ---------- The tabs and what they filter by ---------- */
 
 function Toolbar() {
@@ -198,8 +137,8 @@ function Toolbar() {
         <span className="tabular-nums opacity-70">{stars}</span>
       </Button>
       <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-        <PreviewFont />
-        <PreviewWords />
+        <TryFont off={kind === 'fonts'} className="flex-1 sm:w-52 sm:flex-none" />
+        <TryWords />
       </div>
     </div>
   );
@@ -263,20 +202,22 @@ function Empty({ kind, starredOnly }: { kind: LookKind; starredOnly: boolean }) 
   );
 }
 
-function Looks() {
+/** `hidden`: a look is open in its place; the list keeps where it was scrolled to for when it comes back. */
+function Looks({ hidden }: { hidden: boolean }) {
   const kind = useSelector(s => s.kind);
-  const q = useSelector(s => s.q);
-  const group = useSelector(s => s.group[s.kind]);
   const starredOnly = useSelector(s => s.starredOnly);
-  const stars = useSelector(s => s.stars);
   const phase = useSelector(s => s.phase);
   const error = useSelector(s => s.error);
   const cardsError = useSelector(s => s.cardsError);
-  const looks = useLooks(kind);
-  const shown = useMemo(() => findLooks(looks, { q, group, starred: starredOnly ? new Set(stars) : undefined }), [looks, q, group, starredOnly, stars]);
+  const { looks, shown } = useShownLooks();
   const [building, setBuilding] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   useLivePane(list);
+  const pane = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(0);
+  useLayoutEffect(() => {
+    if (!hidden && pane.current) pane.current.scrollTop = scrolled.current;
+  }, [hidden]);
   // a style draws live only once the styles' code is there: say so when it isn't
   const trouble = shown.some(look => look.style) ? (phase === 'error' ? error : cardsError ? "The styles can't be played right now: their names stand in for them." : null) : null;
 
@@ -284,7 +225,7 @@ function Looks() {
     <>
       <Groups looks={looks} shown={shown.length} />
       {/* the cards' pane is found from the inner block, which is there whether or not there are cards yet */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2">
+      <div ref={pane} onScroll={e => !hidden && (scrolled.current = e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2">
        <div ref={list}>
         <p className="mb-3 max-w-2xl text-xs text-muted-foreground">{kindOf(kind).line}</p>
         {kind !== 'fonts' && !shelf && (
@@ -324,6 +265,7 @@ export function TypokineticsWorkspace() {
   const init = useSelector(s => s.init);
   const narrow = useNarrow();
   const [cartOpen, setCartOpen] = useState(false);
+  const open = !!useOpenLook();
   useEffect(() => {
     void init();
   }, [init]);
@@ -333,8 +275,12 @@ export function TypokineticsWorkspace() {
       <Header onCart={narrow ? () => setCartOpen(true) : undefined} />
       <div className="flex min-h-0 flex-1">
         <main className="flex min-w-0 flex-1 flex-col">
-          <Toolbar />
-          <Looks />
+          {/* the list stays as it was under an open look, so going back is where the person left it */}
+          <div className={cn('min-h-0 flex-1 flex-col', open ? 'hidden' : 'flex')}>
+            <Toolbar />
+            <Looks hidden={open} />
+          </div>
+          <LookView />
         </main>
         {narrow === false && (
           <aside className="w-[22rem] shrink-0 border-l bg-muted/20">
@@ -351,7 +297,6 @@ export function TypokineticsWorkspace() {
           </SheetContent>
         </Sheet>
       )}
-      <LookDialog />
     </div>
   );
 }

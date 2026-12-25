@@ -21,21 +21,19 @@ const POP = look('effect', 'word-pop', { name: 'Word Pop' });
 const BOX = look('layout', 'four-lines-box', { name: 'Four lines in a box' });
 const MINE = fontLook(customMix('pair', [{ family: 'Lobster', weight: 400 }, { family: 'Inter', weight: 500 }])!);
 
-test('a look is added once, with the font it was seen in, and taken away by its key', () => {
-  let cart = addToCart(EMPTY_CART, GLOW, 'Bebas Neue');
-  assert.deepEqual(cart.items, [{ key: 'effect/chant-glow', kind: 'effect', id: 'chant-glow', name: 'Chant Glow', note: '', prompt: 'The chant-glow prompt.', font: 'Bebas Neue' }]);
+test('a look is added once, and taken away by its key', () => {
+  let cart = addToCart(EMPTY_CART, GLOW);
+  assert.deepEqual(cart.items, [{ key: 'effect/chant-glow', kind: 'effect', id: 'chant-glow', name: 'Chant Glow', note: '', prompt: 'The chant-glow prompt.' }]);
   assert.equal(addToCart(cart, GLOW), cart);
   cart = addToCart(cart, BOX);
-  assert.equal(cart.items[1].font, undefined);
   assert.ok(inCart(cart, 'layout/four-lines-box'));
   cart = removeFromCart(cart, 'effect/chant-glow');
   assert.deepEqual(cart.items.map(item => item.key), ['layout/four-lines-box']);
   assert.equal(EMPTY_CART.items.length, 0);
 });
 
-test('a font mix carries no preview font; one I built carries its faces', () => {
-  const cart = addToCart(EMPTY_CART, MINE, 'Bebas Neue');
-  assert.equal(cart.items[0].font, undefined);
+test('a font mix I built carries its faces', () => {
+  const cart = addToCart(EMPTY_CART, MINE);
   assert.equal(cart.items[0].mix?.faces[0].family, 'Lobster');
 });
 
@@ -49,14 +47,15 @@ test('a cart holds a set number of looks, and a note a set number of letters', (
 });
 
 test('the prompt groups the picks by kind, puts my note first and ends with the note on all of it', () => {
-  let cart = addToCart(addToCart(addToCart(EMPTY_CART, BOX), GLOW, 'Bebas Neue'), POP);
+  let cart = addToCart(addToCart(addToCart(EMPTY_CART, BOX), GLOW), POP);
   cart = setItemNote(cart, 'effect/chant-glow', '  for the chorus  ');
   cart = setCartNote(cart, 'Keep it calm.');
   const prompt = cartPrompt(cart, key => [GLOW, POP, BOX].find(l => l.key === key));
   assert.ok(prompt.startsWith('# Lyric typography: the look I want\n'));
   // effects before layouts, whatever order they were added in
   assert.ok(prompt.indexOf('## Word effects (2)') < prompt.indexOf('## Layouts (1)'));
-  assert.ok(prompt.includes('### 1. Chant Glow\nMy note: for the chorus\nI looked at it in the font Bebas Neue.\n\nThe chant-glow prompt.'));
+  assert.ok(prompt.includes('### 1. Chant Glow\nMy note: for the chorus\n\nThe chant-glow prompt.'));
+  assert.ok(prompt.includes('Fonts: I picked no font mix.'));
   assert.ok(prompt.includes('### 2. Word Pop\n\nThe word-pop prompt.'));
   assert.ok(prompt.includes('More than one word effect is picked'));
   assert.ok(!prompt.includes('More than one layout is picked'));
@@ -72,7 +71,7 @@ test('the prompt reads a look as the shelf has it now, and as it was added when 
 });
 
 test('a stored cart is checked: what is not a cart item is left out', () => {
-  const cart = setCartNote(setItemNote(addToCart(addToCart(EMPTY_CART, GLOW, 'Bebas Neue'), MINE), 'effect/chant-glow', 'chorus'), 'all');
+  const cart = setCartNote(setItemNote(addToCart(addToCart(EMPTY_CART, GLOW), MINE), 'effect/chant-glow', 'chorus'), 'all');
   assert.deepEqual(parseCart(JSON.stringify(cart)), cart);
   assert.deepEqual(parseCart(null), EMPTY_CART);
   assert.deepEqual(parseCart('{not json'), EMPTY_CART);
@@ -89,4 +88,22 @@ test('stars: added, taken away, and checked when read back', () => {
   assert.deepEqual(parseStars(JSON.stringify([...stars, 'effect/chant-glow', 5, 'nonsense'])), stars);
   assert.deepEqual(parseStars('{'), []);
   assert.deepEqual(parseStars(null), []);
+});
+
+test('the font a look was tried in is never in the cart or its prompt; fonts come from the font mixes', () => {
+  // a cart stored by the page as it was, with the font a look was seen in
+  const old = { items: [{ key: 'effect/chant-glow', name: 'Chant Glow', prompt: 'The chant-glow prompt.', note: '', font: 'Lobster' }], note: '' };
+  const cart = parseCart(JSON.stringify(old));
+  assert.equal('font' in cart.items[0], false);
+  assert.ok(!cartPrompt(cart, () => GLOW).includes('Lobster'));
+  const withMix = cartPrompt(addToCart(cart, MINE), key => [GLOW, MINE].find(l => l.key === key));
+  assert.ok(withMix.includes('Fonts: use only the font mixes below.'));
+  assert.ok(withMix.includes('## Font mixes (1)'));
+});
+
+test('the settings I changed on a look follow its description; a look as it comes has none', () => {
+  const cart = addToCart(addToCart(EMPTY_CART, GLOW), BOX);
+  const prompt = cartPrompt(cart, key => [GLOW, BOX].find(l => l.key === key), look => (look.key === BOX.key ? ['- Text size: 120% of the size this layout gives its words.'] : []));
+  assert.ok(prompt.includes('The four-lines-box prompt.\n\nSettings I changed on it (build it with these):\n- Text size: 120% of the size this layout gives its words.'));
+  assert.equal(prompt.split('Settings I changed on it').length, 2);
 });
