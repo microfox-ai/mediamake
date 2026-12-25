@@ -218,9 +218,15 @@ const setPath = (options: Record<string, unknown>, path: string, value: unknown)
 /** Whether a look drawn by a style can be drawn in another font: one that draws its own lettering can't. */
 export const takesFont = (look: Look): boolean => !!look.fontPaths?.length;
 
-/** The style as a score names it: its id, or, with a font, its id with every one of its font options set to it. */
-export const styleRef = (look: Look, family: string | null): StyleRef => {
+/**
+ * The style as a score names it: its id, or its id with options. `changed` are the settings a person
+ * changed, by option name (a dotted name is a path); with a font, every one of the style's font
+ * options is set to it.
+ */
+export const styleRef = (look: Look, family: string | null, changed: Record<string, unknown> = {}): StyleRef => {
   if (!look.style) throw new Error(`${look.key} is not drawn by a style`);
-  if (!family || !look.fontPaths?.length) return look.style;
-  return [look.style, look.fontPaths.reduce<Record<string, unknown>>((options, path) => setPath(options, path, family), {})];
+  const fonts = family ? (look.fontPaths ?? []) : [];
+  if (!fonts.length && !Object.keys(changed).length) return look.style;
+  const options = Object.entries(changed).reduce<Record<string, unknown>>((all, [path, value]) => setPath(all, path, value), {});
+  return [look.style, fonts.reduce((all, path) => setPath(all, path, family), options)];
 };

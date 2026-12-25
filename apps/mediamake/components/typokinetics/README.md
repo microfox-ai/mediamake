@@ -1,10 +1,12 @@
 # Typokinetics
 
 A public page at `/typokinetics`: a place to pick the look and feel of a song's lyrics. Three kinds of
-look are browsed, each one drawn live on its card. A star keeps a look, **+ Add** puts it in the cart,
-every cart item takes a note on how it is meant to be used, and the cart copies as one prompt for an AI.
-The page works signed out and sends nothing anywhere: stars, the cart, the person's own font mixes and
-the preview's font and words are kept in the browser.
+look are browsed, each one drawn live on its card, the most starred first. A card opens its look in the
+page's view (never a popup), with its settings on the left and **+ Add to cart** at the top. A star
+keeps a look, every cart item takes a note on how it is meant to be used, and the cart copies as one
+prompt for an AI. The page works signed out: the cart, the settings changed on a look, the person's own
+font mixes and what looks are tried in (a font, their words, a frame) are kept in the browser. Only a
+star leaves it, for a signed-in member (Stars, below).
 
 ```
 ┌ ← Typokinetics   [ Search word effects…  / ]                                   (Cart 3 on a phone) ┐
@@ -13,13 +15,27 @@ the preview's font and words are kept in the browser.
 │                          [Each look's own font ▾] [Your words]       │ WORD EFFECTS · 1          │
 │ (All) (Entrance 16) (On screen 6) (Material 14) …           12 of 64 │  Chant Glow            ×  │
 │ ┌────────┐ ┌────────┐ ┌────────┐                                     │  [ your note…          ]  │
-│ │ live ☆ │ │ live ☆ │ │ live ☆ │   a card: the look drawn live,      │ LAYOUTS · 1               │
-│ └────────┘ └────────┘ └────────┘   a star, its name (opens it),      │  Four lines in a box   ×  │
+│ │ live★12│ │ live ★3│ │ live ☆ │   a card: the look drawn live,      │ LAYOUTS · 1               │
+│ └────────┘ └────────┘ └────────┘   its stars, its name (opens it),   │  Four lines in a box   ×  │
 │ Name   [+ Add]  …                  the line about it, + Add          │  [ your note…          ]  │
 │                                                                      │ NOTE ON ALL OF IT         │
 │                                                                      │ [Copy prompt] [Read it]   │
 └──────────────────────────────────────────────────────────────────────┴───────────────────────────┘
  Under 1024 px wide the cart is a sheet, opened from the Cart button in the header.
+
+ A look, open (in place of the list; the cart stays):
+┌ ← Word effects   ‹ 11 of 64 ›                                  [★ Starred 12] [ + Add to cart ]    ┐
+├───────────────────────┬──────────────────────────────────────────────────────────────────────────┤
+│ TRY IT IN (not copied)│ Chant Glow  (Word effects) (On screen)                                   │
+│  Font [Lobster ▾] ×   │ ┌──────────────────────────────────────────────────────────────────────┐ │
+│  Frame (layouts only) │ │                the look, playing, with these settings                │ │
+│  Your words [      ]  │ └──────────────────────────────────────────────────────────────────────┘ │
+│ SETTINGS   Reset all  │ Your note [ … ] (once it is in the cart)                                 │
+│  Size ───●──  140     │ The line about it                                                        │
+│  Glow · Radius ─●─    │ WHAT THE AI IS TOLD                                                 Copy │
+│  …                    │ its prompt, with the settings changed on it                              │
+└───────────────────────┴──────────────────────────────────────────────────────────────────────────┘
+ On a phone: the picture, then the settings, then the words; + Add to cart stays at the top.
 ```
 
 ## The three kinds
@@ -34,45 +50,86 @@ Every look carries a **prompt** (`Look.prompt`, `lib/typokinetics/catalog.ts`): 
 read to build it. A plain layout's prompt is written by hand with five fixed parts (Shots, Arrangement,
 Size, Timing, Fits); a style's is its card's line and its trait words, with a sentence saying which
 part of the style is being picked (its word effect, or its layout); a font mix's names every face and
-the rule for using them. The look's dialog shows it under "What the AI is told".
+the rule for using them. The open look shows it under "What the AI is told".
 
-## Seeing a look your way
+## Trying a look (never copied)
+
+What a look is tried in is the page's, the same in the list's toolbar and in an open look (`TryIn.tsx`).
+None of it is kept in a cart item or written into the prompt.
 
 - **Font** (the editor's `FontPicker`: every Google font, each row in its own face, hover to try). It
   sets the font of every plain layout and of every style that has a font option (50 of the 75; the
   style's font options are set through its score ref, `styleRef` in `catalog.ts`). A style that draws
-  its own lettering says "Own lettering". Font mixes always show their own faces.
+  its own lettering says "Own lettering". Font mixes always show their own faces. The fonts of a video
+  are picked as a font mix: the prompt says to use only the cart's font mixes, or that none was picked.
 - **Your words**: lines typed here (a line a row, 12 at most) replace each look's sample lines; they
   are timed evenly (`linesFromText`, `lib/typokinetics/lines.ts`).
+- **Frame** (an open plain layout): wide 16:9, tall 9:16 or square.
+
+## Settings (copied when changed)
+
+`lib/typokinetics/settings.ts`, `SettingControls.tsx`. An open look has its settings on the left, and
+its picture is drawn with them at once.
+
+- A **style** has the options its card lists (numbers as sliders, choices, switches, colours, text),
+  grouped by their first word (`glow.radius` under Glow). Its font options are left out: the font it is
+  tried in covers them.
+- A **plain layout** has Text size (50 to 160 % of what the layout gives its words), Up or down (30 %
+  of the frame's height either way) and Capitals; `tuneShots` in `layouts.ts` applies them and keeps
+  every word inside the frame.
+- A **font mix** has its faces instead: font, weight, italic, capitals. A changed mix is a mix of the
+  person's own, kept under My own when it is added to the cart.
+
+Only a value that differs from the look's own is kept (by the look's key, in the browser). The cart's
+prompt lists them under the look: "Settings I changed on it (build it with these)", each with the
+look's own value beside it.
+
+## Stars
+
+`lib/typokinetics/stars.ts` (rules), `stars-store.ts` (Mongo, collection `typokinetics_stars`),
+`app/api/catalog/typokinetics-stars/route.ts`. Each card shows how many members starred its look, and
+every list is in that order, the most starred first; looks with as many stars keep the shelf's order.
+The order is taken when the page loads and when the tab changes, so a card does not jump away under
+the pointer when it is starred.
+
+- Signed in: a star is kept on the account (the look's key, the account's id, the time) and counts for
+  everyone at once. Nobody sees who starred what.
+- Signed out: a star is kept in the browser, shows as one more on that browser only, and is sent at the
+  next visit signed in (so is a star taken away).
+- A star on a mix of the person's own stays in the browser: it is not on the shelf.
+- When the counts can't be read, the page still works from the browser's own stars.
 
 ## The cart
 
-`lib/typokinetics/cart.ts`. An item is a look's key (`<kind>/<id>`), its name, the note, the font it
-was seen in, and its prompt as it was when added (used only when the shelf no longer has the look).
-`cartPrompt` writes the whole cart as Markdown: a heading, what the picks are for, then each kind's
-picks (word effects, layouts, font mixes) with the person's note before the look's own prompt, then
-the note on all of it. A note wins over a description, and two picks of one kind with no note tell the
+`lib/typokinetics/cart.ts`. An item is a look's key (`<kind>/<id>`), its name, the note, and its prompt
+as it was when added (used only when the shelf no longer has the look). It never holds the font the
+look was tried in. `cartPrompt` writes the whole cart as Markdown: a heading, what the picks are for, a
+line on fonts (only the cart's font mixes, or none picked), then each kind's picks (word effects,
+layouts, font mixes) with the person's note before the look's own prompt and the settings changed on
+it after, then the note on all of it. A note wins over a description, and two picks of one kind with no note tell the
 AI to ask. Copy prompt copies it; when the browser refuses, the same text opens in a dialog to copy by
 hand. A cart holds 40 looks at most.
 
 ## The link
 
 `?tab=layout|fonts` (word effects when absent), `?q=`, `?group=<filter word>`, `?starred=1` and
-`?open=<kind>/<id>`, which opens that look's dialog. A link from the page as it was (`?style=<id>`)
-opens that style's look. `/lyric-maker` still redirects here.
+`?open=<kind>/<id>`, which opens that look in the view (on its own tab). A link from the page as it was
+(`?style=<id>`) opens that style's look. `/lyric-maker` still redirects here.
 
 ## Files
 
 | File | What it holds |
 | --- | --- |
-| `TypokineticsWorkspace.tsx` | The page: header and search, tabs, Starred, the preview's font and words, filter words, the grid, the cart beside it or in a sheet |
-| `selector-store.ts` | The page's state (zustand): the styles' engine and the compiled card preview, tab, search, stars, cart, own mixes, the link, the browser's storage |
-| `LookCard.tsx`, `LookDialog.tsx` | A look as a card, and opened |
+| `TypokineticsWorkspace.tsx` | The page: header and search, tabs, Starred, filter words, the grid or the open look, the cart beside it or in a sheet |
+| `selector-store.ts` | The page's state (zustand): the styles' engine and the compiled card preview, tab, search, the open look, settings, stars and their counts, cart, own mixes, the link, the browser's storage |
+| `LookCard.tsx`, `LookView.tsx` | A look as a card, and open in the view |
+| `TryIn.tsx`, `SettingControls.tsx` | What a look is tried in (font, words, frame), and its settings |
 | `StylePicture.tsx`, `live-cards.ts` | A shelf style drawn live; at most 8 stills and 1 player at a time |
 | `LayoutStage.tsx`, `FontSpecimen.tsx`, `measure.ts` | The plain previews, and what they share (text width, a looping clock, in view) |
 | `FontMixBuilder.tsx` | Build your own mix |
 | `CartPanel.tsx`, `CopyByHand.tsx` | The cart, its prompt and copying |
-| `lib/typokinetics/{lines,layouts,font-mixes,catalog,cart}.ts` | The data and rules, each with its test |
+| `lib/typokinetics/{lines,layouts,font-mixes,catalog,cart,settings,stars}.ts` | The data and rules, each with its test |
+| `lib/typokinetics/stars-store.ts`, `app/api/catalog/typokinetics-stars/route.ts` | Where stars are counted |
 
 The styles' code is compiled in the browser, as before: from the repo on `next dev`
 (`/api/dev-lyrics`), else from the site's copy of the engine (`public/engine`, built by
@@ -94,7 +151,10 @@ them.
   is what the prompt asks an AI to build; the page does not play it.
 - A plain layout is drawn with no effect and in one face, so it shows the cut into shots and the
   placing, not a finished frame.
-- Stars and the cart live in one browser. They are not on the account and do not follow the person.
+- The cart and the settings live in one browser. They are not on the account and do not follow the
+  person; a signed-in member's stars do.
+- A style's settings are its card's options as they are: a few only show on words or parts the sample
+  lines do not have.
 
 ## Tests
 
@@ -105,9 +165,11 @@ npx --yes tsx@4 --test "lib/typokinetics/*.test.ts"
 ```
 
 ```bash
-npx eslint components/typokinetics lib/typokinetics
+npx eslint components/typokinetics lib/typokinetics app/api/catalog/typokinetics-stars
 ```
 
 Every plain layout is checked on a wide and a tall frame over five sets of lines: every word placed
 once and in order, shots that follow each other, nothing outside the frame, no two words of a shot
-overlapping. Every font mix is checked against Google Fonts (the family, the weight, the italic).
+overlapping, and the same again made bigger, smaller, lifted and lowered. Every font mix is checked
+against Google Fonts (the family, the weight, the italic). Every style's settings are checked to fit
+their own controls.

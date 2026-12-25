@@ -9,22 +9,29 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from '@/components/ui/textarea';
 import { cartPrompt, MOST_NOTE, type CartItem } from '@/lib/typokinetics/cart';
 import { KINDS } from '@/lib/typokinetics/catalog';
+import { changedOf, settingLines } from '@/lib/typokinetics/settings';
 import { cn } from '@/lib/utils';
 import { CopyByHand, useCopy } from './CopyByHand';
-import { lookNow, useSelector } from './selector-store';
+import { lookNow, useLook, useSelector } from './selector-store';
 
 /*
  * The cart: the looks picked so far, by kind, each with a note on how it is meant to be used, a note
  * on all of it, and Copy prompt, which gives the whole thing as one prompt for an AI.
  */
 
-/** The cart's prompt, as the page has the looks now. */
-export const promptNow = (): string => cartPrompt(useSelector.getState().cart, lookNow);
+/** The cart's prompt, as the page has the looks and their settings now. The font the looks were tried in is not in it. */
+export const promptNow = (): string => {
+  const { cart, settings } = useSelector.getState();
+  return cartPrompt(cart, lookNow, look => settingLines(look, settings[look.key]));
+};
 
 function Item({ item, fresh }: { item: CartItem; fresh: boolean }) {
   const note = useSelector(s => s.note);
   const remove = useSelector(s => s.remove);
   const openLook = useSelector(s => s.openLook);
+  const look = useLook(item.key);
+  const values = useSelector(s => s.settings[item.key]);
+  const changed = useMemo(() => (look ? changedOf(look, values).length : 0), [look, values]);
   const row = useRef<HTMLLIElement>(null);
   // a look just added shows itself: the panel scrolls to it
   useEffect(() => {
@@ -55,7 +62,11 @@ function Item({ item, fresh }: { item: CartItem; fresh: boolean }) {
         aria-label={`Your note on ${item.name}`}
         className="min-h-14 resize-none text-sm md:text-[13px]"
       />
-      {item.font && <p className="text-[11px] text-muted-foreground">Seen in {item.font}</p>}
+      {changed > 0 && (
+        <p className="text-[11px] text-muted-foreground">
+          {changed} {changed === 1 ? 'setting' : 'settings'} changed: in the prompt
+        </p>
+      )}
     </li>
   );
 }

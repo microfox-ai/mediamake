@@ -14,12 +14,13 @@ import { FontSpecimen } from './FontSpecimen';
 import { LayoutStage } from './LayoutStage';
 import { hoverCard, leaveCard, useCardFailure, useLiveSlot } from './live-cards';
 import { useInView, useLessMotion } from './measure';
-import { useSelector } from './selector-store';
+import { useSelector, useStarCount } from './selector-store';
 import { StylePicture } from './StylePicture';
 
 /*
- * One look: its picture (the style live, the layout drawn, or the font mix set), a star, its name
- * (which opens it), the line about it, and + Add, which puts it in the cart.
+ * One look: its picture (the style live, the layout drawn, or the font mix set), a star with how many
+ * it has, its name (the card opens it in the view), the line about it, and + Add, which puts it in
+ * the cart.
  */
 
 /** A look drawn by a style: a still, or the style playing, when the page hands this card a frame. */
@@ -60,7 +61,7 @@ function LayoutFrame({ look, hovered }: { look: Look; hovered: boolean }) {
   const layout = layoutOf(look.layout!);
   return (
     <div ref={ref} className="absolute inset-0">
-      {layout && inView && <LayoutStage layout={layout} playing={less ? hovered : true} />}
+      {layout && inView && <LayoutStage layout={layout} playing={less ? hovered : true} lookKey={look.key} />}
     </div>
   );
 }
@@ -76,6 +77,7 @@ function FontFrame({ look }: { look: Look }) {
 
 export const LookCard = memo(function LookCard({ look }: { look: Look }) {
   const starred = useSelector(s => s.stars.includes(look.key));
+  const stars = useStarCount(look.key);
   const added = useSelector(s => inCart(s.cart, look.key));
   const full = useSelector(s => s.cart.items.length >= MOST_ITEMS && !inCart(s.cart, look.key));
   const star = useSelector(s => s.star);
@@ -104,17 +106,21 @@ export const LookCard = memo(function LookCard({ look }: { look: Look }) {
         </div>
         {/* a hairline edge over whatever is drawn, so a dark picture never melts into a dark page */}
         <div className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-border" aria-hidden />
-        <Hint label={starred ? 'Take the star away' : 'Star it'}>
+        <Hint label={starred ? 'Take your star away' : 'Star it'}>
           <button
             type="button"
             aria-pressed={starred}
+            aria-label={`${starred ? 'Take your star away' : 'Star it'}${stars > 0 ? `: ${stars} ${stars === 1 ? 'star' : 'stars'}` : ''}`}
             onClick={() => star(look.key)}
             className={cn(
-              'absolute right-1.5 top-1.5 z-20 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-background/90 shadow-sm outline-none transition-opacity hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              starred ? 'text-amber-500' : 'text-muted-foreground hover:text-foreground sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100',
+              'absolute right-1.5 top-1.5 z-20 inline-flex h-8 min-w-8 cursor-pointer items-center justify-center gap-1 rounded-full bg-background/90 shadow-sm outline-none transition-opacity hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50',
+              stars > 0 && 'px-2.5',
+              // a look with stars always shows them; one with none shows its star under the pointer
+              starred || stars > 0 ? 'text-foreground' : 'text-muted-foreground hover:text-foreground sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100',
             )}
           >
-            <StarIcon className="size-4" fill={starred ? 'currentColor' : 'none'} />
+            <StarIcon className={cn('size-4', starred && 'text-amber-500')} fill={starred ? 'currentColor' : 'none'} />
+            {stars > 0 && <span className="text-xs font-medium tabular-nums">{stars}</span>}
           </button>
         </Hint>
       </div>

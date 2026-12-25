@@ -2,18 +2,24 @@
 
 import { useMemo } from 'react';
 import { cssFontStack, findGoogleFont, useFontFace } from '@/components/editor/presets/form/inputs/font-picker';
-import { shotAt, type Frame, type Layout } from '@/lib/typokinetics/layouts';
+import { shotAt, tuneShots, type Frame, type Layout, type Measure } from '@/lib/typokinetics/layouts';
 import { linesFromText, SAMPLE_LINES, type Line } from '@/lib/typokinetics/lines';
+import { layoutSettings, valueOf } from '@/lib/typokinetics/settings';
 import { textWidth, usePlayhead } from './measure';
-import { useSelector } from './selector-store';
+import { useSelector, type FrameShape } from './selector-store';
 
 /*
  * A plain layout, drawn: the words of each shot where the layout puts them, in one face, with no
  * effect, on a dark frame. Words come on as they are sung (a dim word is on screen but not sung yet),
- * so the cut into shots shows too. It plays in a loop, or rests on its first shot.
+ * so the cut into shots shows too. It plays in a loop, or rests on its first shot. The size, place and
+ * capitals a person set on the layout are drawn; the font is the one the page is tried in.
  */
 
-const FRAME: Frame = { width: 1920, height: 1080 };
+export const FRAMES: Record<FrameShape, Frame> = {
+  wide: { width: 1920, height: 1080 },
+  tall: { width: 1080, height: 1920 },
+  square: { width: 1080, height: 1080 },
+};
 /** The face a layout is drawn in when none is picked for the page. */
 const OWN_FACE = 'Inter';
 const WEIGHT = 700;
@@ -33,23 +39,27 @@ export function usePreviewLines(): Line[] {
   }, [words]);
 }
 
-export function LayoutStage({ layout, playing }: { layout: Layout; playing: boolean }) {
+/** `lookKey`: the look whose settings are drawn. `shape`: the frame it is drawn in (a card is always wide). */
+export function LayoutStage({ layout, playing, lookKey, shape = 'wide' }: { layout: Layout; playing: boolean; lookKey: string; shape?: FrameShape }) {
   const picked = useSelector(s => s.font);
+  const values = useSelector(s => s.settings[lookKey]);
   const lines = usePreviewLines();
   const loaded = useFontFace(findGoogleFont(picked ?? OWN_FACE), { weight: String(WEIGHT) });
   // until the face is there the words are placed for the system's own sans, and placed again when it lands
   const stack = cssFontStack(loaded) ?? 'sans-serif';
-  const shots = useMemo(
-    () => layout.plan(layout.caps ? upper(lines) : lines, FRAME, (text, size) => textWidth(text, size, { stack, weight: WEIGHT })),
-    [layout, lines, stack],
-  );
+  const frame = FRAMES[shape];
+  const shots = useMemo(() => {
+    const [size, lift, caps] = layoutSettings(layout).map(setting => valueOf(setting, values)) as [number, number, boolean];
+    const measure: Measure = (text, at) => textWidth(text, at, { stack, weight: WEIGHT });
+    return tuneShots(layout.plan(caps ? upper(lines) : lines, frame, measure), frame, measure, { size: size / 100, lift: lift / 100 });
+  }, [layout, lines, stack, frame, values]);
   const duration = (shots[shots.length - 1]?.to ?? 0) + TAIL;
   // at rest: the first shot with every word sung
   const rest = shots[0] ? shots[0].to - 0.01 : 0;
   const t = usePlayhead(duration, playing, rest);
   const shot = shotAt(shots, t);
   return (
-    <svg viewBox={`0 0 ${FRAME.width} ${FRAME.height}`} className="absolute inset-0 size-full bg-[#0b0b0d]" role="img" aria-label={`${layout.name}, drawn on a few words`}>
+    <svg viewBox={`0 0 ${frame.width} ${frame.height}`} className="absolute inset-0 size-full bg-[#0b0b0d]" role="img" aria-label={`${layout.name}, drawn on a few words`}>
       {shot?.items.map(
         (item, i) =>
           t >= item.show && (

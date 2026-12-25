@@ -60,6 +60,9 @@ test('a style with a font option can be drawn in another font; one with its own 
   assert.equal(styleRef(glow, null), 'chant-glow');
   assert.deepEqual(styleRef(glow, 'Bebas Neue'), ['chant-glow', { font: 'Bebas Neue' }]);
   assert.equal(styleRef(rumble, 'Bebas Neue'), 'rumble');
+  // the settings a person changed go with it, a dotted name as a path
+  assert.deepEqual(styleRef(rumble, 'Bebas Neue', { size: 1.4, 'comet.speed': 2 }), ['rumble', { size: 1.4, comet: { speed: 2 } }]);
+  assert.deepEqual(styleRef(glow, 'Bebas Neue', { glow: 0.5 }), ['chant-glow', { glow: 0.5, font: 'Bebas Neue' }]);
   // every font option of the style, a dotted one inside its object
   assert.deepEqual(styleRef(layoutLooks(CARDS).at(-1)!, 'Lobster'), ['still-poster', { fonts: { hero: 'Lobster', rest: 'Lobster' } }]);
   assert.throws(() => styleRef(layoutLooks(CARDS)[0], 'Lobster'));

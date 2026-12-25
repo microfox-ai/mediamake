@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LAYOUTS, shotAt, type Frame, type Measure, type Shot } from './layouts';
+import { LAYOUTS, shotAt, tuneShots, type Frame, type Measure, type Shot, type Tune } from './layouts';
 import { linesFromText, SAMPLE_LINES, type Line } from './lines';
 
 /** A stand-in for the page's text measure, the same on every machine: 0.55 of the size a character. */
@@ -65,6 +65,29 @@ for (const layout of LAYOUTS) {
             }
       });
 
+      test(`${name}: made bigger, smaller, lifted or lowered, every word stays in the frame and off the others`, () => {
+        const tunes: Tune[] = [{ size: 1.6 }, { size: 0.5 }, { lift: 0.3 }, { lift: -0.3 }, { size: 1.6, lift: 0.3 }, { size: 0.5, lift: -0.3 }];
+        for (const tune of tunes) {
+          const tuned = tuneShots(shots, frame, measure, tune);
+          assert.deepEqual(tuned.flatMap(shot => shot.items.map(item => item.text)), wordsOf(lines));
+          tuned.forEach((shot, n) => {
+            const said = `shot ${n} at ${JSON.stringify(tune)}`;
+            for (const item of shot.items) {
+              const right = item.x + measure(item.text, item.size);
+              assert.ok(item.x >= -0.5 && right <= frame.width + 0.5, `"${item.text}" runs out sideways in ${said}`);
+              assert.ok(item.y >= -0.5 && item.y + item.size <= frame.height + 0.5, `"${item.text}" runs out up or down in ${said}`);
+            }
+            for (let a = 0; a < shot.items.length; a++)
+              for (let b = a + 1; b < shot.items.length; b++) {
+                const [p, q] = [shot.items[a], shot.items[b]];
+                const apart =
+                  p.x + measure(p.text, p.size) <= q.x + 0.5 || q.x + measure(q.text, q.size) <= p.x + 0.5 || p.y + p.size <= q.y + 0.5 || q.y + q.size <= p.y + 0.5;
+                assert.ok(apart, `"${p.text}" and "${q.text}" overlap in ${said}`);
+              }
+          });
+        }
+      });
+
       test(`${name}: the same lines give the same plan`, () => {
         assert.deepEqual(layout.plan(lines, frame, measure), shots);
       });
@@ -100,4 +123,15 @@ test('shotAt gives the shot at a time, and none in a gap', () => {
   assert.equal(shotAt(shots, 2.5), null);
   assert.equal(shotAt(shots, 3.9), shots[1]);
   assert.equal(shotAt(shots, 4), null);
+});
+
+test('a layout left as it is comes back untouched; smaller words are smaller, lifted words are higher', () => {
+  const shots = LAYOUTS[0].plan(SAMPLE_LINES, WIDE, measure);
+  assert.equal(tuneShots(shots, WIDE, measure, {}), shots);
+  assert.equal(tuneShots(shots, WIDE, measure, { size: 1, lift: 0 }), shots);
+  const small = tuneShots(shots, WIDE, measure, { size: 0.5 });
+  assert.ok(Math.abs(small[0].items[0].size - shots[0].items[0].size / 2) < 1e-6);
+  const high = tuneShots(shots, WIDE, measure, { lift: 0.2 });
+  assert.ok(Math.abs(shots[0].items[0].y - high[0].items[0].y - WIDE.height * 0.2) < 1e-6);
+  assert.equal(high[0].items[0].size, shots[0].items[0].size);
 });
