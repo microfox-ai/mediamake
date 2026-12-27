@@ -38,6 +38,15 @@ import {
   trusted,
   unitPose,
   WHOLE,
+  emberAt,
+  faceStops,
+  heatAt,
+  luminance,
+  reachOf,
+  RIM,
+  sparksAt,
+  TONGUE,
+  tonguesAt,
   type StylePlan,
   type Unit,
 } from '../../src/typokinetics/fire-streak/plan.ts';
@@ -629,6 +638,142 @@ test('fire-streak: options out of bounds fall back to the default: effect, colou
     return flameAt(p, posesAt(p, 2)[0], 2)!.height / posesAt(p, 2)[0].unit.size;
   };
   assert.ok(h(1.8) > h(1) && h(1) > h(0.4));
+});
+
+// ---------------------------------------------------------------- the fire's shape: tongues, sparks, the ember glow, the hot face
+
+test('fire-streak: tongues of flame rise from the letters: each grows, sways and breaks away; none stands higher than the flames, wider than its room or outside the fire\'s reach; the same frame draws the same fire', () => {
+  for (const fps of [24, 30, 60])
+    for (const [region, given] of [[REGION, {}], [SMALL, {}], [MID, { strength: 1.8 }], [REGION, { strength: 0.4 }], [REGION, { colours: 'blue' }]] as [Region, Record<string, unknown>][]) {
+      const lines = [line('a', 'ignite', 1, 5, [1]), line('b', 'we run now', 6, 7.2, [6, 6.25, 6.5])];
+      const p = planOf(lines, given, region, manifestOf(), fps);
+      for (const u of p.units) {
+        let seen = 0;
+        let away = 0;
+        for (const t of drawnFrames(u.start, u.gone, fps)) {
+          const pose = unitPose(p, u, t)!;
+          const flame = flameAt(p, pose, t)!;
+          const tongues = tonguesAt(p, pose, t);
+          assert.deepEqual(tonguesAt(p, unitPose(p, u, t)!, t), tongues, 'the same frame, another fire');
+          assert.ok(tongues.length <= TONGUE.most + u.words.reduce((n, w) => n + w.pieces.length, 0), `${tongues.length} tongues on "${textOf(u)}"`);
+          const reach = reachOf(p.o, u);
+          for (const g of tongues) {
+            seen++;
+            if (g.pinch > 0.5) away++;
+            for (const v of [g.x, g.y, g.w, g.h, g.lean, g.lift, g.pinch, g.alpha]) assert.ok(Number.isFinite(v));
+            assert.ok(g.alpha >= 0 && g.alpha <= 1 && g.pinch >= 0 && g.pinch <= 1 && g.h >= 0 && g.w > 0 && g.lift >= 0);
+            // its tip over the capitals' top: never past the flames' own height
+            const top = g.y - TONGUE.sink * u.size;
+            assert.ok(top - (g.y - g.lift - g.h) <= flame.height + 1e-6, `a tongue ${((top - (g.y - g.lift - g.h)) / u.size).toFixed(2)} sizes tall over flames of ${(flame.height / u.size).toFixed(2)}`);
+            // its foot on the letters, its whole shape (with its lean) inside the fire's reach
+            assert.ok(g.x >= u.block.x - 1e-6 && g.x <= u.block.x + u.block.w + 1e-6, 'a tongue off the word');
+            assert.ok(g.x - g.w / 2 - Math.abs(g.lean) >= reach.x - 1e-6 && g.x + g.w / 2 + Math.abs(g.lean) <= reach.x + reach.w + 1e-6 && g.y - g.lift - g.h >= reach.y - 1e-6, 'a tongue outside the reach');
+          }
+        }
+        assert.ok(seen > 0, `no tongue on "${textOf(u)}"`);
+        // a screen that stands a while sees tongues break away
+        if (u.gone - u.start > 1.2) assert.ok(away > 0, `no tongue breaks away from "${textOf(u)}" in ${(u.gone - u.start).toFixed(1)} s`);
+      }
+    }
+  // only the flame effect has them, and they die with the fire
+  for (const effect of ['burn', 'streak', 'shadow']) {
+    const p = planOf([line('a', 'ignite', 1, 5, [1])], { effect });
+    assert.deepEqual(tonguesAt(p, posesAt(p, 2)[0], 2), []);
+    assert.deepEqual(sparksAt(p, posesAt(p, 2)[0], 2), []);
+    assert.equal(emberAt(p, posesAt(p, 2)[0], 2), null);
+  }
+});
+
+test('fire-streak: a tongue\'s life: its strength rises from nothing, it holds on the letters while it grows, then lifts off with its foot closed and fades to nothing before it is born again', () => {
+  const p = planOf([line('a', 'ignite', 1, 9, [1])]);
+  const u = p.units[0];
+  // follow the first tongue, frame by frame, once the fire has grown
+  const life: { alpha: number; pinch: number; lift: number; h: number }[] = [];
+  for (const t of drawnFrames(u.whole + 0.5, u.whole + 3, 60)) life.push(tonguesAt(p, unitPose(p, u, t)!, t)[0]);
+  assert.ok(life.some(g => g.pinch === 0 && g.lift === 0 && g.alpha === 1), 'never whole on the letters');
+  assert.ok(life.some(g => g.pinch === 1 && g.lift > 0), 'never breaks away');
+  for (let i = 1; i < life.length; i++) {
+    const [a, b] = [life[i - 1], life[i]];
+    // while it holds on it only grows; once away it only rises, shrinks and fades; a rebirth starts from nothing
+    if (b.pinch === 0 && a.pinch === 0 && b.alpha >= a.alpha) assert.ok(b.h >= a.h - 0.2 * u.size, 'a tongue on the letters shrinks');
+    if (a.pinch > 0 && b.pinch > 0 && b.lift >= a.lift) assert.ok(b.alpha <= a.alpha + 1e-9, 'a tongue that broke away grows stronger');
+    if (b.lift < a.lift) assert.ok(a.alpha < 0.12 && b.alpha < 0.3, `a tongue is born again at strength ${a.alpha.toFixed(2)} → ${b.alpha.toFixed(2)}`);
+  }
+});
+
+test('fire-streak: sparks rise off the word and die: a few a screen, each inside the flames\' height and the word\'s sides (with its drift), small, and gone at its top; the ember glow sits on the baseline and breathes', () => {
+  for (const region of [REGION, SMALL, MID]) {
+    const p = planOf([line('a', 'ignite', 1, 5, [1])], {}, region);
+    const u = p.units[0];
+    const top = u.block.y + CAP_TOP * u.size;
+    const strengths = new Set<string>();
+    let lit = 0;
+    for (const t of drawnFrames(u.whole + 0.4, u.exit, 30)) {
+      const pose = unitPose(p, u, t)!;
+      const sparks = sparksAt(p, pose, t);
+      assert.deepEqual(sparksAt(p, unitPose(p, u, t)!, t), sparks);
+      assert.ok(sparks.length >= 5 && sparks.length <= 16, `${sparks.length} sparks`);
+      for (const s of sparks) {
+        assert.ok(s.alpha >= 0 && s.alpha <= 1 && s.r > 0 && s.r <= 0.03 * u.size);
+        assert.ok(s.y <= top + 1e-6 && top - s.y <= FLAME.height * p.o.strength * u.size + 1e-6, 'a spark outside the flames');
+        assert.ok(s.x >= u.block.x - 0.15 * u.size && s.x <= u.block.x + u.block.w + 0.15 * u.size, 'a spark off to the side');
+        if (s.alpha > 0.5) lit++;
+        // near its top a spark has all but died
+        if (top - s.y > 0.9 * FLAME.height * p.o.strength * u.size) assert.ok(s.alpha < 0.2, `a spark at its top still at ${s.alpha.toFixed(2)}`);
+      }
+      const ember = emberAt(p, pose, t)!;
+      assert.ok(Math.abs(ember.cy - (u.block.y + u.block.h - (1 - BASE) * u.size)) < 1e-6, 'the ember glow is not on the baseline');
+      assert.ok(ember.rx > u.block.w / 2 && ember.ry < u.size && ember.opacity > 0.3 && ember.opacity < 0.7);
+      strengths.add(ember.opacity.toFixed(3));
+    }
+    assert.ok(lit > 0, 'no spark is ever bright');
+    assert.ok(strengths.size > 3, 'the ember glow never breathes');
+  }
+  // as the fire grows from nothing, so do the sparks and the glow
+  const p = planOf([line('a', 'ignite', 1, 5, [1])]);
+  const u = p.units[0];
+  const first = unitPose(p, u, u.start)!;
+  const later = unitPose(p, u, u.whole + 1)!;
+  assert.ok(emberAt(p, first, u.start)!.opacity < emberAt(p, later, u.whole + 1)!.opacity);
+  assert.ok(heatAt(p, first, u.start).strength < heatAt(p, later, u.whole + 1).strength);
+});
+
+test('fire-streak: the letters are hot themselves: every tone of the face is light (it reads on black), hotter towards the top, in every colour set; the dark edge is thin; the heat round them is the flame\'s, less for the streaks and the shadow, none for the burn (it smoulders)', () => {
+  for (const [name, pal] of Object.entries(PALETTES)) {
+    const stops = faceStops(pal);
+    assert.ok(stops.length >= 3 && stops.every((stop, i) => stop.at > 0 && stop.at < 1 && (!i || stop.at > stops[i - 1].at)), `${name}: the stops run top to bottom`);
+    assert.equal(stops.at(-1)!.colour, pal.face, `${name}: the feet are the face`);
+    for (const stop of stops) assert.ok(contrast(stop.colour, '#000000') >= 9, `${name}: ${stop.colour} at ${stop.at} is too dark to read on black (${contrast(stop.colour, '#000000').toFixed(1)})`);
+    // lighter towards the feet (the top is the hotter, deeper tone)
+    for (let i = 1; i < stops.length; i++) assert.ok(luminance(stops[i].colour)! >= luminance(stops[i - 1].colour)! - 1e-9, `${name}: the face darkens towards the feet`);
+    console.log(`# fire-streak ${name}: the face ${stops.map(stop => `${stop.colour} at ${stop.at}`).join(', ')}`);
+  }
+  assert.ok(RIM <= 0.02, 'the dark edge is a cartoon rim again');
+  const at = (effect: string) => {
+    const p = planOf([line('a', 'ignite', 1, 5, [1])], { effect });
+    return heatAt(p, posesAt(p, 3)[0], 3);
+  };
+  assert.ok(at('flame').strength > 0.8 && at('flame').strength > at('streak').strength && at('streak').strength > at('shadow').strength && at('shadow').strength > 0.3);
+  assert.equal(at('burn').strength, 0);
+  for (const effect of ['flame', 'streak', 'shadow', 'burn']) assert.ok(at(effect).halo > 0 && at(effect).near > at(effect).halo && at(effect).far > at(effect).near);
+});
+
+test('fire-streak: big by default: in the demo region a short word is about half the region wide and its capitals over a seventh of its height; in a wide frame a three-letter word is over a quarter of the region wide', () => {
+  const p = planOf([line('a', 'ignite', 1, 3, [1]), line('b', 'run', 5, 7, [5])]);
+  const [ignite, run] = p.units;
+  assert.ok(ignite.block.w / REGION.width > 0.45, `"ignite" takes ${(ignite.block.w / REGION.width).toFixed(2)} of the width`);
+  assert.ok(((BASE - CAP_TOP) * ignite.size) / REGION.height > 0.15, `its capitals are ${(((BASE - CAP_TOP) * ignite.size) / REGION.height).toFixed(2)} of the height`);
+  assert.ok(run.size >= ignite.size, 'a shorter word is set smaller');
+  const wide = planOf([line('b', 'run', 5, 7, [5])], {}, { x: 154, y: 86, width: 1612, height: 908 });
+  assert.ok(wide.units[0].block.w / 1612 > 0.25, `"run" takes ${(wide.units[0].block.w / 1612).toFixed(2)} of a wide region`);
+  // and the flames still have their room above it: no tongue's tip, nor a spark, passes the region's top
+  for (const [q, region] of [[p, REGION], [wide, { x: 154, y: 86, width: 1612, height: 908 }]] as [StylePlan, Region][])
+    for (const u of q.units)
+      for (const t of drawnFrames(u.start, u.gone, 30)) {
+        const pose = unitPose(q, u, t)!;
+        for (const g of tonguesAt(q, pose, t)) assert.ok(g.y - g.lift - g.h >= region.y, `a tongue over "${textOf(u)}" passes the region's top`);
+        for (const spark of sparksAt(q, pose, t)) assert.ok(spark.y - spark.r >= region.y, `a spark over "${textOf(u)}" passes the region's top`);
+      }
 });
 
 // ---------------------------------------------------------------- edge cases

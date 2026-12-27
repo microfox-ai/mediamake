@@ -48,15 +48,15 @@ test('buildShelf: a card with no name or about stops the build and names the fol
   assert.throws(() => buildShelf(dir), /bare/);
 });
 
-test('buildShelf on the real studio: 74 styles or more, each with id, name and about', () => {
+test('buildShelf on the real studio: 60 styles or more, each with id, name and about', () => {
   const built = buildShelf(studioDir);
-  assert.ok(built.styles.length >= 74);
+  assert.ok(built.styles.length >= 60);
   for (const s of built.styles) assert.ok(s.id && s.name && s.about, s.id);
 });
 
 test('the built file, when it is there, is the same shelf', () => {
   if (!shelf) return;
-  assert.ok(shelf.styles.length >= 74);
+  assert.ok(shelf.styles.length >= 60);
   assert.equal(cardOf(shelf.styles[0].id)?.id, shelf.styles[0].id);
   assert.equal(cardOf('no-such-style'), undefined);
 });

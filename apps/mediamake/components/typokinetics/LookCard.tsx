@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { FontSpecimen } from './FontSpecimen';
 import { LayoutStage } from './LayoutStage';
 import { hoverCard, leaveCard, useCardFailure, useLiveSlot } from './live-cards';
-import { useInView, useLessMotion } from './measure';
+import { useInView } from './measure';
 import { useSelector, useStarCount } from './selector-store';
 import { StylePicture } from './StylePicture';
 
@@ -54,14 +54,13 @@ function StyleFrame({ look }: { look: Look }) {
   );
 }
 
-/** A plain layout: it plays while it is in view (under the pointer only, for someone who asked for less motion). */
+/** A plain layout: it rests on its first shot, and plays under the pointer. */
 function LayoutFrame({ look, hovered }: { look: Look; hovered: boolean }) {
   const [ref, inView] = useInView<HTMLDivElement>();
-  const less = useLessMotion();
   const layout = layoutOf(look.layout!);
   return (
     <div ref={ref} className="absolute inset-0">
-      {layout && inView && <LayoutStage layout={layout} playing={less ? hovered : true} lookKey={look.key} />}
+      {layout && inView && <LayoutStage layout={layout} playing={hovered} lookKey={look.key} />}
     </div>
   );
 }

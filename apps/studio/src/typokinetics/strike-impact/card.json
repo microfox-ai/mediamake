@@ -1,12 +1,12 @@
 {
   "id": "strike-impact",
   "name": "Strike Impact",
-  "about": "A sung clause a screen, in rows: a small lead-in row, then the punch, whose words stand big under it (a strong word in the middle of the clause takes a big row to itself, with small rows above and below). The whole screen is laid out first, so no word ever moves. Each word then slams in at its own place as it is sung: it starts bigger than it is and a little blurred, speeds up into the landing so it hits, squashes a touch and settles; a big word flashes brighter on the hit. Words come a little before they are sung where there is room. Screens hand over with a cut, just after the last word has started to be sung, never overlapping and never waiting; before a gap a screen holds a second and clears in a quick blur. A line that marks its rows (<br/>) and its big words (<b>) is drawn as written; any other line is cut into screens of up to eight words, its end phrase the punch. White with a soft bloom and a soft dark shade under it, so it reads on a bright picture. It stands at the bottom of its region and grows upward. Every big word's landing is a hit a video can shake its picture on.",
+  "about": "A sung clause a screen, in rows: a small lead-in row, then the punch, whose words stand big under it (a strong word in the middle of the clause takes a big row to itself, with small rows above and below). The whole screen is laid out first, so no word ever moves. Each word then slams in at its own place as it is sung: it starts bigger than it is and a little blurred, speeds up into the landing so it hits, squashes a touch and settles; a big word flashes brighter on the hit. Words come a little before they are sung where there is room. Screens hand over with a cut, just after the last word has started to be sung, never overlapping and never waiting; before a gap a screen holds a second and clears in a quick blur. A line that marks its rows (<br/>) and its big words (<b>) is drawn as written; any other line is cut into screens of up to eight words, its end phrase the punch. White with a soft bloom and a soft dark shade under it, so it reads on a bright picture. It stands at the bottom of its region and grows upward. Every big word's landing is a hit a video can shake its picture on. Its strike alone, played on hero words in running text, is the style racing-metal.",
   "from": "a rap lyric video for an anime music channel, 2026-12",
   "traits": {
     "unit": "phrase",
     "build": "replace",
-    "lead": "enter",
+    "lead": "layout",
     "layout": [
       "bottom caption",
       "two rows",

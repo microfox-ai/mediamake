@@ -11,6 +11,8 @@ import {
   BUZZ_FRAMES,
   BUZZ_FROM,
   boxesAt,
+  CATCH_LEVEL,
+  catchDip,
   darkAt,
   LIGHT_BY,
   levelAt,
@@ -32,9 +34,11 @@ import { splitByScore } from '../../src/typokinetics/sections.ts';
 import { rng } from '../../src/typokinetics/random.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
-// Each member clip's setting that is not the default look (713885e00df1's single-line tube blinking on is the
-// default): one a row of the member → setting table in the report.
+// Each member clip's setting that is not the default look (the default is a single-line tube whose words light whole,
+// in the order they are sung): one a row of the member → setting table in the report.
 const VARIANTS: Record<string, unknown>[] = [
+  // 713885e00df1: a single-line tube whose letters blink on in a random order, a marked word's end in the second colour
+  { enter: 'blink', accent: { part: 'end' } },
   // 5208f83d0131: outlined capitals blinking on letter by letter over a mirror reflection
   { face: 'outline', caps: true, reflection: true },
   // 713885e00df1: the default with crackle along the strokes and one accent letter
@@ -290,7 +294,33 @@ test('neon-sign: a pulse dims the whole sign to no less than 0.4, at most 3 chan
   assert.equal(sweepAt(planOf(lines), planOf(lines).signs[0], 2), null);
 });
 
-test('neon-sign: each word blinks its letters on in a seeded order; trace lights them left to right; dim brightens them together', () => {
+test('neon-sign: a word lights whole as it is sung, with a dip or two as it catches, never dark; the words light in the order they are sung', () => {
+  const lines = [sung('a', [1, 1.6, 2.2], ['neon', 'lights', 'tonight'], 1.5)];
+  const p = planOf(lines);
+  const s = p.signs[0];
+  s.lighting.forEach((l, w) => {
+    const own = s.letters.map((L, i) => (L.word === w ? i : -1)).filter(i => i >= 0);
+    const seq = frames(l.from, l.from + l.frames * FRAME).map(t => own.map(i => levelAt(p, s, i, t)));
+    assert.ok(seq.length >= 5, `${seq.length} frames`);
+    // every letter of the word the same at every frame: the word is whole or dipped, never some letters of it
+    for (const row of seq) assert.ok(row.every(v => v === row[0]), 'a word lights some of its letters');
+    const levels = seq.map(row => row[0]);
+    assert.equal(levels[0], 1, 'lit on its first frame');
+    assert.equal(levels.at(-1), 1, 'lit on its last');
+    assert.ok(levels.every(v => v === 1 || v === CATCH_LEVEL) && CATCH_LEVEL > 0.2, 'a dip is dim, never dark');
+    // two or three flickers: runs of dipped frames
+    const dips = levels.filter((v, i) => v < 1 && levels[i - 1] === 1).length;
+    assert.ok(dips >= 1 && dips <= 3, `${dips} dips`);
+    // and nothing of it is lit before its turn
+    for (const i of own) assert.equal(levelAt(p, s, i, l.from - FRAME), 0);
+  });
+  for (let w = 1; w < s.lighting.length; w++) assert.ok(s.lighting[w].from > s.lighting[w - 1].from, 'the words light in reading order');
+  // the dips by the entrance's length: none under 3 frames, one in the middle under 5, two from 5 on; never the first or last frame
+  const dipsOf = (n: number) => Array.from({ length: n }, (_, f) => (catchDip(f, n) ? 'x' : '.')).join('');
+  assert.deepEqual([1, 2, 3, 4, 5, 10].map(dipsOf), ['.', '..', '.x.', '.xx.', '.x.x.', '..xx..xx..']);
+});
+
+test('neon-sign: blink lights a word\'s letters in a seeded order; trace lights them left to right; dim brightens them together', () => {
   const lines = [sung('a', [1], ['neonlights'], 1.5)];
   const at = (look: Record<string, unknown>) => {
     const p = planOf(lines, look);
@@ -298,7 +328,7 @@ test('neon-sign: each word blinks its letters on in a seeded order; trace lights
     const l = s.lighting[0];
     return { p, s, seq: frames(l.from, l.from + l.frames * FRAME).map(t => s.letters.map((_, i) => levelAt(p, s, i, t))) };
   };
-  const blink = at({});
+  const blink = at({ enter: 'blink' });
   assert.ok(blink.seq.length >= 3);
   assert.ok(blink.seq[0].some(v => v > 0) && blink.seq[0].some(v => v === 0));
   const trace = at({ enter: 'trace' });
@@ -309,8 +339,10 @@ test('neon-sign: each word blinks its letters on in a seeded order; trace lights
   assert.notDeepEqual(blink.seq, trace.seq);
   const dim = at({ enter: 'dim' });
   for (const row of dim.seq) assert.ok(row.every(v => v === row[0]), 'dim lights the letters together');
-  assert.deepEqual(at({}).seq, blink.seq);
-  assert.notDeepEqual(at({ seed: 'other' }).seq, blink.seq);
+  assert.deepEqual(at({ enter: 'blink' }).seq, blink.seq);
+  assert.notDeepEqual(at({ enter: 'blink', seed: 'other' }).seq, blink.seq);
+  // the default is none of these: the word whole
+  for (const row of at({}).seq) assert.ok(row.every(v => v === row[0] && v > 0));
 });
 
 test('neon-sign: an ordinary verse keeps its lines\' own phrases; a line break is crossed only when a sign would not be whole', () => {
@@ -335,10 +367,10 @@ test('neon-sign: only a marked word takes the accent, and the accent comes and g
   const marked = s.placed.findIndex(w => w.hero);
   for (const l of s.letters) if (l.accent) assert.equal(l.word, marked, 'an unmarked word takes the accent');
   assert.ok(s.letters.some(l => l.accent) && s.accented);
-  // the end: the last third of its letters
-  assert.equal(s.letters.filter(l => l.accent).length, 3);
+  // the whole word by default; or its end: the last third of its letters
+  assert.equal(s.letters.filter(l => l.accent).length, 7);
   assert.equal(planOf(lines, { accent: { on: 'none' } }).signs.flatMap(x => x.letters).filter(l => l.accent).length, 0);
-  assert.equal(planOf(lines, { accent: { part: 'word' } }).signs.flatMap(x => x.letters).filter(l => l.accent).length, 7);
+  assert.equal(planOf(lines, { accent: { part: 'end' } }).signs.flatMap(x => x.letters).filter(l => l.accent).length, 3);
   const every = planOf(lines, { accent: { on: 'every' } });
   assert.ok(every.signs.every(x => x.placed.every((_, wi) => x.letters.some(l => l.word === wi && l.accent))));
   // a chant of marked words: the colour changes at most 3 times in any second
@@ -363,6 +395,14 @@ test('neon-sign: a cycling tube changes colour at most 3 times a second', () => 
   assert.ok(changes.length > 0);
   const most = Math.max(...changes.map(t => changes.filter(u => u >= t && u < t + 1).length));
   assert.ok(most <= 3, `${most} colour changes in a second`);
+});
+
+test('neon-sign: every row of a sign is centred on the region\'s middle', () => {
+  const words = 'we run before the thunder calls'.split(' ');
+  for (const region of [REGION, { x: 0, y: 0, width: 480, height: 270 }]) {
+    const p = planOf([sung('a', words.map((_, i) => 1 + i * 0.4), words, 0.5)], {}, manifestOf(10), region);
+    for (const s of p.signs) for (const row of s.rows) assert.ok(Math.abs(row.x + row.w / 2 - (region.x + region.width / 2)) < 0.5, `"${row.text}" is off centre`);
+  }
 });
 
 test('neon-sign: a sign sits in the middle of the region with room for its glow; the reflection makes room for itself', () => {

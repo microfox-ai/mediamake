@@ -1,0 +1,261 @@
+{
+  "id": "racing-metal",
+  "name": "Racing Metal",
+  "about": "The hero word's effect. A sung clause is set as running text in the middle of its region: small words in a fast, leaning face, and its hero words big in a spiked metal face on the same baseline. A running word fades in at its place as it is sung. A hero word slams in at its own: it starts bigger than it is and a little blurred, speeds up into the landing so it hits, squashes a touch, settles, and flashes brighter on the hit. Nothing ever moves once it has landed. The hero words are the marked ones (<b>); a line that marks none gets one: its last word, or a strong long word in its middle. Screens hand over with a cut, just after the last word has started to be sung; before a gap a screen holds a second and clears in a quick blur. A long line wraps onto more rows. White with a soft bloom and a soft dark shade under it, so it reads on a bright picture; the hero can take a colour of its own. Every hero word's landing is a hit a video can shake its picture on.",
+  "from": "a rap lyric video for an anime music channel, 2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "enter",
+    "layout": [
+      "centred",
+      "stacked rows"
+    ],
+    "enter": [
+      "slam",
+      "scale pop",
+      "blur in",
+      "fade"
+    ],
+    "sustain": [
+      "hold",
+      "glow"
+    ],
+    "exit": [
+      "cut",
+      "blur",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "clear and rebuild"
+    ],
+    "letterforms": [
+      "display",
+      "uppercase",
+      "mixed faces",
+      "italic"
+    ],
+    "material": [
+      "glow",
+      "flat"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "emphasis": [
+      "hero word",
+      "size",
+      "motion",
+      "glow"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "hero word",
+    "metal",
+    "strike",
+    "impact",
+    "slam",
+    "flash",
+    "rap",
+    "anime",
+    "big and small",
+    "punch"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook",
+    "chant"
+  ],
+  "scripts": [
+    "latin"
+  ],
+  "needs": [
+    "hero marks for the hero words (a line with none gets its last word)",
+    "word times (without them a line's words are spread over its time)"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 0.3,
+      "min": 0.03,
+      "max": 0.6,
+      "about": "The hero words' size, as a part of the region's shorter side; a wide row makes the whole screen smaller"
+    },
+    {
+      "name": "small",
+      "type": "number",
+      "default": 0.3,
+      "min": 0.15,
+      "max": 1,
+      "about": "The other words' size, as a part of the hero size"
+    },
+    {
+      "name": "fonts.small",
+      "type": "font",
+      "default": "Racing Sans One",
+      "about": "The running words' face: a Google font, by its family name"
+    },
+    {
+      "name": "fonts.big",
+      "type": "font",
+      "default": "Metal Mania",
+      "about": "The hero words' face: a Google font, by its family name; a heavy display face suits it"
+    },
+    {
+      "name": "tracking",
+      "type": "number",
+      "default": 0.07,
+      "min": -0.05,
+      "max": 0.4,
+      "about": "Letter spacing of the hero words, em"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Words in capitals"
+    },
+    {
+      "name": "place",
+      "type": "choice",
+      "default": "middle",
+      "choices": [
+        "middle",
+        "bottom",
+        "top"
+      ],
+      "about": "Where the block stands in its region: in the middle, at the bottom (it grows upward) or at the top"
+    },
+    {
+      "name": "width",
+      "type": "number",
+      "default": 0.84,
+      "min": 0.3,
+      "max": 1,
+      "about": "The widest a row may be, as a part of the region's width; a longer line wraps onto the next row"
+    },
+    {
+      "name": "rowGap",
+      "type": "number",
+      "default": 0.55,
+      "min": 0,
+      "max": 2,
+      "about": "The space between a row and the capitals of the row under it, as a part of the small size"
+    },
+    {
+      "name": "lead",
+      "type": "number",
+      "default": 0.3,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds a word comes in before it is sung, where there is room"
+    },
+    {
+      "name": "fade",
+      "type": "number",
+      "default": 0.12,
+      "min": 0,
+      "max": 1,
+      "about": "Seconds a running word takes to fade in"
+    },
+    {
+      "name": "strike.from",
+      "type": "number",
+      "default": 1.6,
+      "min": 1,
+      "max": 3,
+      "about": "How many times its size a hero word starts its slam at"
+    },
+    {
+      "name": "strike.time",
+      "type": "number",
+      "default": 0.12,
+      "min": 0.03,
+      "max": 0.6,
+      "about": "Seconds the slam takes, from its start to the landing"
+    },
+    {
+      "name": "strike.squash",
+      "type": "number",
+      "default": 0.06,
+      "min": 0,
+      "max": 0.3,
+      "about": "How far a hero word squashes as it lands, as a part of its size"
+    },
+    {
+      "name": "strike.settle",
+      "type": "number",
+      "default": 0.12,
+      "min": 0,
+      "max": 0.6,
+      "about": "Seconds a hero word takes to settle after it lands"
+    },
+    {
+      "name": "strike.blur",
+      "type": "number",
+      "default": 0.08,
+      "min": 0,
+      "max": 0.5,
+      "about": "How blurred a hero word is as it starts its slam, as a part of its size"
+    },
+    {
+      "name": "strike.flash",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "about": "How bright a hero word flashes as it lands"
+    },
+    {
+      "name": "exit",
+      "type": "number",
+      "default": 0.14,
+      "min": 0.02,
+      "max": 1,
+      "about": "Seconds a screen takes to clear before a gap in the singing"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 5,
+      "about": "Seconds a screen stays after it is sung when the next screen is further away"
+    },
+    {
+      "name": "glow",
+      "type": "number",
+      "default": 0.75,
+      "min": 0,
+      "max": 1,
+      "about": "The white bloom round the words"
+    },
+    {
+      "name": "shade",
+      "type": "number",
+      "default": 0.85,
+      "min": 0,
+      "max": 1,
+      "about": "The soft dark shade under the words: it keeps them readable on a bright picture"
+    },
+    {
+      "name": "colour",
+      "type": "colour",
+      "default": "",
+      "about": "The running words' colour; empty for the video's own word colour"
+    },
+    {
+      "name": "hero",
+      "type": "colour",
+      "default": "",
+      "about": "The hero words' colour; empty for the running words' colour"
+    }
+  ],
+  "references": {
+    "pins": []
+  }
+}

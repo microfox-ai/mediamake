@@ -1,7 +1,8 @@
 // fire-streak's plan: which words share a screen, where they rest, when each screen arrives and goes, and the fire round
-// it at any moment (the flames' height and flicker, the streaks' and the shadow's copies, the burn's ragged edge). Worked
-// out from the lines once; pure, with no JSX, so it is tested in node with a stand-in measure. index.tsx only draws what
-// `posesAt`, `flameAt`, `copiesAt`, `burnAt` and `smoulderAt` give for the current frame.
+// it at any moment (the flames' height and flicker, their tongues, sparks and ember glow, the streaks' and the shadow's
+// copies, the burn's ragged edge). Worked out from the lines once; pure, with no JSX, so it is tested in node with a
+// stand-in measure. index.tsx only draws what `posesAt`, `flameAt`, `tonguesAt`, `sparksAt`, `emberAt`, `heatAt`,
+// `copiesAt`, `burnAt` and `smoulderAt` give for the current frame.
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
@@ -64,14 +65,28 @@ export const STEP = 1.25;
 const PITCH = 0.9;
 /** The room between words of a row, in sizes. */
 const GAP = 0.22;
-/** The dark rim round the letters, in sizes (each side). */
-export const RIM = 0.035;
+/** The thin dark edge round the letters, in sizes (each side): enough to hold their shape on a bright picture, never a cartoon outline. */
+export const RIM = 0.018;
 /** The top of the capitals and the baseline under a piece's text box, in sizes (Anton). */
 export const CAP_TOP = 0.13;
 export const BASE = 0.87;
 
 /** The flames: their height over the capitals, the copies stacked up, the shake, the noise's scale, the copies' outline and a soft blur, all in sizes; how fast the noise rises, sizes a second. */
-export const FLAME = { height: 0.62, copies: 11, shake: 0.3, noise: [2.4, 0.75] as [number, number], rise: 1.5, stroke: 0.05, soften: 0.012 };
+export const FLAME = { height: 0.62, copies: 11, shake: 0.3, noise: [1.5, 0.6] as [number, number], rise: 1.5, stroke: 0.05, soften: 0.016 };
+/** The share of the flames' height the bed of fire along the letters' tops takes (the stacked copies); the tongues stand the rest of the way up. */
+export const BED = 0.45;
+/**
+ * The tongues of flame: one about every `every` sizes along a word's top edge. Each is born at the letters' top (sunk
+ * `sink` sizes into them), grows to its height over `hold` of its life while it sways, then breaks off: its foot closes,
+ * it rises and shrinks to nothing. Widths in sizes, heights as a share of the flames' height, lives in seconds.
+ */
+export const TONGUE = { every: 0.3, width: [0.2, 0.36] as [number, number], height: [0.55, 1] as [number, number], life: [0.5, 0.95] as [number, number], sink: 0.1, sway: 0.14, hold: 0.62, most: 40 };
+/** The sparks: a few a word, each rising from the letters' top to the flames' height while it drifts, shrinks and dies. Radii and drift in sizes, lives in seconds. */
+export const SPARK = { every: 0.45, least: 5, most: 16, life: [0.8, 1.5] as [number, number], radius: [0.012, 0.026] as [number, number], drift: 0.14 };
+/** The ember glow under a word on fire: how far it spreads past the word and how tall it is, in sizes, and its strength. */
+export const EMBER = { spread: 0.3, height: 0.34, strength: 0.5 };
+/** The heat round the letters: a tight dark halo that holds them on a bright picture and two warm glows, their radii in sizes; the glows' strength by effect (the burn has its smoulder). */
+export const HEAT = { halo: 0.03, near: 0.07, far: 0.2, by: { flame: 1, burn: 0, streak: 0.6, shadow: 0.5 } as Record<Options['effect'], number> };
 /** The flames' strength (their opacity) and how much it and their height flicker. */
 export const FLICKER = { base: 0.9, swing: 0.07, height: 0.14 };
 /**
@@ -93,7 +108,7 @@ export const VISIBLE = 0.01;
 /** The burn style's smoulder while a word holds: a soft hot glow round the letters, its width and blur in sizes, and its strength. */
 export const SMOULDER = { width: 0.07, blur: 0.035, base: 0.8, swing: 0.1 };
 
-/** A colour set: the word's face and its dark rim, and the fire from its hot core to its deep edge. */
+/** A colour set: the word's face (its lightest tone, at the letters' feet) and its dark edge, and the fire from its hot core to its deep edge. */
 export type Palette = { face: string; rim: string; core: string; mid: string; edge: string; deep: string };
 export const PALETTES: Record<Options['colours'], Palette> = {
   fire: { face: '#fff4e2', rim: '#1d0700', core: '#fff27a', mid: '#ff8a1c', edge: '#d8260a', deep: '#5a0800' },
@@ -156,6 +171,17 @@ export const fireAt = (pal: Palette, k: number): string => {
   const i = Math.min(stops.length - 2, Math.floor(x));
   return mix(stops[i], stops[i + 1], x - i);
 };
+
+/**
+ * The letters' own heat: a face that runs from the palette's light face at the letters' feet through the fire's core to
+ * a hotter tone at their tops (each stop a share of a piece's text box, top to bottom). Every stop stays light, so the
+ * word reads on a dark picture; the dark edge and the halo hold it on a bright one.
+ */
+export const faceStops = (pal: Palette): { at: number; colour: string }[] => [
+  { at: 0.16, colour: mix(pal.core, pal.mid, 0.8) },
+  { at: 0.5, colour: mix(pal.face, pal.core, 0.75) },
+  { at: 0.84, colour: pal.face },
+];
 
 // ---------------------------------------------------------------- words
 
@@ -740,6 +766,110 @@ export const flameAt = (p: StylePlan, pose: UnitPose, t: number): Flame | null =
     copies: FLAME.copies,
     stroke: FLAME.stroke * u.size,
     soften: FLAME.soften * u.size,
+  };
+};
+
+const frac = (v: number) => v - Math.floor(v);
+
+/**
+ * A tongue of flame at a moment, in frame px: its foot (x, y), its width and height, how far its tip leans, how far it
+ * has risen off the letters (`lift`), how closed its foot is (`pinch`, 0 to 1: 1 is a drop that has broken away), and
+ * its strength.
+ */
+export type Tongue = { x: number; y: number; w: number; h: number; lean: number; lift: number; pinch: number; alpha: number };
+/**
+ * The tongues round a screen at song time t (the flame effect): a function of the screen's seed and the time alone, so
+ * the same frame always draws the same fire. No tongue's tip stands higher over the capitals than the flames' height.
+ */
+export const tonguesAt = (p: StylePlan, pose: UnitPose, t: number): Tongue[] => {
+  const flame = flameAt(p, pose, t);
+  if (!flame || flame.height <= 0.5) return [];
+  const u = pose.unit;
+  const pieces = u.words.flatMap((w, wi) => w.pieces.map((pc, pi) => ({ pc, key: `${wi}.${pi}` })));
+  const wide = pieces.reduce((sum, { pc }) => sum + pc.w, 0);
+  // fewer on a screen of many letters, so the busiest frame stays cheap
+  const every = Math.max(TONGUE.every, wide / Math.max(1, u.size) / TONGUE.most);
+  const out: Tongue[] = [];
+  for (const { pc, key } of pieces) {
+    const n = Math.max(1, Math.round(pc.w / (every * pc.size)));
+    const r = rng(hash(`${u.seed}|tongue|${key}`));
+    for (let i = 0; i < n; i++) {
+      const [jitter, a, b, c, off, phase] = [r(), r(), r(), r(), r(), r() * 6.283];
+      const k = frac(t / lerp(TONGUE.life[0], TONGUE.life[1], c) + off);
+      const tall = (flame.height + TONGUE.sink * pc.size) * lerp(TONGUE.height[0], TONGUE.height[1], b);
+      // growing while it holds on, then breaking off and rising as it shrinks: its tip never passes its full height
+      const on = clamp(k / TONGUE.hold);
+      const away = clamp((k - TONGUE.hold) / (1 - TONGUE.hold));
+      const h = tall * (k < TONGUE.hold ? 0.3 + 0.7 * easeOut(on, 2) : 1 - 0.6 * away);
+      out.push({
+        x: pc.x + ((i + 0.2 + 0.6 * jitter) / n) * pc.w,
+        y: pc.y + (CAP_TOP + TONGUE.sink) * pc.size,
+        w: lerp(TONGUE.width[0], TONGUE.width[1], a) * pc.size * (1 - 0.35 * away),
+        h,
+        lean: TONGUE.sway * pc.size * Math.sin(6.283 * 1.1 * t + phase) * (0.35 + 0.65 * k),
+        lift: tall * 0.6 * away,
+        pinch: clamp(away * 2.5),
+        alpha: Math.min(1, on * 4) * (1 - away) ** 1.2,
+      });
+    }
+  }
+  return out;
+};
+
+/** A spark at a moment, in frame px: where it is, its radius, its strength and its colour. */
+export type Spark = { x: number; y: number; r: number; alpha: number; colour: string };
+/** The sparks over a screen at song time t (the flame effect): each rises from the letters' top as it drifts, shrinks and dies, then is born again. */
+export const sparksAt = (p: StylePlan, pose: UnitPose, t: number): Spark[] => {
+  if (p.o.effect !== 'flame' || pose.grow <= 0.01) return [];
+  const u = pose.unit;
+  const pal = paletteOf(p);
+  const b = u.block;
+  const top = b.y + CAP_TOP * u.size;
+  const reach = FLAME.height * p.o.strength * u.size * pose.grow;
+  const n = Math.round(clamp(b.w / (SPARK.every * u.size), SPARK.least, SPARK.most));
+  return Array.from({ length: n }, (_, i) => {
+    const r = rng(hash(`${u.seed}|spark|${i}`));
+    const [x0, life, off, high, big, phase] = [r(), r(), r(), r(), r(), r()];
+    const k = frac(t / lerp(SPARK.life[0], SPARK.life[1], life) + off);
+    return {
+      x: b.x + x0 * b.w + SPARK.drift * u.size * Math.sin(6.283 * (1.5 * k + phase)) * k,
+      y: top - k * reach * lerp(0.6, 1, high),
+      r: lerp(SPARK.radius[0], SPARK.radius[1], big) * u.size * (1 - 0.6 * k),
+      alpha: pose.grow * Math.min(1, pose.opacity) * (k < 0.12 ? k / 0.12 : (1 - k) ** 1.4),
+      colour: fireAt(pal, 0.05 + 0.5 * k),
+    };
+  });
+};
+
+/** The ember glow under a screen on fire (the flame effect): a soft ellipse on the baseline, in frame px, its strength breathing with the fire. */
+export const emberAt = (p: StylePlan, pose: UnitPose, t: number): { cx: number; cy: number; rx: number; ry: number; opacity: number; colour: string } | null => {
+  if (p.o.effect !== 'flame') return null;
+  const u = pose.unit;
+  const b = u.block;
+  return {
+    cx: b.x + b.w / 2,
+    cy: b.y + b.h - (1 - BASE) * u.size,
+    rx: b.w / 2 + EMBER.spread * u.size,
+    ry: EMBER.height * u.size,
+    opacity: clamp(EMBER.strength * (1 + 0.15 * flicker(u.seed ^ 0x1b873593, t))) * pose.grow * Math.min(1, pose.opacity),
+    colour: paletteOf(p).edge,
+  };
+};
+
+/**
+ * The heat round the letters at a moment: a tight dark halo (px) that holds them on a bright picture, and two warm glows
+ * (their radii in px, their colours, their strength 0 to 1, growing with the fire and breathing a little with it).
+ */
+export const heatAt = (p: StylePlan, pose: UnitPose, t: number): { halo: number; near: number; far: number; hot: string; deep: string; strength: number } => {
+  const u = pose.unit;
+  const pal = paletteOf(p);
+  return {
+    halo: HEAT.halo * u.size,
+    near: HEAT.near * u.size,
+    far: HEAT.far * u.size,
+    hot: pal.mid,
+    deep: pal.edge,
+    strength: clamp(HEAT.by[p.o.effect] * pose.grow * (0.9 + 0.1 * flicker(u.seed ^ 0x68e31da4, t))),
   };
 };
 

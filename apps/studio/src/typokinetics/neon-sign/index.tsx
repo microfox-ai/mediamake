@@ -1,14 +1,15 @@
-// neon-sign: a word or a few words at a time lit as a neon sign in the middle of the region. Everything about what is
-// where and when is in plan.ts; this file draws the plan at the frame, inside the region. A lit letter is a white-hot
-// core with layered glows of its tube colour (text-shadow), over a soft dark shadow of the letter itself so the glow
-// reads on a bright picture too; an unlit letter is a faint dark tube. No background is drawn.
+// neon-sign: a lyric line at a time lit as a neon sign in the middle of the region. Everything about what is where and
+// when is in plan.ts; this file draws the plan at the frame, inside the region. A lit letter is a tube: a thin
+// white-hot line inside coloured glass, a tight glow close round it and a wide faint bloom (text-shadow), over a soft
+// dark shadow of the letter itself so it reads on a bright picture too; an unlit letter is a thin, faint outline of
+// glass. No background is drawn.
 import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
 import { useSongTime } from '../../kit/hooks';
 import { measure, useFontsReady } from '../../kit/measure';
 import { RegionClip } from '../region';
-import { rng } from '../random';
+import { hash, rng } from '../random';
 import type { Typokinetic, TypokineticProps, TypeColours } from '../types';
 import { DEFAULTS, optionsOf, type Options } from './options';
 import { ACCENT, driftAt, edgeOf, headAt, levelAt, PALETTE, plan, signAt, sparksAt, sweepAt, trusted, TUBE, type Sign, type StylePlan } from './plan';
@@ -50,34 +51,45 @@ const tubesOf = (o: Options, colours?: TypeColours): { tube: string; accent: str
   const fromVideo = (c?: string) => (c && hex(c) && !pale(c) ? c : undefined);
   const tube = hex(o.tube.colour) ? o.tube.colour : (fromVideo(colours?.accent) ?? TUBE);
   let accent = hex(o.accent.colour) ? o.accent.colour : (fromVideo(colours?.hero) ?? ACCENT);
-  if (distance(accent, tube) < 90) accent = distance(tube, ACCENT) < 90 ? PALETTE[1] : ACCENT;
+  if (distance(accent, tube) < 90) accent = distance(tube, ACCENT) < 90 ? PALETTE[2] : ACCENT;
   return { tube, accent };
 };
 
-/** The glow of a lit tube letter: the tube's colour close round it and a wide bloom, over a soft dark shadow of the letter. */
-const glowOf = (colour: string, size: number, g: number, level: number): string => {
+/** The coloured glass of a tube: a stroke this wide (in sizes of the type) over the letter's edge. Half of it lies inside the letter, so the hot core left bare is a thin line. */
+const GLASS = 0.055;
+/** An unlit tube: an outline of glass this thin. */
+const UNLIT = 0.012;
+
+/**
+ * The glow of a lit tube letter, tight to the tube: its colour hard against it, a close halo, then a wide bloom so
+ * faint it only tints what is behind, over a soft dark shadow of the letter. `g` is the glow option (it widens the
+ * halo and the bloom), `shimmer` a few percent either side of 1.
+ */
+const glowOf = (colour: string, size: number, g: number, level: number, shimmer: number): string => {
   const layers: string[] = [];
+  const a = (k: number) => Math.min(1, k * level * shimmer);
   if (g > 0 && level > 0) {
-    layers.push(`0 0 ${(0.05 * size).toFixed(1)}px ${alpha(colour, level)}`);
-    layers.push(`0 0 ${(0.13 * size * g).toFixed(1)}px ${alpha(colour, level)}`);
-    layers.push(`0 0 ${(0.3 * size * g).toFixed(1)}px ${alpha(colour, 0.85 * level)}`);
-    layers.push(`0 0 ${(0.55 * size * g).toFixed(1)}px ${alpha(colour, 0.6 * level)}`);
+    layers.push(`0 0 ${(0.03 * size).toFixed(1)}px ${alpha(colour, a(1))}`);
+    layers.push(`0 0 ${(0.08 * size * g).toFixed(1)}px ${alpha(colour, a(0.85))}`);
+    layers.push(`0 0 ${(0.2 * size * g).toFixed(1)}px ${alpha(colour, a(0.5))}`);
+    layers.push(`0 0 ${(0.5 * size * g).toFixed(1)}px ${alpha(colour, a(0.24))}`);
   }
   // the dark under the glow: a soft shadow of the letters themselves, so the sign reads on a bright picture
-  layers.push(`0 0 ${(0.1 * size).toFixed(1)}px rgba(0,0,0,0.6)`);
+  layers.push(`0 0 ${(0.1 * size).toFixed(1)}px rgba(0,0,0,0.5)`);
   return layers.join(', ');
 };
 
 /**
  * One drawing of a sign's rows. A neon tube is coloured glass with a near-white hot line inside it and a coloured
- * bloom round it. The tube face: the glass (the letter filled and stroked a little wider in its colour, with its glow
- * and a dark shadow under it), then the hot core (the bare letter, near white, which is thinner than the glass). The
- * outline face: a blurred dark outline (for a bright picture), two blurred thick coloured outlines (the bloom, which
- * keeps each letter's own colour and stays hollow), the coloured outline (the glass) and a thin near-white outline in
- * it (the hot core): a hollow double-line tube, nothing filled.
+ * glow round it. The tube face, in one pass: the letter filled near white (the hot core) and stroked in its colour
+ * over its edge (the glass, which covers the fill's rim, so the core is a thin line), with its glow and a dark shadow
+ * under it. The outline face: a blurred dark outline (for a bright picture), two blurred thick coloured outlines (the
+ * bloom, which keeps each letter's own colour and stays hollow), the coloured outline (the glass) and a thin
+ * near-white outline in it (the hot core): a hollow double-line tube, nothing filled. An unlit letter, in either
+ * face, is a thin outline of pale glass.
  */
 type Pass = 'dark' | 'wide' | 'near' | 'glass' | 'core';
-const Rows: React.FC<{ p: StylePlan; s: Sign; t: number; family: string; weight: number; tube: string; accent: string; pass: Pass; breath: number }> = ({
+const Rows: React.FC<{ p: StylePlan; s: Sign; t: number; family: string; weight: number; tube: string; accent: string; pass: Pass; breath: number; shimmer: number }> = ({
   p,
   s,
   t,
@@ -87,6 +99,7 @@ const Rows: React.FC<{ p: StylePlan; s: Sign; t: number; family: string; weight:
   accent,
   pass,
   breath,
+  shimmer,
 }) => {
   const o = p.o;
   const outline = o.face === 'outline';
@@ -95,7 +108,8 @@ const Rows: React.FC<{ p: StylePlan; s: Sign; t: number; family: string; weight:
     if (!byRow.has(l.row)) byRow.set(l.row, new Map());
     byRow.get(l.row)!.set(l.at, i);
   });
-  const ghost = Math.min(1, o.ghost);
+  // an unlit tube is thin: it is given twice the option's strength, so the default still shows on a dark picture
+  const ghost = Math.min(1, 2.2 * o.ghost);
   const g = o.glow * breath;
   const blur = pass === 'wide' ? 0.2 * s.size * g : pass === 'near' ? 0.06 * s.size * g : pass === 'dark' ? 0.08 * s.size : 0;
   if ((pass === 'wide' || pass === 'near') && blur < 0.3) return null;
@@ -124,22 +138,21 @@ const Rows: React.FC<{ p: StylePlan; s: Sign; t: number; family: string; weight:
             const L = s.letters[li];
             const level = levelAt(p, s, li, t);
             const colour = L.accent && s.accented ? accent : tube;
-            const hot = mix(colour, '#ffffff', 0.82);
-            const unlit = mix(colour, '#1c1c1c', 0.78);
-            // the glass: its colour as lit as the letter is, the unlit tube's dark glass when it is off
-            const glass = mix(unlit, colour, level);
+            const hot = mix(colour, '#ffffff', 0.9);
+            // an unlit tube: pale glass with a little of its colour
+            const unlit = mix(colour, '#aab0bb', 0.8);
+            // the glass: its colour as lit as the letter is, dark glass as it dips
+            const glass = mix(mix(colour, '#1c1c1c', 0.7), colour, level);
             let style: React.CSSProperties = {};
             if (pass === 'dark') style = level > 0.001 ? { WebkitTextStroke: `${px(0.14)} rgba(0,0,0,0.5)` } : {};
             else if (pass === 'wide' || pass === 'near') style = level > 0.001 ? { WebkitTextStroke: `${px(pass === 'wide' ? 0.1 : 0.06)} ${alpha(colour, level)}` } : {};
-            else if (pass === 'core') style = level > 0.001 ? (outline ? { WebkitTextStroke: `${px(0.016)} ${alpha(hot, level)}` } : { color: alpha(hot, level) }) : {};
-            else if (level <= 0.001)
-              style = outline
-                ? { WebkitTextStroke: `${px(0.05)} ${alpha(unlit, ghost)}` }
-                : { color: alpha(unlit, ghost), WebkitTextStroke: `${px(0.07)} ${alpha(unlit, ghost)}` };
+            else if (pass === 'core') style = level > 0.001 ? { WebkitTextStroke: `${px(0.016)} ${alpha(hot, level)}` } : {};
+            else if (level <= 0.001) style = ghost > 0 ? { WebkitTextStroke: `${px(UNLIT)} ${alpha(unlit, ghost)}` } : {};
             else
               style = outline
                 ? { WebkitTextStroke: `${px(0.05)} ${glass}` }
-                : { color: glass, WebkitTextStroke: `${px(0.07)} ${glass}`, textShadow: glowOf(colour, s.size, g, level) };
+                : // the hot core is the fill; the glass is stroked over its rim (a stroke is drawn after the fill)
+                  { color: alpha(hot, level), WebkitTextStroke: `${px(GLASS)} ${glass}`, textShadow: glowOf(colour, s.size, g, level, shimmer) };
             return (
               <span key={at} style={style}>
                 {ch}
@@ -152,16 +165,18 @@ const Rows: React.FC<{ p: StylePlan; s: Sign; t: number; family: string; weight:
   );
 };
 
-const PASSES: Record<'tube' | 'outline', Pass[]> = { tube: ['glass', 'core'], outline: ['dark', 'wide', 'near', 'glass', 'core'] };
+const PASSES: Record<'tube' | 'outline', Pass[]> = { tube: ['glass'], outline: ['dark', 'wide', 'near', 'glass', 'core'] };
 
 const Letters: React.FC<{ p: StylePlan; s: Sign; t: number; family: string; weight: number; tube: string; accent: string }> = props => {
   const { p, s, t } = props;
-  // a slow breathing of the glow, its phase from the sign
-  const breath = 1 + 0.12 * Math.sin(((t - s.from) / 2.4) * Math.PI * 2 + (s.hue + s.letters.length) * 0.7);
+  // a slow breathing of the glow's reach, its phase from the sign
+  const breath = 1 + 0.06 * Math.sin(((t - s.from) / 2.4) * Math.PI * 2 + (s.hue + s.letters.length) * 0.7);
+  // and a very faint shimmer of its brightness, a few percent, new each frame: a tube's hum, never a strobe
+  const shimmer = 1 + (rng(hash(`${p.o.seed}|${s.id}|shimmer|${Math.floor(t * p.fps + 1e-6)}`))() - 0.5) * 0.08;
   return (
     <>
       {PASSES[p.o.face].map(pass => (
-        <Rows key={pass} {...props} pass={pass} breath={breath} />
+        <Rows key={pass} {...props} pass={pass} breath={breath} shimmer={shimmer} />
       ))}
     </>
   );
@@ -251,7 +266,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const s = signAt(p, t);
   if (!s) return null;
   const tube = o.tube.cycle ? PALETTE[s.hue % PALETTE.length] : tubes.tube;
-  const accent = distance(tubes.accent, tube) < 90 ? (distance(tube, ACCENT) < 90 ? PALETTE[1] : ACCENT) : tubes.accent;
+  const accent = distance(tubes.accent, tube) < 90 ? (distance(tube, ACCENT) < 90 ? PALETTE[2] : ACCENT) : tubes.accent;
   // the reflection's mirror line, just under the last row
   const yM = s.rows[s.rows.length - 1].y + s.size * 1.06;
   const letters = <Letters p={p} s={s} t={t} family={font.family} weight={face.weight} tube={tube} accent={accent} />;

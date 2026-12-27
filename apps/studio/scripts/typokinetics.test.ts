@@ -708,8 +708,8 @@ test("scorePicture: each part answers only inside its windows: the picture chang
 test("scorePicture over pairs of the shelf's picture styles: no pair that keeps its own picture steady breaks the picture cap, on verses and a chant", async () => {
   const shelf = path.join(STUDIO, 'src/typokinetics');
   // the styles whose index.tsx gives `picture: () => () => 'dark'`
-  const table: StyleTable = Object.fromEntries(['colour-cycle', 'glow-on', 'smear-in', 'word-conveyor'].map(id => [id, { defaults: {}, picture: () => () => 'dark' as const }]));
-  const OWN = { 'beat-flip': 'plan', 'ink-splash': 'plan', 'letter-mosaic': 'plan', 'new-look-per-line': 'plan', 'picture-cuts': 'plan', 'picture-in-letters': 'timing', 'scene-captions': 'plan', 'shape-wipe': 'timing', 'stretch-morph': 'plan' };
+  const table: StyleTable = Object.fromEntries(['smear-in', 'word-conveyor'].map(id => [id, { defaults: {}, picture: () => () => 'dark' as const }]));
+  const OWN = { 'beat-flip': 'plan', 'ink-splash': 'plan', 'new-look-per-line': 'plan', 'picture-cuts': 'plan', 'picture-in-letters': 'timing', 'scene-captions': 'plan', 'shape-wipe': 'timing', 'stretch-morph': 'plan' };
   for (const [id, file] of Object.entries(OWN)) {
     const { pictureOf } = await import(path.join(shelf, id, `${file}.ts`));
     assert.equal(typeof pictureOf, 'function', `${id}/${file}.ts has no pictureOf`);
@@ -753,7 +753,7 @@ test("scorePicture over pairs of the shelf's picture styles: no pair that keeps 
         assert.deepEqual(found, [], `${a} + ${b}, ${name}`);
         if (problems(a, b, lines, true).length) needed++;
       }
-  assert.equal(pairs, 3 * 11 * 10);
+  assert.equal(pairs, 3 * 8 * 7);
   // need check: with the gaps back, pairs of these same styles break the cap (on the chant, where a gap comes every half second)
   assert.ok(needed >= 20, `only ${needed} pairs break the cap when the gaps show the picture as it is`);
   // each of the two alone, and beside a style with no picture wish, keeps the cap

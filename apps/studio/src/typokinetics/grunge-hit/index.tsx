@@ -1,6 +1,7 @@
-// grunge-hit: a word at a time, hit in through a burst of ink (or a starburst, a stamp, a slam), then held as a crisp
-// worn stencil word with scratches crawling over it; a new colour every screen. Everything about what is where and when
-// is in plan.ts; this file draws `posesAt` and `graphicsAt` for the current frame, as one SVG inside the region.
+// grunge-hit: a big word at a time, hit in through a burst of ink and a dry-brush swipe (or a starburst, a stamp, a
+// slam), then held as a solid worn stencil word: a rough print edge, scuffs at its tops and feet, a few scratches
+// crawling over it. Everything about what is where and when is in plan.ts; this file draws `posesAt` and `graphicsAt`
+// for the current frame, as one SVG inside the region.
 import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
@@ -11,6 +12,12 @@ import { RegionClip } from '../region';
 import type { Typokinetic, TypokineticProps } from '../types';
 import { DEFAULTS, FONTS, optionsOf, type Options } from './options';
 import { coloursOf, edgeOf, graphicsAt, holesAt, hitsOf, plan, posesAt, shardAt, strokeOf, trusted, unitColours, type ColourRole, type Mark, type Pt, type Unit, type UnitPose } from './plan';
+
+/**
+ * The print's rough edge: the noise has `grain` waves across a letter's height, and the displacement's scale is `push`
+ * sizes at texture 1 (the edge then wanders by about a quarter of that each way; half as far at the default).
+ */
+const ROUGH = { grain: 9, push: 0.12 };
 
 const path = (pts: Pt[]) => `M${pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('L')}Z`;
 
@@ -49,7 +56,10 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   };
   const family = `"${font.family}", sans-serif`;
 
-  /** One screen's letters (and its print shadow and misprint copies), masked by its holes and scratches. */
+  /**
+   * One screen's letters (and its print shadow and misprint copies), their edge roughened like a worn print (the same
+   * on every frame: it never boils), masked by its scuffs and scratches.
+   */
   const letters = (pose: UnitPose, maskId: string) => {
     const u = pose.unit;
     const own = wordColour(u);
@@ -58,33 +68,35 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
       copies.push({ dx: -pose.fringe / u.size, dy: 0, fill: roleColour(u, 'next'), opacity: 0.8 }, { dx: pose.fringe / u.size, dy: 0.3 * (pose.fringe / u.size), fill: roleColour(u, 'other'), opacity: 0.8 });
     return (
       <g mask={`url(#${maskId})`}>
-        {u.words.flatMap((w, k) =>
-          w.pieces.flatMap((pc, j) => {
-            const fill = w.key && u.keyColour && o.key === 'colour' ? c.key : own;
-            const stroke = strokeOf(w.hero, pc.size);
-            const text = (dx: number, dy: number, colour: string, opacity: number, key: string) => (
-              <text
-                key={key}
-                x={pc.x + pc.w / 2 + dx * u.size}
-                y={pc.y + pc.size / 2 + dy * u.size}
-                fontFamily={family}
-                fontWeight={weight}
-                fontSize={pc.size}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill={colour}
-                stroke={stroke ? colour : undefined}
-                strokeWidth={stroke ? 2 * stroke : undefined}
-                strokeLinejoin="round"
-                paintOrder="stroke"
-                opacity={opacity}
-              >
-                {pc.text}
-              </text>
-            );
-            return [...copies.map((cp, ci) => text(cp.dx, cp.dy, cp.fill, cp.opacity, `${k}-${j}-c${ci}`)), text(0, 0, fill, 1, `${k}-${j}`)];
-          }),
-        )}
+        <g filter={o.texture > 0 ? `url(#${maskId.replace(/-m$/, '-r')})` : undefined}>
+          {u.words.flatMap((w, k) =>
+            w.pieces.flatMap((pc, j) => {
+              const fill = w.key && u.keyColour && o.key === 'colour' ? c.key : own;
+              const stroke = strokeOf(w.hero, pc.size);
+              const text = (dx: number, dy: number, colour: string, opacity: number, key: string) => (
+                <text
+                  key={key}
+                  x={pc.x + pc.w / 2 + dx * u.size}
+                  y={pc.y + pc.size / 2 + dy * u.size}
+                  fontFamily={family}
+                  fontWeight={weight}
+                  fontSize={pc.size}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={colour}
+                  stroke={stroke ? colour : undefined}
+                  strokeWidth={stroke ? 2 * stroke : undefined}
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
+                  opacity={opacity}
+                >
+                  {pc.text}
+                </text>
+              );
+              return [...copies.map((cp, ci) => text(cp.dx, cp.dy, cp.fill, cp.opacity, `${k}-${j}-c${ci}`)), text(0, 0, fill, 1, `${k}-${j}`)];
+            }),
+          )}
+        </g>
       </g>
     );
   };
@@ -100,6 +112,14 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             const b = u.block;
             return (
               <React.Fragment key={id}>
+                {/* the rough edge: the letters pushed about by a still noise as coarse as a stroke of the letter, so the
+                    edge is worn at the scale of the word, never a pixel fuzz */}
+                {o.texture > 0 && (
+                  <filter id={`${id}-r`} filterUnits="userSpaceOnUse" x={b.x - pad} y={b.y - pad} width={b.w + 2 * pad} height={b.h + 2 * pad} colorInterpolationFilters="sRGB">
+                    <feTurbulence type="fractalNoise" baseFrequency={(ROUGH.grain / u.size).toFixed(4)} numOctaves={2} seed={hash(u.id) % 997} result="n" />
+                    <feDisplacementMap in="SourceGraphic" in2="n" scale={(ROUGH.push * u.size * o.texture).toFixed(2)} xChannelSelector="R" yChannelSelector="G" />
+                  </filter>
+                )}
                 <mask id={`${id}-m`} maskUnits="userSpaceOnUse" x={b.x - pad} y={b.y - pad} width={b.w + 2 * pad} height={b.h + 2 * pad}>
                   <rect x={b.x - pad} y={b.y - pad} width={b.w + 2 * pad} height={b.h + 2 * pad} fill="#fff" />
                   {holesAt(pose).map((h, i) => (

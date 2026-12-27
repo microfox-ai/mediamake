@@ -47,16 +47,21 @@ star leaves it, for a signed-in member (Stars, below).
 | Font mixes | One font, a hero font with a normal one, or a group that takes turns from shot to shot | `lib/typokinetics/font-mixes.ts`, and the mixes the person builds (Build your own mix) | A few words set in the mix's faces (`FontSpecimen`) |
 
 **Word by word** (a button on the Word effects tab, `?words=one`) shows only the effects made for one
-word at a time: the styles that set a single word, or its letters, in the middle of the frame
-(`isWordByWord` in `catalog.ts`). They carry the tag "word by word", so a search finds them too. Other
-effects can be used a word at a time; these were designed that way.
+word at a time: the styles that set a single word, or its letters, in the middle of the frame, and the
+ones in `A_WORD_A_SCREEN` (`catalog.ts`), which set whole lines but are shown and picked a word a screen
+(Comet Streak with every word as its hero word, Letter Scatter, Boiling Block): their sample lines are
+cut into words. They carry the tag "word by word", so a search finds them too.
 
-A style is one look, except the ones in `BOTH_TABS` (`catalog.ts`): Boiling Block is a word effect (its
-boiling outlines, shown a word a screen: its sample lines are cut into words) and a layout (its rows
-that fill the frame).
+A style is one look, except the ones in `BOTH_TABS`: Boiling Block is a word effect (its boiling
+outlines, a word a screen) and a layout (its rows that fill the frame).
 
 Three looks come from one rap lyric video and are meant to be picked together or apart: the layout
-**Lead-in and punch**, the word effect **Strike Impact** and the font mix **Racing Metal**.
+**Strike Impact** (a styled layout, drawn by its style, with its rule written out in full in
+`STYLED_RULES`, `layouts.ts`), the word effect **Racing Metal** (the strike on hero words) and the font
+mix **Racing Metal**.
+
+A plain layout's card rests on its first shot and plays under the pointer; a style's card shows a still
+and plays under the pointer too.
 
 Every look carries a **prompt** (`Look.prompt`, `lib/typokinetics/catalog.ts`): what an AI needs to
 read to build it. A plain layout's prompt is written by hand with five fixed parts (Shots, Arrangement,
@@ -71,7 +76,7 @@ What a look is tried in is the page's, the same in the list's toolbar and in an 
 None of it is kept in a cart item or written into the prompt.
 
 - **Font** (the editor's `FontPicker`: every Google font, each row in its own face, hover to try). It
-  sets the font of every plain layout and of every style that has a font option (49 of the 74; the
+  sets the font of every plain layout and of every style that has a font option (45 of the 63; the
   style's font options are set through its score ref, `styleRef` in `catalog.ts`). A style that draws
   its own lettering says "Own lettering"; while a font is tried, **Hide own lettering** in the toolbar
   leaves those out of the list, so every card shows the font. Font mixes always show their own faces.

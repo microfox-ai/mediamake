@@ -1,7 +1,7 @@
 // ink-splash's plan: which words share a unit, where they rest, when a brush paints each word on (a mask whose leading
-// edge is ragged, with bristle streaks running ahead of it), the ink the stroke flings round the words (blots with
-// drops trailing in the stroke's direction, and specks), and how the unit leaves (a ragged stroke wipes it off, or a
-// cut). Worked out once from the lines; pure, with no JSX, so it is tested in node with a stand-in measure. index.tsx
+// edge is ragged, with bristle streaks running ahead of it), the broad stroke it leaves under them, the ink the stroke
+// flings out past its start or its end (heavy lobed blots with a fan of fine drops, and a spray of specks the same
+// way), and how the unit leaves (a ragged stroke wipes it off, or a cut). Worked out once from the lines; pure, with no JSX, so it is tested in node with a stand-in measure. index.tsx
 // only draws `piecesAt`, `spatterAt` and `headsAt` for the current frame.
 //
 // Every shape (the edge's teeth, the bristles, the blots and specks) is made here from a seed taken from the text, and
@@ -76,12 +76,15 @@ export const BRISTLE = 0.45;
 export const INK_BOX = { left: -0.16, right: 0.36, top: -0.09, foot: 1.32 } as const;
 /** How much of a word's box its letters cover (keyline included), by face: an upper estimate, for the ink's area. */
 export const WORD_FILL: Record<string, number> = { kaushan: 0.4, knewave: 0.6, mansalva: 0.45 };
-/** One or two large splashes a unit: radius range in sizes (at splash 1), the drops trailing them. */
-export const SPLASH = { r: [0.24, 0.5], arms: [3, 6], drops: [2, 5] } as const;
+/**
+ * One or two large splashes a unit: radius range in sizes (at splash 1), the lobes of its body (round bulges, a few of
+ * them fingers thrown the stroke's way) and the fine drops flung out past it in a fan.
+ */
+export const SPLASH = { r: [0.2, 0.4], arms: [2, 4], drops: [4, 8], fan: 0.5 } as const;
 /** Small blots a unit at splash 1 (seeded between the two counts), their radius range in sizes. */
-export const BLOTS = { count: [2, 7], r: [0.05, 0.15] } as const;
+export const BLOTS = { count: [1, 4], r: [0.04, 0.11] } as const;
 /** Specks a unit at splash 1 (seeded between the two counts), their radius range in sizes, and their reach. */
-export const SPECKS = { count: [10, 36], r: [0.01, 0.035] } as const;
+export const SPECKS = { count: [12, 36], r: [0.006, 0.026] } as const;
 /** The ink reaches at most this far from the words, as a share of the region's shorter side. */
 export const REACH_SHARE = 0.42;
 /** The spatter's area is at most this share of the unit's words' ink, and a splash's at most this of its largest word's. */
@@ -90,10 +93,13 @@ export const SPLASH_SHARE = 0.7;
 /** Specks keep this far clear of every word's ink box, blots this far, in sizes. */
 export const SPECK_CLEAR = 0.05;
 export const BLOT_CLEAR = 0.03;
-/** The stroke under the words: its thickness range and how far past the words' ends it runs, in sizes. */
-export const SWASH = { thick: [0.13, 0.2], before: 0.12, after: 0.35, gap: 0.04 } as const;
+/**
+ * The stroke under the words: a broad swipe of a loaded brush. Its thickness range and how far past the words' ends it
+ * runs, in sizes. index.tsx draws it dry: streaked along its length and breaking up toward its tail.
+ */
+export const SWASH = { thick: [0.2, 0.3], before: 0.12, after: 0.3, gap: 0.04 } as const;
 /** The type: at most this share of the region's shorter side, its widest row at most this share of the region's width. */
-export const SIZE_CEIL = 0.22;
+export const SIZE_CEIL = 0.46;
 export const WIDTH_SHARE = 0.84;
 /** A unit on screen less than this long (s) keeps all its ink under INK_MOST of the region's area. */
 export const FAST_UNIT = 0.36;
@@ -133,6 +139,7 @@ export const trusted = (given: unknown): Options => {
     ink: pick(INKS, o.ink, d.ink),
     splash: within(o.splash, 0.3, 1, d.splash),
     wipe: pick(WIPES, o.wipe, d.wipe),
+    rough: within(o.rough, 0, 1, d.rough),
   };
 };
 
@@ -427,7 +434,9 @@ const arrange = (toks: Tok[], size: number, room: { w: number; h: number }, meas
   const consider = (rows: Tok[][]) => {
     const laid = shapeOf(rows, size, measure);
     const fit = Math.min(room.w / Math.max(1e-6, laid.width), room.h / Math.max(1e-6, laid.height));
-    if (!best || Math.min(1, fit) > Math.min(1, best.fit) * (rows.length > best.laid.rows.length ? 1.15 : 1)) best = { laid, fit };
+    // rows that fit as they are beat rows that would have to shrink, however few those are: a line set at its
+    // neighbour's size is never made a hair smaller again for the sake of one row
+    if (!best || (fit >= 1 && best.fit < 1) || Math.min(1, fit) > Math.min(1, best.fit) * (rows.length > best.laid.rows.length ? 1.15 : 1)) best = { laid, fit };
   };
   consider([toks]);
   const n = toks.length;
@@ -486,23 +495,33 @@ const blotOutline = (r: () => number, rad: number): Pt[] => {
 };
 
 /**
- * A splash's outline about (0, 0): a lump with 3 to 6 arms flung out, most of them the stroke's way (to the right,
- * `lean` radians off it), each arm a narrow point between two shoulders.
+ * A splash's outline about (0, 0): a heavy lump of ink with round lobes, a few of them longer fingers thrown the
+ * stroke's way (`lean` radians, within about 50° of it). A lobe is a smooth bulge of the radius (never a point between
+ * two shoulders: that reads as a star), and the whole outline is smoothed once more, so every end is round.
  */
 const splashOutline = (r: () => number, rad: number, lean: number): Pt[] => {
-  const n = 28;
-  const radii = Array.from({ length: n }, () => rad * (0.78 + 0.3 * r()));
+  const n = 48;
+  const turn = Math.PI * 2;
+  // the body: a round lump, flattened a little, its radius wandering slowly
+  const ph = [r() * turn, r() * turn];
+  const radii = Array.from({ length: n }, (_, k) => {
+    const a = (k / n) * turn;
+    return rad * (0.8 + 0.1 * Math.sin(2 * a + ph[0]) + 0.07 * Math.sin(3 * a + ph[1]) + 0.06 * (r() - 0.5));
+  });
+  const bulge = (at: number, long: number, wide: number) => {
+    for (let k = 0; k < n; k++) {
+      let d = Math.abs((k / n) * turn - at) % turn;
+      if (d > Math.PI) d = turn - d;
+      radii[k] += long * Math.exp(-((d / wide) ** 2));
+    }
+  };
+  // fingers the stroke's way, each a narrower, longer bulge with a round end
   const arms = SPLASH.arms[0] + Math.floor(r() * (SPLASH.arms[1] - SPLASH.arms[0] + 1));
-  for (let k = 0; k < arms; k++) {
-    // two of three arms within 70° of the stroke's way, the rest anywhere
-    const ang = r() < 0.67 ? lean + (r() - 0.5) * 2.4 : r() * Math.PI * 2;
-    const at = Math.round((((ang % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * n) % n;
-    const long = rad * (1.35 + 0.75 * r());
-    radii[at] = Math.max(radii[at], long);
-    radii[(at + 1) % n] = Math.max(radii[(at + 1) % n], rad * 0.95);
-    radii[(at + n - 1) % n] = Math.max(radii[(at + n - 1) % n], rad * 0.95);
-  }
-  return radii.map((v, k) => ({ x: Math.cos((k / n) * Math.PI * 2) * v, y: Math.sin((k / n) * Math.PI * 2) * v * 0.92 }));
+  for (let k = 0; k < arms; k++) bulge((((lean + (r() - 0.5) * 1.7) % turn) + turn) % turn, rad * (0.35 + 0.55 * r()), 0.2 + 0.14 * r());
+  // and one or two blunt bulges anywhere, so the lump is not a disc behind its fingers
+  for (let k = 0; k < 1 + Math.floor(2 * r()); k++) bulge(r() * turn, rad * (0.12 + 0.2 * r()), 0.4 + 0.3 * r());
+  const smooth = radii.map((v, k) => (radii[(k + n - 1) % n] + 2 * v + radii[(k + 1) % n]) / 4);
+  return smooth.map((v, k) => ({ x: Math.cos((k / n) * turn) * v, y: Math.sin((k / n) * turn) * v * 0.92 }));
 };
 
 /** A polygon's area (shoelace). */
@@ -649,9 +668,10 @@ const spotsOf = (u: Unit, o: Options, safe: Box, short: number, seed: number): S
   const reach = REACH_SHARE * short;
   const cx = block.x + block.w / 2;
   const cy = block.y + block.h / 2;
-  // the side the stroke flings most of its ink to, and how wide that fan is
-  const side = r() * Math.PI * 2;
-  const fan = 0.9 + 1.4 * r();
+  // the side the stroke flings most of its ink to: out past its start (the left, where the loaded brush lands) or past
+  // its end (the right, where it is flicked off), a little up or down; and how wide that fan is
+  const side = (r() < 0.5 ? Math.PI : 0) + (r() - 0.5) * 1.5;
+  const fan = 0.8 + 0.9 * r();
   const spots: Spot[] = [];
   let used = 0;
   const landOf = (x: number, y: number) => {
@@ -702,7 +722,9 @@ const spotsOf = (u: Unit, o: Options, safe: Box, short: number, seed: number): S
   for (let b = 0; b < splashes; b++)
     for (let attempt = 0; attempt < 32; attempt++) {
       let rad = size * lerp(SPLASH.r[0], SPLASH.r[1], r()) * (0.55 + 0.45 * k) * (attempt > 16 ? 0.4 : attempt > 8 ? 0.7 : 1);
-      const lean = (r() - 0.5) * 0.7;
+      // the ink is thrown outward, away from the words: the splash's fingers and its drops fly on the way it came
+      const ang = side + (r() - 0.5) * fan + (b ? Math.PI * (0.6 + 0.8 * r()) : 0);
+      const lean = ang + (r() - 0.5) * 0.5;
       let outline = splashOutline(r, rad, lean);
       const a0 = polygonArea(outline);
       if (a0 > splashMost) {
@@ -710,12 +732,13 @@ const spotsOf = (u: Unit, o: Options, safe: Box, short: number, seed: number): S
         rad *= f;
         outline = outline.map(q => ({ x: q.x * f, y: q.y * f }));
       }
-      const ang = side + (r() - 0.5) * fan + (b ? Math.PI * (0.6 + 0.8 * r()) : 0);
       const at = outFrom(ang, rad * 1.8 + size * (0.05 + 0.35 * r()));
-      const drops = Array.from({ length: SPLASH.drops[0] + Math.floor(r() * (SPLASH.drops[1] - SPLASH.drops[0] + 1)) }, (_, d) => {
-        const da = lean + (r() - 0.5) * 0.5;
-        const dist = rad * (1.6 + 0.55 * d + 0.3 * r());
-        return { x: at.x + Math.cos(da) * dist, y: at.y + Math.sin(da) * dist, r: rad * (0.2 - 0.03 * d) * (0.7 + 0.5 * r()) };
+      // a fan of fine drops flung past it: the further a drop flies, the finer it is
+      const drops = Array.from({ length: SPLASH.drops[0] + Math.floor(r() * (SPLASH.drops[1] - SPLASH.drops[0] + 1)) }, () => {
+        const da = lean + (r() - 0.5) * 2 * SPLASH.fan;
+        const far = r();
+        const dist = rad * (1.5 + 2.1 * far);
+        return { x: at.x + Math.cos(da) * dist, y: at.y + Math.sin(da) * dist, r: rad * (0.13 - 0.09 * far) * (0.7 + 0.6 * r()) };
       });
       if (place({ kind: 'blot', x: at.x, y: at.y, r: rad, outline, drops, at: 0 }, BLOT_CLEAR * size)) break;
     }
@@ -725,8 +748,8 @@ const spotsOf = (u: Unit, o: Options, safe: Box, short: number, seed: number): S
       const rad = size * SPLASH.r[0] * scale * 1.5;
       const ang = side + (a * Math.PI) / 12;
       const at = outFrom(ang, rad * 1.8 + size * 0.06);
-      const outline = splashOutline(r, rad, 0);
-      const drops = [0, 1].map(d => ({ x: at.x + rad * (1.6 + 0.6 * d), y: at.y + rad * 0.1 * d, r: rad * (0.2 - 0.05 * d) }));
+      const outline = splashOutline(r, rad, ang);
+      const drops = [0, 1].map(d => ({ x: at.x + Math.cos(ang) * rad * (1.6 + 0.6 * d), y: at.y + Math.sin(ang) * rad * (1.6 + 0.6 * d), r: rad * (0.14 - 0.05 * d) }));
       if (place({ kind: 'blot', x: at.x, y: at.y, r: rad, outline, drops, at: 0 }, BLOT_CLEAR * size)) break;
     }
   // small blots
@@ -737,7 +760,7 @@ const spotsOf = (u: Unit, o: Options, safe: Box, short: number, seed: number): S
       const ang = side + (r() - 0.5) * fan * 1.6;
       const at = outFrom(ang, rad + size * 0.05 + (reach * 0.5) * r() ** 1.6);
       const drops = Array.from({ length: 1 + Math.floor(3 * r()) }, () => {
-        const da = (r() - 0.5) * 1.1;
+        const da = ang + (r() - 0.5) * 1.1;
         const dist = rad * (1.35 + 1.5 * r());
         return { x: at.x + Math.cos(da) * dist, y: at.y + Math.sin(da) * dist, r: rad * (0.14 + 0.24 * r()) };
       });
@@ -748,8 +771,8 @@ const spotsOf = (u: Unit, o: Options, safe: Box, short: number, seed: number): S
   for (let b = 0; b < specks; b++)
     for (let attempt = 0; attempt < 10; attempt++) {
       const rad = size * lerp(SPECKS.r[0], SPECKS.r[1], r() ** 2);
-      const ang = r() < 0.7 ? side + (r() - 0.5) * fan * 1.8 : r() * Math.PI * 2;
-      const at = outFrom(ang, size * 0.1 + reach * r() ** 0.9);
+      const ang = r() < 0.88 ? side + (r() - 0.5) * fan * 1.5 : r() * Math.PI * 2;
+      const at = outFrom(ang, size * 0.1 + reach * r() ** 1.7);
       if (place({ kind: 'speck', x: at.x, y: at.y, r: rad, outline: [], drops: [], at: 0 }, SPECK_CLEAR * size)) break;
     }
   return spots;

@@ -524,6 +524,45 @@ test('ink-splash: every unit has a stroke drawn by its brush (from its start unt
   assert.ok(total(0.3) < total(0.6) && total(0.6) < total(1), `${[0.3, 0.6, 1].map(total)}`);
 });
 
+test('ink-splash: a splash is a lobed lump of ink, never a star: every end of it is round; its drops are thrown outward, away from the words, the finer the further', () => {
+  let tips = 0;
+  let drops = 0;
+  let outward = 0;
+  for (const given of LOOKS)
+    for (const lines of [SONGS['an ordinary verse (lines 0.55-1.2 s apart)'], SONGS['a back-to-back verse (the next line 0.03 s after the last word)']]) {
+      const p = planOf(lines, { ...given, splash: 1 });
+      for (const u of p.units) {
+        const cx = u.block.x + u.block.w / 2;
+        const cy = u.block.y + u.block.h / 2;
+        for (const sp of u.spots.filter(q => q.outline.length > 12)) {
+          const radii = sp.outline.map(q => Math.hypot(q.x, q.y / 0.92));
+          const n = radii.length;
+          radii.forEach((v, k) => {
+            const [before, after] = [radii[(k + n - 1) % n], radii[(k + 1) % n]];
+            if (v < before || v < after) return;
+            // a round end: the outline beside a tip stands nearly as far out as the tip (a star's point stands alone)
+            tips++;
+            assert.ok((before + after) / 2 >= 0.8 * v, `"${textOf(u)}": a pointed arm (${before.toFixed(1)}, ${v.toFixed(1)}, ${after.toFixed(1)})`);
+          });
+          for (const d of sp.drops) {
+            drops++;
+            if ((d.x - sp.x) * (sp.x - cx) + (d.y - sp.y) * (sp.y - cy) > 0) outward++;
+            assert.ok(d.r < 0.2 * sp.r, 'a drop is fine beside its splash');
+          }
+        }
+      }
+    }
+  assert.ok(tips > 20 && drops > 40, `${tips} tips, ${drops} drops`);
+  assert.ok(outward >= 0.85 * drops, `${outward} of ${drops} drops fly outward`);
+});
+
+test('ink-splash: rough: how rough the letters are left, from 0 (clean) to 1; a wrong value gives the default', () => {
+  assert.equal(trusted(optionsOf({})).rough, DEFAULTS.rough);
+  assert.equal(trusted(optionsOf({ rough: 0 })).rough, 0);
+  assert.equal(trusted(optionsOf({ rough: 1 })).rough, 1);
+  for (const wrong of [2, -1, 'rough', null]) assert.equal(trusted(optionsOf({ rough: wrong })).rough, DEFAULTS.rough, String(wrong));
+});
+
 /**
  * The frames on which ink covering over a tenth of the region appears or goes at once (summed over the units drawn,
  * each piece of a word counted by how much of it shows; a unit cut counts all its ink).
@@ -784,11 +823,15 @@ test(`ink-splash: the type fills its place: at most ${SIZE_CEIL} of the region's
       // a line's size is its biggest unit's (a unit only shrinks under it to fit a long word)
       for (const u of p.units) byLine.set(u.lineIds[0], Math.max(byLine.get(u.lineIds[0]) ?? 0, u.size));
       const sizes = [...byLine.values()];
-      for (let k = 1; k < sizes.length; k++) assert.ok(Math.max(sizes[k], sizes[k - 1]) / Math.min(sizes[k], sizes[k - 1]) <= 1.25 + 1e-6);
+      for (let k = 1; k < sizes.length; k++)
+        assert.ok(Math.max(sizes[k], sizes[k - 1]) / Math.min(sizes[k], sizes[k - 1]) <= 1.25 + 1e-6, `lines ${k - 1} and ${k}: ${sizes[k - 1].toFixed(1)} and ${sizes[k].toFixed(1)} px in ${JSON.stringify(region)} (${[...byLine.keys()][k - 1]}, ${[...byLine.keys()][k]}: ${p.units.filter(u => [[...byLine.keys()][k - 1], [...byLine.keys()][k]].includes(u.lineIds[0])).map(u => `${textOf(u)}=${u.size.toFixed(1)}`).join(' / ')})`);
     }
-  // the default fills most of a 960-wide region with a short word
-  const p = planOf([line('a', 'thunder', 1, 3, [1])]);
-  assert.ok(p.units[0].size >= 0.9 * SIZE_CEIL * 960);
+  // the default sets a short word as big as the type goes, and a longer one as wide as a row may be
+  const p = planOf([line('a', 'run', 1, 3, [1])]);
+  assert.ok(p.units[0].size >= 0.9 * SIZE_CEIL * 960, `${p.units[0].size}`);
+  const wide = planOf([line('a', 'thunder', 1, 3, [1])]).units[0];
+  // (the region less the edge kept free each side, 0.04 of its shorter side)
+  assert.ok(wide.block.w >= 0.95 * WIDTH_SHARE * 0.92 * REGION.width && wide.block.w <= WIDTH_SHARE * REGION.width, `${wide.block.w}`);
 });
 
 test('ink-splash: a word is one piece on its row, never two side by side: a size that leaves it a hair too wide makes it smaller, and only a word too long at the smallest size breaks, onto the next row', () => {

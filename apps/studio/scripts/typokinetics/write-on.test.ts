@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/write-on/options.ts';
-import { LINGER, boxesAt, dwellOf, frameAt, plan } from '../../src/typokinetics/write-on/plan.ts';
+import { LINGER, PITCH, SETTLE, SHEEN, boxesAt, dwellOf, frameAt, plan, scaleOf, swashOutline, wetOf } from '../../src/typokinetics/write-on/plan.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // one entry a row of the member → setting table (the report has it); the default look is ced3e9840c3a's
@@ -191,4 +191,99 @@ test('write-on: each variant gives a plan of its own, and an unknown choice draw
   const differs = [{ unit: 'word' }, { unit: 'stack' }, { exit: { style: 'erase' } }, { underline: 'none' }, { drift: true }];
   for (const v of differs) assert.notEqual(key(v), plain, JSON.stringify(v));
   assert.equal(key({ unit: 'sideways', exit: { style: 'explode' }, pen: 'quill', size: 'big' }), plain);
+});
+
+// placed like a signature: sized to the region, in even rows, each centred, the block in the middle
+const planIn = (region: { x: number; y: number; width: number; height: number }, lines: LyricLine[], options: unknown = {}) =>
+  plan({ lines, region, options: optionsOf(options), manifest: MANIFEST, fps: 30, measure: STAND_IN_MEASURE });
+const even = (id: string, text: string, start = 1): LyricLine => timed(id, text.split(' ').map((word, i) => [word, start + i * 0.4, start + i * 0.4 + 0.3] as [string, number, number]));
+
+test('write-on: the size follows the region: a line is laid out the same in a frame a quarter the size', () => {
+  const lines = [even('a', 'Lanterns climb the harbour wall')];
+  const [big] = planIn({ x: 0, y: 0, width: 1600, height: 900 }, lines).screens;
+  const [small] = planIn({ x: 0, y: 0, width: 400, height: 225 }, lines).screens;
+  assert.equal(scaleOf({ x: 0, y: 0, width: 1600, height: 900 }), 1);
+  assert.ok(Math.abs(big.size / 4 - small.size) < 1e-6, `${big.size} and ${small.size}`);
+  assert.equal(big.rows.length, small.rows.length);
+  big.words.forEach((word, i) => assert.ok(Math.abs(word.x / 4 - small.words[i].x) < 1e-6, `${word.text} x`));
+  big.rows.forEach((row, i) => assert.ok(Math.abs(row.y / 4 - small.rows[i].y) < 1e-6, 'row y'));
+  // a normal line fills a good part of the region, never a sliver of it
+  const widest = Math.max(...big.rows.map(row => row.w));
+  assert.ok(widest > 1600 * 0.5 && widest < 1600 * 0.9, `the widest row is ${(widest / 16).toFixed(0)} % of the region`);
+  // and a tall, narrow region goes by its width
+  assert.ok(Math.abs(scaleOf({ x: 0, y: 0, width: 800, height: 1400 }) - 0.5) < 1e-9);
+});
+
+test('write-on: a line that wraps is set in even rows, each centred on the region, the block in its middle', () => {
+  const region = { x: 200, y: 100, width: 1600, height: 900 };
+  // six words of four letters: a row holds five of them at this size, so a full row and a leftover would be 5 + 1
+  const [s] = planIn(region, [even('a', 'aaaa bbbb cccc dddd eeee ffff')], { size: 100 }).screens;
+  assert.equal(s.size, 100, 'nothing made it smaller');
+  assert.deepEqual(s.rows.map(row => row.words.length), [3, 3]);
+  for (const row of s.rows) assert.ok(Math.abs(row.x + row.w / 2 - (region.x + region.width / 2)) < 1e-6, `row "${row.text}" is centred`);
+  const [top, bottom] = [s.rows[0].y, s.rows.at(-1)!.y + s.size * PITCH];
+  assert.ok(Math.abs((top + bottom) / 2 - (region.y + region.height / 2)) < 1e-6, 'the block is in the middle');
+  // one row stays one row, and no row is ever wider than the room it has
+  assert.equal(planIn(region, [even('b', 'hold the line')], { size: 100 }).screens[0].rows.length, 1);
+  const [long] = planIn(region, [even('c', 'one two three four five six seven eight nine ten eleven twelve')]).screens;
+  for (const row of long.rows) assert.ok(row.w <= region.width + 1e-6);
+});
+
+test('write-on: fresh ink is wet while a word is written and settles once it is', () => {
+  const [s] = planOf(SONG).screens;
+  const word = s.words[0];
+  assert.equal(wetOf(word, word.from - 0.01), 0);
+  assert.equal(wetOf(word, (word.from + word.to) / 2), 1);
+  assert.ok(Math.abs(wetOf(word, word.to + SETTLE / 2) - 0.5) < 1e-9);
+  assert.equal(wetOf(word, word.to + SETTLE + 0.01), 0);
+});
+
+test('write-on: the pen tip trails a glint behind it inside a word, and a light passes once over the written line', () => {
+  const p = planOf(SONG);
+  const [s] = p.screens;
+  const word = s.words[0];
+  const mid = frameAt(p, (word.from + word.to) / 2)[0].tip!;
+  assert.equal(mid.trail.length, 3);
+  // the trail is where the tip has just been: close behind it, on the same row's band
+  const row = s.rows[word.row];
+  for (const point of mid.trail) {
+    assert.ok(Math.hypot(point.x - mid.x, point.y - mid.y) < s.size, 'a short trail');
+    assert.ok(point.y > row.y + s.size * 0.4 && point.y < row.y + s.size * 0.85, 'between the feet and the middle of the letters');
+  }
+  // none as a word starts (the pen has just come down), and the tip is lifted there
+  const start = frameAt(p, word.from + 0.01)[0].tip!;
+  assert.equal(start.trail.length, 0);
+  assert.ok(start.strength < 1);
+  // the light: not while it is written, once after, never while it leaves
+  assert.equal(frameAt(p, s.written - 0.1)[0].sheen, null);
+  const lit = frameAt(p, s.written + SHEEN.after + SHEEN.seconds / 2)[0].sheen!;
+  assert.ok(Math.abs(lit - 0.5) < 1e-6);
+  assert.equal(frameAt(p, s.written + SHEEN.after + SHEEN.seconds + 0.05)[0].sheen, null);
+  assert.equal(frameAt(p, (s.exitFrom + s.to) / 2)[0].sheen, null);
+});
+
+test('write-on: a swash is drawn by hand: it swells, tapers to a point, is the same every time and its own for each', () => {
+  const [s] = planOf(SONG).screens;
+  const [swash] = s.swashes;
+  const width = s.size * 0.075;
+  const whole = swashOutline(swash, s.size, width);
+  assert.ok(whole.length > 20);
+  assert.deepEqual(swashOutline(swash, s.size, width), whole, 'the same swash again');
+  assert.notDeepEqual(swashOutline({ ...swash, seed: swash.seed + 1 }, s.size, width), whole, 'another seed, another hand');
+  for (const [x, y] of whole) {
+    assert.ok(Number.isFinite(x) && Number.isFinite(y));
+    assert.ok(x >= swash.x0 - width && x <= swash.x1 + width, 'between its ends');
+    assert.ok(y > swash.y + s.size * 0.6 && y < swash.y + s.size * 1.4, 'under the word');
+  }
+  // its thickness at a point along it: the distance between its two edges there
+  const n = whole.length / 2;
+  const thick = (i: number) => Math.hypot(whole[i][0] - whole[whole.length - 1 - i][0], whole[i][1] - whole[whole.length - 1 - i][1]);
+  const most = Math.max(...Array.from({ length: n }, (_, i) => thick(i)));
+  assert.ok(most <= width * 1.15 && most > width * 0.7, 'about its width at its thickest');
+  assert.ok(thick(0) < most * 0.5, 'thin where the pen lands');
+  assert.ok(thick(n - 1) < most * 0.05, 'a point where it flicks off');
+  // half drawn: it ends where the pen is, and nothing of it is drawn at none
+  const half = swashOutline(swash, s.size, width, 0, 0.5);
+  assert.ok(Math.max(...half.map(point => point[0])) < Math.max(...whole.map(point => point[0])) - (swash.x1 - swash.x0) * 0.2);
+  assert.deepEqual(swashOutline(swash, s.size, width, 0.4, 0.4), []);
 });

@@ -1,7 +1,8 @@
 // neon-sign's plan: a lyric line at a time is a neon sign in the middle of the region. Its unlit tubes are there from
-// its start as faint dark glass; each word's letters blink on as the word is sung (in a seeded order, like a faulty
-// sign; or a tube traces along the word, or it brightens), so the sign fills as the line is sung. Then it holds,
-// buzzing now and then, and blinks off before the next line. Pure, with no JSX, so it is tested in node with a stand-in
+// its start as a faint outline of glass; each word lights as it is sung, whole, with a short buzz as it catches (or
+// its letters blink on in a seeded order, like a faulty sign; or a tube traces along the word, or it brightens), so
+// the sign fills in reading order as the line is sung. Then it holds, buzzing now and then, and blinks off before the
+// next line. Pure, with no JSX, so it is tested in node with a stand-in
 // measure; index.tsx only draws it for the current frame.
 //
 // Every letter's brightness at a moment is a function of the plan and the time alone (`levelAt`), so any frame can be
@@ -20,8 +21,10 @@ export const NEVER_JOIN = 0.5;
 export const LEAD = 0.1;
 /** Every letter of a word is lit at most this long after the word is sung. */
 export const LIGHT_BY = 0.2;
-/** A word's own blink-on takes at most this long. */
+/** A word's own lighting (its buzz as it catches, or its letters' blink-on) takes at most this long. */
 const WORD_ENTER = 0.17;
+/** A word that lights whole dips to this as it catches: dim, never dark (the sign is never all dark once it has begun). */
+export const CATCH_LEVEL = 0.4;
 /** A sign may stay this long into the next line's time (the next sign then comes late by as much, never more than 0.2 s). */
 const EXTEND = 0.2 - 1 / 30;
 /** A sign ends this long (and a frame) before the next line of another part of the score. */
@@ -66,7 +69,7 @@ const DRIFT_SPEED = 0.3;
 const DRIFT = 0.35;
 
 const FACES: Face[] = ['tube', 'outline'];
-const ENTERS: Enter[] = ['blink', 'trace', 'dim'];
+const ENTERS: Enter[] = ['word', 'blink', 'trace', 'dim'];
 const EXITS: Exit[] = ['blink', 'dim'];
 const ACCENT_ON: AccentOn[] = ['marked', 'every', 'none'];
 const ACCENT_PARTS: AccentPart[] = ['end', 'letter', 'word'];
@@ -582,10 +585,21 @@ export const pulseAt = (p: StylePlan, s: Sign, t: number): number => {
 export const driftAt = (s: Sign, t: number): number => (s.drift ? s.drift * smooth(holdAt(s, t)) : 0);
 
 /**
+ * Whether a word that lights whole is in a dip of its catch at frame f of its `frames`: two short dips over an
+ * entrance of five frames or more (about 0.15 s), one in the middle of a shorter one, none under three frames. The
+ * first and the last frame are always lit.
+ */
+export const catchDip = (f: number, frames: number): boolean => {
+  if (frames < 3 || f <= 0 || f >= frames - 1) return false;
+  const k = (f + 0.5) / frames;
+  return frames < 5 ? k >= 0.34 && k < 0.67 : (k >= 0.2 && k < 0.4) || (k >= 0.6 && k < 0.8);
+};
+
+/**
  * How lit a letter of a sign is at song time t: 1 lit, 0 dark (only its unlit tube shows), between while it dims or
- * buzzes. Its word's entrance blinks its letters on in their order (or a trace lights each one its head has passed, or
- * they brighten together); the exit blinks them off (or dims them); a short exit is a plain off, and an exit with no
- * dark frame is a hard cut to the next sign.
+ * buzzes. Its word's entrance lights the word whole, with a dip or two as it catches (or blinks its letters on in
+ * their order, or a trace lights each one its head has passed, or they brighten together); the exit blinks them off
+ * (or dims them); a short exit is a plain off, and an exit with no dark frame is a hard cut to the next sign.
  */
 export const levelAt = (p: StylePlan, s: Sign, li: number, t: number): number => {
   if (t < s.from || t >= s.to) return 0;
@@ -602,6 +616,7 @@ export const levelAt = (p: StylePlan, s: Sign, li: number, t: number): number =>
   if (t < l.from - 1e-9) return 0;
   const f = frameOf(p, l.from, t);
   if (f < l.frames) {
+    if (o.enter === 'word') return catchDip(f, l.frames) ? CATCH_LEVEL : 1;
     if (o.enter === 'trace') return clamp((f + 1) / l.frames) >= L.pos ? 1 : 0;
     if (o.enter === 'dim') return Math.max(0.2, smooth((f + 1) / (l.frames + 1)));
     return f >= L.on && f !== L.blink ? 1 : 0;
@@ -649,6 +664,6 @@ export const boxesAt = (p: StylePlan, t: number): TextBox[] => {
 /** The palette a cycling tube takes its colours from, and the neon defaults when neither the options nor the video give colours. */
 export const PALETTE = ['#ff2fcf', '#2fd6ff', '#ffb41f', '#7cff4f', '#b06bff', '#ff3d4f'];
 export const TUBE = '#ff2fcf';
-export const ACCENT = '#ff9a1f';
+export const ACCENT = '#2fd6ff';
 
 export type { Manifest };

@@ -23,13 +23,16 @@ export type Options = {
   font: FontName;
   /** Capitals instead of the lyric as written. */
   caps: boolean;
-  /** The words' size, px, in a region 960 wide and 1080 tall; a smaller region scales it, a long word makes it smaller. */
+  /**
+   * The words' size, px, in a region 960 wide and 540 tall or taller; a region narrower or lower than that scales it
+   * down, a bigger one up, so a short word fills about the same share of any region. A long word makes it smaller.
+   */
   size: number;
   /** How a screen arrives (and, for shatter, how it leaves). */
   hit: (typeof HITS)[number];
-  /** How rough the letters are: holes, scratches and dust, 0 (clean) to 1 (worn hard); every letter still reads. */
+  /** How worn the print is: a rough edge, scuffs where the letters' tops and feet rub off, a few scratches, 0 (clean) to 1 (worn hard); every letter still reads. */
   texture: number;
-  /** A new colour for the letters on every screen, from the style's own palette; off, every word takes colour.word. */
+  /** A new colour for the letters on every screen, from the style's own palette; off (the default), every word takes colour.word and the burst's ink the key colour, deepened. */
   colourPerWord: boolean;
   /** The key word in the key colour ('colour') or in its screen's own ('none'). */
   key: (typeof KEYS)[number];
@@ -42,10 +45,10 @@ export type Options = {
 export const DEFAULTS: Options = {
   font: 'Big Shoulders Stencil',
   caps: true,
-  size: 300,
+  size: 430,
   hit: 'splatter',
   texture: 0.5,
-  colourPerWord: true,
+  colourPerWord: false,
   key: 'colour',
   hold: 0,
   colour: { word: '', key: '' },
