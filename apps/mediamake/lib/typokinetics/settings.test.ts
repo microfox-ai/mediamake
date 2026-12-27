@@ -8,7 +8,7 @@ const CATALOG = catalogOf(shelf?.styles ?? []);
 const look = (key: string) => Object.values(CATALOG).flat().find(one => one.key === key)!;
 
 const GLOW = look('effect/chant-glow');
-const WIPE = look('effect/bar-wipe');
+const WIPE = look('effect/pixel-wipe');
 const BOX = look('layout/four-lines-box');
 const BOTTOM = look('layout/two-lines-bottom');
 const ANTON = CATALOG.fonts[0];
@@ -45,35 +45,35 @@ test('an option reads as words', () => {
 test('a setting keeps a value it can hold, and only while it differs from the look’s own', () => {
   let all: AllValues = {};
   all = setValue(all, WIPE, 'size', 200);
-  all = setValue(all, WIPE, 'bars', 'frame');
+  all = setValue(all, WIPE, 'pattern', 'sweep');
   all = setValue(all, WIPE, 'caps', false);
-  assert.deepEqual(all, { 'effect/bar-wipe': { size: 200, bars: 'frame', caps: false } });
+  assert.deepEqual(all, { 'effect/pixel-wipe': { size: 200, pattern: 'sweep', caps: false } });
   // out of range, not a choice, not a setting: nothing kept
-  assert.deepEqual(setValue(all, WIPE, 'size', 9000)['effect/bar-wipe'], { bars: 'frame', caps: false });
-  assert.deepEqual(setValue(all, WIPE, 'bars', 'zigzag')['effect/bar-wipe'], { size: 200, caps: false });
+  assert.deepEqual(setValue(all, WIPE, 'size', 9000)['effect/pixel-wipe'], { pattern: 'sweep', caps: false });
+  assert.deepEqual(setValue(all, WIPE, 'pattern', 'zigzag')['effect/pixel-wipe'], { size: 200, caps: false });
   assert.equal(setValue(all, WIPE, 'font', 'Lobster'), all);
   assert.equal(setValue(all, WIPE, 'nothing', 1), all);
   // back to its own: gone, and the look with it when it was the last
-  all = setValue(setValue(setValue(all, WIPE, 'size', 112), WIPE, 'bars', 'slats'), WIPE, 'caps', true);
+  all = setValue(setValue(setValue(all, WIPE, 'size', 220), WIPE, 'pattern', 'random'), WIPE, 'caps', true);
   assert.deepEqual(all, {});
 });
 
 test('the changed settings are read back checked, and reset by name or all at once', () => {
-  const all: AllValues = { 'effect/bar-wipe': { size: 200, bars: 'zigzag', slant: 20, bar: '#ff0000', gone: 5 } };
+  const all: AllValues = { 'effect/pixel-wipe': { size: 200, pattern: 'zigzag', speed: 1, colours: '#ff0000', gone: 5 } };
   const settings = settingsOf(WIPE);
   assert.equal(valueOf(settings.find(s => s.name === 'size')!, all[WIPE.key]), 200);
   // a stored value the setting can't hold reads as the look's own
-  assert.equal(valueOf(settings.find(s => s.name === 'bars')!, all[WIPE.key]), 'slats');
-  assert.deepEqual(changedValues(WIPE, all[WIPE.key]), { size: 200, bar: '#ff0000' });
+  assert.equal(valueOf(settings.find(s => s.name === 'pattern')!, all[WIPE.key]), 'random');
+  assert.deepEqual(changedValues(WIPE, all[WIPE.key]), { size: 200, colours: '#ff0000' });
   assert.deepEqual(changedOf(WIPE, undefined), []);
-  assert.deepEqual(resetValues(all, WIPE.key, ['size'])[WIPE.key], { bars: 'zigzag', slant: 20, bar: '#ff0000', gone: 5 });
+  assert.deepEqual(resetValues(all, WIPE.key, ['size'])[WIPE.key], { pattern: 'zigzag', speed: 1, colours: '#ff0000', gone: 5 });
   assert.deepEqual(resetValues(all, WIPE.key), {});
   assert.equal(resetValues(all, 'effect/other'), all);
 });
 
 test('the prompt says each changed setting with its own value beside it; fonts are never among them', () => {
-  const lines = settingLines(WIPE, { size: 200, caps: false, bar: '#ff0000', font: 'Lobster' });
-  assert.deepEqual(lines, ['- Size (`size`): 200 (its own: 112).', '- Caps (`caps`): off (its own: on).', "- Bar (`bar`): #ff0000 (its own: the video's own)."]);
+  const lines = settingLines(WIPE, { size: 200, caps: false, colours: '#ff0000', font: 'Lobster' });
+  assert.deepEqual(lines, ['- Size (`size`): 200 (its own: 220).', '- Caps (`caps`): off (its own: on).', '- Colours (`colours`): #ff0000 (its own: none).']);
   assert.ok(!lines.join('\n').includes('Lobster'));
   assert.deepEqual(settingLines(BOX, { size: 120, lift: -15, caps: false }), [
     '- Text size: 120% of the size this layout gives its words.',
@@ -86,8 +86,8 @@ test('the prompt says each changed setting with its own value beside it; fonts a
 });
 
 test('stored settings are checked: looks by key, a few plain values each', () => {
-  const stored = { 'effect/bar-wipe': { size: 200, caps: false, bars: 'frame', deep: { no: 1 }, 'bad name!': 3, long: 'x'.repeat(300) }, 'fonts/anton': { size: 1 }, 'effect/../x': { size: 1 }, 'layout/four-lines-box': 'no', 'effect/empty': {} };
-  assert.deepEqual(parseSettings(JSON.stringify(stored)), { 'effect/bar-wipe': { size: 200, caps: false, bars: 'frame' } });
+  const stored = { 'effect/pixel-wipe': { size: 200, caps: false, pattern: 'sweep', deep: { no: 1 }, 'bad name!': 3, long: 'x'.repeat(300) }, 'fonts/anton': { size: 1 }, 'effect/../x': { size: 1 }, 'layout/four-lines-box': 'no', 'effect/empty': {} };
+  assert.deepEqual(parseSettings(JSON.stringify(stored)), { 'effect/pixel-wipe': { size: 200, caps: false, pattern: 'sweep' } });
   assert.deepEqual(parseSettings(null), {});
   assert.deepEqual(parseSettings('[1]'), {});
   assert.deepEqual(parseSettings('{no'), {});

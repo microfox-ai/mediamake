@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { addToCart, CART_KEY, EMPTY_CART, parseCart, parseStars, removeFromCart, setCartNote, setItemNote, STARS_KEY, toggleStar, type Cart } from '@/lib/typokinetics/cart';
-import { catalogOf, findLooks, fontLook, KINDS, type Look, type LookKind } from '@/lib/typokinetics/catalog';
+import { catalogOf, findLooks, fontLook, KINDS, takesFont, type Look, type LookKind } from '@/lib/typokinetics/catalog';
 import { parseMix, type FontMix } from '@/lib/typokinetics/font-mixes';
 import { hostedSource, loadEngineIndex } from '@/lib/typokinetics/hosted-source';
 import { compilePreview, type Preview } from '@/lib/typokinetics/preview';
@@ -68,12 +68,16 @@ type State = {
   /** The filter word of each tab. */
   group: Partial<Record<LookKind, string>>;
   starredOnly: boolean;
+  /** The Word effects tab shows only the effects made for one word at a time. */
+  byWord: boolean;
   /** The font every look that can take one is tried in; null for each look's own. Never part of the cart. */
   font: string | null;
   /** Words typed to see in every look; empty for each look's own sample lines. */
   words: string;
   /** The frame a plain layout is tried in. */
   frame: FrameShape;
+  /** While a font is tried: the styles that draw their own lettering (so can't show it) are left out of the list. */
+  hideOwn: boolean;
   /** The settings changed on a look, by its key. */
   settings: AllValues;
 
@@ -100,9 +104,13 @@ type State = {
   setQ: (q: string) => void;
   setGroup: (group: string | undefined) => void;
   setStarredOnly: (on: boolean) => void;
+  setByWord: (on: boolean) => void;
   setFont: (font: string | null) => void;
   setWords: (words: string) => void;
   setFrame: (frame: FrameShape) => void;
+  setHideOwn: (hideOwn: boolean) => void;
+  /** Puts an open look back as it came: its settings, and the font and frame it is tried in. The typed words stay. */
+  resetLook: (key: string) => void;
   /** Sets one setting of a look; a value equal to the look's own is not kept. */
   setSetting: (look: Look, name: string, value: unknown) => void;
   /** Puts a look's settings (or only the named ones) back to its own. */
@@ -151,16 +159,17 @@ const readMixes = (): FontMix[] => {
 };
 
 /** The font, words and frame last used, checked. */
-const readPreview = (): { font: string | null; words: string; frame: FrameShape } => {
+const readPreview = (): { font: string | null; words: string; frame: FrameShape; hideOwn: boolean } => {
   try {
-    const raw = JSON.parse(read(PREVIEW_KEY) ?? 'null') as { font?: unknown; words?: unknown; frame?: unknown } | null;
+    const raw = JSON.parse(read(PREVIEW_KEY) ?? 'null') as { font?: unknown; words?: unknown; frame?: unknown; hideOwn?: unknown } | null;
     return {
       font: typeof raw?.font === 'string' && raw.font && raw.font.length <= 80 ? raw.font : null,
       words: typeof raw?.words === 'string' ? raw.words.slice(0, MOST_WORDS_TEXT) : '',
       frame: SHAPES.find(shape => shape === raw?.frame) ?? 'wide',
+      hideOwn: raw?.hideOwn === true,
     };
   } catch {
-    return { font: null, words: '', frame: 'wide' };
+    return { font: null, words: '', frame: 'wide', hideOwn: false };
   }
 };
 
@@ -175,13 +184,14 @@ const askStars = async (send?: { on: boolean; keys: string[] }): Promise<StarsAn
 };
 
 /** The page's own keys in the link; any other key stays as it is. */
-const writeLink = (s: Pick<State, 'kind' | 'q' | 'group' | 'starredOnly' | 'open'>) => {
+const writeLink = (s: Pick<State, 'kind' | 'q' | 'group' | 'starredOnly' | 'byWord' | 'open'>) => {
   const params = new URLSearchParams(window.location.search);
   const put = (key: string, value: string | undefined | null | false) => (value ? params.set(key, value) : params.delete(key));
   put('tab', s.kind !== 'effect' && s.kind);
   put('q', s.q.trim());
   put('group', s.group[s.kind]);
   put('starred', s.starredOnly && '1');
+  put('words', s.byWord && 'one');
   put('open', s.open);
   // a link from the page as it was (a style for the whole song) is read once, then gone
   params.delete('style');
@@ -202,7 +212,7 @@ export const useSelector = create<State>((set, get) => {
     set({ cart });
     store(CART_KEY, cart);
   };
-  const savePreview = () => store(PREVIEW_KEY, { font: get().font, words: get().words, frame: get().frame });
+  const savePreview = () => store(PREVIEW_KEY, { font: get().font, words: get().words, frame: get().frame, hideOwn: get().hideOwn });
   const setSettings = (settings: AllValues) => {
     if (settings === get().settings) return;
     set({ settings });
@@ -278,9 +288,11 @@ export const useSelector = create<State>((set, get) => {
     q: '',
     group: {},
     starredOnly: false,
+    byWord: false,
     font: null,
     words: '',
     frame: 'wide',
+    hideOwn: false,
     settings: {},
     stars: [],
     counts: {},
@@ -315,6 +327,7 @@ export const useSelector = create<State>((set, get) => {
         q: params.get('q')?.slice(0, 200) ?? '',
         group: group && CATALOG[kind].some(look => look.group === group) ? { [kind]: group } : {},
         starredOnly: params.get('starred') === '1',
+        byWord: params.get('words') === 'one',
         open,
         stars,
         waiting: parseWaiting(read(STARS_WAITING_KEY), stars),
@@ -343,6 +356,7 @@ export const useSelector = create<State>((set, get) => {
     setQ: q => setLinked({ q, open: null }),
     setGroup: group => setLinked({ group: { ...get().group, [get().kind]: group } }),
     setStarredOnly: starredOnly => setLinked({ starredOnly }),
+    setByWord: byWord => setLinked({ byWord }),
     setFont: font => {
       set({ font });
       savePreview();
@@ -353,6 +367,15 @@ export const useSelector = create<State>((set, get) => {
     },
     setFrame: frame => {
       set({ frame });
+      savePreview();
+    },
+    setHideOwn: hideOwn => {
+      set({ hideOwn });
+      savePreview();
+    },
+    resetLook: key => {
+      setSettings(resetValues(get().settings, key));
+      set({ font: null, frame: 'wide' });
       savePreview();
     },
     setSetting: (look, name, value) => setSettings(setValue(get().settings, look, name, value)),
@@ -448,13 +471,19 @@ export function useShownLooks(): { looks: Look[]; shown: Look[] } {
   const starredOnly = useSelector(s => s.starredOnly);
   const stars = useSelector(s => s.stars);
   const order = useSelector(s => s.order);
+  const hidden = useSelector(s => s.hideOwn && !!s.font);
+  // only the word effects have a word-by-word kind
+  const byWord = useSelector(s => s.byWord && s.kind === 'effect');
   const looks = useTabLooks(kind);
   const shown = useMemo(
-    () => byStars(findLooks(looks, { q, group, starred: starredOnly ? new Set(stars) : undefined }), key => order[key] ?? 0),
-    [looks, q, group, starredOnly, stars, order],
+    () => byStars(findLooks(looks, { q, group, starred: starredOnly ? new Set(stars) : undefined, wordByWord: byWord }), key => order[key] ?? 0).filter(look => !(hidden && ownLettering(look))),
+    [looks, q, group, starredOnly, stars, order, hidden, byWord],
   );
   return { looks, shown };
 }
+
+/** A style that draws its own lettering: it can't be shown in the font the page is tried in. */
+export const ownLettering = (look: Look): boolean => !!look.style && !takesFont(look);
 
 /** How many stars a look shows: everyone's count, and the person's own star when it is not counted yet. */
 export const useStarCount = (key: string): number => useSelector(s => starScore(key, s.counts, s.stars, s.counted));

@@ -188,6 +188,36 @@ const balance = (words: Word[], rows: number): Word[][] => {
   return out.filter(row => row.length);
 };
 
+/** How many letters and digits a word has: marks don't count. */
+const letters = (word: Word) => [...word.text.replace(/[^\p{L}\p{M}\p{N}]/gu, '')].length;
+
+/**
+ * A clause as a lead-in and its punch: the small words that lead in, then the words that land big.
+ * The punch is the clause's end phrase (its last word with the short words that lead into it: "at the
+ * door", three words at most). A long word in the middle of the clause is the strong one instead, and
+ * takes the middle row to itself, with small rows above and below. A clause of one or two words is all
+ * punch, and a lone one-letter word never stands as a row.
+ */
+export const punchRows = (words: Word[]): { words: Word[]; big: boolean }[] => {
+  const n = words.length;
+  if (n <= 2) return [{ words, big: true }];
+  const strong = words.reduce((best, word, i) => (letters(word) > letters(words[best]) ? i : best), 0);
+  if (strong > 0 && strong < n - 1 && letters(words[strong]) >= 7 && letters(words[strong]) >= letters(words[n - 1]) + 3)
+    return [
+      { words: words.slice(0, strong), big: false },
+      { words: [words[strong]], big: true },
+      { words: words.slice(strong + 1), big: false },
+    ];
+  let from = n - 1;
+  while (from > 1 && n - from < 3 && letters(words[from - 1]) <= 3) from--;
+  // "I / AM THE BLADE" reads as a stray mark: the lead-in takes the next word too
+  if (from === 1 && letters(words[0]) <= 1 && n - from > 1) from++;
+  return [
+    { words: words.slice(0, from), big: false },
+    { words: words.slice(from), big: true },
+  ];
+};
+
 type Row = { words: Word[]; size: number; lead?: number };
 type Where = { align: 'left' | 'center' | 'right'; x: number } & ({ top: number } | { bottom: number } | { middle: number });
 
@@ -328,6 +358,20 @@ const RECIPES = {
     },
   } satisfies Recipe,
 
+  leadInPunch: {
+    group: words => parts(words, 8),
+    place: (words, f, m) => {
+      const most = f.width * (wide(f) ? 0.75 : 0.84);
+      const [small, big] = [unit(f) * 0.055, unit(f) * 0.14];
+      const rows = punchRows(words).map(row => ({ words: row.words, size: row.big ? big : small, lead: row.big ? 1.12 : 1.35 }));
+      // a row too wide makes the whole shot smaller, so the two sizes keep their ratio
+      const k = Math.min(1, ...rows.map(row => most / rowWidth(row.words, row.size, m)));
+      const set = shrink(rows.map(row => ({ ...row, size: row.size * k })), f.height * 0.6);
+      // the block stands on the bottom of the frame and grows upward
+      return stack(set, { align: 'center', x: f.width / 2, bottom: f.height * 0.9 }, m);
+    },
+  } satisfies Recipe,
+
   lineBuild: {
     group: (words, f, m) => wrap(words, f.width * 0.86, unit(f) * 0.09, m),
     place: (words, f, m) =>
@@ -400,8 +444,20 @@ const RECIPES = {
 
 /* ---------- The layouts ---------- */
 
-const say = (o: { shots: string; arrangement: string; size: string; timing: string; fits: string }) =>
-  [`Shots: ${o.shots}`, `Arrangement: ${o.arrangement}`, `Size: ${o.size}`, `Timing: ${o.timing}`, `Fits: ${o.fits}`].join('\n');
+/** A layout's rule in words: five parts every layout has, and the parts only some need (how a shot is split into rows, what is never shown, what was measured). */
+const say = (o: { shots: string; rows?: string; arrangement: string; size: string; timing: string; never?: string; fits: string; measured?: string }) =>
+  [
+    `Shots: ${o.shots}`,
+    o.rows && `Rows of a shot: ${o.rows}`,
+    `Arrangement: ${o.arrangement}`,
+    `Size: ${o.size}`,
+    `Timing: ${o.timing}`,
+    o.never && `Never: ${o.never}`,
+    `Fits: ${o.fits}`,
+    o.measured && `Measured on the video it comes from (a 1920 × 1080 frame): ${o.measured}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 export const LAYOUTS: Layout[] = [
   {
@@ -433,6 +489,30 @@ export const LAYOUTS: Layout[] = [
       fits: 'Talking-head videos, story songs, and any picture that should not be covered.',
     }),
     plan: build(RECIPES.captionOne),
+  },
+  {
+    id: 'lead-in-punch',
+    name: 'Lead-in and punch',
+    about: 'A shot a sung clause at the bottom of the frame: a small row leads in, then the words that matter land big under it.',
+    unit: 'A few words',
+    caps: true,
+    tags: ['two rows', 'big and small', 'punch', 'bottom', 'rap', 'clause', 'size contrast', 'three rows', 'impact', 'lower third'],
+    prompt: say({
+      shots:
+        'Cut the transcript by how it is SUNG, never by its written lines: one shot a sung clause. Find the tempo and count in bars. In a verse a clause usually fills a bar (the stress on beat 1, the rhyme on beat 3): one shot. A clause with two parallel halves or a sung pause in it ("if you run, / I\'ll bring you home") is two shots of about half a bar each. In a chorus two phrases are sung a bar: one shot a half-line, each ending on its stressed word. A chant or a shouted word is a shot of its own. A shot holds two to eight words (a lead-in of up to five, a punch of up to three); a clause with more is cut at its natural break. Check every cut against the word timings: a shot starts on its first sung word and its last word is the one the voice leans on.',
+      rows:
+        'Split every shot into a lead-in and a punch. The punch is the end phrase of the clause, the one to three words the voice lands on ("at the door", "start to burn", "the storm"): it is the LAST row and every word of it is big. Everything sung before it is the lead-in: one small row above. So a shot is two rows: small, then big. When the strong word sits in the middle of the clause ("we gave them EVERYTHING we had", "it takes a THOUSAND little steps"), use three rows: small lead-in, the strong word alone and big, then the rest small under it. A shot that is only a punch (a chant, "Light it") is one big row. Never mix big and small words in one row.',
+      arrangement:
+        'All capitals. Every row is centred on the frame\'s middle. The block stands near the bottom: the last row\'s baseline at about 86% of the frame height, and rows stack UPWARD from it, so a taller shot grows up, away from the bottom edge, and the picture\'s subject above stays clear. The gap between a small row and the big row under it is half the small size (from the small row\'s baseline to the top of the big capitals). Two big words in a row stand about a third of the big size apart; small words a normal word space apart. The big words are tracked a little wide (about 0.07 em); the small ones are not.',
+      size: 'Two sizes only, and the difference is the look: small about 5.5% of the frame height, big about 14%, so the punch is two and a half times the lead-in. No row is wider than 75% of the frame; when one would be, the WHOLE shot is scaled down together, so the ratio between the two sizes never changes. Never shrink one row alone and never wrap the punch onto a second row: cut the shot shorter instead.',
+      timing:
+        'The whole shot is laid out before anything shows, so no word ever moves or re-centres. Each word appears in its own place as it is sung, the lead-in first, then the punch on its beat; let a word come about 0.4 s before it is sung where there is room. Shots hand over with a cut, never an overlap and never a wait: a shot goes 0.05 s after its last word has been sung, so the punch is on screen while it is sung, and the next shot\'s first words come in from then (when several are due at once, one after another 0.07 s apart, in reading order). Before a gap in the singing a shot holds for a second, then clears. Before a big hit in the music (a drop, a stop) the screen is clear.',
+      never:
+        'a lone one-letter word as a row ("I / BREAK THE SILENCE" becomes "I break / THE SILENCE"); a comma or a full stop on screen (a stop beside a big word reads as a stray dot; an exclamation mark that is sung stays); a small word left alone on the last row; two shots on screen at once.',
+      fits: 'Rap, shouted verses and heavy choruses over a picture whose subject is in the upper two thirds. It wants a hard entrance on the big words (Strike Impact was made with it) and two faces: a heavy display face for the punch and a quieter, leaning one for the lead-in.',
+      measured: 'small 54 to 64 px, big 145 to 150 px, baseline at 930 to 935 px, rows at most 1440 px wide; 79 shots over a 3-minute song at 90 bpm, most of them 1.3 s (a half-line) or 2.7 s (a clause a bar) long.',
+    }),
+    plan: build(RECIPES.leadInPunch),
   },
   {
     id: 'whole-line-lit',

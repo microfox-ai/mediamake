@@ -35,6 +35,8 @@ export type Options = {
     travel: number;
     /** How much the camera keeps drifting (pushing in, turning a little) while a phrase is read, 0 to 1. */
     drift: number;
+    /** How far the camera rolls into a turn to the side as it travels, like an aircraft banking, 0 (none) to 1 (10°). It is level again as the next phrase reads. */
+    bank: number;
   };
   /** How strongly the phrases left behind show, 0.15 to 0.7. */
   earlier: number;
@@ -44,6 +46,12 @@ export type Options = {
   words: Entrance;
   /** The colour of a marked word when the video gives no accent colour. */
   accent: string;
+  /** How much the phrases left behind dim with their depth, 0 (not at all) to 0.7. */
+  fog: number;
+  /** The fine dust the camera flies through: how much of it (0 for none, to 1), and how long it streaks while the camera moves (0 for dots only, to 1). */
+  dust: { amount: number; streak: number };
+  /** The light that sweeps across a phrase as it arrives, 0 (none: the words come fully lit) to 1. */
+  light: number;
 };
 
 export const DEFAULTS: Options = {
@@ -52,15 +60,18 @@ export const DEFAULTS: Options = {
   caps: true,
   size: 0.26,
   layout: 'joined',
-  camera: { path: 'tumble', travel: 0.6, drift: 1 },
+  camera: { path: 'tumble', travel: 0.6, drift: 1, bank: 0.6 },
   earlier: 0.3,
   keep: 3,
   words: 'none',
   accent: '#ff3b30',
+  fog: 0.5,
+  dust: { amount: 0.6, streak: 0.7 },
+  light: 0.6,
 };
 
 /**
- * The defaults with a score's options over them, one level deep (`camera` merges field by field). It only merges: a
+ * The defaults with a score's options over them, one level deep (`camera` and `dust` merge field by field). It only merges: a
  * value of the wrong kind, an unknown choice or one out of range is checked in plan.ts (`resolve`), which falls back to
  * the default's behaviour and never throws.
  */

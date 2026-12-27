@@ -1,0 +1,180 @@
+{
+  "id": "pixel-wipe",
+  "name": "Pixel Wipe",
+  "about": "One word at a time, big, in the middle. A grid of coloured square cells closes over the word, the word changes under it, and the cells clear away to uncover the next one: scattered, as a sweep from one side, on a diagonal, from the centre out or row by row. The cells take their colours from a palette (neon, sunset, candy, ocean, fire, pastel, arcade, mono, the video's own colours, or a list of your own). A cell is on screen only while a wipe runs; nothing is left behind the word. Every word gets the same wipe, and on fast singing the word before gives way, so no word is late. A marked word takes the video's hero colour.",
+  "from": "2026-12",
+  "traits": {
+    "unit": "word",
+    "build": "replace",
+    "lead": "enter",
+    "layout": [
+      "one word centred"
+    ],
+    "enter": [
+      "wipe"
+    ],
+    "sustain": [
+      "hold",
+      "static"
+    ],
+    "exit": [
+      "wipe",
+      "replaced by the next"
+    ],
+    "handover": [
+      "wipe",
+      "next word forms"
+    ],
+    "letterforms": [
+      "bold sans",
+      "uppercase"
+    ],
+    "material": [
+      "flat"
+    ],
+    "graphics": [
+      "shape"
+    ],
+    "emphasis": [
+      "colour"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "pixel wipe",
+    "pixels",
+    "grid",
+    "mosaic",
+    "colour grid",
+    "palette",
+    "blocks",
+    "word by word",
+    "mask reveal"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook",
+    "chant"
+  ],
+  "needs": [
+    "word times (without them a line's words are spread evenly over its time)"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 220,
+      "min": 24,
+      "max": 600,
+      "about": "Size of the word, px; a long word or a small region makes it smaller"
+    },
+    {
+      "name": "font",
+      "type": "font",
+      "default": "Montserrat",
+      "about": "A Google font, by its family name"
+    },
+    {
+      "name": "weight",
+      "type": "number",
+      "default": 800,
+      "min": 100,
+      "max": 900,
+      "about": "The font's weight"
+    },
+    {
+      "name": "tracking",
+      "type": "number",
+      "default": 0,
+      "min": -0.1,
+      "max": 1,
+      "about": "Space between letters, in ems"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Capital letters"
+    },
+    {
+      "name": "palette",
+      "type": "choice",
+      "default": "neon",
+      "choices": [
+        "neon",
+        "sunset",
+        "candy",
+        "ocean",
+        "fire",
+        "pastel",
+        "arcade",
+        "mono",
+        "video"
+      ],
+      "about": "The colours the cells take; video is the video's own accent, hero and word colours"
+    },
+    {
+      "name": "colours",
+      "type": "text",
+      "default": "",
+      "about": "A palette of your own: hex colours with commas between them (#ff0055, #00ffaa, #2200ff). With at least one colour it is used instead of the palette"
+    },
+    {
+      "name": "cell",
+      "type": "number",
+      "default": 0.2,
+      "min": 0.06,
+      "max": 1,
+      "about": "A cell's side as a share of the word's size: small for fine pixels, large for big blocks"
+    },
+    {
+      "name": "gap",
+      "type": "number",
+      "default": 0.1,
+      "min": 0,
+      "max": 0.5,
+      "about": "The room between two cells, as a share of a cell; 0 is a solid field"
+    },
+    {
+      "name": "pattern",
+      "type": "choice",
+      "default": "random",
+      "choices": [
+        "random",
+        "sweep",
+        "diagonal",
+        "centre",
+        "rows"
+      ],
+      "about": "The order the cells go on and off in: scattered, a sweep from one side, a diagonal, from the centre out, or row by row"
+    },
+    {
+      "name": "ragged",
+      "type": "number",
+      "default": 0.35,
+      "min": 0,
+      "max": 1,
+      "about": "How ragged the front of a sweep, a diagonal, the centre or the rows is: 0 a clean edge, 1 well scattered"
+    },
+    {
+      "name": "speed",
+      "type": "number",
+      "default": 1,
+      "min": 0.4,
+      "max": 3,
+      "about": "How quick the wipes are: 2 is twice as quick, 0.5 half as quick"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "about": "Seconds added to the time a word stands before the cells close over it, when no word follows it"
+    }
+  ],
+  "references": {
+    "pins": []
+  }
+}

@@ -1,7 +1,7 @@
 {
   "id": "camera-fly",
   "name": "Camera Fly-through",
-  "about": "Every phrase is set on a flat plane in one 3D space, each plane at its own angle and place, and a camera flies through that space. While a phrase is sung the camera faces it in one slow arc through square, pushing in: the phrase takes about three quarters of the region, set a little toward one side or corner that changes from phrase to phrase, and in the room left the planes of the phrases before it stay in view, deeper, turned away 20 to 60 degrees and faint, whole inside the region or not at all and never over the one being read, shifting against it as the camera arcs. As the next phrase comes the camera travels on there, leaving at the speed it held and arriving at the next hold's, quickest between, so the old phrase turns away, the planes sweep past at their depths and the new one comes square, solid as soon as it faces the camera enough to read. On quick singing the travel gets shorter, down to a cut, and lines too fast to read one by one stand as rows of one plane. The camera can tumble round planes folded like the faces of boxes (the default), fly along a corridor with phrases on its walls, or glide and push in past planes at different depths or across one wall; the words can also slide in along their plane as they are sung. This is an approximation of a 3D scene made with flat planes in CSS perspective: there is no lit or solid geometry (no box, wall or set is drawn, only the words), no lighting or shadows, no depth of field and no motion blur.",
+  "about": "Every phrase stands on a flat plane in one 3D space, each plane at its own angle and place, and a camera flies through that space; it is drawn as a real three.js scene. While a phrase is sung the camera faces it in one slow arc through square, pushing in: the phrase takes about three quarters of the region, set a little toward one side or corner that changes from phrase to phrase, and in the room left the planes of the phrases before it stay in view, deeper, turned away 20 to 60 degrees, fainter the further back they are, whole inside the region or not at all and never over the one being read. As the next phrase comes the camera travels on there, leaving at the speed it held and arriving at the next hold's, quickest between, banking into a turn to the side like an aircraft and level again as the new phrase comes square, solid as soon as it faces the camera enough to read; a soft light then crosses it from left to right, lighting its words as it passes. The camera flies through fine dust that hangs still in the space: near motes pass quicker than far ones, each draws out into a streak while the camera travels, and they are almost still on a hold. On quick singing the travel gets shorter, down to a cut, and lines too fast to read one by one stand as rows of one plane. The camera can tumble round planes folded like the faces of boxes (the default), fly along a corridor with phrases on its walls, or glide and push in past planes at different depths or across one wall; the words can also slide in along their plane as they are sung. Only the words, the light's glint and the dust are drawn: there is no box, wall or set, no shadows cast between planes and no depth of field.",
   "from": "2026-12",
   "traits": {
     "unit": "phrase",
@@ -13,18 +13,19 @@
     "exit": ["zoom past", "fade", "replaced by the next"],
     "handover": ["camera moves", "whip"],
     "letterforms": ["bold sans", "uppercase", "condensed"],
-    "material": ["3d", "flat"],
-    "graphics": ["none"],
+    "material": ["3d", "flat", "particles"],
+    "graphics": ["particles"],
     "frame": ["plain"],
     "emphasis": ["size", "colour", "red"],
     "picture": ["behind"],
     "drivenBy": "words"
   },
-  "tags": ["3d", "camera fly-through", "camera tumble", "planes", "box faces", "corridor", "kinetic typography", "phrase by phrase", "lyric video"],
+  "tags": ["3d", "three.js", "camera fly-through", "camera tumble", "camera bank", "planes", "box faces", "corridor", "dust", "speed streaks", "light sweep", "kinetic typography", "phrase by phrase", "lyric video"],
   "suits": ["verse", "chorus", "bridge", "pre-chorus", "hook"],
   "needs": [
     "line times; word times bring each phrase in as it is sung (without them a line's words are spread evenly)",
-    "hero marks make the marked words bigger and in the accent colour (none needed)"
+    "hero marks make the marked words bigger and in the accent colour (none needed)",
+    "WebGL, to draw the scene (the editor and the renderer both have it)"
   ],
   "options": [
     { "name": "font", "type": "font", "default": "Archivo Black", "about": "A Google font, by its family name" },
@@ -35,10 +36,15 @@
     { "name": "camera.path", "type": "choice", "default": "tumble", "choices": ["tumble", "corridor", "drift"], "about": "Tumbling round planes folded like box faces; flying along a corridor with phrases on its walls; or gliding and pushing in past planes facing the same way" },
     { "name": "camera.travel", "type": "number", "default": 0.6, "min": 0.1, "max": 1, "about": "The longest the camera takes from one phrase to the next, seconds (less where the singing is quicker, down to a cut)" },
     { "name": "camera.drift", "type": "number", "default": 1, "min": 0, "max": 1, "about": "How far the camera arcs (up to 8° each side of square) and pushes in through a phrase's hold (0 holds still)" },
-    { "name": "earlier", "type": "number", "default": 0.3, "min": 0.15, "max": 0.7, "about": "How strongly the phrases left behind show" },
+    { "name": "camera.bank", "type": "number", "default": 0.6, "min": 0, "max": 1, "about": "How far the camera rolls into a turn to the side as it travels, like an aircraft banking (1 is 10°; 0 keeps it level). It is level again as the next phrase reads" },
+    { "name": "earlier", "type": "number", "default": 0.3, "min": 0.15, "max": 0.7, "about": "How strongly the phrases left behind show, before the fog" },
     { "name": "keep", "type": "number", "default": 3, "min": 0, "max": 3, "about": "How many phrases left behind are drawn at most" },
+    { "name": "fog", "type": "number", "default": 0.5, "min": 0, "max": 0.7, "about": "How much the phrases left behind dim with their depth (0: not at all)" },
     { "name": "words", "type": "choice", "default": "none", "choices": ["none", "slide"], "about": "Words already on their plane when the camera arrives, or sliding in along it as they are sung" },
-    { "name": "accent", "type": "colour", "default": "#ff3b30", "about": "The colour of a marked word when the video gives no accent colour" }
+    { "name": "accent", "type": "colour", "default": "#ff3b30", "about": "The colour of a marked word when the video gives no accent colour" },
+    { "name": "dust.amount", "type": "number", "default": 0.6, "min": 0, "max": 1, "about": "How much fine dust hangs in the space the camera flies through (0: none)" },
+    { "name": "dust.streak", "type": "number", "default": 0.7, "min": 0, "max": 1, "about": "How long each mote streaks while the camera travels (0: dots only)" },
+    { "name": "light", "type": "number", "default": 0.6, "min": 0, "max": 1, "about": "The light that crosses a phrase as it arrives: its words are a little dim until it passes, and it leaves a soft glint (0: none, the words come fully lit)" }
   ],
   "references": { "pins": ["1c71ddb2019b", "f1b7d9c52ecc", "73cd798ae89d", "69060313df46", "3212659c3152", "aa540d6dee38", "d1ef92833dcf"] }
 }

@@ -39,6 +39,10 @@ export type Look = {
   layout?: string;
   /** A font mix. */
   mix?: FontMix;
+  /** A word effect made for one word at a time: the Word effects tab can show only these. */
+  wordByWord?: boolean;
+  /** Its picture is drawn a word a screen (the style itself sets whole lines): its sample lines are cut into words. */
+  aWordAScreen?: boolean;
 };
 
 export const keyOf = (kind: LookKind, id: string) => `${kind}/${id}`;
@@ -67,6 +71,23 @@ const listOf = (value: string | string[] | undefined): string[] => (value === un
 
 const leadOf = (card: ShelfCard) => listOf(card.traits?.lead)[0];
 
+/**
+ * Styles that are two looks: beside the word effect they are (their star is not their layout), their
+ * layout is worth picking on its own. As a word effect such a style is shown a word a screen, since its
+ * own way of setting a whole line is the other look.
+ */
+export const BOTH_TABS = ['boiling-block'];
+
+/** The tag every word-by-word effect carries, so a search finds them too. */
+export const WORD_BY_WORD = 'word by word';
+
+/**
+ * Made for one word at a time: it shows a single word (or its letters) a screen, in the middle. Other
+ * effects can be used word by word too; these were designed that way.
+ */
+const isWordByWord = (card: ShelfCard): boolean =>
+  BOTH_TABS.includes(card.id) || (listOf(card.traits?.layout).includes('one word centred') && ['word', 'letter'].includes(listOf(card.traits?.unit)[0]));
+
 /** A card's trait words as lines of a prompt: only the groups it has, each under a plain name. */
 const traitLines = (card: ShelfCard, groups: [string, string][]): string[] =>
   groups.flatMap(([group, label]) => {
@@ -93,6 +114,7 @@ const effectPrompt = (card: ShelfCard): string =>
       ['emphasis', 'Hero words stand out by'],
     ]),
     'Take the word effect from this style: how a word arrives, what it does while it is on screen, how it leaves and what it is made of. Its own layout and fonts are not part of this pick unless my note says so.',
+    ...(isWordByWord(card) ? ['It is made for one word at a time: a single word a screen, each replaced by the next.'] : []),
   ].join('\n');
 
 const styledLayoutPrompt = (card: ShelfCard): string =>
@@ -109,25 +131,30 @@ const styledLayoutPrompt = (card: ShelfCard): string =>
     'Take the layout from this style: how the words are cut into shots, where they sit and how big they are. Its motion and material are not part of this pick unless my note says so.',
   ].join('\n');
 
-const styleLook = (card: ShelfCard, kind: 'effect' | 'layout'): Look => ({
-  key: keyOf(kind, card.id),
-  kind,
-  id: card.id,
-  name: card.name,
-  about: card.about,
-  group: kind === 'layout' ? STYLED : (LEAD[leadOf(card)] ?? 'Other'),
-  tags: styleTags(card),
-  prompt: kind === 'layout' ? styledLayoutPrompt(card) : effectPrompt(card),
-  style: card.id,
-  fontPaths: fontPathsOf(card),
-});
+const styleLook = (card: ShelfCard, kind: 'effect' | 'layout'): Look => {
+  const byWord = kind === 'effect' && isWordByWord(card);
+  return {
+    key: keyOf(kind, card.id),
+    kind,
+    id: card.id,
+    name: card.name,
+    about: card.about,
+    group: kind === 'layout' ? STYLED : (LEAD[leadOf(card)] ?? 'Other'),
+    tags: byWord ? [...styleTags(card), WORD_BY_WORD] : styleTags(card),
+    prompt: kind === 'layout' ? styledLayoutPrompt(card) : effectPrompt(card),
+    style: card.id,
+    fontPaths: fontPathsOf(card),
+    ...(byWord && { wordByWord: true }),
+    ...(byWord && BOTH_TABS.includes(card.id) && { aWordAScreen: true }),
+  };
+};
 
 /* ---------- The three lists ---------- */
 
 /** The shelf's styles whose star is not their layout. */
 export const effectLooks = (cards: ShelfCard[]): Look[] => cards.filter(card => leadOf(card) !== 'layout').map(card => styleLook(card, 'effect'));
 
-/** The plain layouts, then the shelf's styles whose star is their layout. */
+/** The plain layouts, then the shelf's styles whose star is their layout, and the ones that are a layout too. */
 export const layoutLooks = (cards: ShelfCard[]): Look[] => [
   ...LAYOUTS.map(
     (layout): Look => ({
@@ -142,7 +169,7 @@ export const layoutLooks = (cards: ShelfCard[]): Look[] => [
       layout: layout.id,
     }),
   ),
-  ...cards.filter(card => leadOf(card) === 'layout').map(card => styleLook(card, 'layout')),
+  ...cards.filter(card => leadOf(card) === 'layout' || BOTH_TABS.includes(card.id)).map(card => styleLook(card, 'layout')),
 ];
 
 /** The Font mixes tab's word for a mix the person built. */
@@ -191,14 +218,15 @@ export const groupsOf = (looks: Look[]): { group: string; count: number }[] => {
   return [...counts].map(([group, count]) => ({ group, count })).sort((a, b) => place(a.group) - place(b.group) || a.group.localeCompare(b.group));
 };
 
-export type Find = { q?: string; group?: string; starred?: ReadonlySet<string> };
+export type Find = { q?: string; group?: string; starred?: ReadonlySet<string>; wordByWord?: boolean };
 
-/** The looks that have every word of the search (in the name, the line about it, a tag or the filter word), in the filter's group, starred when asked. */
+/** The looks that have every word of the search (in the name, the line about it, a tag or the filter word), in the filter's group, starred when asked, made for one word at a time when asked. */
 export const findLooks = (looks: Look[], find: Find): Look[] => {
   const words = (find.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   return looks.filter(look => {
     if (find.group && look.group !== find.group) return false;
     if (find.starred && !find.starred.has(look.key)) return false;
+    if (find.wordByWord && !look.wordByWord) return false;
     if (!words.length) return true;
     const text = [look.name, look.about, look.group, look.id, ...look.tags].join(' ').toLowerCase();
     return words.every(word => text.includes(word));

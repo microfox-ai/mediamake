@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { catalogOf, effectLooks, findLooks, groupsOf, layoutLooks, STYLED, styleRef, takesFont } from './catalog';
+import { BOTH_TABS, catalogOf, effectLooks, findLooks, groupsOf, layoutLooks, STYLED, styleRef, takesFont } from './catalog';
 import { FONT_MIXES } from './font-mixes';
 import { LAYOUTS } from './layouts';
 import { shelf, type ShelfCard } from './shelf';
@@ -94,7 +94,23 @@ test('the real shelf: every look has a key of its own and a prompt, and nothing 
   const catalog = catalogOf(shelf.styles);
   const all = [...catalog.effect, ...catalog.layout, ...catalog.fonts];
   assert.equal(new Set(all.map(look => look.key)).size, all.length);
-  assert.equal(catalog.effect.length + catalog.layout.length, shelf.styles.length + LAYOUTS.length);
+  // a style is one look, but for the ones that are a word effect and a layout both
+  assert.equal(catalog.effect.length + catalog.layout.length, shelf.styles.length + LAYOUTS.length + BOTH_TABS.length);
+  for (const id of BOTH_TABS) {
+    const [effect, layout] = [catalog.effect.find(look => look.id === id), catalog.layout.find(look => look.id === id)];
+    assert.ok(effect && layout, `${id} is in both tabs`);
+    assert.ok(effect.aWordAScreen && !layout.aWordAScreen, `${id}: a word a screen as a word effect, its own lines as a layout`);
+  }
+  // made for one word at a time: the ones that show a single word in the middle, findable by a filter and by a search
+  const byWord = findLooks(catalog.effect, { wordByWord: true }).map(look => look.id);
+  for (const id of ['balloon-letters', 'font-flicker', 'beat-flip', 'boiling-block', 'blob-morph', 'pixel-wipe', 'word-pop']) assert.ok(byWord.includes(id), `${id} is word by word`);
+  for (const id of ['chant-glow', 'strike-impact', 'neon-sign', 'line-build']) assert.ok(!byWord.includes(id), `${id} is not word by word`);
+  assert.deepEqual(findLooks(catalog.effect, { q: 'word by word' }).map(look => look.id).filter(id => byWord.includes(id)).sort(), [...byWord].sort());
+  assert.ok(findLooks(catalog.layout, { wordByWord: true }).length === 0, 'only word effects are word by word');
+  // the looks made from the rap lyric video: its layout, its word effect, its two faces
+  assert.ok(catalog.layout.some(look => look.key === 'layout/lead-in-punch'));
+  assert.ok(catalog.effect.some(look => look.key === 'effect/strike-impact'));
+  assert.ok(catalog.fonts.some(look => look.key === 'fonts/racing-metal'));
   assert.equal(catalog.fonts.length, FONT_MIXES.length);
   for (const look of all) {
     assert.match(look.key, /^(effect|layout|fonts)\/[a-z][a-z0-9-]*$/);

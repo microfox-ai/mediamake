@@ -149,9 +149,14 @@ comet-streak's `comet.speed` is `options.comet.speed`.
    `../region`, `../random`, `../options`, `../artwork`. `import type` is allowed from anywhere in the engine. Only
    `kinetic` also imports `../../mediamake/KineticLyrics`. Never another style's folder (`../<another-style>/...`) and
    never the shelf's player (`../TypeScore`).
+   A style drawn as a 3D scene (`camera-fly` is the one there is) may also import `three` and `@react-three/fiber`,
+   which the editor hosts beside `@remotion/three`; never `@react-three/drei` (its text fetches fonts of its own) or
+   a path into `three` (`three/examples/...`). Its scene is a `<ThreeCanvas>` (`@remotion/three`) and a pure function
+   of the song time: no `useFrame` clock, and the three.js code stays in `.tsx` files that only draw what the plan
+   (`plan.ts`, with no three import, so node can test it) works out.
    `mm typo check` reads each `import ... from` and `export ... from` line of a style's files and fails one that names
    anything other than `react`, `remotion`, a package starting `@remotion/` (any of them, not only the ones the editor
-   allows), `@mediamake/engine`, a path that starts `./` and never climbs out of the folder (no `..` in it), the kit
+   allows), `three`, `@react-three/fiber`, `@mediamake/engine`, a path that starts `./` and never climbs out of the folder (no `..` in it), the kit
    (`../../kit`) or one of those six shelf files by name (`importAllowed` in `scripts/typo-lib.ts`). It does not read
    `import()` or `require`. Keep to the rule yourself there.
 2. **A style draws only inside its region.** `region.tsx` has `RegionClip`, which clips what the style draws to the

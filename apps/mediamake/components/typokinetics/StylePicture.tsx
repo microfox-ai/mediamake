@@ -92,6 +92,10 @@ function LivePlayer({ component, inputProps, durationInFrames, fps, width, heigh
   );
 }
 
+/** The lines with every word a line of its own: what a style that sets whole lines is given to show its effect a word a screen. */
+const aWordALine = (lines: Line[]): Line[] =>
+  lines.flatMap(line => (line.words.length > 1 ? line.words.map((word, i) => ({ id: `${line.id}.${i}`, text: word.text, start: word.start, end: word.end, words: [word] })) : [line]));
+
 /** The lines a style is drawn over: the typed words when there are some, else its own sample (null while that loads). */
 function useStyleLines(id: string, active: boolean): Line[] | null {
   const engine = useSelector(s => s.engine);
@@ -131,7 +135,8 @@ function LiveFrame({ look, slot, preview, lines }: { look: Look; slot: Exclude<S
 /** The style over whatever is under it (the card's placeholder); nothing until the preview and the lines are ready, or with no frame to draw in. */
 export const StylePicture = memo(function StylePicture({ look, slot }: { look: Look; slot: Slot }) {
   const preview = useSelector(s => s.cards);
-  const lines = useStyleLines(look.style!, slot !== 'none' && !!preview);
+  const read = useStyleLines(look.style!, slot !== 'none' && !!preview);
+  const lines = useMemo(() => (read && look.aWordAScreen ? aWordALine(read) : read), [read, look.aWordAScreen]);
   if (!preview || !lines || slot === 'none') return null;
   // everything made from the style's own data is made inside its boundary, so a bad sample hurts only this picture
   return (

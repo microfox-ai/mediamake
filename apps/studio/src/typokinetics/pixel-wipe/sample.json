@@ -1,0 +1,8 @@
+{
+  "lines": [
+    {"id": "s-0", "text": "Lanterns climb the harbour wall", "start": 0.3, "end": 3.31, "words": [{"text": "Lanterns", "start": 0.3, "end": 0.83}, {"text": "climb", "start": 0.92, "end": 1.45}, {"text": "the", "start": 1.54, "end": 2.07}, {"text": "harbour", "start": 2.16, "end": 2.69}, {"text": "wall", "start": 2.78, "end": 3.31}]},
+    {"id": "s-1", "text": "Light it up", "start": 3.9, "end": 5.33, "words": [{"text": "Light", "start": 3.9, "end": 4.33}, {"text": "it", "start": 4.4, "end": 4.83}, {"text": "up", "start": 4.9, "end": 5.33}]},
+    {"id": "s-2", "text": "every window holds a spark", "start": 5.9, "end": 8.91, "words": [{"text": "every", "start": 5.9, "end": 6.43}, {"text": "window", "start": 6.52, "end": 7.05}, {"text": "holds", "start": 7.14, "end": 7.67}, {"text": "a", "start": 7.76, "end": 8.29}, {"text": "spark", "start": 8.38, "end": 8.91}], "metadata": {"htmlText": "every window holds a <b>spark</b>"}},
+    {"id": "s-3", "text": "and the night is ours", "start": 9.5, "end": 12.9, "words": [{"text": "and", "start": 9.5, "end": 10.1}, {"text": "the", "start": 10.2, "end": 10.79}, {"text": "night", "start": 10.9, "end": 11.5}, {"text": "is", "start": 11.6, "end": 12.2}, {"text": "ours", "start": 12.3, "end": 12.9}]}
+  ]
+}

@@ -3,11 +3,8 @@
 /** The ids of the styles on the shelf. */
 export const TYPOKINETIC_IDS = [
   'balloon-letters',
-  'bar-wipe',
   'beat-flip',
-  'behind-subject',
   'blob-morph',
-  'bloom-pulse',
   'boiling-block',
   'breathing-rows',
   'camera-fly',
@@ -50,6 +47,7 @@ export const TYPOKINETIC_IDS = [
   'peel-off',
   'picture-cuts',
   'picture-in-letters',
+  'pixel-wipe',
   'poster-collage',
   'rumble',
   'scene-captions',
@@ -62,6 +60,7 @@ export const TYPOKINETIC_IDS = [
   'still-poster',
   'stretch-morph',
   'stretch-skew',
+  'strike-impact',
   'strip-slide',
   'subtitle-line',
   'text-ring',
