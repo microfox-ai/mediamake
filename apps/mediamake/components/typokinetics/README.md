@@ -46,9 +46,22 @@ star leaves it, for a signed-in member (Stars, below).
 | Layouts | How the transcript is cut into shots; where the words of a shot sit and how big they are | The plain layouts in `lib/typokinetics/layouts.ts`, then the shelf's styles whose `lead` is `layout` (filter word "Styled") | Plain layouts: SVG words placed by the layout's own `plan` (`LayoutStage`). Styled: the style, live |
 | Font mixes | One font, a hero font with a normal one, or a group that takes turns from shot to shot | `lib/typokinetics/font-mixes.ts`, and the mixes the person builds (Build your own mix) | A few words set in the mix's faces (`FontSpecimen`) |
 
+**Word by word** (a button on the Word effects tab, `?words=one`) shows only the effects made for one
+word at a time: the styles that set a single word, or its letters, in the middle of the frame
+(`isWordByWord` in `catalog.ts`). They carry the tag "word by word", so a search finds them too. Other
+effects can be used a word at a time; these were designed that way.
+
+A style is one look, except the ones in `BOTH_TABS` (`catalog.ts`): Boiling Block is a word effect (its
+boiling outlines, shown a word a screen: its sample lines are cut into words) and a layout (its rows
+that fill the frame).
+
+Three looks come from one rap lyric video and are meant to be picked together or apart: the layout
+**Lead-in and punch**, the word effect **Strike Impact** and the font mix **Racing Metal**.
+
 Every look carries a **prompt** (`Look.prompt`, `lib/typokinetics/catalog.ts`): what an AI needs to
 read to build it. A plain layout's prompt is written by hand with five fixed parts (Shots, Arrangement,
-Size, Timing, Fits); a style's is its card's line and its trait words, with a sentence saying which
+Size, Timing, Fits), and where a layout needs them, how a shot is split into rows, what is never
+shown and what was measured on the video it came from; a style's is its card's line and its trait words, with a sentence saying which
 part of the style is being picked (its word effect, or its layout); a font mix's names every face and
 the rule for using them. The open look shows it under "What the AI is told".
 
@@ -58,13 +71,18 @@ What a look is tried in is the page's, the same in the list's toolbar and in an 
 None of it is kept in a cart item or written into the prompt.
 
 - **Font** (the editor's `FontPicker`: every Google font, each row in its own face, hover to try). It
-  sets the font of every plain layout and of every style that has a font option (50 of the 75; the
+  sets the font of every plain layout and of every style that has a font option (49 of the 74; the
   style's font options are set through its score ref, `styleRef` in `catalog.ts`). A style that draws
-  its own lettering says "Own lettering". Font mixes always show their own faces. The fonts of a video
-  are picked as a font mix: the prompt says to use only the cart's font mixes, or that none was picked.
+  its own lettering says "Own lettering"; while a font is tried, **Hide own lettering** in the toolbar
+  leaves those out of the list, so every card shows the font. Font mixes always show their own faces.
+  The fonts of a video are picked as a font mix: the prompt says to use only the cart's font mixes, or
+  that none was picked.
 - **Your words**: lines typed here (a line a row, 12 at most) replace each look's sample lines; they
   are timed evenly (`linesFromText`, `lib/typokinetics/lines.ts`).
 - **Frame** (an open plain layout): wide 16:9, tall 9:16 or square.
+
+**Reset everything here**, at the top of an open look's sidebar, puts the look back as it came: its
+settings (or a font mix's faces), and no font or frame of the person's. The typed words stay.
 
 ## Settings (copied when changed)
 
@@ -112,7 +130,8 @@ hand. A cart holds 40 looks at most.
 
 ## The link
 
-`?tab=layout|fonts` (word effects when absent), `?q=`, `?group=<filter word>`, `?starred=1` and
+`?tab=layout|fonts` (word effects when absent), `?q=`, `?group=<filter word>`, `?starred=1`,
+`?words=one` and
 `?open=<kind>/<id>`, which opens that look in the view (on its own tab). A link from the page as it was
 (`?style=<id>`) opens that style's look. `/lyric-maker` still redirects here.
 
@@ -124,7 +143,7 @@ hand. A cart holds 40 looks at most.
 | `selector-store.ts` | The page's state (zustand): the styles' engine and the compiled card preview, tab, search, the open look, settings, stars and their counts, cart, own mixes, the link, the browser's storage |
 | `LookCard.tsx`, `LookView.tsx` | A look as a card, and open in the view |
 | `TryIn.tsx`, `SettingControls.tsx` | What a look is tried in (font, words, frame), and its settings |
-| `StylePicture.tsx`, `live-cards.ts` | A shelf style drawn live; at most 8 stills and 1 player at a time |
+| `StylePicture.tsx`, `live-cards.ts` | A shelf style drawn live: a still for every card in view (24 at most, the first cards first) and 1 player |
 | `LayoutStage.tsx`, `FontSpecimen.tsx`, `measure.ts` | The plain previews, and what they share (text width, a looping clock, in view) |
 | `FontMixBuilder.tsx` | Build your own mix |
 | `CartPanel.tsx`, `CopyByHand.tsx` | The cart, its prompt and copying |

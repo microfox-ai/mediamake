@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LyricLine, Manifest } from '../../src/kit/manifest.ts';
 import { DEFAULTS, optionsOf } from '../../src/typokinetics/camera-fly/options.ts';
-import { BIG_TURN, boxesAt, cameraAt, LATITUDE, MIN_UP, plan, readable, readOf, resolve, ROW_EARLY, viewAt, wholeAt, type StylePlan } from '../../src/typokinetics/camera-fly/plan.ts';
-import { qAngle } from '../../src/typokinetics/camera-fly/space.ts';
+import { dustAt, LONGEST } from '../../src/typokinetics/camera-fly/dust.ts';
+import { BANK, BIG_TURN, boxesAt, cameraAt, fogOf, LATITUDE, lensOf, lightAt, litOf, MIN_UP, plan, readable, readOf, resolve, ROW_EARLY, UNLIT, viewAt, wholeAt, type StylePlan } from '../../src/typokinetics/camera-fly/plan.ts';
+import { project, qAngle, qConj, qMul, transform } from '../../src/typokinetics/camera-fly/space.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
 // The default (tumble, planes joined like box faces) is aa540d6dee38 and the camera of 1c71ddb2019b. One entry a row of
@@ -20,6 +21,9 @@ const VARIANTS: Record<string, unknown>[] = [
   { camera: { path: 'drift' }, layout: 'apart' },
   // 69060313df46: one wall of phrases, the camera gliding across it
   { camera: { path: 'drift' } },
+  // what three.js adds, each at its most: the camera banking 10° into its turns, the deepest fog, all the dust at its
+  // longest streaks, the whole light (only the bank moves the camera; the others change no place and no time)
+  { camera: { bank: 1 }, fog: 0.7, dust: { amount: 1, streak: 1 }, light: 1 },
 ];
 
 // planes that fly out are cut by the region on purpose (the current phrase at rest never is: tested below)
@@ -73,7 +77,7 @@ const every = (period: number, words: number, n = 20) =>
 /** The verse three times over, 8 s apart: long enough for earlier phrases to gather behind the one being read. */
 const longVerse = () => [0, 8, 16].flatMap((dt, k) => VERSE.map(([a, b, text], i) => line(`v${k}.${i}`, a + dt, b + dt, text)));
 /** Per member, the least share of rest frames with an earlier phrase in view (the default's bar is 70 %). */
-const REST_FLOOR: Record<string, number> = { 'the default': 70, 'variant 1': 70, 'variant 2': 70, 'variant 3': 60, 'variant 4': 70, 'variant 5': 70 };
+const REST_FLOOR: Record<string, number> = { 'the default': 70, 'variant 1': 70, 'variant 2': 70, 'variant 3': 60, 'variant 4': 70, 'variant 5': 70, 'variant 6': 70 };
 /** Travels this long or longer are held to the speed bars at both ends (the frames round them are the travel's own). */
 const SPEED_FROM = 0.45;
 /**
@@ -403,3 +407,139 @@ test('camera-fly: lines with no word times still come to rest whole', () => {
   const p = planOf(verse().map(l => ({ ...l, words: [] })));
   p.units.forEach((_, i) => assert.ok(wholeFor(p, i) >= MIN_UP));
 });
+
+// ---- the three.js scene draws the plan: the same camera, through a lens
+
+const FRAME = { width: 1920, height: 1080 };
+
+test('camera-fly: three.js sees what the plan sees: each word\'s corners, through its plane\'s matrix and the lens, land where the plan\'s own projection puts them', () => {
+  for (const options of [{}, { words: 'slide' }, { camera: { path: 'corridor' } }, { camera: { bank: 1 }, layout: 'apart' }]) {
+    const p = planOf(verse(), options);
+    const lens = lensOf(p, FRAME.width, FRAME.height);
+    let seen = 0;
+    for (const t of steps(15.8, 23.5, 12)) {
+      for (const plane of viewAt(p, t)) {
+        for (const w of plane.words) {
+          const { u, v, w: width, size } = w.piece;
+          // the plane's own px, three's y up
+          const corners = [
+            [u + w.du, -v],
+            [u + w.du + width, -v],
+            [u + w.du + width, -(v + size)],
+            [u + w.du, -(v + size)],
+          ].map(([a, b]) => project(lens, transform(plane.matrix, [a, b, 0]), FRAME.width, FRAME.height));
+          corners.forEach(([x, y], i) => {
+            assert.ok(Math.abs(x - w.quad[i][0]) < 1e-6 && Math.abs(y - w.quad[i][1]) < 1e-6, `"${w.piece.text}" corner ${i} at ${t.toFixed(2)} s: three ${x.toFixed(3)}, ${y.toFixed(3)}; the plan ${w.quad[i][0].toFixed(3)}, ${w.quad[i][1].toFixed(3)}`);
+          });
+          seen++;
+        }
+      }
+    }
+    assert.ok(seen > 200, `${seen} words checked`);
+  }
+});
+
+test('camera-fly: a plane square to the camera at its resting distance is drawn at its own size: each word\'s box is the one the plan laid out', () => {
+  // (no drift: the camera holds still, square on, a focal length away)
+  for (const region of [REGION, SMALL, { x: 0, y: 0, width: 1920, height: 1080 }]) {
+    const p = planOf([line('a', 1, 3, 'cross on a chain')], { camera: { drift: 0 } }, region);
+    const u = p.units[0];
+    const t = u.whole + 0.3;
+    const lens = lensOf(p, FRAME.width, FRAME.height);
+    const [plane] = viewAt(p, t);
+    assert.equal(plane.role, 'current');
+    assert.ok(Math.abs(plane.depth - p.F) < 1e-6, `it stands ${plane.depth.toFixed(2)} px away, the focal length is ${p.F}`);
+    const boxes = boxesAt(p, t);
+    assert.equal(boxes.length, u.pieces.length);
+    u.pieces.forEach((piece, i) => {
+      const want = { x: p.cx + u.off[0] + piece.u, y: p.cy + u.off[1] + piece.v, w: piece.w, h: piece.size };
+      for (const k of ['x', 'y', 'w', 'h'] as const) assert.ok(Math.abs(boxes[i][k] - want[k]) < 1e-6, `"${piece.text}" ${k}: ${boxes[i][k]} drawn, ${want[k]} laid out`);
+      // and three.js puts its top left corner there
+      const [x, y] = project(lens, transform(plane.matrix, [piece.u, -piece.v, 0]), FRAME.width, FRAME.height);
+      assert.ok(Math.abs(x - want.x) < 1e-6 && Math.abs(y - want.y) < 1e-6, `"${piece.text}" through the lens: ${x}, ${y}`);
+    });
+  }
+});
+
+/** The camera's roll about its own line of sight at t, against the same camera with no bank, degrees. */
+const rollAt = (banked: StylePlan, level: StylePlan, t: number) => {
+  const [w, , , z] = qMul(qConj(cameraAt(level, t)!.q), cameraAt(banked, t)!.q);
+  return (2 * Math.atan2(z, w) * 180) / Math.PI;
+};
+
+test('camera-fly: the camera banks into a turn to the side, is within 1.5° of level as the next phrase reads and level when it is whole: the same place, only rolled', () => {
+  const lines = Array.from({ length: 6 }, (_, i) => line(`s${i}`, 2 + 3 * i, 4 + 3 * i, 'a slow line here'));
+  // (a wide region: the phrases sit side by side there, so the camera turns to the side to go from one to the next; a
+  // turn up or down, as between phrases stacked in a tall region, has no side to bank into)
+  const WIDE = { x: 154, y: 86, width: 1612, height: 908 };
+  const level = planOf(lines, { camera: { bank: 0 } }, WIDE);
+  const banked = planOf(lines, { camera: { bank: 1 } }, WIDE);
+  let most = 0;
+  banked.units.forEach((u, i) => {
+    if (i === 0) return;
+    // through the hold, and from when the phrase reads, the two cameras are one
+    for (const t of [u.whole, u.whole + 0.5, banked.units[i - 1].whole + 0.2]) assert.ok(qAngle(cameraAt(banked, t)!.q, cameraAt(level, t)!.q) < 0.01, `banked at ${t.toFixed(2)} s`);
+    assert.ok(qAngle(cameraAt(banked, u.ready)!.q, cameraAt(level, u.ready)!.q) < 1.5, `banked ${qAngle(cameraAt(banked, u.ready)!.q, cameraAt(level, u.ready)!.q).toFixed(2)}° as the phrase reads`);
+    for (const t of steps(u.start, u.whole, 60)) {
+      const [a, b] = [cameraAt(banked, t)!, cameraAt(level, t)!];
+      // (the roll is about the line of sight, and the camera is where it was; a banked turn is a little longer a way
+      // round, so the two cameras are not at the same point of it at the same moment: a tenth of the bank's room for that)
+      const roll = Math.abs(rollAt(banked, level, t));
+      most = Math.max(most, roll);
+      assert.ok(roll <= 1.1 * BANK, `rolled ${roll.toFixed(2)}° at ${t.toFixed(2)} s`);
+      assert.ok(Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) < 0.2 * banked.F, `moved at ${t.toFixed(2)} s`);
+    }
+  });
+  assert.ok(most > 2, `the most it rolls is ${most.toFixed(2)}°`);
+});
+
+test('camera-fly: the dust is the same on every render, comes and goes with the phrases, lies in front of the camera, and streaks on a travel far more than on a hold', () => {
+  const p = planOf(verse(), { dust: { amount: 1, streak: 1 } });
+  const u = p.units[3];
+  const travel = dustAt(p, u.start + 0.5 * u.len, 1);
+  const hold = dustAt(p, u.whole + 0.5 * Math.min(0.6, p.units[4].start - u.whole), 1);
+  assert.ok(travel.length > 20 && hold.length > 20, `${travel.length} motes on the travel, ${hold.length} on the hold`);
+  assert.deepEqual(dustAt(p, u.start + 0.5 * u.len, 1), travel);
+  const mean = (list: typeof travel) => list.reduce((sum, m) => sum + m.trail, 0) / list.length;
+  assert.ok(mean(travel) > 4 * mean(hold) && mean(travel) > 8, `streaks ${mean(travel).toFixed(1)} px on the travel, ${mean(hold).toFixed(1)} px on the hold`);
+  for (const m of [...travel, ...hold]) {
+    assert.ok(m.head[2] > 0 && m.tail[2] > 0, 'a mote behind the camera');
+    assert.ok(m.alpha > 0 && m.alpha <= 1 && m.trail <= LONGEST * p.minSide + 1e-6, `alpha ${m.alpha}, trail ${m.trail}`);
+  }
+  // none without phrases, none when none is asked for, fewer with less
+  assert.deepEqual(dustAt(p, 5, 0), []);
+  assert.deepEqual(dustAt(planOf(verse(), { dust: { amount: 0 } }), u.whole, 1), []);
+  assert.ok(dustAt(planOf(verse(), { dust: { amount: 0.3 } }), u.whole + 0.1, 1).length < dustAt(p, u.whole + 0.1, 1).length);
+  // dots only: no streak
+  for (const m of dustAt(planOf(verse(), { dust: { amount: 1, streak: 0 } }), u.start + 0.5 * u.len, 1)) assert.equal(m.trail, 0);
+  // fainter with the phrases (the faintest motes drop out)
+  const [half, full] = [dustAt(p, u.whole, 0.5), dustAt(p, u.whole, 1)];
+  assert.ok(half.length <= full.length && half.length > 0.8 * full.length, `${half.length} motes at half strength, ${full.length} at full`);
+  assert.ok(Math.max(...half.map(m => m.alpha)) <= 0.5 + 1e-9 && Math.max(...full.map(m => m.alpha)) > 0.5);
+});
+
+test('camera-fly: the light crosses a phrase left to right from when it reads, and leaves every word fully lit; the fog only dims what is far', () => {
+  const p = planOf(verse(), { light: 1, fog: 0.7 });
+  p.units.forEach(u => {
+    const before = lightAt(p, u, u.ready - 0.01);
+    const after = lightAt(p, u, Math.min(u.rest, u.ready + 0.45) + 1e-6);
+    for (const piece of u.pieces) {
+      assert.ok(Math.abs(litOf(p, before, piece) - (1 - UNLIT)) < 1e-9, `"${piece.text}" before the light: ${litOf(p, before, piece)}`);
+      assert.equal(litOf(p, after, piece), 1, `"${piece.text}" after the light`);
+    }
+    // on its way the words to the left are lit first, and the glint is strongest mid-way
+    const dur = Math.min(0.45, 0.6 * (u.rest - u.ready));
+    const mid = lightAt(p, u, u.ready + dur / 2);
+    const byX = [...u.pieces].sort((a, b) => a.u + a.w / 2 - (b.u + b.w / 2));
+    for (let i = 1; i < byX.length; i++) assert.ok(litOf(p, mid, byX[i]) <= litOf(p, mid, byX[i - 1]) + 1e-9);
+    assert.ok(mid.glint > 0.99 && before.glint === 0 && after.glint < 1e-3);
+  });
+  // no light asked for: every word as bright as it is, always
+  const none = planOf(verse(), { light: 0 });
+  for (const u of none.units) for (const piece of u.pieces) assert.equal(litOf(none, lightAt(none, u, u.ready - 1), piece), 1);
+  assert.equal(fogOf(p, p.F), 1);
+  assert.ok(Math.abs(fogOf(p, 10 * p.F) - 0.3) < 1e-9);
+  assert.ok(fogOf(p, 2.4 * p.F) < 1 && fogOf(p, 2.4 * p.F) > 0.3);
+  assert.equal(fogOf(planOf(verse(), { fog: 0 }), 10 * p.F), 1);
+});
+

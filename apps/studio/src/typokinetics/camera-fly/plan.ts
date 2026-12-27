@@ -5,13 +5,16 @@
 // plane is, not from a clock: the incoming one is solid once it faces the camera enough to read, the one left stays
 // solid until then. Phrases left behind stay on their planes, fainter, whole inside the region or not at all, and
 // never over the current one. Worked out once from the lines; pure, with no JSX, so it
-// is tested in node with a stand-in measure. index.tsx draws `viewAt(plan, t)` with CSS 3D transforms.
+// is tested in node with a stand-in measure. index.tsx draws `viewAt(plan, t)` as a three.js scene seen from that
+// camera (each plane's `matrix` is its place in the camera's own space, the projection is `lensOf`), with what three.js
+// adds on top: the camera banking into a turn (`camera.bank`), the phrases left behind dimming with depth (`fogOf`), a
+// light sweeping across each phrase as it arrives (`lightAt`) and fine dust the camera flies through (dust.ts).
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { hash, rng } from '../random.ts';
 import type { Measure, PlanInput, Region, TextBox } from '../types.ts';
 import { DEFAULTS, ENTRANCES, LAYOUTS, PATHS, type Options, type Path } from './options.ts';
-import { add, type Camera, cross, DEG, dot, IDENTITY, len3, lerp3, type Q, qAngle, qAxis, qConj, qFromTo, qMul, qRot, qSlerp, scale, sub, toCamera, type V3 } from './space.ts';
+import { add, type Camera, cross, DEG, dot, IDENTITY, len3, lerp3, projectionOf, type Q, qAngle, qAxis, qConj, qFromTo, qMul, qRot, qSlerp, scale, sub, toCamera, type V3 } from './space.ts';
 
 /** Where the song is faster than reading, a phrase is still whole at least this long. */
 export const MIN_UP = 0.25;
@@ -48,8 +51,21 @@ export const ROW_EARLY = 0.4;
 /** A later row (or a word, in `slide`) arrives this long before it is sung, sliding along its plane for ENTER. */
 export const AHEAD = 0.1;
 export const ENTER = 0.15;
-/** The camera's focal length, times the region's longer side (the CSS perspective). */
+/** The camera's focal length, times the region's longer side. */
 const FOCAL = 1.25;
+/** How far the camera rolls into a turn to the side at `camera.bank` 1, degrees; it is level again by BANK_BY of the turn, about when the next phrase reads. */
+export const BANK = 10;
+const BANK_BY = 0.6;
+/** A turn under this many degrees banks less, in step. */
+const BANK_FULL = 30;
+/** A phrase left behind keeps all its strength to FOG_FROM focal lengths deep, and has lost `fog` of it FOG_OVER further on. */
+const FOG_FROM = 1.3;
+const FOG_OVER = 2.2;
+/** The longest the light takes to cross a phrase as it arrives, s (less on a short hold), and how much of their brightness unlit words lack at `light` 1. */
+export const SWEEP = 0.45;
+export const UNLIT = 0.4;
+/** What the camera draws, in focal lengths in front of it. */
+export const LENS = { near: 0.04, far: 16 };
 /** How close (times the region's shorter side) a word left behind may come to the phrase being read before it fades. */
 const PAD = 0.03;
 /** Planes nearer the camera than this many focal lengths fade out before they reach it. */
@@ -84,11 +100,15 @@ export const resolve = (given: unknown): Options => {
       path: inList(PATHS, o.camera.path, DEFAULTS.camera.path),
       travel: within(o.camera.travel, 0.1, 1, DEFAULTS.camera.travel),
       drift: within(o.camera.drift, 0, 1, DEFAULTS.camera.drift),
+      bank: within(o.camera.bank, 0, 1, DEFAULTS.camera.bank),
     },
     earlier: within(o.earlier, 0.15, 0.7, DEFAULTS.earlier),
     keep: Math.round(within(o.keep, 0, 3, DEFAULTS.keep)),
     words: inList(ENTRANCES, o.words, DEFAULTS.words),
     accent: isColour(o.accent) ? o.accent : DEFAULTS.accent,
+    fog: within(o.fog, 0, 0.7, DEFAULTS.fog),
+    dust: { amount: within(o.dust.amount, 0, 1, DEFAULTS.dust.amount), streak: within(o.dust.streak, 0, 1, DEFAULTS.dust.streak) },
+    light: within(o.light, 0, 1, DEFAULTS.light),
   };
 };
 
@@ -790,6 +810,14 @@ const travelCam = (p: StylePlan, k: number, t: number, turn: number, way: number
   const path = p.o.camera.path;
   const bt = 16 * turn * turn * (1 - turn) * (1 - turn);
   if (path === 'drift' && p.o.layout === 'joined') q = qMul(q, qAxis([0, 1, 0], 6 * u.turn * bt));
+  // it banks into a turn to the side (a turn to the right rolls its right side down; a turn up or down has no side to
+  // bank into), most a third of the way round and level again by BANK_BY of it: a roll about its own line of sight,
+  // which turns no plane away from it
+  const bank = p.o.camera.bank;
+  if (bank > 0 && turn < BANK_BY) {
+    const r = relOf(from.q, to.q);
+    q = qMul(q, qAxis([0, 0, 1], BANK * bank * Math.sin((Math.PI * turn) / BANK_BY) ** 2 * r.axis[1] * clamp(r.deg / BANK_FULL)));
+  }
   return { q, pos: lerp3(from.pos, to.pos, ew) };
 };
 
@@ -831,8 +859,11 @@ const boxOf = (pts: [number, number][]): [number, number, number, number] => [Ma
 /** A word as drawn: its piece, how strongly it shows, how far it has arrived (1: there), its slide along the plane (px) and its corners on the screen. */
 export type DrawnWord = { piece: Piece; alpha: number; arrived: number; du: number; quad: [number, number][] };
 /**
- * A plane as drawn: its unit, its CSS matrix3d (the plane's own px to the camera's space) and its words. `role`: the
- * phrase being read or coming (current), the one the camera is leaving until the next reads (leaving), or one left behind.
+ * A plane as drawn: its unit, its place before the camera and its words. `matrix` is a three.js object matrix (16
+ * numbers, a column after another) in the camera's own space, the camera at the origin looking along -z: it takes a
+ * point a px right of the plane's centre and b px ABOVE it (three's y goes up; a piece's `v` goes down) to where it
+ * stands before the camera. `role`: the phrase being read or coming (current), the one the camera is leaving until the
+ * next reads (leaving), or one left behind.
  */
 export type DrawnPlane = { unit: Unit; index: number; role: 'current' | 'leaving' | 'old'; strength: number; matrix: number[]; words: DrawnWord[]; facing: number; depth: number };
 
@@ -920,7 +951,8 @@ export const viewAt = (p: StylePlan, t: number): DrawnPlane[] => {
       const box: [number, number, number, number] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
       words.push({ piece, qa, du, quad, box, edge: edgeFactor(shareIn(r, ...box)) });
     }
-    const matrix = [ex[0], ex[1], -ex[2], 0, ey[0], ey[1], -ey[2], 0, ez[0], ez[1], -ez[2], 0, c[0], c[1], F - c[2], 1];
+    // three's camera space is this one with y and z turned round: the plane's x stays x, its y (down) is three's -y
+    const matrix = [ex[0], -ex[1], -ex[2], 0, -ey[0], ey[1], ey[2], 0, -ez[0], ez[1], ez[2], 0, c[0], -c[1], -c[2], 1];
     return { u, c, facing, front, minDepth, words, matrix };
   });
   const near = (g: (typeof geo)[number]) => clamp((g.minDepth / F - NEAR) / NEAR);
@@ -1033,3 +1065,31 @@ export const wholeAt = (p: StylePlan, index: number, t: number): boolean => {
   const r = p.region;
   return plane.words.every(w => w.alpha >= 0.9 && w.quad.every(([x, y]) => x >= r.x - 0.5 && x <= r.x + r.width + 0.5 && y >= r.y - 0.5 && y <= r.y + r.height + 0.5));
 };
+
+// ---- what three.js draws with, beside the planes
+
+/**
+ * The camera's lens for a canvas of width × height px (the whole frame): a three.js projection matrix whose axis meets
+ * the picture at the region's centre, so a point lands on the canvas exactly where `viewAt` and `boxesAt` say.
+ */
+export const lensOf = (p: StylePlan, width: number, height: number): number[] => projectionOf(p.F, p.cx, p.cy, width, height, LENS.near * p.F, LENS.far * p.F);
+
+/** How much of its strength a phrase left behind keeps at `depth` px in front of the camera: all of it near, less `fog` of it far back. */
+export const fogOf = (p: StylePlan, depth: number): number => 1 - p.o.fog * clamp((depth / p.F - FOG_FROM) / FOG_OVER);
+
+/** The light crossing a phrase: where its edge is along the plane (px from the plane's centre), how soft that edge is (px), and how strong its glint is now (0 to 1). */
+export type Light = { band: number; soft: number; glint: number };
+/**
+ * The light that sweeps across a phrase as it arrives, left to right, from when it reads: over SWEEP seconds, or over
+ * most of its hold when that is shorter, so a phrase is never left unlit. A pure function of the time.
+ */
+export const lightAt = (p: StylePlan, u: Unit, t: number): Light => {
+  const dur = Math.max(2 / p.fps, Math.min(SWEEP, 0.6 * Math.max(0, u.rest - u.ready)));
+  const s = clamp((t - u.ready) / dur);
+  const soft = Math.max(1, 0.35 * u.w + 0.25 * u.h);
+  const reach = u.w / 2 + soft;
+  return { band: -reach + 2 * reach * ease(s), soft, glint: Math.sin(Math.PI * s) };
+};
+/** How bright a word is under that light: 1 once the light has passed it, down to 1 - UNLIT × `light` before. */
+export const litOf = (p: StylePlan, light: Light, piece: Piece): number => 1 - UNLIT * p.o.light * (1 - clamp((light.band - (piece.u + piece.w / 2)) / light.soft + 0.5));
+

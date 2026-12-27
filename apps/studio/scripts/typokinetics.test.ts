@@ -709,7 +709,7 @@ test("scorePicture over pairs of the shelf's picture styles: no pair that keeps 
   const shelf = path.join(STUDIO, 'src/typokinetics');
   // the styles whose index.tsx gives `picture: () => () => 'dark'`
   const table: StyleTable = Object.fromEntries(['colour-cycle', 'glow-on', 'smear-in', 'word-conveyor'].map(id => [id, { defaults: {}, picture: () => () => 'dark' as const }]));
-  const OWN = { 'beat-flip': 'plan', 'bloom-pulse': 'plan', 'ink-splash': 'plan', 'letter-mosaic': 'plan', 'new-look-per-line': 'plan', 'picture-cuts': 'plan', 'picture-in-letters': 'timing', 'scene-captions': 'plan', 'shape-wipe': 'timing', 'stretch-morph': 'plan' };
+  const OWN = { 'beat-flip': 'plan', 'ink-splash': 'plan', 'letter-mosaic': 'plan', 'new-look-per-line': 'plan', 'picture-cuts': 'plan', 'picture-in-letters': 'timing', 'scene-captions': 'plan', 'shape-wipe': 'timing', 'stretch-morph': 'plan' };
   for (const [id, file] of Object.entries(OWN)) {
     const { pictureOf } = await import(path.join(shelf, id, `${file}.ts`));
     assert.equal(typeof pictureOf, 'function', `${id}/${file}.ts has no pictureOf`);
@@ -753,7 +753,7 @@ test("scorePicture over pairs of the shelf's picture styles: no pair that keeps 
         assert.deepEqual(found, [], `${a} + ${b}, ${name}`);
         if (problems(a, b, lines, true).length) needed++;
       }
-  assert.equal(pairs, 3 * 12 * 11);
+  assert.equal(pairs, 3 * 11 * 10);
   // need check: with the gaps back, pairs of these same styles break the cap (on the chant, where a gap comes every half second)
   assert.ok(needed >= 20, `only ${needed} pairs break the cap when the gaps show the picture as it is`);
   // each of the two alone, and beside a style with no picture wish, keeps the cap
@@ -883,10 +883,10 @@ test('mm typo new: copies _template with the id and name filled in; after mm typ
   shelf.done();
 });
 
-test("checkShelf: a style imports the shelf's own files by name (../types, ../sections, ../region, ../random, ../options, ../artwork), never another style's folder, the shelf's player or a path that climbs out of its folder", () => {
-  for (const spec of ['react', 'remotion', '@remotion/paths', '@mediamake/engine', './plan.ts', './parts/glyphs', '../../kit/hooks', '../types', '../types.ts', '../region', '../artwork.ts', '../sections.ts', '../random', '../options.ts'])
+test("checkShelf: a style imports the shelf's own files by name (../types, ../sections, ../region, ../random, ../options, ../artwork) and, for a 3D scene, three and @react-three/fiber; never another style's folder, the shelf's player or a path that climbs out of its folder", () => {
+  for (const spec of ['react', 'remotion', '@remotion/paths', '@remotion/three', 'three', '@react-three/fiber', '@mediamake/engine', './plan.ts', './parts/glyphs', '../../kit/hooks', '../types', '../types.ts', '../region', '../artwork.ts', '../sections.ts', '../random', '../options.ts'])
     assert.equal(importAllowed('my-style', spec), true, spec);
-  for (const spec of ['../rumble', '../rumble/build.ts', '../comet-streak', '../score.ts', '../TypeScore', '../index', './../rumble/build.ts', './../../mediamake/look', '../../mediamake/KineticLyrics', 'lodash'])
+  for (const spec of ['../rumble', '../rumble/build.ts', '../comet-streak', '../score.ts', '../TypeScore', '../index', './../rumble/build.ts', './../../mediamake/look', '../../mediamake/KineticLyrics', 'lodash', '@react-three/drei', 'three/examples/jsm/controls/OrbitControls.js', 'three-stdlib'])
     assert.equal(importAllowed('my-style', spec), false, spec);
   assert.equal(importAllowed('kinetic', '../../mediamake/KineticLyrics'), true);
   // through the check: the template (which imports ../sections.ts) is clean; an import of another style is an error that names it

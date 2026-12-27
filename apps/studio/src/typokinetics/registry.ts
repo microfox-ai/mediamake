@@ -7,11 +7,8 @@ import type { Typokinetic } from './types.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic<any> }>> = {
   'balloon-letters': () => import('./balloon-letters/index.tsx'),
-  'bar-wipe': () => import('./bar-wipe/index.tsx'),
   'beat-flip': () => import('./beat-flip/index.tsx'),
-  'behind-subject': () => import('./behind-subject/index.tsx'),
   'blob-morph': () => import('./blob-morph/index.tsx'),
-  'bloom-pulse': () => import('./bloom-pulse/index.tsx'),
   'boiling-block': () => import('./boiling-block/index.tsx'),
   'breathing-rows': () => import('./breathing-rows/index.tsx'),
   'camera-fly': () => import('./camera-fly/index.tsx'),
@@ -54,6 +51,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'peel-off': () => import('./peel-off/index.tsx'),
   'picture-cuts': () => import('./picture-cuts/index.tsx'),
   'picture-in-letters': () => import('./picture-in-letters/index.tsx'),
+  'pixel-wipe': () => import('./pixel-wipe/index.tsx'),
   'poster-collage': () => import('./poster-collage/index.tsx'),
   'rumble': () => import('./rumble/index.tsx'),
   'scene-captions': () => import('./scene-captions/index.tsx'),
@@ -66,6 +64,7 @@ export const LOADERS: Record<TypokineticId, () => Promise<{ default: Typokinetic
   'still-poster': () => import('./still-poster/index.tsx'),
   'stretch-morph': () => import('./stretch-morph/index.tsx'),
   'stretch-skew': () => import('./stretch-skew/index.tsx'),
+  'strike-impact': () => import('./strike-impact/index.tsx'),
   'strip-slide': () => import('./strip-slide/index.tsx'),
   'subtitle-line': () => import('./subtitle-line/index.tsx'),
   'text-ring': () => import('./text-ring/index.tsx'),

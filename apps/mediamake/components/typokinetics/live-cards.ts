@@ -6,14 +6,15 @@ import type { Line } from '@/lib/typokinetics/lines';
 import type { ProjectSource } from '@/lib/remotion-editor/source';
 
 /*
- * Which style cards draw their style live. Drawing costs, so at most STILLS cards in view show a
- * still and one card plays: the card under the pointer, or, on a touch screen or a narrow page, the
- * card nearest the middle of the list. The others show their name on their colour. A card that
- * leaves the view gives its frame back; a card that threw never asks again. A card whose sample
+ * Which style cards draw their style live. Every card in view shows a still (STILLS at most: a
+ * window of cards on a large screen), and one card plays: the card under the pointer, or, on a touch
+ * screen or a narrow page, the card nearest the middle of the list. A card out of view shows its
+ * name on its colour and gives its frame back; a card that threw never asks again. A card whose sample
  * couldn't be read rests on its placeholder until it leaves the view, then tries again (3 times at most).
  */
 
-export const STILLS = 8;
+/** The most stills at once. With more cards than this near the view, the ones inside it come first, from the top. */
+export const STILLS = 24;
 
 export type Slot = 'still' | 'player' | 'none';
 
@@ -49,7 +50,7 @@ const byPointer = () => typeof window !== 'undefined' && window.matchMedia(POINT
 
 const centre = (r: DOMRect) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 
-/** Hands the frames out again: the player first, then the stills, nearest the middle of the list first. */
+/** Hands the frames out again: the player first, then the stills: the cards inside the view from the top row down, then the ones just outside it. */
 const drawable = (id: string) => !failures.has(id) && !resting.has(id) && (readFailures.get(id) ?? 0) < READS;
 
 const assign = () => {
@@ -60,13 +61,16 @@ const assign = () => {
   const near = [...cards]
     .filter(([id, card]) => card.near && drawable(id))
     .map(([id, card]) => {
-      const c = centre(card.el.getBoundingClientRect());
-      return { id, distance: Math.hypot(c.x - middle.x, c.y - middle.y) };
-    })
-    .sort((a, b) => a.distance - b.distance)
-    .map(card => card.id);
-  const player = byPointer() ? (hovered && cards.has(hovered) && drawable(hovered) ? hovered : null) : (near[0] ?? null);
-  const stills = new Set(near.filter(id => id !== player).slice(0, STILLS));
+      const rect = card.el.getBoundingClientRect();
+      const c = centre(rect);
+      return { id, distance: Math.hypot(c.x - middle.x, c.y - middle.y), inside: rect.bottom > box.top && rect.top < box.bottom, top: rect.top, left: rect.left };
+    });
+  // the card that plays with no pointer is the one nearest the middle
+  const nearest = [...near].sort((a, b) => a.distance - b.distance)[0]?.id ?? null;
+  const player = byPointer() ? (hovered && cards.has(hovered) && drawable(hovered) ? hovered : null) : nearest;
+  // a still for every card in view, read as a page is: the first card of the list is never the one left out
+  const order = [...near].sort((a, b) => Number(b.inside) - Number(a.inside) || (a.inside ? a.top - b.top || a.left - b.left : a.distance - b.distance));
+  const stills = new Set(order.filter(card => card.id !== player).slice(0, STILLS).map(card => card.id));
   let changed = false;
   for (const id of cards.keys()) {
     const slot: Slot = id === player ? 'player' : stills.has(id) ? 'still' : 'none';

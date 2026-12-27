@@ -159,6 +159,15 @@ function View({ opened }: { opened: Look }) {
   const saveMix = useSelector(s => s.saveMix);
   const deleteMix = useSelector(s => s.deleteMix);
   const openLook = useSelector(s => s.openLook);
+  const resetLook = useSelector(s => s.resetLook);
+  const frame = useSelector(s => s.frame);
+  const changed = useSelector(s => Object.keys(s.settings[opened.key] ?? {}).length > 0);
+  // anything in the sidebar that is not as the look came: its settings or faces, the font and the frame it is tried in
+  const canReset = changed || edited || (!opened.mix && !!font) || (!!opened.layout && frame !== 'wide');
+  const reset = () => {
+    resetLook(opened.key);
+    setFaces(null);
+  };
   const { shown } = useShownLooks();
   const at = shown.findIndex(one => one.key === opened.key);
   const kind = kindOf(look.kind);
@@ -221,6 +230,9 @@ function View({ opened }: { opened: Look }) {
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
         <aside aria-label="Try it and set it" className="order-2 flex shrink-0 flex-col gap-6 border-t p-4 md:order-1 md:w-64 md:overflow-y-auto md:border-r md:border-t-0 xl:w-80">
+          <Button variant="outline" size="sm" className="h-9 w-full gap-1.5" disabled={!canReset} onClick={reset} title="Its own settings again, and no font or frame of yours. Your words stay.">
+            <RotateCcwIcon className="size-3.5" /> Reset everything here
+          </Button>
           <section className="flex flex-col gap-3">
             <div>
               <h3 className={heading}>Try it in</h3>

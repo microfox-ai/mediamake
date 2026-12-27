@@ -77,3 +77,43 @@ export const qFromTo = (f: V3, g: V3): Q => {
 export type Camera = { pos: V3; q: Q };
 /** A world point in the camera's own coordinates (z is the depth in front of it). */
 export const toCamera = (cam: Camera, p: V3): V3 => qRot(qConj(cam.q), sub(p, cam.pos));
+
+// ---- the same camera as three.js takes it. three's camera space has x to the right, y UP and z towards the viewer (it
+// looks along -z): the frames above with y and z turned round, which is a half turn about x, so nothing is mirrored.
+
+/** A point (or a direction) of the frames above in three.js's. */
+export const toThree = (v: V3): V3 => [v[0], -v[1], -v[2]];
+
+/**
+ * The projection of a camera whose focal length is `F` px and whose axis meets the picture at (cx, cy) px on a canvas
+ * of width × height px: a three.js projection matrix (16 numbers, a column after another), from `near` to `far` px in
+ * front of it. Through it a point x, y, z of the frames above lands at cx + F x / z, cy + F y / z, as the plan works
+ * it out (`project` is that sum done through the matrix, as three.js does it).
+ */
+export const projectionOf = (F: number, cx: number, cy: number, width: number, height: number, near: number, far: number): number[] => {
+  const k = near / F;
+  const [left, right, top, bottom] = [-cx * k, (width - cx) * k, cy * k, -(height - cy) * k];
+  const x = (2 * near) / (right - left);
+  const y = (2 * near) / (top - bottom);
+  const a = (right + left) / (right - left);
+  const b = (top + bottom) / (top - bottom);
+  const c = -(far + near) / (far - near);
+  const d = (-2 * far * near) / (far - near);
+  return [x, 0, 0, 0, 0, y, 0, 0, a, b, c, -1, 0, 0, d, 0];
+};
+
+/** A 4 × 4 (a column after another) times the point v. */
+export const transform = (m: number[], v: V3): V3 => [
+  m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
+  m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
+  m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
+];
+
+/** Where a point of three.js's camera space lands on a canvas of width × height px through a projection matrix: px from its top left. */
+export const project = (projection: number[], v: V3, width: number, height: number): [number, number] => {
+  const m = projection;
+  const w = m[3] * v[0] + m[7] * v[1] + m[11] * v[2] + m[15];
+  const ndcX = (m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12]) / w;
+  const ndcY = (m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13]) / w;
+  return [((ndcX + 1) / 2) * width, ((1 - ndcY) / 2) * height];
+};

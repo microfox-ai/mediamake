@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeftIcon, PlusIcon, SearchIcon, ShoppingBagIcon, StarIcon, XIcon } from 'lucide-react';
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PlusIcon, SearchIcon, ShoppingBagIcon, StarIcon, WholeWordIcon, XIcon } from 'lucide-react';
 import { Chip } from '@/components/app-shell/explore';
 import { Hint, isTextField } from '@/components/revisions/keyboard';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ import { FontMixBuilder } from './FontMixBuilder';
 import { useLivePane } from './live-cards';
 import { LookCard } from './LookCard';
 import { LookView, useOpenLook } from './LookView';
-import { CATALOG, REPO_AVAILABLE, useSelector, useShownLooks } from './selector-store';
+import { CATALOG, ownLettering, REPO_AVAILABLE, useSelector, useShownLooks, useTabLooks } from './selector-store';
 import { TryFont, TryWords } from './TryIn';
 
 /*
@@ -119,6 +119,15 @@ function Toolbar() {
   const setStarredOnly = useSelector(s => s.setStarredOnly);
   const stars = useSelector(s => s.stars.length);
   const mixes = useSelector(s => s.mixes.length);
+  const font = useSelector(s => s.font);
+  const hideOwn = useSelector(s => s.hideOwn);
+  const setHideOwn = useSelector(s => s.setHideOwn);
+  const byWord = useSelector(s => s.byWord);
+  const setByWord = useSelector(s => s.setByWord);
+  const looks = useTabLooks(kind);
+  const wordByWord = useMemo(() => looks.filter(look => look.wordByWord).length, [looks]);
+  // how many looks of this tab can't show the font being tried
+  const own = useMemo(() => (font ? looks.filter(ownLettering).length : 0), [font, looks]);
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
       <Tabs value={kind} onValueChange={value => setKind(value as LookKind)} className="max-w-full">
@@ -136,7 +145,31 @@ function Toolbar() {
         Starred
         <span className="tabular-nums opacity-70">{stars}</span>
       </Button>
-      <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+      {kind === 'effect' && wordByWord > 0 && (
+        <Hint label={byWord ? 'Show every word effect again' : 'Only the effects made for one word at a time: a single word a screen'}>
+          <Button variant="outline" size="sm" aria-pressed={byWord} onClick={() => setByWord(!byWord)} className="h-8 gap-1.5 text-xs font-normal aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">
+            <WholeWordIcon className="size-3.5" />
+            Word by word
+            <span className="tabular-nums opacity-70">{wordByWord}</span>
+          </Button>
+        </Hint>
+      )}
+      <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+        {own > 0 && (
+          <Hint label={hideOwn ? `Show the ${own} that draw their own lettering again` : `Leave out the ${own} that draw their own lettering, so every card shows ${font}`}>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={hideOwn}
+              onClick={() => setHideOwn(!hideOwn)}
+              className="h-8 gap-1.5 text-xs font-normal aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+            >
+              {hideOwn ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
+              {hideOwn ? 'Own lettering hidden' : 'Hide own lettering'}
+              <span className="tabular-nums opacity-70">{own}</span>
+            </Button>
+          </Hint>
+        )}
         <TryFont off={kind === 'fonts'} className="flex-1 sm:w-52 sm:flex-none" />
         <TryWords />
       </div>
@@ -154,10 +187,14 @@ function Groups({ looks, shown }: { looks: Look[]; shown: number }) {
   const starredOnly = useSelector(s => s.starredOnly);
   const setStarredOnly = useSelector(s => s.setStarredOnly);
   const groups = useMemo(() => groupsOf(looks), [looks]);
-  const narrowed = !!(q.trim() || group || starredOnly);
+  const byWord = useSelector(s => s.byWord && s.kind === 'effect');
+  const setByWord = useSelector(s => s.setByWord);
+  const narrowed = !!(q.trim() || group || starredOnly || byWord);
+  // looks with their own lettering may be hidden too: then the count says so without offering to clear a search
+  const fewer = narrowed || shown !== looks.length;
   return (
     <div className="flex shrink-0 items-center gap-3 px-4 pt-3">
-      <div role="group" aria-label={`Kinds of ${kindOf(kind).label.toLowerCase()}`} className="-mx-4 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+      <div role="group" aria-label={`Kinds of ${kindOf(kind).label.toLowerCase()}`} className="-ml-4 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1 pl-4 [scrollbar-width:none]">
         <Chip small active={!group} onClick={() => setGroup(undefined)}>
           All
         </Chip>
@@ -169,7 +206,7 @@ function Groups({ looks, shown }: { looks: Look[]; shown: number }) {
         ))}
       </div>
       <p className="hidden shrink-0 items-center gap-2 pb-1 text-xs text-muted-foreground sm:flex" aria-live="polite">
-        {narrowed ? `${shown} of ${looks.length}` : looks.length}
+        {fewer ? `${shown} of ${looks.length}` : looks.length}
         {narrowed && (
           <button
             type="button"
@@ -177,6 +214,7 @@ function Groups({ looks, shown }: { looks: Look[]; shown: number }) {
               setQ('');
               setGroup(undefined);
               setStarredOnly(false);
+              setByWord(false);
             }}
             className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >

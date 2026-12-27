@@ -141,15 +141,19 @@ const importedModules = (text: string): string[] =>
 export const SHELF_FILES = ['types', 'sections', 'region', 'random', 'options', 'artwork'];
 const SHELF_FILE = new RegExp(`^\\.\\./(${SHELF_FILES.join('|')})(\\.tsx?)?$`);
 
+/** The three.js packages a style may import: the ones the in-browser editor hosts for a 3D scene (never @react-three/drei). */
+export const THREE_PACKAGES = ['three', '@react-three/fiber'];
+
 /**
  * Whether a style may import this module (see the shelf's import rule in the style guide): its own folder (a path
- * that starts `./` and never climbs out of it), the kit, and the shelf's own top-level files by name; never another
- * style's folder or the shelf's player.
+ * that starts `./` and never climbs out of it), the kit, the shelf's own top-level files by name, and for a 3D scene
+ * `three` and `@react-three/fiber`; never another style's folder or the shelf's player.
  */
 export const importAllowed = (id: string, spec: string): boolean =>
   spec === 'react' ||
   spec === 'remotion' ||
   spec.startsWith('@remotion/') ||
+  THREE_PACKAGES.includes(spec) ||
   spec === '@mediamake/engine' ||
   (spec.startsWith('./') && !spec.split('/').includes('..')) ||
   /^\.\.\/\.\.\/kit(\/|$)/.test(spec) ||
@@ -188,7 +192,7 @@ export const checkShelf = (studio: string): { errors: string[]; warnings: string
     if (!fs.existsSync(path.join(dir, 'sample.json'))) errors.push(`${folder}: no sample.json`);
     for (const file of sourceFiles(dir))
       for (const spec of importedModules(fs.readFileSync(file, 'utf8')))
-        if (!importAllowed(folder, spec)) errors.push(`${folder}/${path.relative(dir, file)} imports ${spec}: a style may import only react, remotion, @remotion/*, the kit, its own folder and the shelf's own files ${SHELF_FILES.map(f => `../${f}`).join(', ')}`);
+        if (!importAllowed(folder, spec)) errors.push(`${folder}/${path.relative(dir, file)} imports ${spec}: a style may import only react, remotion, @remotion/*, ${THREE_PACKAGES.join(', ')}, the kit, its own folder and the shelf's own files ${SHELF_FILES.map(f => `../${f}`).join(', ')}`);
     const hasFonts = fs.readdirSync(dir).some(f => f === 'glyphs.json' || /\.(ttf|otf|woff2?)$/i.test(f));
     if (hasFonts && !fs.existsSync(path.join(dir, 'LICENSES.md'))) errors.push(`${folder}: has font outlines or font files but no LICENSES.md`);
     if (card && !card.sample?.video) warnings.push(`${folder}: no sample video in its card`);

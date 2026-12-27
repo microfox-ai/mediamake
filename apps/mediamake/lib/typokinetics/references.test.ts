@@ -14,7 +14,7 @@ const committed = JSON.parse(fs.readFileSync(path.join(here, 'references.json'),
 
 const card = (id: string, name: string, rest: Partial<ShelfCard> = {}): ShelfCard => ({ id, name, about: '', scripts: ['latin'], ...rest });
 const cards: ShelfCard[] = [
-  card('bar-wipe', 'Bar wipe', { traits: { unit: 'word', lead: 'graphics' }, tags: ['bar'], references: { pins: ['aaa111', 'bbb222'] } }),
+  card('bar-sweep', 'Bar sweep', { traits: { unit: 'word', lead: 'graphics' }, tags: ['bar'], references: { pins: ['aaa111', 'bbb222'] } }),
   card('neon-sign', 'Neon sign', { traits: { unit: ['word', 'phrase'], lead: 'material' }, tags: ['neon'], references: { pins: ['bbb222'] } }),
   card('glow-word', 'Glow word', { traits: { unit: 'word', lead: 'material', material: 'glow' } }),
   card('chrome-word', 'Chrome word', { traits: { unit: 'word', lead: 'material', material: 'chrome' }, tags: ['neon'] }),
@@ -26,8 +26,8 @@ const ref = (id: string, rest: Partial<Reference> = {}): Reference => ({ id, gro
 /* ---------- The styles that cover a record ---------- */
 
 test('stylesFor: the styles whose card lists the id, and none for an id no card lists', () => {
-  assert.deepEqual(stylesFor('bbb222', cards).map(c => c.id), ['bar-wipe', 'neon-sign']);
-  assert.deepEqual(stylesFor('aaa111', cards).map(c => c.id), ['bar-wipe']);
+  assert.deepEqual(stylesFor('bbb222', cards).map(c => c.id), ['bar-sweep', 'neon-sign']);
+  assert.deepEqual(stylesFor('aaa111', cards).map(c => c.id), ['bar-sweep']);
   assert.deepEqual(stylesFor('zzz999', cards), []);
 });
 
@@ -35,7 +35,7 @@ test('closestStyles: both the unit and the lead must match, three at most, those
   const closest = closestStyles(ref('x', { unit: 'word', lead: 'material', tags: ['neon'] }), cards);
   assert.equal(closest.length, 3);
   assert.equal(closest[0].id, 'chrome-word'); // its tag "neon" is the record's
-  assert.ok(closest.every(c => c.id !== 'letter-glow' && c.id !== 'bar-wipe'));
+  assert.ok(closest.every(c => c.id !== 'letter-glow' && c.id !== 'bar-sweep'));
   assert.deepEqual(closestStyles(ref('x', { unit: 'letter', lead: 'graphics' }), cards), []);
   assert.deepEqual(closestStyles(ref('x', { unit: 'word' }), cards), []);
 });

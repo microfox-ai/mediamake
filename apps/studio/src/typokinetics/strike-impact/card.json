@@ -1,0 +1,258 @@
+{
+  "id": "strike-impact",
+  "name": "Strike Impact",
+  "about": "A sung clause a screen, in rows: a small lead-in row, then the punch, whose words stand big under it (a strong word in the middle of the clause takes a big row to itself, with small rows above and below). The whole screen is laid out first, so no word ever moves. Each word then slams in at its own place as it is sung: it starts bigger than it is and a little blurred, speeds up into the landing so it hits, squashes a touch and settles; a big word flashes brighter on the hit. Words come a little before they are sung where there is room. Screens hand over with a cut, just after the last word has started to be sung, never overlapping and never waiting; before a gap a screen holds a second and clears in a quick blur. A line that marks its rows (<br/>) and its big words (<b>) is drawn as written; any other line is cut into screens of up to eight words, its end phrase the punch. White with a soft bloom and a soft dark shade under it, so it reads on a bright picture. It stands at the bottom of its region and grows upward. Every big word's landing is a hit a video can shake its picture on.",
+  "from": "a rap lyric video for an anime music channel, 2026-12",
+  "traits": {
+    "unit": "phrase",
+    "build": "replace",
+    "lead": "enter",
+    "layout": [
+      "bottom caption",
+      "two rows",
+      "stacked rows",
+      "centred"
+    ],
+    "enter": [
+      "slam",
+      "scale pop",
+      "blur in"
+    ],
+    "sustain": [
+      "hold",
+      "glow"
+    ],
+    "exit": [
+      "cut",
+      "blur",
+      "replaced by the next"
+    ],
+    "handover": [
+      "hard cut",
+      "clear and rebuild"
+    ],
+    "letterforms": [
+      "display",
+      "uppercase",
+      "mixed faces",
+      "italic"
+    ],
+    "material": [
+      "glow",
+      "flat"
+    ],
+    "graphics": [
+      "none"
+    ],
+    "emphasis": [
+      "size",
+      "hero word",
+      "motion",
+      "glow"
+    ],
+    "drivenBy": "words"
+  },
+  "tags": [
+    "strike",
+    "impact",
+    "slam",
+    "punch",
+    "hit",
+    "rap",
+    "big and small",
+    "lead-in",
+    "two tier",
+    "flash",
+    "squash"
+  ],
+  "suits": [
+    "verse",
+    "chorus",
+    "hook",
+    "chant",
+    "breakdown"
+  ],
+  "scripts": [
+    "latin"
+  ],
+  "needs": [
+    "word times (without them a line's words are spread over its time)",
+    "<br/> and <b> marks for hand-cut rows and big words (a line with none is cut by rule)"
+  ],
+  "options": [
+    {
+      "name": "size",
+      "type": "number",
+      "default": 0.165,
+      "min": 0.03,
+      "max": 0.6,
+      "about": "The big (punch) words' size, as a part of the region's shorter side; a wide row makes the whole screen smaller"
+    },
+    {
+      "name": "small",
+      "type": "number",
+      "default": 0.38,
+      "min": 0.15,
+      "max": 1,
+      "about": "The small (lead-in) words' size, as a part of the big size"
+    },
+    {
+      "name": "fonts.small",
+      "type": "font",
+      "default": "Racing Sans One",
+      "about": "The lead-in's face: a Google font, by its family name"
+    },
+    {
+      "name": "fonts.big",
+      "type": "font",
+      "default": "Metal Mania",
+      "about": "The punch's face: a Google font, by its family name; a heavy display face suits it"
+    },
+    {
+      "name": "tracking",
+      "type": "number",
+      "default": 0.07,
+      "min": -0.05,
+      "max": 0.4,
+      "about": "Letter spacing of the big words, em"
+    },
+    {
+      "name": "caps",
+      "type": "boolean",
+      "default": true,
+      "about": "Words in capitals"
+    },
+    {
+      "name": "place",
+      "type": "choice",
+      "default": "bottom",
+      "choices": [
+        "bottom",
+        "middle",
+        "top"
+      ],
+      "about": "Where the block stands in its region: at the bottom (it grows upward), in the middle or at the top"
+    },
+    {
+      "name": "width",
+      "type": "number",
+      "default": 0.75,
+      "min": 0.3,
+      "max": 1,
+      "about": "The widest a row may be, as a part of the region's width; a wider one shrinks the whole screen"
+    },
+    {
+      "name": "rowGap",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 2,
+      "about": "The space between a row and the capitals of the row under it, as a part of the small size"
+    },
+    {
+      "name": "lead",
+      "type": "number",
+      "default": 0.52,
+      "min": 0,
+      "max": 1.5,
+      "about": "Seconds a word comes in before it is sung, where there is room"
+    },
+    {
+      "name": "strike.from",
+      "type": "number",
+      "default": 1.45,
+      "min": 1,
+      "max": 3,
+      "about": "How many times its size a big word starts its slam at"
+    },
+    {
+      "name": "strike.small",
+      "type": "number",
+      "default": 1.225,
+      "min": 1,
+      "max": 2,
+      "about": "The same for a small word: less, so it does not run into its neighbours"
+    },
+    {
+      "name": "strike.time",
+      "type": "number",
+      "default": 0.12,
+      "min": 0.03,
+      "max": 0.6,
+      "about": "Seconds the slam takes, from its start to the landing"
+    },
+    {
+      "name": "strike.squash",
+      "type": "number",
+      "default": 0.06,
+      "min": 0,
+      "max": 0.3,
+      "about": "How far a word squashes as it lands, as a part of its size"
+    },
+    {
+      "name": "strike.settle",
+      "type": "number",
+      "default": 0.12,
+      "min": 0,
+      "max": 0.6,
+      "about": "Seconds a word takes to settle after it lands"
+    },
+    {
+      "name": "strike.blur",
+      "type": "number",
+      "default": 0.08,
+      "min": 0,
+      "max": 0.5,
+      "about": "How blurred a word is as it starts its slam, as a part of its size"
+    },
+    {
+      "name": "strike.flash",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "about": "How bright a big word flashes as it lands"
+    },
+    {
+      "name": "exit",
+      "type": "number",
+      "default": 0.14,
+      "min": 0.02,
+      "max": 1,
+      "about": "Seconds a screen takes to clear before a gap in the singing"
+    },
+    {
+      "name": "hold",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 5,
+      "about": "Seconds a screen stays after it is sung when the next screen is further away"
+    },
+    {
+      "name": "glow",
+      "type": "number",
+      "default": 0.75,
+      "min": 0,
+      "max": 1,
+      "about": "The white bloom round the words"
+    },
+    {
+      "name": "shade",
+      "type": "number",
+      "default": 0.85,
+      "min": 0,
+      "max": 1,
+      "about": "The soft dark shade under the words: it keeps them readable on a bright picture"
+    },
+    {
+      "name": "colour",
+      "type": "colour",
+      "default": "",
+      "about": "The words' colour; empty for the video's own word colour"
+    }
+  ],
+  "references": {
+    "pins": []
+  }
+}
