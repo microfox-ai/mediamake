@@ -12,7 +12,10 @@ import { TRANSCRIPT_SUFFIX, type SongEntry } from './types';
  * - Save to Library writes the open revision into the transcript and replaces the entry's transcript, on a click that
  *   says what changes;
  * - the clean mark is on the entry (`extra.transcriptClean`), so the whole team sees it, tied to the SHA-256 of the
- *   transcript it was given to: a new transcript is not clean until someone marks it again. Marking is a click too.
+ *   transcript it was given to: a new transcript is not clean until someone marks it again. Marking is a click too;
+ * - every change names the entry's revision as the song was opened. When the entry moved on meanwhile but its
+ *   transcript did not (someone marked it clean, or changed a field), the screen takes the new revision and asks
+ *   again by itself (`caughtUp`); only a changed transcript has the song opened again.
  */
 
 /** The entry's key (under `extra`) that holds its transcript's clean mark. */
@@ -106,6 +109,19 @@ export function songOfEntry(place: Pick<LibraryCollection, 'space' | 'collection
     clean: isCloudClean(song),
     library: { slug: song.slug, title: song.title, rev: song.rev, transcript: song.transcript, ...(song.master && { master: song.master }), ...(song.clean && { clean: song.clean }) },
   };
+}
+
+/**
+ * A song the screen holds, brought up to its entry after the Library refused a change to it (the entry moved on since
+ * the song was opened). When the entry's transcript is still the one the screen works on, only something else changed
+ * (a field, the clean mark, another file): the song takes the entry's revision, title and clean mark, and the change
+ * can be asked again. Null when the transcript itself changed (the song has to be opened again), or nothing moved.
+ */
+export function caughtUp(song: SongEntry, entry: LibrarySong): SongEntry | null {
+  const lib = song.library;
+  if (!lib || !entry.transcript || entry.transcript.sha256 !== lib.transcript.sha256 || entry.rev === lib.rev) return null;
+  const { clean: _was, ...rest } = lib;
+  return { ...song, clean: isCloudClean(entry), library: { ...rest, title: entry.title, rev: entry.rev, ...(entry.clean && { clean: entry.clean }) } };
 }
 
 /** The name a song goes by on the screen: its title for a Library song, else its folder. */

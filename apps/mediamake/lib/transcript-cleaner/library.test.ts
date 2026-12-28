@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanMarkOf, isCloudClean, matchSongs, sha256Hex, songOfEntry, syncOf, titleKey, transcriptNameOf, type LibrarySong } from './library';
+import { caughtUp, cleanMarkOf, isCloudClean, matchSongs, sha256Hex, songOfEntry, syncOf, titleKey, transcriptNameOf, type LibrarySong } from './library';
 
 const SHA = (c: string) => c.repeat(64);
 const entry = (over: Partial<LibrarySong> = {}): LibrarySong => ({ slug: 'a-machine', title: 'A Machine', rev: 3, updatedAt: '2026-11-26T06:43:30.000Z', ...over });
@@ -57,4 +57,31 @@ test('a Library song is kept under its transcript’s own name, or its title’s
 
 test('sha256Hex matches the well-known digest', async () => {
   assert.equal(await sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+test('a song catches up with its entry when only something other than the transcript changed', () => {
+  const t = file('A Machine.transcript.json', SHA('a'));
+  const song = songOfEntry({ space: 'sp', collection: 'songs' }, { ...entry({ master: file('A Machine.wav', SHA('c')) }), transcript: t });
+  // someone marked it clean meanwhile: revision 3 → 4, the same transcript
+  const mark = { schema: 'mediamake.transcript-clean/v1' as const, sha256: SHA('a'), words: 12, markedAt: '2026-12-28T04:57:25.498Z' };
+  const next = caughtUp(song, entry({ rev: 4, title: 'A Machine (2026)', transcript: t, clean: mark }));
+  assert.equal(next?.library?.rev, 4);
+  assert.equal(next?.clean, true);
+  assert.deepEqual(next?.library?.clean, mark);
+  assert.equal(next?.library?.title, 'A Machine (2026)');
+  // what the screen holds stays: its id, its files' names, its master
+  assert.equal(next?.id, song.id);
+  assert.equal(next?.transcript, song.transcript);
+  assert.deepEqual(next?.library?.master, song.library?.master);
+  // the mark was taken off meanwhile
+  const marked = caughtUp(song, entry({ rev: 4, transcript: t, clean: mark }))!;
+  const off = caughtUp(marked, entry({ rev: 5, transcript: t }));
+  assert.equal(off?.clean, false);
+  assert.equal(off?.library?.clean, undefined);
+  // the transcript itself changed: the song has to be opened again
+  assert.equal(caughtUp(song, entry({ rev: 4, transcript: file('A Machine.transcript.json', SHA('b')) })), null);
+  assert.equal(caughtUp(song, entry({ rev: 4 })), null);
+  // the entry didn't move, or the song isn't the Library's
+  assert.equal(caughtUp(song, entry({ rev: 3, transcript: t })), null);
+  assert.equal(caughtUp({ ...song, library: undefined }, entry({ rev: 4, transcript: t })), null);
 });
