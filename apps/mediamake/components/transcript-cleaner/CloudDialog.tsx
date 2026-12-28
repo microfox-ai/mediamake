@@ -13,6 +13,9 @@ const GO = { save: 'Yes, save it', clean: 'Yes, mark it clean', unclean: 'Yes, t
 /**
  * A change to a song's Library entry, asked before it is made: the Library's own sentence (from a dry run), what the
  * screen writes in words, and what it leaves. Nothing reaches the Library until the person clicks yes.
+ *
+ * The sentence can carry one long word (a clean mark's SHA-256, a file's name): every block here may shrink below its
+ * longest word and breaks it (`min-w-0 break-words`), or the dialog's own grid grows wider than the dialog.
  */
 export function CloudDialog() {
   const ask = useTranscriptStore(s => s.cloud);
@@ -32,7 +35,7 @@ export function CloudDialog() {
             <CloudIcon className="size-4 text-sky-400" /> {TITLES[ask.kind]}
           </DialogTitle>
           {place && (
-            <DialogDescription>
+            <DialogDescription className="min-w-0 break-words">
               {place.name} · {place.spaceName} space{place.sharedBy ? ` (shared by ${place.sharedBy})` : ''}
               {slug && (
                 <a href={entryHref(place.space, place.collection, slug)} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-0.5 text-sky-400 hover:underline">
@@ -43,27 +46,27 @@ export function CloudDialog() {
           )}
         </DialogHeader>
 
-        {ask.ask && <p className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{ask.ask}</p>}
+        {ask.ask && <p className="max-h-48 min-w-0 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-sm">{ask.ask}</p>}
 
         {!!ask.summary?.length && (
-          <ul className="list-disc space-y-1 pl-5 text-xs">
+          <ul className="min-w-0 list-disc space-y-1 break-words pl-5 text-xs">
             {ask.summary.map(line => (
               <li key={line}>{line}</li>
             ))}
           </ul>
         )}
         {!!ask.notes?.length && (
-          <ul className="space-y-1 text-xs text-muted-foreground">
+          <ul className="min-w-0 space-y-1 break-words text-xs text-muted-foreground">
             {ask.notes.map(line => (
               <li key={line}>{line}</li>
             ))}
           </ul>
         )}
         {!!ask.warnings?.length && (
-          <ul className="space-y-1 text-xs text-amber-300">
+          <ul className="min-w-0 space-y-1 break-words text-xs text-amber-300">
             {ask.warnings.map(line => (
               <li key={line} className="flex gap-1.5">
-                <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" /> {line}
+                <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" /> <span className="min-w-0">{line}</span>
               </li>
             ))}
           </ul>
@@ -77,8 +80,8 @@ export function CloudDialog() {
         )}
 
         {ask.error && (
-          <p className="flex gap-1.5 text-xs text-destructive">
-            <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" /> {ask.error}
+          <p className="flex min-w-0 gap-1.5 break-words text-xs text-destructive">
+            <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" /> <span className="min-w-0">{ask.error}</span>
           </p>
         )}
         {ask.busy && (
