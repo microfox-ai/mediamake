@@ -10,10 +10,13 @@ import {
   MAX_COMMITS_PER_REQUEST,
   MAX_OBJECT_BYTES,
   MAX_OBJECTS_PER_REQUEST,
+  ISSUE_ACTIONS,
   PULL_ACTIONS,
   branchNameProblem,
+  commitId,
   higherRole,
   isSha256,
+  issueActionProblem,
   objectsOf,
   parseCommit,
   planPush,
@@ -22,11 +25,14 @@ import {
   type Author,
   type CollaboratorRole,
   type Commit,
+  type IssueAction,
   type PullAction,
   type PullState,
   type RepoRole,
 } from '.';
+import { mergeBase, mergeFiles, type Files } from './graph';
 import { fail } from './http';
+import { draftName } from './view';
 import { readUrl, UPLOAD_HEADERS, uploadUrl, uploadedSize } from './storage';
 
 // ---- Documents ------------------------------------------------------------------------------------------------
@@ -56,6 +62,8 @@ export interface RepoDoc {
   seq: number;
   /** The last pull request number handed out. */
   pulls: number;
+  /** The last issue number handed out. */
+  issues?: number;
   /** A push holds this while it numbers and stores its commits, so fetch never sees a gap. */
   pushing?: { until: Date };
   deletedAt?: Date;
@@ -71,7 +79,7 @@ interface ObjectDoc {
   deletedAt?: Date;
 }
 
-interface CommitDoc {
+export interface CommitDoc {
   _id: string;
   repoId: string;
   seq: number;
@@ -114,17 +122,33 @@ interface PullDoc {
   updatedAt: Date;
   mergedAt?: Date;
   mergeCommit?: string;
+  /** Where the base branch was when it was opened: what it changed is counted from there once it is merged. */
+  openedAt?: string;
   /** The head branch's commit when it was merged or closed (while open, the branch's own). */
   headCommit?: string;
   comments: { id: string; author: Person; body: string; createdAt: Date }[];
   reviews: { author: Person; state: 'approved' | 'changes_requested'; body: string; createdAt: Date }[];
 }
 
+interface IssueDoc {
+  _id: string;
+  repoId: string;
+  number: number;
+  title: string;
+  body: string;
+  state: 'open' | 'closed';
+  author: Person;
+  createdAt: Date;
+  updatedAt: Date;
+  comments: { id: string; author: Person; body: string; createdAt: Date }[];
+}
+
 const repos = (db: Db) => db.collection<RepoDoc>(COLLECTIONS.repos);
 const objects = (db: Db) => db.collection<ObjectDoc>(COLLECTIONS.objects);
-const commits = (db: Db) => db.collection<CommitDoc>(COLLECTIONS.commits);
-const refs = (db: Db) => db.collection<RefDoc>(COLLECTIONS.refs);
-const pulls = (db: Db) => db.collection<PullDoc>(COLLECTIONS.pulls);
+export const commits = (db: Db) => db.collection<CommitDoc>(COLLECTIONS.commits);
+export const refs = (db: Db) => db.collection<RefDoc>(COLLECTIONS.refs);
+export const pulls = (db: Db) => db.collection<PullDoc>(COLLECTIONS.pulls);
+export const issues = (db: Db) => db.collection<IssueDoc>(COLLECTIONS.issues);
 
 let indexed: Promise<unknown> | null = null;
 
@@ -138,6 +162,7 @@ export function ensureIndexes(db: Db) {
     commits(db).createIndex({ repoId: 1, seq: 1 }),
     refs(db).createIndex({ repoId: 1 }),
     pulls(db).createIndex({ repoId: 1, number: -1 }),
+    issues(db).createIndex({ repoId: 1, number: -1 }),
   ]).catch(e => {
     indexed = null;
     console.error('[writepad] indexes', e);
@@ -228,10 +253,10 @@ export async function createRepo(db: Db, clientId: string, spaceId: string, name
   if (!ObjectId.isValid(spaceId)) fail(404, 'no_space', 'There is no such space');
   const role = await getProjectRole(db, spaceId, clientId);
   if (!role) fail(404, 'no_space', 'There is no such space');
-  if (!canWrite(role)) fail(403, 'forbidden', "You can only read this space: an editor can add repositories to it");
+  if (!canWrite(role)) fail(403, 'forbidden', "You can only read this space: an editor can add projects to it");
   const nameKey = name.toLowerCase();
   if (await repos(db).findOne({ spaceId, nameKey, ...LIVE })) {
-    fail(409, 'name_taken', `This space already has a repository called "${name}". Pick another name, or connect to it.`);
+    fail(409, 'name_taken', `This space already has a project called "${name}". Pick another name, or open that one from MediaMake.`);
   }
   const now = new Date();
   const doc: RepoDoc = {
@@ -257,7 +282,7 @@ export async function updateRepo(db: Db, repo: RepoDoc, patch: { name?: string; 
   if (patch.name !== undefined && patch.name !== repo.name) {
     const nameKey = patch.name.toLowerCase();
     if (await repos(db).findOne({ spaceId: repo.spaceId, nameKey, ...LIVE, _id: { $ne: repo._id } })) {
-      fail(409, 'name_taken', `This space already has a repository called "${patch.name}"`);
+      fail(409, 'name_taken', `This space already has a project called "${patch.name}"`);
     }
     Object.assign(set, { name: patch.name, nameKey });
   }
@@ -409,7 +434,12 @@ export async function pushCommits(db: Db, repo: RepoDoc, clientId: string, value
   if (missing.length) {
     fail(400, 'missing_object', `${missing.length} file(s) were not uploaded before their commits`, { missing: missing.slice(0, 50) });
   }
+  return storeCommits(db, repo, clientId, add);
+}
 
+/** Numbers and stores commits already checked, in order (parents before children). */
+async function storeCommits(db: Db, repo: RepoDoc, clientId: string, add: Commit[]) {
+  const repoId = String(repo._id);
   // number and store them under the push lock, so a fetch never sees a later commit before an earlier one
   const until = new Date(Date.now() + 60_000);
   const locked = await repos(db).findOneAndUpdate(
@@ -417,7 +447,7 @@ export async function pushCommits(db: Db, repo: RepoDoc, clientId: string, value
     { $set: { pushing: { until } }, $inc: { seq: add.length } },
     { returnDocument: 'after' },
   );
-  if (!locked) fail(409, 'busy', 'Someone is pushing to this repository right now. Try again in a moment.');
+  if (!locked) fail(409, 'busy', 'Someone is syncing this project right now. Try again in a moment.');
   try {
     const first = (locked as RepoDoc).seq - add.length + 1;
     const now = new Date();
@@ -486,7 +516,7 @@ async function needCommit(db: Db, repoId: string, id: unknown) {
 
 export async function createRef(db: Db, repo: RepoDoc, clientId: string, name: unknown, commit: unknown) {
   const problem = branchNameProblem(name);
-  if (problem) fail(400, 'bad_branch_name', `That branch name won't do: ${problem}`);
+  if (problem) fail(400, 'bad_branch_name', `That draft name won't do: ${problem}`);
   const repoId = String(repo._id);
   await needCommit(db, repoId, commit);
   try {
@@ -499,7 +529,7 @@ export async function createRef(db: Db, repo: RepoDoc, clientId: string, name: u
       updatedBy: clientId,
     });
   } catch (e) {
-    if ((e as { code?: number }).code === 11000) fail(409, 'ref_exists', `The branch "${name}" already exists: fetch it`);
+    if ((e as { code?: number }).code === 11000) fail(409, 'ref_exists', `There is already a draft called "${name}" on MediaMake`);
     throw e;
   }
   await repos(db).updateOne({ _id: repo._id }, { $set: { updatedAt: new Date() } });
@@ -510,18 +540,18 @@ export async function createRef(db: Db, repo: RepoDoc, clientId: string, name: u
 export async function moveRef(db: Db, repo: RepoDoc, clientId: string, input: { name: unknown; old: unknown; new: unknown; force?: unknown }) {
   const repoId = String(repo._id);
   const name = input.name as string;
-  if (branchNameProblem(name)) fail(400, 'bad_branch_name', 'There is no such branch');
+  if (branchNameProblem(name)) fail(400, 'bad_branch_name', 'There is no such draft');
   if (!isSha256(input.old)) fail(400, 'bad_request', 'old must be the commit the branch points at');
   await needCommit(db, repoId, input.new);
   const force = input.force === true;
   if (force && name === repo.defaultBranch) fail(403, 'forbidden', `The ${repo.defaultBranch} branch can't be force-pushed: pull and merge instead`);
   const current = await refs(db).findOne({ _id: refId(repoId, name) });
-  if (!current) fail(404, 'no_branch', `There is no branch "${name}"`);
+  if (!current) fail(404, 'no_branch', `There is no draft called "${name}"`);
   if ((current as RefDoc).commit !== input.old) {
-    fail(409, 'stale', `The ${name} branch moved on MediaMake since you last fetched: pull first, then push`, { commit: (current as RefDoc).commit });
+    fail(409, 'stale', `MediaMake has newer work on ${draftName(name)}: press Sync to bring it in first`, { commit: (current as RefDoc).commit });
   }
   if (!force && !(await contains(db, repoId, input.new as string, [input.old as string]))) {
-    fail(409, 'not_fast_forward', `Your ${name} doesn't contain MediaMake's: pull first, then push`);
+    fail(409, 'not_fast_forward', `MediaMake has newer work on ${draftName(name)}: press Sync to bring it in first`);
   }
   const moved = await refs(db).updateOne(
     { _id: refId(repoId, name), commit: input.old as string },
@@ -529,17 +559,34 @@ export async function moveRef(db: Db, repo: RepoDoc, clientId: string, input: { 
   );
   if (!moved.modifiedCount && input.old !== input.new) {
     const now = await refs(db).findOne({ _id: refId(repoId, name) });
-    fail(409, 'stale', `The ${name} branch moved on MediaMake just now: pull first, then push`, { commit: now?.commit });
+    fail(409, 'stale', `${draftName(name)} changed on MediaMake just now. Look again, then try once more.`, { commit: now?.commit });
   }
   await repos(db).updateOne({ _id: repo._id }, { $set: { updatedAt: new Date() } });
+  await markMerged(db, repoId, name, input.new as string);
   return { name, commit: input.new as string };
 }
 
+/**
+ * A branch now contains the whole of an open pull request into it: it is merged, however that came about (the writer
+ * settled a clash in the app and pressed Sync, say), as on GitHub.
+ */
+async function markMerged(db: Db, repoId: string, base: string, commit: string) {
+  for (const p of await pulls(db).find({ repoId, base, state: 'open' }).toArray()) {
+    const head = await refCommit(db, repoId, p.head);
+    if (!head || !(await contains(db, repoId, commit, [head]))) continue;
+    const now = new Date();
+    await pulls(db).updateOne(
+      { _id: p._id, state: 'open' },
+      { $set: { state: 'merged', mergedAt: now, updatedAt: now, mergeCommit: commit, headCommit: head } },
+    );
+  }
+}
+
 export async function deleteRef(db: Db, repo: RepoDoc, name: string | null) {
-  if (!name || branchNameProblem(name)) fail(400, 'bad_request', 'Name the branch to delete');
-  if (name === repo.defaultBranch) fail(403, 'forbidden', `The ${repo.defaultBranch} branch can't be deleted`);
+  if (!name || branchNameProblem(name)) fail(400, 'bad_request', 'Name the draft to delete');
+  if (name === repo.defaultBranch) fail(403, 'forbidden', `${draftName(repo.defaultBranch)} can't be deleted`);
   const gone = await refs(db).deleteOne({ _id: refId(String(repo._id), name as string) });
-  if (!gone.deletedCount) fail(404, 'no_branch', `There is no branch "${name}"`);
+  if (!gone.deletedCount) fail(404, 'no_branch', `There is no draft called "${name}"`);
   return { deleted: true };
 }
 
@@ -568,15 +615,18 @@ export async function listPulls(db: Db, repo: RepoDoc, state: string | null) {
 export async function openPull(db: Db, repo: RepoDoc, clientId: string, input: Record<string, unknown>) {
   const repoId = String(repo._id);
   const title = text(input.title, 200);
-  if (!title) fail(400, 'bad_request', 'Give the pull request a title');
+  if (!title) fail(400, 'bad_request', 'Give the suggestion a title');
   const head = input.head as string;
   const base = (typeof input.base === 'string' && input.base) || repo.defaultBranch;
-  if (typeof head !== 'string' || head === base) fail(400, 'bad_request', 'Choose a branch to merge into another one');
+  if (typeof head !== 'string' || head === base) fail(400, 'bad_request', 'Switch to another draft first: a suggestion adds the changes of one draft to the main one');
   const [headCommit, baseCommit] = await Promise.all([refCommit(db, repoId, head), refCommit(db, repoId, base)]);
-  if (!headCommit) fail(404, 'no_branch', `There is no branch "${head}" on MediaMake: push it first`);
-  if (!baseCommit) fail(404, 'no_branch', `There is no branch "${base}" on MediaMake`);
+  if (!headCommit) fail(404, 'no_branch', `"${head}" isn't on MediaMake yet: press Sync on it first`);
+  if (!baseCommit) fail(404, 'no_branch', `${draftName(base)} isn't on MediaMake yet: press Sync on it first`);
   if (await pulls(db).findOne({ repoId, head, base, state: 'open' })) {
-    fail(409, 'pull_exists', `There is already an open pull request from ${head} into ${base}`);
+    fail(409, 'pull_exists', `"${head}" already has an open suggestion`);
+  }
+  if (await contains(db, repoId, baseCommit as string, [headCommit as string])) {
+    fail(400, 'nothing_new', `"${head}" has nothing new yet: write something in it and press Sync first`);
   }
   const counted = await repos(db).findOneAndUpdate({ _id: repo._id }, { $inc: { pulls: 1 } }, { returnDocument: 'after' });
   const number = (counted as RepoDoc).pulls;
@@ -593,6 +643,7 @@ export async function openPull(db: Db, repo: RepoDoc, clientId: string, input: R
     author: await personFor(clientId),
     createdAt: now,
     updatedAt: now,
+    openedAt: baseCommit as string,
     comments: [],
     reviews: [],
   };
@@ -600,9 +651,9 @@ export async function openPull(db: Db, repo: RepoDoc, clientId: string, input: R
   return pullView(db, doc);
 }
 
-async function getPull(db: Db, repo: RepoDoc, number: number): Promise<PullDoc> {
+export async function getPull(db: Db, repo: RepoDoc, number: number): Promise<PullDoc> {
   const p = Number.isSafeInteger(number) ? await pulls(db).findOne({ _id: `${String(repo._id)}:${number}` }) : null;
-  if (!p) return fail(404, 'no_pull', `There is no pull request #${number}`);
+  if (!p) return fail(404, 'no_pull', `There is no suggestion #${number}`);
   return p;
 }
 
@@ -614,8 +665,11 @@ export async function actOnPull(db: Db, repo: RepoDoc, role: RepoRole, clientId:
   const p = await getPull(db, repo, number);
   const action = input.action as PullAction;
   if (!PULL_ACTIONS.includes(action)) fail(400, 'bad_request', `action must be one of ${PULL_ACTIONS.join(', ')}`);
+  // the push that carried the merge marked it already (markMerged)
+  if (action === 'merged' && p.state === 'merged') return pullView(db, p);
   const problem = pullActionProblem(action, p.state, role, p.author.id === clientId);
   if (problem) fail(403, 'forbidden', problem);
+  if (action === 'accept') return acceptPull(db, repo, clientId, p);
   const now = new Date();
   const repoId = String(repo._id);
   const set: Partial<PullDoc> = { updatedAt: now };
@@ -656,9 +710,9 @@ export async function actOnPull(db: Db, repo: RepoDoc, role: RepoRole, clientId:
     case 'merged': {
       if (!isSha256(input.commit)) fail(400, 'bad_request', 'Say which commit merged it');
       const [base, head] = await Promise.all([refCommit(db, repoId, p.base), refCommit(db, repoId, p.head)]);
-      if (!base || !head) fail(409, 'no_branch', 'One of its branches is gone');
+      if (!base || !head) fail(409, 'no_branch', 'One of its drafts is gone');
       if (!(await contains(db, repoId, base as string, [input.commit as string, head as string]))) {
-        fail(409, 'not_merged', `MediaMake's ${p.base} doesn't contain the merge yet: push it first`);
+        fail(409, 'not_merged', `${draftName(p.base)} on MediaMake doesn't have its changes yet: press Sync first`);
       }
       Object.assign(set, { state: 'merged', mergedAt: now, mergeCommit: input.commit as string, headCommit: head as string });
       break;
@@ -668,6 +722,111 @@ export async function actOnPull(db: Db, repo: RepoDoc, role: RepoRole, clientId:
   if (Object.keys(pull).length) await pulls(db).updateOne({ _id: p._id }, { $pull: pull } as never);
   await pulls(db).updateOne({ _id: p._id }, { $set: set, ...(Object.keys(push).length && { $push: push }) } as never);
   return readPull(db, repo, number);
+}
+
+/**
+ * Merges an open pull request here, for the web page, when no file changed on both sides: a merge commit with the base
+ * branch first, exactly as the app makes one. Files both sides changed are the writer's to combine, in the app.
+ */
+async function acceptPull(db: Db, repo: RepoDoc, clientId: string, p: PullDoc) {
+  const repoId = String(repo._id);
+  const [base, head] = await Promise.all([refCommit(db, repoId, p.base), refCommit(db, repoId, p.head)]);
+  if (!base || !head) return fail(409, 'no_branch', 'One of its drafts is gone');
+  const docs = await commits(db).find({ repoId }, { projection: { id: 1, parents: 1, time: 1 } }).toArray();
+  const graph = new Map(docs.map(d => [d.id, d]));
+  const start = mergeBase(graph, base, head);
+  const files = async (id: string | null): Promise<Files> => {
+    const doc = id ? await commits(db).findOne({ _id: `${repoId}:${id}` }) : null;
+    return Object.fromEntries((doc?.files ?? []).map(f => [f.path, { sha256: f.sha256, size: f.size }]));
+  };
+  const [before, ours, theirs] = await Promise.all([files(start), files(base), files(head)]);
+  const merged = mergeFiles(before, ours, theirs);
+  if ('clashes' in merged) {
+    return fail(409, 'clash', 'Both drafts changed the same documents. Accept it in Writepad, where you choose what to keep.', { clashes: merged.clashes });
+  }
+  const person = await personFor(clientId);
+  const commit: Omit<Commit, 'id'> = {
+    parents: [base, head],
+    author: { name: person.name, id: person.id },
+    // later than both, as every commit is later than its parents
+    time: Math.max(Date.now(), (graph.get(base)?.time ?? 0) + 1, (graph.get(head)?.time ?? 0) + 1),
+    message: `Accept suggestion #${p.number}: ${p.title}`,
+    files: merged.files,
+  };
+  const id = commitId(commit);
+  await storeCommits(db, repo, clientId, [{ id, ...commit }]);
+  // compare-and-swap, as a push: someone may have synced meanwhile (this also marks it merged)
+  await moveRef(db, repo, clientId, { name: p.base, old: base, new: id });
+  return readPull(db, repo, p.number);
+}
+
+// ---- Issues ---------------------------------------------------------------------------------------------------
+
+const issueView = ({ _id, repoId, ...rest }: IssueDoc, clientId: string) => {
+  void _id;
+  void repoId;
+  return { ...rest, mine: rest.author.id === clientId };
+};
+
+export async function listIssues(db: Db, repo: RepoDoc, clientId: string, state: string | null) {
+  const filter: Record<string, unknown> = { repoId: String(repo._id) };
+  if (state !== 'all') filter.state = state === 'closed' ? 'closed' : 'open';
+  const docs = await issues(db).find(filter).sort({ number: -1 }).limit(200).toArray();
+  return { issues: docs.map(d => issueView(d, clientId)) };
+}
+
+export async function openIssue(db: Db, repo: RepoDoc, clientId: string, input: Record<string, unknown>) {
+  const title = text(input.title, 200);
+  if (!title) fail(400, 'bad_request', 'Give it a title');
+  const counted = await repos(db).findOneAndUpdate({ _id: repo._id }, { $inc: { issues: 1 } }, { returnDocument: 'after' });
+  const number = (counted as RepoDoc).issues as number;
+  const now = new Date();
+  const doc: IssueDoc = {
+    _id: `${String(repo._id)}:${number}`,
+    repoId: String(repo._id),
+    number,
+    title: title as string,
+    body: text(input.body, 20_000) ?? '',
+    state: 'open',
+    author: await personFor(clientId),
+    createdAt: now,
+    updatedAt: now,
+    comments: [],
+  };
+  await issues(db).insertOne(doc);
+  return issueView(doc, clientId);
+}
+
+async function getIssue(db: Db, repo: RepoDoc, number: number): Promise<IssueDoc> {
+  const doc = Number.isSafeInteger(number) ? await issues(db).findOne({ _id: `${String(repo._id)}:${number}` }) : null;
+  return doc ?? fail(404, 'no_issue', `There is no note #${number}`);
+}
+
+export async function readIssue(db: Db, repo: RepoDoc, clientId: string, number: number) {
+  return issueView(await getIssue(db, repo, number), clientId);
+}
+
+export async function actOnIssue(db: Db, repo: RepoDoc, role: RepoRole, clientId: string, number: number, input: Record<string, unknown>) {
+  const doc = await getIssue(db, repo, number);
+  const action = input.action as IssueAction;
+  if (!ISSUE_ACTIONS.includes(action)) fail(400, 'bad_request', `action must be one of ${ISSUE_ACTIONS.join(', ')}`);
+  const problem = issueActionProblem(action, doc.state, role, doc.author.id === clientId);
+  if (problem) fail(403, 'forbidden', problem);
+  const now = new Date();
+  const set: Partial<IssueDoc> = { updatedAt: now };
+  const push: Record<string, unknown> = {};
+  if (action === 'comment') {
+    const body = text(input.body, 20_000);
+    if (!body) fail(400, 'bad_request', 'Write the comment first');
+    push.comments = { id: new ObjectId().toHexString(), author: await personFor(clientId), body, createdAt: now };
+  } else if (action === 'edit') {
+    const title = text(input.title, 200);
+    if (title) set.title = title;
+    const body = text(input.body, 20_000);
+    if (body !== null) set.body = body;
+  } else set.state = action === 'close' ? 'closed' : 'open';
+  await issues(db).updateOne({ _id: doc._id }, { $set: set, ...(Object.keys(push).length && { $push: push }) } as never);
+  return readIssue(db, repo, clientId, number);
 }
 
 // ---- Collaborators --------------------------------------------------------------------------------------------
@@ -696,7 +855,7 @@ export async function addCollaborator(db: Db, repo: RepoDoc, clientId: string, e
   const user = await getUserByEmail(email as string);
   if (!user) fail(404, 'no_account', `No MediaMake account uses ${email}. Ask them to sign up first, then share again.`);
   const person = (user as { clientId: string }).clientId;
-  if (person === clientId) fail(400, 'bad_request', 'You already have this repository');
+  if (person === clientId) fail(400, 'bad_request', 'You already have this project');
   const entry: Collaborator = { clientId: person, role: role as CollaboratorRole, addedAt: new Date(), addedBy: clientId };
   await repos(db).updateOne({ _id: repo._id }, { $pull: { collaborators: { clientId: person } } });
   await repos(db).updateOne({ _id: repo._id }, { $push: { collaborators: entry }, $set: { updatedAt: new Date() } });

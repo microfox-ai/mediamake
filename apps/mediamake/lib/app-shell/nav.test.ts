@@ -9,14 +9,26 @@ test('Spaces and Library are in the sidebar for the cohort and admins only', () 
     assert.equal(titles(tier).includes('Spaces'), false, tier);
     assert.equal(titles(tier).includes('Library'), false, tier);
     assert.deepEqual(titles(tier).slice(0, 3), ['Home', 'Explore', 'My Items']);
-    // the section is left out with its pages, not shown empty
-    assert.equal(navFor(tier).some(section => section.label === 'Spaces'), false, tier);
   }
   for (const tier of ['cohort', 'admin'] as const) {
     assert.equal(titles(tier).includes('Spaces'), true, tier);
     assert.equal(titles(tier).includes('Library'), true, tier);
   }
   assert.equal(titles('cohort').includes('Releases'), false);
+});
+
+test('Writepad is right below Library, for the memberships that can sync its projects', () => {
+  for (const tier of ['cohort', 'admin'] as const) {
+    const list = titles(tier);
+    assert.equal(list[list.indexOf('Library') + 1], 'Writepad', tier);
+  }
+  for (const tier of ['plus', 'pro'] as const) {
+    assert.deepEqual(navFor(tier).find(section => section.label === 'Spaces')?.items.map(item => item.title), ['Writepad'], tier);
+  }
+  // a section is left out with its pages, not shown empty
+  assert.equal(navFor('public').some(section => section.label === 'Spaces'), false);
+  assert.equal(pageOpens('public', '/app/writepad/abc'), false);
+  assert.equal(pageOpens('plus', '/app/writepad/abc'), true);
 });
 
 test('Explore and My Items sit beside Home, in the first group', () => {
