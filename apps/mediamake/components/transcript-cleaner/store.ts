@@ -35,6 +35,7 @@ import {
   CLEAN_KEY,
   cleanMarkOf,
   matchSongs,
+  playedOf,
   sha256Hex,
   songName,
   songOfEntry,
@@ -115,7 +116,7 @@ export interface CloudAsk {
   planned?: string;
 }
 
-/** The master of a Library song, kept beside its transcript in the browser: which file it is. */
+/** What plays of a Library song (its preview, else its master), kept beside its transcript in the browser: which file it is. */
 const AUDIO_META = 'master.json';
 
 export interface OpenSong {
@@ -351,7 +352,7 @@ function rememberSync(root: Pick<Root, 'path' | 'name'>, value: string) {
   }
 }
 
-/** The Library's links to a master, by song: played from there when the browser can't keep a copy. */
+/** The Library's links to what plays of a song, by song: played from there when the browser can't keep a copy. */
 const streamLinks = new Map<string, string>();
 
 /** Where the timeline starts for a playhead at `t`. */
@@ -543,7 +544,7 @@ export const useTranscriptStore = create<State>((set, get) => {
   /**
    * A Library song's copy in this browser (its transcript, written lyrics, captions and master), brought in line with its entry:
    * a transcript someone saved since replaces the one here (the open revision then follows it, as it does a folder's).
-   * The master is downloaded once, and again only when the entry's changes; when the browser can't keep it, it plays
+   * What plays (the song's preview, else its master) is downloaded once, and again only when the entry's changes; when the browser can't keep it, it plays
    * from the Library's link, without a waveform.
    */
   const fetchLibrarySong = async (root: Root & { library: LibraryPlace }, entry: SongEntry) => {
@@ -551,7 +552,7 @@ export const useTranscriptStore = create<State>((set, get) => {
     const dir = await getSubdir(root.handle, entry.folder, true);
     if (!dir) throw new Error(`Could not make a place for ${songName(entry)} in this browser`);
     const meta = await readJsonIn<{ sha256: string; name: string }>(dir, AUDIO_META).catch(() => null);
-    const master = entry.library?.master;
+    const master = playedOf(entry.library);
     const cached = master && meta?.data.sha256 === master.sha256 ? await readFileIn(dir, meta.data.name) : null;
     set({ loading: `Reading ${songName(entry)} from the Library…` });
     const got = await readSong(place.space, place.collection, entry.folder, !!master && !cached);
@@ -562,16 +563,18 @@ export const useTranscriptStore = create<State>((set, get) => {
     if (got.lyrics) await writeFileIn(dir, trackLyricsFile(fresh.title), got.lyrics);
     if (got.captions) await writeFileIn(dir, captionsFile(fresh.title), got.captions);
     let stream = streamLinks.get(fresh.id) ?? null;
-    const latest = got.song.master;
+    const latest = playedOf(got.song);
     if (latest && got.audio) {
       stream = got.audio;
       streamLinks.set(fresh.id, got.audio);
-      set({ loading: `Downloading the master of ${songName(fresh)} (${Math.max(1, Math.round(latest.size / 1e6))} MB)…` });
+      set({ loading: `Downloading ${got.song.preview ? 'the preview' : 'the master'} of ${songName(fresh)} (${Math.max(1, Math.round(latest.size / 1e6))} MB)…` });
       try {
         const res = await fetch(got.audio);
         if (!res.ok) throw new Error(`the download failed (${res.status})`);
         await writeFileIn(dir, fresh.audio!, await res.blob());
         await writeFileIn(dir, AUDIO_META, JSON.stringify({ sha256: latest.sha256, name: fresh.audio }, null, 2) + '\n');
+        // the copy kept before (the master, once the song has a preview) is not kept beside the new one
+        if (meta && meta.data.name !== fresh.audio) await removeFileIn(dir, meta.data.name).catch(() => {});
       } catch {
         /* it plays from the link */
       }
@@ -1199,7 +1202,7 @@ export const useTranscriptStore = create<State>((set, get) => {
         else urlState({ path: root.path, song: entry.folder || entry.title });
         if (root.library && !url) toast.message(`${songName(entry)} has no master in the Library${entry.library?.master ? ' that this browser could open' : ''}: the words show, nothing plays.`);
         else if (!entry.audio) toast.message(`No audio beside ${entry.transcript}: the words show, nothing plays.`);
-        else if (!file && url) toast.message('The master plays from the Library: this browser could not keep a copy, so there is no waveform.');
+        else if (!file && url) toast.message('The song plays from the Library: this browser could not keep a copy, so there is no waveform.');
         void resync(entry);
         // the waveform, decoded in the background
         if (file) {

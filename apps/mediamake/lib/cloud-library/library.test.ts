@@ -86,9 +86,10 @@ test('the templates: Songs has one master, one transcript, and nothing required'
   assert.equal(slot('transcript').many, false);
   assert.equal(slot('stems').many, true);
   // what a transcript is fixed with: one of each, and only a file that names itself fills them
-  for (const key of ['vocals', 'heard', 'captions']) assert.deepEqual([slot(key).many, slot(key).byName], [false, true], key);
+  for (const key of ['vocals', 'heard', 'captions', 'preview']) assert.deepEqual([slot(key).many, slot(key).byName], [false, true], key);
   assert.deepEqual([slot('vocals').accepts, slot('heard').accepts, slot('captions').accepts], [['audio'], ['json'], ['json']]);
   assert.ok(SONGS.slots.findIndex(s => s.key === 'stems') < SONGS.slots.findIndex(s => s.key === 'vocals'), 'a file that says "stems" is a stem before it is the vocal stem');
+  assert.deepEqual(slot('preview').accepts, ['audio']);
   assert.ok(SONGS.fields.every(f => !('required' in f)));
   // every platform field learns the same list, so a platform added once shows up for links, playlists and numbers
   assert.deepEqual(SONGS.fields.filter(f => f.learns === 'platform').map(f => f.key), ['storeLinks', 'playlists']);
@@ -159,7 +160,7 @@ test('a new entry needs only a title, gets a card, and an agent is marked', () =
   assert.match(made.entry.card, /Artist: Anime Music Zone/);
   assert.match(made.entry.card, /Lyrics: 5 words/);
   assert.match(made.entry.card, /Has: master \(wav, 64 MB\), stems \(2, 2 MB\)/);
-  assert.match(made.entry.card, /Missing: transcript, vocal stem, heard words \(scribe\), captions, release artwork, distrokid pack/);
+  assert.match(made.entry.card, /Missing: transcript, vocal stem, heard words \(scribe\), captions, preview, release artwork, distrokid pack/);
   assert.match(made.entry.card, /id songs\/nakama · changed 2026-11-19$/);
   // the card never carries the lyrics themselves
   assert.ok(!made.entry.card.includes('We sail'));

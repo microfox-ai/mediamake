@@ -38,12 +38,13 @@ playlists (many a platform), lyrics, a description (public: what the song is, fr
 description or DistroKid details, else written from the lyrics), an internal description (private, for
 the owner and the team: what the song is based on, such as the anime, character and scene behind it;
 never copied into anything public), a part-by-part description, and the slots master, transcript, stems,
-vocal stem, heard words, captions, release artwork and DistroKid pack. A song has one master, one lyrics
+vocal stem, heard words, captions, preview, release artwork and DistroKid pack. A song has one master, one lyrics
 and one transcript: a new one replaces the old, which the entry's history names. The vocal stem (the
 voice alone, separated from the master), the heard words (a speech-to-text's own timed words on the
 master) and the captions (as the owner corrected them) are what a transcript is fixed with, so it can be
 fixed on any computer; a dropped file fills one of them only when its name says so ("x.vocals.flac",
-"x.scribe.json", "x.captions.json").
+"x.scribe.json", "x.captions.json"). The preview is a small copy of the master to listen to (an .m4a or
+MP3, a tenth of the WAV): the Transcript Cleaner plays it instead of the master, so a song opens in seconds.
 
 **Versions.** A collection keeps the template it was made from. When that template gets a new version
 (Songs is at 4: the description and the internal description; at 3 the title in its own script in

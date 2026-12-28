@@ -212,6 +212,8 @@ export function LyricsPanel() {
   const folder = song.entry.folder ? `${song.entry.folder}/` : '';
   const lyrics = refs?.lyrics ?? null;
   const captions = refs?.captions ?? null;
+  // who wrote the song, from its DistroKid details in the Library: the one to ask when the words are in doubt
+  const writers = song.entry.library?.songwriters;
   const source =
     tab === 'lyrics'
       ? lyrics?.source
@@ -286,6 +288,11 @@ export function LyricsPanel() {
           'A reference, not the truth: captions are closer, but not perfect.'
         )}
       </div>
+      {writers?.length ? (
+        <div className="border-t px-3 py-1.5 text-[10px] leading-snug text-muted-foreground" data-songwriters>
+          <span className="font-medium text-foreground">Contact the songwriter</span> for any doubt about a wording: {writers.join(', ')}
+        </div>
+      ) : null}
     </div>
   );
 }
