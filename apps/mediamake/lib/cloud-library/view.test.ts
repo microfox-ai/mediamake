@@ -16,6 +16,18 @@ test('a dropped file goes to the slot its type and name say', () => {
   assert.equal(slotFor('notes.pdf', '', slots), 'other');
 });
 
+test('a song’s vocal stem, heard words and captions are filled only by a file whose name says so', () => {
+  assert.equal(slotFor('A Machine.vocals.flac', '', slots), 'vocals');
+  assert.equal(slotFor('WAKE UP - final (Vocals).wav', 'audio/wav', slots), 'vocals');
+  assert.equal(slotFor('A Machine.wav.scribe.json', '', slots), 'heard');
+  assert.equal(slotFor('A Machine.captions.json', 'application/json', slots), 'captions');
+  // a stems folder's files stay stems, the backing vocals too
+  assert.equal(slotFor('WAKE UP - final Stems (Backing Vocals).wav', '', slots), 'stems');
+  // a file that says nothing never lands in them: more audio is stems, a second JSON is the pack
+  assert.deepEqual(placeFiles([{ name: 'a.wav' }, { name: 'b.wav' }, { name: 'c.wav' }], slots), ['master', 'stems', 'stems']);
+  assert.deepEqual(placeFiles([{ name: 'a.json' }, { name: 'b.json' }, { name: 'c.json' }], slots), ['transcript', 'distrokid-pack', 'other']);
+});
+
 test('one drop fills a single slot once, the rest go where several fit', () => {
   assert.deepEqual(placeFiles([{ name: 'a.wav' }, { name: 'b.wav' }, { name: 'c.png' }, { name: 'd.png' }], slots), ['master', 'stems', 'artwork', 'other']);
   // the song already has its master: more audio is stems

@@ -38,6 +38,9 @@ One question covers one song. For a change to a song that is there, list each fi
 | Store links | The collection's Sync links (its Config tab, or \`mm library sync-links <collection>\`: it reads the platforms the config lists), DistroKid's release page (Browse Hack's Sync links), the person, or a page you opened and saw | Build a link from a title |
 | Playlists | The person, or a page you opened and saw | Build a link from a title |
 | Lyrics | DistroKid's published text first (the song details' \`plainLyrics\`), else the lyrics file or the person's text, whole | Rewrite or correct the wording |
+| Vocal stem | The voice alone, separated from this master (\`mm analyze <slug> --only separate\`, or Demucs' vocals), whole and as long as the master, saved with what it was made from (\`--made-from=vocals=master:<tool>:<settings>\`) | A stem of another version or mix. The mix's own stems (drums, bass, backing vocals) go in Stems |
+| Heard words | A speech-to-text's own answer on this master (ElevenLabs Scribe's JSON: every word with its start and end), as it came back, saved with what it was made from | Correct it: corrections go in the transcript. Put a cleaned transcript here |
+| Captions | The song's captions as the owner corrected them, with their times and their offset to the master (a MediaMake transcription's, as it downloads: \`mediamake.captions/v1\`) | Captions of another version, or ones nobody corrected |
 | Transcript | \`mm transcribe\` on this master, saved with what it was made from. Check its words came back in the lyrics' script: Scribe can answer in another one even with the language set | A transcript of another version, or one in the wrong script (keep it out of the slot) |
 | Part by part | Time each stanza by matching its letters to the transcript (Indic scripts share one letter layout, so this works across scripts), then describe the music only from measurements of the master: loud or quiet for this song, rising or falling, busier or sparser. Say it is a draft | Name instruments, or claim a sound no tool measured |
 | Statistics | A platform's own page or a worker | Estimate |
@@ -63,7 +66,17 @@ What is true of every song (the artist, the artist's description, photo and stor
 
 ## One of each
 
-A song has one master, one lyrics and one transcript. Putting a new one in replaces the old one, which stays in the entry's history. Only do that on the owner's word. When the master changes, check that the transcript's times still fit, and say so when they may not.
+A song has one master, one lyrics and one transcript, and one vocal stem, one heard words and one captions beside them. Putting a new one in replaces the old one, which stays in the entry's history. Only do that on the owner's word. When the master changes, check that the transcript's times still fit, and say so when they may not: the vocal stem and the heard words were made from the old master too.
+
+## Fixing a transcript
+
+Everything a transcript is fixed with is in the song, so it can be fixed on any computer:
+
+- the master and the vocal stem (the voice alone): listen there, and time or transcribe a stretch again on the stem;
+- the heard words: what a speech-to-text heard on the master, word by word. Check a word or a time against it before paying to transcribe again (\`mm library made-from <master>\` says what there is);
+- the captions and the lyrics: the words as the owner corrected them, and as written. Sung words can differ from written ones.
+
+Take only what the fix needs (\`mm library fetch <collection>/<entry> transcript vocals heard captions\`). The fixed transcript goes back in the transcript slot, on the person's yes; the others stay as they are. A song without a vocal stem: separate it from the master, and offer to save it in the song.
 
 ## Checks before you say it is done
 
@@ -71,6 +84,7 @@ A song has one master, one lyrics and one transcript. Putting a new one in repla
 - A DistroKid link holds the album UUID beside it.
 - An ISRC is two letters, three letters or digits, then seven digits.
 - The transcript's last word ends before the master does.
+- The vocal stem is as long as the master.
 - The transcript is in the lyrics' script.
 - The parts run from 0:00 to the master's end with no gap.
 - A song marked internal only, or unreleased, goes in nothing public.
@@ -79,7 +93,7 @@ A song has one master, one lyrics and one transcript. Putting a new one in repla
 
 export const SONGS: Template = {
   id: 'songs',
-  version: 6,
+  version: 7,
   name: 'Songs',
   noun: 'song',
   about: 'A channel’s songs: the master, the words, the release details, the links and the numbers, kept once and reused.',
@@ -106,6 +120,9 @@ export const SONGS: Template = {
     { key: 'master', label: 'Master', accepts: ['audio'], many: false, hint: 'The released or final one' },
     { key: 'transcript', label: 'Transcript', accepts: ['json'], many: false, hint: 'Timed words, made from this master' },
     { key: 'stems', label: 'Stems', accepts: ['audio'], many: true, hint: 'When they exist' },
+    { key: 'vocals', label: 'Vocal stem', accepts: ['audio'], many: false, byName: true, hint: 'The voice alone, separated from this master: what a transcript is timed on and fixed with' },
+    { key: 'heard', label: 'Heard words (Scribe)', accepts: ['json'], many: false, byName: true, hint: 'A speech-to-text’s own timed words on this master, as it answered: what a transcript is checked against' },
+    { key: 'captions', label: 'Captions', accepts: ['json'], many: false, byName: true, hint: 'The song’s captions as the owner corrected them, with their times: the Transcript Cleaner shows them beside the transcript' },
     { key: 'artwork', label: 'Release artwork', accepts: ['image'], many: false },
     { key: 'distrokid-pack', label: 'DistroKid pack', accepts: ['json'], many: false, hint: 'The release folder’s info.json. Its DistroKid link, UPC and dates are copied into the song' },
   ],
@@ -121,6 +138,7 @@ export const SONGS: Template = {
     { key: 'genres', label: 'Genres', kind: 'tags', group: 'Release defaults', learns: 'genre', hint: 'The usual primary and secondary genre' },
   ],
   guide: SONGS_GUIDE,
+  // version 7: the slots a transcript is fixed with (the vocal stem, the heard words, the captions), filled by name only
   // version 6: the guide and the store links' hint name the collection's own Sync links (./link-run)
   // version 5: the config (the artist, the artist's links and the release defaults, for the whole collection)
   // version 3: the title in its own script replaced the title in Latin letters (the title itself is the released one)

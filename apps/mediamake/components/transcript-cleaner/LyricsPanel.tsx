@@ -261,9 +261,16 @@ export function LyricsPanel() {
         <CaptionsList lines={captions.lines} timed={captions.timed} follow={follow} />
       ) : (
         <Empty>
-          <p>No captions beside this transcript.</p>
+          <p>{song.entry.library ? 'This song has no captions in the Library.' : 'No captions beside this transcript.'}</p>
           <p>
-            Captions made of the song (a MediaMake transcription’s, as it downloads) show here when they’re saved as <code>{captionsFile(stem)}</code>.
+            Captions made of the song (a MediaMake transcription’s, as it downloads) show here when they’re{' '}
+            {song.entry.library ? (
+              'in the song’s Captions slot in the Library.'
+            ) : (
+              <>
+                saved as <code>{captionsFile(stem)}</code>.
+              </>
+            )}
           </p>
         </Empty>
       )}

@@ -219,3 +219,13 @@ test('any change to what a revision says makes it different, so it is written', 
   assert.notEqual(revisionContent({ ...rev, timings: [{ i: 0, text: 'a', from: { start: 0, end: 0.4 }, to: { start: 0.02, end: 0.4 } }] }), same);
   assert.notEqual(revisionContent({ ...rev, id: 'rev-002' }), same);
 });
+
+test('the text for Claude names what a Library song’s fix can take: the vocal stem, the heard words, the captions', () => {
+  const { rev } = apply(emptyRev(), splitLine(linesOf(base, DOC), 1));
+  const text = instructionsOf({ ...rev, library: { space: 'sp', spaceName: 'Get into Zone', collection: 'songs', entry: 'a-machine' } });
+  assert.match(text, /mm library fetch songs\/a-machine transcript --to=<folder>/);
+  assert.match(text, /mm library get songs\/a-machine/);
+  for (const slot of ['`vocals`', '`heard`', '`captions`']) assert.ok(text.includes(slot), slot);
+  // a folder's revision says nothing of the Library
+  assert.doesNotMatch(instructionsOf(rev), /mm library/);
+});

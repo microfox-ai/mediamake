@@ -15,8 +15,8 @@ import { CLEAN_KEY, cleanMarkOf, type LibrarySong, type SlotSummary } from '@/li
  *       every entry with its transcript and master (name, SHA-256, size, when added) and its transcript's clean mark,
  *       and whether the caller may change them. Counted as a search.
  * GET ?space=<id>&collection=<id>&entry=<id> [&audio=1]
- *       one entry: its transcript's text (counted as a read), its written lyrics, and with audio=1 a signed link to its
- *       master (counted as a download).
+ *       one entry: its transcript's text (counted as a read), its written lyrics, its captions' text when it has
+ *       them (counted as a read), and with audio=1 a signed link to its master (counted as a download).
  */
 
 const summary = (file: SlotFile | undefined): SlotSummary | undefined =>
@@ -67,7 +67,11 @@ export async function GET(req: NextRequest) {
       await logUsage({ ...through(usage, at), space: at.space.id, collection: at.collection, action: 'fetch', bytes: song.master.size });
     }
     const lyrics = typeof doc.fields.lyrics === 'string' ? doc.fields.lyrics : undefined;
-    return answer({ place: { ...place, mayWrite }, song, transcript: text, ...(lyrics && { lyrics }), ...(audio && { audio }) });
+    // the captions as the owner corrected them, for the Captions tab: left out when they can't be read
+    const cap = doc.slots?.captions?.[0];
+    const captions = cap ? await libraryDB.storedText(at.space.id, cap.sha256) : null;
+    if (cap && captions) await logUsage({ ...through(usage, at), space: at.space.id, collection: at.collection, action: 'read', bytes: cap.size });
+    return answer({ place: { ...place, mayWrite }, song, transcript: text, ...(lyrics && { lyrics }), ...(captions && { captions }), ...(audio && { audio }) });
   } catch (error) {
     return failed('read the Library', error);
   }

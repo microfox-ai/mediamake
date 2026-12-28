@@ -62,6 +62,11 @@ export interface TemplateSlot {
   accepts: FileType[];
   /** One file (a new one replaces it, the old one stays in the entry's history) or several. */
   many: boolean;
+  /**
+   * A dropped file lands here only when its name says so ("… vocals …", "x.captions.json"): one that says nothing
+   * goes to the other slots of its type. For a slot that sits beside a broader one (a vocal stem beside the stems).
+   */
+  byName?: boolean;
   hint?: string;
 }
 

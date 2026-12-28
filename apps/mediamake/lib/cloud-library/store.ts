@@ -159,7 +159,7 @@ function collectionView(doc: CollectionRecord, entries: number, full: boolean) {
     entries,
     updatedAt: doc.updatedAt,
     fields: template.fields.map(f => ({ key: f.key, label: f.label, kind: f.kind, group: f.group, ...(f.options && { options: f.options }), ...(f.learns && { learns: f.learns }), ...(f.neverGuess && { neverGuess: true }), ...(f.keys?.length && { keys: f.keys.map(k => ({ key: k.key, label: k.label, ...(k.kind && { kind: k.kind }), ...(full && k.hint && { hint: k.hint }) })) }), ...(full && f.hint && { hint: f.hint }) })),
-    slots: template.slots.map(s => ({ key: s.key, label: s.label, accepts: s.accepts, many: s.many, ...(full && s.hint && { hint: s.hint }) })),
+    slots: template.slots.map(s => ({ key: s.key, label: s.label, accepts: s.accepts, many: s.many, ...(s.byName && { byName: true }), ...(full && s.hint && { hint: s.hint }) })),
     learned: Object.fromEntries(Object.entries(doc.learned ?? {}).map(([list, values]) => [list, learnedOptions(values)])),
     ...(doc.columns?.length && { columns: doc.columns }),
     configFields: configFieldsOf(template).map(f => ({ key: f.key, label: f.label, kind: f.kind, group: f.group, ...(f.options && { options: f.options }), ...(f.learns && { learns: f.learns }), ...(f.neverGuess && { neverGuess: true }), ...(f.hint && { hint: f.hint }) })),

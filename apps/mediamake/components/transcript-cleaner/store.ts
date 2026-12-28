@@ -29,7 +29,7 @@ import { droppedText, rebaseRevision, sameStamp, stampOf } from '@/lib/transcrip
 import { joinLine, relinedMoves, splitLine, withLineTexts, type Caret, type Relining, type ReliningResult } from '@/lib/transcript-cleaner/lines';
 import { CLEAN_FILE, type CleanMark, type LineMove, type Mark, type MarkKind, type MissingRange, type SongEntry, type TLine, type TranscriptFile, type TranscriptRevision, type TranscriptStamp, type TWord } from '@/lib/transcript-cleaner/types';
 import { applyRevision, transcriptText, writableCount } from '@/lib/transcript-cleaner/apply';
-import { trackLyricsFile } from '@/lib/transcript-cleaner/references';
+import { captionsFile, trackLyricsFile } from '@/lib/transcript-cleaner/references';
 import {
   caughtUp,
   CLEAN_KEY,
@@ -541,7 +541,7 @@ export const useTranscriptStore = create<State>((set, get) => {
     `You can read ${place.name} but not change it: ${place.sharedBy ? `${place.sharedBy} shares it with your space to read` : `the owner of the ${place.spaceName} space can make you an editor`}`;
 
   /**
-   * A Library song's copy in this browser (its transcript, written lyrics and master), brought in line with its entry:
+   * A Library song's copy in this browser (its transcript, written lyrics, captions and master), brought in line with its entry:
    * a transcript someone saved since replaces the one here (the open revision then follows it, as it does a folder's).
    * The master is downloaded once, and again only when the entry's changes; when the browser can't keep it, it plays
    * from the Library's link, without a waveform.
@@ -560,6 +560,7 @@ export const useTranscriptStore = create<State>((set, get) => {
     const here = await readFileIn(dir, fresh.transcript);
     if (!here || (await sha256Hex(here)) !== got.song.transcript.sha256) await writeFileIn(dir, fresh.transcript, got.transcript);
     if (got.lyrics) await writeFileIn(dir, trackLyricsFile(fresh.title), got.lyrics);
+    if (got.captions) await writeFileIn(dir, captionsFile(fresh.title), got.captions);
     let stream = streamLinks.get(fresh.id) ?? null;
     const latest = got.song.master;
     if (latest && got.audio) {

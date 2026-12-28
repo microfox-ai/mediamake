@@ -69,7 +69,7 @@ const base = (space: string, collection: string) => `/api/transcript-cleaner/lib
 export const listSongs = (space: string, collection: string) => call<{ place: LibraryPlace; songs: LibrarySong[] }>(base(space, collection));
 
 export const readSong = (space: string, collection: string, slug: string, audio: boolean) =>
-  call<{ place: LibraryPlace; song: LibrarySong; transcript: string; lyrics?: string; audio?: string }>(`${base(space, collection)}&entry=${encodeURIComponent(slug)}${audio ? '&audio=1' : ''}`);
+  call<{ place: LibraryPlace; song: LibrarySong; transcript: string; lyrics?: string; captions?: string; audio?: string }>(`${base(space, collection)}&entry=${encodeURIComponent(slug)}${audio ? '&audio=1' : ''}`);
 
 export interface SaveBody {
   space: string;
