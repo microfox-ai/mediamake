@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PlusIcon, SearchIcon, ShoppingBagIcon, StarIcon, WholeWordIcon, XIcon } from 'lucide-react';
+import { ArrowLeftIcon, EyeIcon, EyeOffIcon, PlusIcon, SearchIcon, ShoppingBagIcon, StarIcon, XIcon } from 'lucide-react';
 import { Chip } from '@/components/app-shell/explore';
 import { Hint, isTextField } from '@/components/revisions/keyboard';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { groupsOf, kindOf, KINDS, type Look, type LookKind } from '@/lib/typokin
 import { shelf } from '@/lib/typokinetics/shelf';
 import { cn } from '@/lib/utils';
 import { CartPanel } from './CartPanel';
+import { CartPreview } from './CartPreview';
 import { FontMixBuilder } from './FontMixBuilder';
 import { useLivePane } from './live-cards';
 import { LookCard } from './LookCard';
@@ -122,10 +123,7 @@ function Toolbar() {
   const font = useSelector(s => s.font);
   const hideOwn = useSelector(s => s.hideOwn);
   const setHideOwn = useSelector(s => s.setHideOwn);
-  const byWord = useSelector(s => s.byWord);
-  const setByWord = useSelector(s => s.setByWord);
   const looks = useTabLooks(kind);
-  const wordByWord = useMemo(() => looks.filter(look => look.wordByWord).length, [looks]);
   // how many looks of this tab can't show the font being tried
   const own = useMemo(() => (font ? looks.filter(ownLettering).length : 0), [font, looks]);
   return (
@@ -145,15 +143,6 @@ function Toolbar() {
         Starred
         <span className="tabular-nums opacity-70">{stars}</span>
       </Button>
-      {kind === 'effect' && wordByWord > 0 && (
-        <Hint label={byWord ? 'Show every word effect again' : 'Only the effects made for one word at a time: a single word a screen'}>
-          <Button variant="outline" size="sm" aria-pressed={byWord} onClick={() => setByWord(!byWord)} className="h-8 gap-1.5 text-xs font-normal aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">
-            <WholeWordIcon className="size-3.5" />
-            Word by word
-            <span className="tabular-nums opacity-70">{wordByWord}</span>
-          </Button>
-        </Hint>
-      )}
       <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
         {own > 0 && (
           <Hint label={hideOwn ? `Show the ${own} that draw their own lettering again` : `Leave out the ${own} that draw their own lettering, so every card shows ${font}`}>
@@ -187,9 +176,7 @@ function Groups({ looks, shown }: { looks: Look[]; shown: number }) {
   const starredOnly = useSelector(s => s.starredOnly);
   const setStarredOnly = useSelector(s => s.setStarredOnly);
   const groups = useMemo(() => groupsOf(looks), [looks]);
-  const byWord = useSelector(s => s.byWord && s.kind === 'effect');
-  const setByWord = useSelector(s => s.setByWord);
-  const narrowed = !!(q.trim() || group || starredOnly || byWord);
+  const narrowed = !!(q.trim() || group || starredOnly);
   // looks with their own lettering may be hidden too: then the count says so without offering to clear a search
   const fewer = narrowed || shown !== looks.length;
   return (
@@ -214,7 +201,6 @@ function Groups({ looks, shown }: { looks: Look[]; shown: number }) {
               setQ('');
               setGroup(undefined);
               setStarredOnly(false);
-              setByWord(false);
             }}
             className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
@@ -303,7 +289,9 @@ export function TypokineticsWorkspace() {
   const init = useSelector(s => s.init);
   const narrow = useNarrow();
   const [cartOpen, setCartOpen] = useState(false);
-  const open = !!useOpenLook();
+  const previewing = useSelector(s => s.previewing);
+  // the list gives way to an open look, or to the cart's preview
+  const open = !!useOpenLook() || previewing;
   useEffect(() => {
     void init();
   }, [init]);
@@ -318,7 +306,7 @@ export function TypokineticsWorkspace() {
             <Toolbar />
             <Looks hidden={open} />
           </div>
-          <LookView />
+          {previewing ? <CartPreview /> : <LookView />}
         </main>
         {narrow === false && (
           <aside className="w-[22rem] shrink-0 border-l bg-muted/20">

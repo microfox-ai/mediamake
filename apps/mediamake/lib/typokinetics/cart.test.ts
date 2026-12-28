@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addToCart, cartPrompt, EMPTY_CART, inCart, MOST_ITEMS, MOST_NOTE, parseCart, parseStars, removeFromCart, setCartNote, setItemNote, toggleStar } from './cart';
+import { addToCart, cartPrompt, EMPTY_CART, inCart, MOST_ITEMS, MOST_NOTE, parseCart, parseStars, removeFromCart, setCartNote, setItemNote, setItemOn, toggleStar, useOnOf } from './cart';
 import { fontLook, type Look } from './catalog';
 import { customMix } from './font-mixes';
 
@@ -23,7 +23,7 @@ const MINE = fontLook(customMix('pair', [{ family: 'Lobster', weight: 400 }, { f
 
 test('a look is added once, and taken away by its key', () => {
   let cart = addToCart(EMPTY_CART, GLOW);
-  assert.deepEqual(cart.items, [{ key: 'effect/chant-glow', kind: 'effect', id: 'chant-glow', name: 'Chant Glow', note: '', prompt: 'The chant-glow prompt.' }]);
+  assert.deepEqual(cart.items, [{ key: 'effect/chant-glow', kind: 'effect', id: 'chant-glow', name: 'Chant Glow', note: '', prompt: 'The chant-glow prompt.', on: 'all' }]);
   assert.equal(addToCart(cart, GLOW), cart);
   cart = addToCart(cart, BOX);
   assert.ok(inCart(cart, 'layout/four-lines-box'));
@@ -77,7 +77,46 @@ test('a stored cart is checked: what is not a cart item is left out', () => {
   assert.deepEqual(parseCart('{not json'), EMPTY_CART);
   assert.deepEqual(parseCart('{"items":"no"}'), EMPTY_CART);
   const odd = { items: [{ key: 'effect/../x', name: 'x', prompt: 'p' }, { key: 'effect/ok', name: 'Ok', prompt: 'p', note: 5 }, { key: 'effect/ok', name: 'Twice', prompt: 'p' }, null], note: 7 };
-  assert.deepEqual(parseCart(JSON.stringify(odd)), { items: [{ key: 'effect/ok', kind: 'effect', id: 'ok', name: 'Ok', note: '', prompt: 'p' }], note: '' });
+  assert.deepEqual(parseCart(JSON.stringify(odd)), { items: [{ key: 'effect/ok', kind: 'effect', id: 'ok', name: 'Ok', note: '', prompt: 'p', on: 'all' }], note: '' });
+});
+
+test('a word effect says which words it is used on; a look of another kind does not', () => {
+  const HERO = look('effect', 'strike-impact', { name: 'Strike Impact', aWordAScreen: 'hero' });
+  const LINE = look('sentence', 'typewriter', { name: 'Typewriter' });
+  assert.equal(useOnOf(GLOW), 'all');
+  assert.equal(useOnOf(HERO), 'hero');
+  assert.equal(useOnOf(LINE), undefined);
+  assert.equal(useOnOf(BOX), undefined);
+  let cart = addToCart(addToCart(addToCart(addToCart(EMPTY_CART, GLOW), HERO), LINE), BOX);
+  assert.deepEqual(cart.items.map(item => item.on), ['all', 'hero', undefined, undefined]);
+  // every word is not said (it is what a word effect does); another choice is
+  const find = (key: string) => [GLOW, HERO, LINE, BOX].find(l => l.key === key);
+  let prompt = cartPrompt(cart, find);
+  assert.ok(!prompt.includes('### 1. Chant Glow\nUse it on'));
+  assert.ok(prompt.includes('### 2. Strike Impact\nUse it on: the hero words only'));
+  assert.ok(prompt.includes('## Sentence effects (1)') && prompt.indexOf('## Word effects (2)') < prompt.indexOf('## Sentence effects (1)') && prompt.indexOf('## Sentence effects (1)') < prompt.indexOf('## Layouts (1)'));
+  cart = setItemOn(cart, 'effect/chant-glow', 'normal');
+  cart = setItemNote(cart, 'effect/chant-glow', 'verses');
+  prompt = cartPrompt(cart, find);
+  assert.ok(prompt.includes('### 1. Chant Glow\nMy note: verses\nUse it on: the normal words only'));
+  // a sentence effect or a layout has no such choice
+  assert.equal(setItemOn(cart, 'sentence/typewriter', 'hero').items[2].on, undefined);
+  assert.equal(setItemOn(cart, 'layout/four-lines-box', 'hero').items[3].on, undefined);
+  // and it is kept when the cart is read back, a wrong value read as every word
+  assert.deepEqual(parseCart(JSON.stringify(cart)), cart);
+  const odd = JSON.parse(JSON.stringify(cart)) as { items: { on?: unknown }[] };
+  odd.items[1].on = 'everything';
+  assert.equal(parseCart(JSON.stringify(odd)).items[1].on, 'all');
+});
+
+test('a stored key is read as the page has the look now', () => {
+  const now = (key: string) => (key === 'effect/typewriter' ? 'sentence/typewriter' : key === 'layout/strike-impact' ? 'layout/bottom-impact' : key);
+  const stored = { items: [{ key: 'effect/typewriter', name: 'Typewriter', prompt: 'p', on: 'hero' }, { key: 'layout/strike-impact', name: 'Strike Impact', prompt: 'p' }, { key: 'sentence/typewriter', name: 'Twice', prompt: 'p' }], note: '' };
+  assert.deepEqual(parseCart(JSON.stringify(stored), now).items.map(item => [item.key, item.kind, item.on]), [
+    ['sentence/typewriter', 'sentence', undefined],
+    ['layout/bottom-impact', 'layout', undefined],
+  ]);
+  assert.deepEqual(parseStars(JSON.stringify(['effect/typewriter', 'sentence/typewriter', 'layout/strike-impact']), now), ['sentence/typewriter', 'layout/bottom-impact']);
 });
 
 test('stars: added, taken away, and checked when read back', () => {

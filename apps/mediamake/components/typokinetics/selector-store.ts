@@ -2,12 +2,13 @@
 
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import { addToCart, CART_KEY, EMPTY_CART, parseCart, parseStars, removeFromCart, setCartNote, setItemNote, STARS_KEY, toggleStar, type Cart } from '@/lib/typokinetics/cart';
-import { catalogOf, findLooks, fontLook, KINDS, takesFont, type Look, type LookKind } from '@/lib/typokinetics/catalog';
+import { addToCart, CART_KEY, EMPTY_CART, parseCart, parseStars, removeFromCart, setCartNote, setItemNote, setItemOn, STARS_KEY, toggleStar, type Cart, type UseOn } from '@/lib/typokinetics/cart';
+import { catalogOf, findLooks, fontLook, keysNow, KINDS, takesFont, type Look, type LookKind } from '@/lib/typokinetics/catalog';
 import { parseMix, type FontMix } from '@/lib/typokinetics/font-mixes';
 import { hostedSource, loadEngineIndex } from '@/lib/typokinetics/hosted-source';
 import { compilePreview, type Preview } from '@/lib/typokinetics/preview';
 import { parseSettings, resetValues, SETTINGS_KEY, setValue, type AllValues } from '@/lib/typokinetics/settings';
+import { mixOf, parseMixesAnswer, type CloudMix, type MixesAnswer } from '@/lib/typokinetics/cloud-mixes';
 import { shelf } from '@/lib/typokinetics/shelf';
 import { byStars, NOTHING_WAITING, parseStarsAnswer, parseWaiting, starScore, STARS_WAITING_KEY, waitingAfter, type StarsAnswer, type Waiting } from '@/lib/typokinetics/stars';
 import type { PreviewInputJson } from '@/lib/typokinetics/types';
@@ -15,7 +16,7 @@ import { repoSource, type ProjectSource } from '@/lib/remotion-editor/source';
 import { liveCounts } from './live-cards';
 
 /*
- * State of the /typokinetics page: the kind of look being browsed (word effects, layouts, font mixes),
+ * State of the /typokinetics page: the kind of look being browsed (word effects, sentence effects, layouts, font mixes),
  * the search, the look that is open, what every look is tried in (a font, the person's words, a
  * frame), the settings changed on a look, the stars with their counts, and the cart of looks with
  * their notes. The cart, the settings and what looks are tried in are kept in this browser; a star is
@@ -42,6 +43,8 @@ const SHAPES: FrameShape[] = ['wide', 'tall', 'square'];
 
 /** Where the stars are counted (under /api/catalog, which works signed out). */
 const STARS_URL = '/api/catalog/typokinetics-stars';
+/** Where the font mixes members saved for everyone are kept. */
+const MIXES_URL = '/api/catalog/typokinetics-mixes';
 
 /** Every look on the page, by kind. */
 export const CATALOG: Record<LookKind, Look[]> = catalogOf(shelf?.styles ?? []);
@@ -68,8 +71,6 @@ type State = {
   /** The filter word of each tab. */
   group: Partial<Record<LookKind, string>>;
   starredOnly: boolean;
-  /** The Word effects tab shows only the effects made for one word at a time. */
-  byWord: boolean;
   /** The font every look that can take one is tried in; null for each look's own. Never part of the cart. */
   font: string | null;
   /** Words typed to see in every look; empty for each look's own sample lines. */
@@ -96,6 +97,14 @@ type State = {
   cart: Cart;
   /** The font mixes the person built, newest first. */
   mixes: FontMix[];
+  /** The font mixes members saved for everyone, newest first; empty until the server says. */
+  cloud: CloudMix[];
+  /** What this person may do with them: save one (Cohort members), delete any (admins). */
+  can: { create: boolean; deleteAny: boolean };
+  /** Why they can't save one, in a sentence; null when they can, or before the server says. */
+  cantShare: string | null;
+  /** The cart's looks are playing in the view (experimental). */
+  previewing: boolean;
   /** The look that is open in the view. */
   open: string | null;
 
@@ -104,7 +113,6 @@ type State = {
   setQ: (q: string) => void;
   setGroup: (group: string | undefined) => void;
   setStarredOnly: (on: boolean) => void;
-  setByWord: (on: boolean) => void;
   setFont: (font: string | null) => void;
   setWords: (words: string) => void;
   setFrame: (frame: FrameShape) => void;
@@ -119,12 +127,20 @@ type State = {
   add: (look: Look) => void;
   remove: (key: string) => void;
   note: (key: string, text: string) => void;
+  /** The words a word effect in the cart is used on. */
+  useOn: (key: string, on: UseOn) => void;
   cartNote: (text: string) => void;
   emptyCart: () => void;
   /** Keeps a font mix the person built (once), and gives its look. */
   saveMix: (mix: FontMix) => Look;
   /** Forgets one, with its star; the cart keeps its own copy. */
   deleteMix: (id: string) => void;
+  /** Saves a font mix for everyone (Cohort members). Null when it is saved, else why not. */
+  shareMix: (mix: FontMix) => Promise<string | null>;
+  /** Deletes a saved mix for everyone (the member who made it, or an admin). Null when it is gone, else why not. */
+  unshareMix: (id: string) => Promise<string | null>;
+  /** Plays the cart's looks in the view, or goes back to the list. */
+  setPreviewing: (on: boolean) => void;
   openLook: (key: string | null) => void;
 };
 
@@ -184,14 +200,13 @@ const askStars = async (send?: { on: boolean; keys: string[] }): Promise<StarsAn
 };
 
 /** The page's own keys in the link; any other key stays as it is. */
-const writeLink = (s: Pick<State, 'kind' | 'q' | 'group' | 'starredOnly' | 'byWord' | 'open'>) => {
+const writeLink = (s: Pick<State, 'kind' | 'q' | 'group' | 'starredOnly' | 'open'>) => {
   const params = new URLSearchParams(window.location.search);
   const put = (key: string, value: string | undefined | null | false) => (value ? params.set(key, value) : params.delete(key));
   put('tab', s.kind !== 'effect' && s.kind);
   put('q', s.q.trim());
   put('group', s.group[s.kind]);
   put('starred', s.starredOnly && '1');
-  put('words', s.byWord && 'one');
   put('open', s.open);
   // a link from the page as it was (a style for the whole song) is read once, then gone
   params.delete('style');
@@ -265,6 +280,24 @@ export const useSelector = create<State>((set, get) => {
     rank();
   };
 
+  /** The server's word on the shared font mixes, after a read, a save or a delete. Null when it can't say, else an error's own words. */
+  const askMixes = async (init?: RequestInit, query = ''): Promise<MixesAnswer | string | null> => {
+    try {
+      const res = await fetch(`${MIXES_URL}${query}`, init ?? { cache: 'no-store' });
+      const body = (await res.json().catch(() => null)) as unknown;
+      if (res.ok) return parseMixesAnswer(body);
+      const error = (body as { error?: unknown } | null)?.error;
+      return typeof error === 'string' && error ? error : null;
+    } catch {
+      return null;
+    }
+  };
+  const takeMixes = (answer: MixesAnswer) => set({ cloud: answer.mixes, can: answer.can, cantShare: answer.can.create ? null : (answer.why ?? null) });
+  const loadMixes = async () => {
+    const answer = await askMixes();
+    if (answer && typeof answer !== 'string') takeMixes(answer);
+  };
+
   const loadCards = async () => {
     const { engine } = get();
     if (!engine || cardsLoading || get().cards) return;
@@ -288,7 +321,6 @@ export const useSelector = create<State>((set, get) => {
     q: '',
     group: {},
     starredOnly: false,
-    byWord: false,
     font: null,
     words: '',
     frame: 'wide',
@@ -302,6 +334,10 @@ export const useSelector = create<State>((set, get) => {
     order: {},
     cart: EMPTY_CART,
     mixes: [],
+    cloud: [],
+    can: { create: false, deleteAny: false },
+    cantShare: null,
+    previewing: false,
     open: null,
 
     init: async () => {
@@ -314,24 +350,27 @@ export const useSelector = create<State>((set, get) => {
       const tab = params.get('tab');
       // a link to a style, from the page as it was: its look opens
       const style = params.get('style');
-      const asked = params.get('open') ?? (style && /^[a-z][a-z0-9-]*$/.test(style) ? (['effect', 'layout'] as const).map(kind => `${kind}/${style}`).find(key => byKey.has(key)) : null);
+      // a look that was renamed, or moved to another tab, is read by its key now
+      const now = keysNow(CATALOG);
+      const link = params.get('open');
+      const asked = (link && now(link)) ?? (style && /^[a-z][a-z0-9-]*$/.test(style) ? (['effect', 'sentence', 'layout'] as const).map(kind => `${kind}/${style}`).find(key => byKey.has(key)) : null);
       const mixes = readMixes();
-      const cart = parseCart(read(CART_KEY));
-      const open = asked && (byKey.has(asked) || lookIn(asked, mixes, cart)) ? asked : null;
+      const cart = parseCart(read(CART_KEY), now);
+      // a shared mix is not known yet: its link is kept, and it opens once the list has come
+      const open = asked && (byKey.has(asked) || lookIn(asked, mixes, cart, []) || asked.startsWith('fonts/')) ? asked : null;
       const kind = isKind(tab) ? tab : open ? (open.split('/')[0] as LookKind) : 'effect';
       const group = params.get('group');
-      const stars = parseStars(read(STARS_KEY));
+      const stars = parseStars(read(STARS_KEY), now);
       set({
         phase: 'loading',
         kind,
         q: params.get('q')?.slice(0, 200) ?? '',
         group: group && CATALOG[kind].some(look => look.group === group) ? { [kind]: group } : {},
         starredOnly: params.get('starred') === '1',
-        byWord: params.get('words') === 'one',
         open,
         stars,
         waiting: parseWaiting(read(STARS_WAITING_KEY), stars),
-        settings: parseSettings(read(SETTINGS_KEY)),
+        settings: parseSettings(read(SETTINGS_KEY), now),
         cart,
         mixes,
         ...readPreview(),
@@ -339,6 +378,7 @@ export const useSelector = create<State>((set, get) => {
       rank();
       writeLink(get());
       void loadStars();
+      void loadMixes();
       if (REPO_AVAILABLE && params.get('engine') !== 'site') set({ engine: repoSource, phase: 'ready' });
       else {
         const index = await loadEngineIndex();
@@ -349,6 +389,7 @@ export const useSelector = create<State>((set, get) => {
     },
 
     setKind: kind => {
+      set({ previewing: false });
       setLinked({ kind });
       rank();
     },
@@ -356,7 +397,6 @@ export const useSelector = create<State>((set, get) => {
     setQ: q => setLinked({ q, open: null }),
     setGroup: group => setLinked({ group: { ...get().group, [get().kind]: group } }),
     setStarredOnly: starredOnly => setLinked({ starredOnly }),
-    setByWord: byWord => setLinked({ byWord }),
     setFont: font => {
       set({ font });
       savePreview();
@@ -409,6 +449,7 @@ export const useSelector = create<State>((set, get) => {
     add: look => setCart(addToCart(get().cart, look)),
     remove: key => setCart(removeFromCart(get().cart, key)),
     note: (key, text) => setCart(setItemNote(get().cart, key, text)),
+    useOn: (key, on) => setCart(setItemOn(get().cart, key, on)),
     cartNote: text => setCart(setCartNote(get().cart, text)),
     emptyCart: () => setCart(EMPTY_CART),
     saveMix: mix => {
@@ -429,38 +470,74 @@ export const useSelector = create<State>((set, get) => {
       setSettings(resetValues(get().settings, key));
       if (get().open === key && !get().cart.items.some(item => item.key === key)) setLinked({ open: null });
     },
-    // a look opens on its own tab (one opened from the cart may be of another kind)
+    shareMix: async mix => {
+      const answer = await askMixes({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: mix.kind, faces: mix.faces, ...(mix.custom ? {} : { name: mix.name }) }) });
+      if (!answer || typeof answer === 'string') return answer ?? 'It could not be saved just now. Try again in a moment.';
+      takeMixes(answer);
+      return null;
+    },
+    unshareMix: async id => {
+      const answer = await askMixes({ method: 'DELETE' }, `?id=${encodeURIComponent(id)}`);
+      if (!answer || typeof answer === 'string') return answer ?? 'It could not be deleted just now. Try again in a moment.';
+      takeMixes(answer);
+      const key = `fonts/${id}`;
+      if (get().open === key && !lookIn(key, get().mixes, get().cart, answer.mixes)) setLinked({ open: null });
+      return null;
+    },
+    setPreviewing: previewing => {
+      set({ previewing });
+      if (previewing) setLinked({ open: null });
+    },
+    // a look opens on its own tab (one opened from the cart may be of another kind), in place of a preview
     openLook: open => {
       const kind = open?.split('/')[0] ?? null;
       const moved = isKind(kind) && kind !== get().kind;
+      if (open) set({ previewing: false });
       setLinked(moved ? { open, kind } : { open });
       if (moved) rank();
     },
   };
 });
 
-/** A look by its key: from the shelf, a font mix the person built, or one that only the cart still has. */
-const lookIn = (key: string, mixes: FontMix[], cart: Cart): Look | undefined => {
+/** A mix a member saved for everyone, as a look. */
+const sharedLook = (mix: CloudMix): Look => fontLook({ ...mixOf(mix), by: mix.by });
+
+/** A look by its key: from the shelf, a font mix the person built, one a member saved for everyone, or one that only the cart still has. */
+const lookIn = (key: string, mixes: FontMix[], cart: Cart, cloud: CloudMix[]): Look | undefined => {
   const look = byKey.get(key);
   if (look) return look;
-  const mix = mixes.find(own => `fonts/${own.id}` === key) ?? cart.items.find(item => item.key === key)?.mix;
-  return mix ? fontLook(mix) : undefined;
+  const own = mixes.find(mix => `fonts/${mix.id}` === key);
+  if (own) return fontLook(own);
+  const shared = cloud.find(mix => `fonts/${mix.id}` === key);
+  if (shared) return sharedLook(shared);
+  const kept = cart.items.find(item => item.key === key)?.mix;
+  return kept ? fontLook(kept) : undefined;
 };
 
 /** A look by its key, as the page has it now. */
 export const useLook = (key: string | null): Look | undefined => {
   const mixes = useSelector(s => s.mixes);
   const cart = useSelector(s => s.cart);
-  return useMemo(() => (key ? lookIn(key, mixes, cart) : undefined), [key, mixes, cart]);
+  const cloud = useSelector(s => s.cloud);
+  return useMemo(() => (key ? lookIn(key, mixes, cart, cloud) : undefined), [key, mixes, cart, cloud]);
 };
 
 /** The same, outside a component. */
-export const lookNow = (key: string): Look | undefined => lookIn(key, useSelector.getState().mixes, useSelector.getState().cart);
+export const lookNow = (key: string): Look | undefined => lookIn(key, useSelector.getState().mixes, useSelector.getState().cart, useSelector.getState().cloud);
 
-/** The looks of a tab: the shelf's, with the person's own font mixes first among the font mixes. */
+/** The saved mix a look is, when a member saved it for everyone. */
+export const useSharedMix = (key: string): CloudMix | undefined => useSelector(s => s.cloud.find(mix => `fonts/${mix.id}` === key));
+
+/** The looks of a tab: the shelf's; among the font mixes, the person's own first, then the ones members saved for everyone. */
 export function useTabLooks(kind: LookKind): Look[] {
   const mixes = useSelector(s => s.mixes);
-  return useMemo(() => (kind === 'fonts' ? [...mixes.map(fontLook), ...CATALOG.fonts] : CATALOG[kind]), [kind, mixes]);
+  const cloud = useSelector(s => s.cloud);
+  return useMemo(() => {
+    if (kind !== 'fonts') return CATALOG[kind];
+    // a mix the person kept and also saved for everyone shows once, as the shared one
+    const shared = new Set(cloud.map(mix => mix.id));
+    return [...mixes.filter(mix => !shared.has(mix.id)).map(fontLook), ...cloud.map(sharedLook), ...CATALOG.fonts];
+  }, [kind, mixes, cloud]);
 }
 
 /** The open tab's looks, and the ones the search, the filter word and Starred leave, the most starred first. */
@@ -472,12 +549,10 @@ export function useShownLooks(): { looks: Look[]; shown: Look[] } {
   const stars = useSelector(s => s.stars);
   const order = useSelector(s => s.order);
   const hidden = useSelector(s => s.hideOwn && !!s.font);
-  // only the word effects have a word-by-word kind
-  const byWord = useSelector(s => s.byWord && s.kind === 'effect');
   const looks = useTabLooks(kind);
   const shown = useMemo(
-    () => byStars(findLooks(looks, { q, group, starred: starredOnly ? new Set(stars) : undefined, wordByWord: byWord }), key => order[key] ?? 0).filter(look => !(hidden && ownLettering(look))),
-    [looks, q, group, starredOnly, stars, order, hidden, byWord],
+    () => byStars(findLooks(looks, { q, group, starred: starredOnly ? new Set(stars) : undefined }), key => order[key] ?? 0).filter(look => !(hidden && ownLettering(look))),
+    [looks, q, group, starredOnly, stars, order, hidden],
   );
   return { looks, shown };
 }

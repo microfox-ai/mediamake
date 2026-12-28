@@ -19,7 +19,7 @@ export type StarsAnswer = { counts: Record<string, number>; mine: string[] | nul
 /** A request names at most this many looks. */
 export const MOST_KEYS = 100;
 
-const KEY = /^(effect|layout|fonts)\/[a-z][a-z0-9-]{0,79}$/;
+const KEY = /^(effect|sentence|layout|fonts)\/[a-z][a-z0-9-]{0,79}$/;
 
 /** A request to star or un-star looks, checked: the keys that are looks the page has. */
 export function parseStarRequest(body: unknown, has: (key: string) => boolean): { on: boolean; keys: string[] } | { error: string } {

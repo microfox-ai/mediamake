@@ -3,7 +3,7 @@
 import { Component, memo, useEffect, useMemo } from 'react';
 import { Player, Thumbnail, type ErrorFallback } from '@remotion/player';
 import { cardDuration, stillFrame } from '@/lib/typokinetics/card-frames';
-import { styleRef, type Look } from '@/lib/typokinetics/catalog';
+import { styleRef, type Faces, type Look } from '@/lib/typokinetics/catalog';
 import { bareManifest, lastEnd, linesFromText, type Line } from '@/lib/typokinetics/lines';
 import { scoreEdits, type Preview } from '@/lib/typokinetics/preview';
 import { changedValues } from '@/lib/typokinetics/settings';
@@ -122,8 +122,10 @@ function useStyleLines(id: string, active: boolean): Line[] | null {
   return typed ?? sample;
 }
 
-function LiveFrame({ look, slot, preview, lines }: { look: Look; slot: Exclude<Slot, 'none'>; preview: Preview; lines: Line[] }) {
-  const font = useSelector(s => s.font);
+function LiveFrame({ look, slot, preview, lines, faces }: { look: Look; slot: Exclude<Slot, 'none'>; preview: Preview; lines: Line[]; faces?: Faces }) {
+  const tried = useSelector(s => s.font);
+  // a font mix's faces (the cart's preview) come before the font the page is tried in
+  const font = faces ?? tried;
   const values = useSelector(s => s.settings[look.key]);
   const id = look.style!;
   const live = useMemo(
@@ -146,8 +148,8 @@ function LiveFrame({ look, slot, preview, lines }: { look: Look; slot: Exclude<S
   return slot === 'player' ? <LivePlayer {...live} /> : <LiveStill {...live} />;
 }
 
-/** The style over whatever is under it (the card's placeholder); nothing until the preview and the lines are ready, or with no frame to draw in. */
-export const StylePicture = memo(function StylePicture({ look, slot }: { look: Look; slot: Slot }) {
+/** The style over whatever is under it (the card's placeholder); nothing until the preview and the lines are ready, or with no frame to draw in. `faces`: a font mix's faces to draw it in. */
+export const StylePicture = memo(function StylePicture({ look, slot, faces }: { look: Look; slot: Slot; faces?: Faces }) {
   const preview = useSelector(s => s.cards);
   const read = useStyleLines(look.style!, slot !== 'none' && !!preview);
   const lines = useMemo(() => (read && look.aWordAScreen ? aWordALine(read, look.aWordAScreen === 'hero') : read), [read, look.aWordAScreen]);
@@ -156,7 +158,7 @@ export const StylePicture = memo(function StylePicture({ look, slot }: { look: L
   return (
     <div className="absolute inset-0">
       <Boundary id={look.style!}>
-        <LiveFrame look={look} slot={slot} preview={preview} lines={lines} />
+        <LiveFrame look={look} slot={slot} preview={preview} lines={lines} faces={faces} />
       </Boundary>
     </div>
   );

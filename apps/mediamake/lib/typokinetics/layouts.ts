@@ -420,7 +420,7 @@ const say = (o: { shots: string; rows?: string; arrangement: string; size: strin
  * hand where the style's card can't say it all, by the style's id.
  */
 export const STYLED_RULES: Record<string, string> = {
-  'strike-impact': say({
+  'bottom-impact': say({
     shots:
       'Cut the transcript by how it is SUNG, never by its written lines: one shot a sung clause. Find the tempo and count in bars. In a verse a clause usually fills a bar (the stress on beat 1, the rhyme on beat 3): one shot. A clause with two parallel halves or a sung pause in it ("if you run, / I\'ll bring you home") is two shots of about half a bar each. In a chorus two phrases are sung a bar: one shot a half-line, each ending on its stressed word. A chant or a shouted word is a shot of its own. A shot holds two to eight words (a lead-in of up to five, a punch of up to three); a clause with more is cut at its natural break. Check every cut against the word timings: a shot starts on its first sung word and its last word is the one the voice leans on.',
     rows:
@@ -432,7 +432,7 @@ export const STYLED_RULES: Record<string, string> = {
       'The whole shot is laid out before anything shows, so no word ever moves or re-centres. Each word appears in its own place as it is sung, the lead-in first, then the punch on its beat; let a word come about 0.4 s before it is sung where there is room. Shots hand over with a cut, never an overlap and never a wait: a shot goes 0.05 s after its last word has been sung, so the punch is on screen while it is sung, and the next shot\'s first words come in from then (when several are due at once, one after another 0.07 s apart, in reading order). Before a gap in the singing a shot holds for a second, then clears. Before a big hit in the music (a drop, a stop) the screen is clear.',
     never:
       'a lone one-letter word as a row ("I / BREAK THE SILENCE" becomes "I break / THE SILENCE"); a comma or a full stop on screen (a stop beside a big word reads as a stray dot; an exclamation mark that is sung stays); a small word left alone on the last row; two shots on screen at once.',
-    fits: 'Rap, shouted verses and heavy choruses over a picture whose subject is in the upper two thirds. It wants a hard entrance on the big words (the word effect Racing Metal was made with it) and two faces: a heavy display face for the punch and a quieter, leaning one for the lead-in.',
+    fits: 'Rap, shouted verses and heavy choruses over a picture whose subject is in the upper two thirds. It wants a hard entrance on the big words (the word effect Strike Impact was made with it) and two faces: a heavy display face for the punch and a quieter, leaning one for the lead-in.',
     measured: 'small 54 to 64 px, big 145 to 150 px, baseline at 930 to 935 px, rows at most 1440 px wide; 79 shots over a 3-minute song at 90 bpm, most of them 1.3 s (a half-line) or 2.7 s (a clause a bar) long.',
   }),
 };

@@ -13,11 +13,13 @@ import { customMix, FACES, KIND_LABEL, type Face, type FontMixKind } from '@/lib
 import { cn } from '@/lib/utils';
 import { FontSpecimen } from './FontSpecimen';
 import { MOST_MIXES, useSelector } from './selector-store';
+import { ShareMixButton } from './ShareMix';
 
 /*
  * A font mix of the person's own: one font, a hero font with a normal one, or a group that takes
  * turns from shot to shot, each picked from every Google font (shown in its own face), with its
- * weight, italic and capitals. What is being built shows beside it; it can be kept among the mixes
+ * weight, italic and capitals. What is being built shows beside it; a Cohort member can save it for
+ * everyone; it can be kept among the mixes
  * and added to the cart like any other.
  */
 
@@ -164,6 +166,7 @@ export function FontMixBuilder({ onClose }: { onClose: () => void }) {
             {saved ? <CheckIcon className="size-3.5" /> : <BookmarkIcon className="size-3.5" />}
             {saved ? 'Kept in My own' : 'Keep it'}
           </Button>
+          <ShareMixButton mix={mix} />
         </div>
       </div>
       <div className="relative aspect-video self-start overflow-hidden rounded-lg border">{mix && <FontSpecimen mix={mix} />}</div>
