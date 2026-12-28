@@ -16,14 +16,13 @@ test('a dropped file goes to the slot its type and name say', () => {
   assert.equal(slotFor('notes.pdf', '', slots), 'other');
 });
 
-test('a song’s vocal stem, heard words and captions are filled only by a file whose name says so', () => {
+test('a song’s vocal stem, heard words and preview are filled only by a file whose name says so', () => {
   assert.equal(slotFor('A Machine.vocals.flac', '', slots), 'vocals');
   // the small copy to listen to names itself too; a nameless MP3 is still the master, then a stem
   assert.equal(slotFor('A Machine.preview.m4a', '', slots), 'preview');
   assert.deepEqual(placeFiles([{ name: 'A Machine.mp3' }, { name: 'A Machine copy.mp3' }], slots), ['master', 'stems']);
   assert.equal(slotFor('WAKE UP - final (Vocals).wav', 'audio/wav', slots), 'vocals');
   assert.equal(slotFor('A Machine.wav.scribe.json', '', slots), 'heard');
-  assert.equal(slotFor('A Machine.captions.json', 'application/json', slots), 'captions');
   // a stems folder's files stay stems, the backing vocals too
   assert.equal(slotFor('WAKE UP - final Stems (Backing Vocals).wav', '', slots), 'stems');
   // a file that says nothing never lands in them: more audio is stems, a second JSON is the pack

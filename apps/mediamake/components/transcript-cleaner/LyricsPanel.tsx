@@ -7,14 +7,15 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Hint } from '@/components/revisions/keyboard';
 import { cn } from '@/lib/utils';
 import { alignLines, captionAt, heardByWritten, markUnheard, type CaptionLine, type WrittenLine } from '@/lib/transcript-cleaner/lyrics';
-import { captionsFile, DETAILS_FILE, LYRICS_FILE, readSongReferences, trackLyricsFile, type SongReferences } from '@/lib/transcript-cleaner/references';
+import { DETAILS_FILE, LYRICS_FILE, readSongReferences, trackLyricsFile, type SongReferences } from '@/lib/transcript-cleaner/references';
 import { momentAt } from '@/lib/transcript-cleaner/transcript';
 import type { TLine } from '@/lib/transcript-cleaner/types';
 import { useTranscriptStore } from './store';
 
 /*
  * The song's references beside the revision, to check heard words against while cleaning: its written lyrics (from
- * the song's folder) and, in a second tab, the captions made of it (<stem>.captions.json beside the transcript).
+ * the song's folder) and, for a song that has them, the captions made of it in a second tab (<stem>.captions.json
+ * beside the transcript, or an older Library song's captions file).
  * Neither is the truth. The written line the transcript's line now playing matches is lit and kept in view (the words
  * of it the transcript's line lacks are dotted); a caption is lit by its time. A click on a line moves the song there.
  * It only reads: the transcript and the revision are untouched.
@@ -205,13 +206,15 @@ function CaptionsList({ lines, timed, follow }: { lines: CaptionLine[]; timed: b
 export function LyricsPanel() {
   const song = useTranscriptStore(s => s.song);
   const refs = useReferences();
-  const [tab, setTab] = useState<Tab>('lyrics');
+  const [picked, setTab] = useState<Tab>('lyrics');
   const [follow, setFollow] = useState(true);
   if (!song) return null;
   const stem = song.entry.title;
   const folder = song.entry.folder ? `${song.entry.folder}/` : '';
   const lyrics = refs?.lyrics ?? null;
   const captions = refs?.captions ?? null;
+  // captions were a stopgap for older songs: the tab is there only for a song that has them
+  const tab: Tab = captions ? picked : 'lyrics';
   // who wrote the song, from its DistroKid details in the Library: the one to ask when the words are in doubt
   const writers = song.entry.library?.songwriters;
   const source =
@@ -222,16 +225,20 @@ export function LyricsPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b px-3 py-1.5">
-        <Tabs value={tab} onValueChange={v => setTab(v as Tab)}>
-          <TabsList className="h-7 p-0.5">
-            <TabsTrigger value="lyrics" className="h-6 px-2.5 text-xs">
-              Lyrics
-            </TabsTrigger>
-            <TabsTrigger value="captions" className="h-6 px-2.5 text-xs">
-              Captions
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        {captions ? (
+          <Tabs value={tab} onValueChange={v => setTab(v as Tab)}>
+            <TabsList className="h-7 p-0.5">
+              <TabsTrigger value="lyrics" className="h-6 px-2.5 text-xs">
+                Lyrics
+              </TabsTrigger>
+              <TabsTrigger value="captions" className="h-6 px-2.5 text-xs">
+                Captions
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        ) : (
+          <span className="flex h-7 items-center text-xs font-medium">Lyrics</span>
+        )}
         <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground" title={source ? `${folder}${tab === 'lyrics' ? lyrics?.source : captions?.source}` : undefined}>
           {source}
         </span>
@@ -261,21 +268,7 @@ export function LyricsPanel() {
         )
       ) : captions ? (
         <CaptionsList lines={captions.lines} timed={captions.timed} follow={follow} />
-      ) : (
-        <Empty>
-          <p>{song.entry.library ? 'This song has no captions in the Library.' : 'No captions beside this transcript.'}</p>
-          <p>
-            Captions made of the song (a MediaMake transcription’s, as it downloads) show here when they’re{' '}
-            {song.entry.library ? (
-              'in the song’s Captions slot in the Library.'
-            ) : (
-              <>
-                saved as <code>{captionsFile(stem)}</code>.
-              </>
-            )}
-          </p>
-        </Empty>
-      )}
+      ) : null}
 
       {refs?.problems.length ? <div className="border-t px-3 py-1 text-[10px] text-amber-700 dark:text-amber-300">{refs.problems.join(' · ')}</div> : null}
       <div className="border-t px-3 py-1.5 text-[10px] leading-snug text-muted-foreground">

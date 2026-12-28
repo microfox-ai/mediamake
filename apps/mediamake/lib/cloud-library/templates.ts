@@ -40,7 +40,6 @@ One question covers one song. For a change to a song that is there, list each fi
 | Lyrics | DistroKid's published text first (the song details' \`plainLyrics\`), else the lyrics file or the person's text, whole | Rewrite or correct the wording |
 | Vocal stem | The voice alone, separated from this master (\`mm analyze <slug> --only separate\`, or Demucs' vocals), whole and as long as the master, saved with what it was made from (\`--made-from=vocals=master:<tool>:<settings>\`) | A stem of another version or mix. The mix's own stems (drums, bass, backing vocals) go in Stems |
 | Heard words | A speech-to-text's own answer on this master (ElevenLabs Scribe's JSON: every word with its start and end), as it came back, saved with what it was made from | Correct it: corrections go in the transcript. Put a cleaned transcript here |
-| Captions | The song's captions as the owner corrected them, with their times and their offset to the master (a MediaMake transcription's, as it downloads: \`mediamake.captions/v1\`) | Captions of another version, or ones nobody corrected |
 | Preview | A small copy of this master to listen to, as long as the master and on its clock (AAC in an .m4a or an MP3 at about 128 kbps: \`ffmpeg -i <master> -vn -c:a aac -b:a 128k -movflags +faststart <name>.preview.m4a\`), saved with what it was made from (\`--made-from=preview=master:ffmpeg:<settings>\`). The Transcript Cleaner plays it, so a song opens in seconds | A cut, an edit or another version. Nothing is made from it: a transcript, a stem and a video are made from the master |
 | Transcript | \`mm transcribe\` on this master, saved with what it was made from. Check its words came back in the lyrics' script: Scribe can answer in another one even with the language set | A transcript of another version, or one in the wrong script (keep it out of the slot) |
 | Part by part | Time each stanza by matching its letters to the transcript (Indic scripts share one letter layout, so this works across scripts), then describe the music only from measurements of the master: loud or quiet for this song, rising or falling, busier or sparser. Say it is a draft | Name instruments, or claim a sound no tool measured |
@@ -67,7 +66,7 @@ What is true of every song (the artist, the artist's description, photo and stor
 
 ## One of each
 
-A song has one master, one lyrics and one transcript, and one vocal stem, one heard words, one captions and one preview beside them. Putting a new one in replaces the old one, which stays in the entry's history. Only do that on the owner's word. When the master changes, check that the transcript's times still fit, and say so when they may not: the vocal stem, the heard words and the preview were made from the old master too.
+A song has one master, one lyrics and one transcript, and one vocal stem, one heard words and one preview beside them. Putting a new one in replaces the old one, which stays in the entry's history. Only do that on the owner's word. When the master changes, check that the transcript's times still fit, and say so when they may not: the vocal stem, the heard words and the preview were made from the old master too.
 
 ## Fixing a transcript
 
@@ -75,9 +74,9 @@ Everything a transcript is fixed with is in the song, so it can be fixed on any 
 
 - the master and the vocal stem (the voice alone): listen there, and time or transcribe a stretch again on the stem;
 - the heard words: what a speech-to-text heard on the master, word by word. Check a word or a time against it before paying to transcribe again (\`mm library made-from <master>\` says what there is);
-- the captions and the lyrics: the words as the owner corrected them, and as written. Sung words can differ from written ones.
+- the lyrics: the words as written. Sung words can differ from written ones.
 
-Take only what the fix needs (\`mm library fetch <collection>/<entry> transcript vocals heard captions\`). The fixed transcript goes back in the transcript slot, on the person's yes; the others stay as they are. A song without a vocal stem: separate it from the master, and offer to save it in the song.
+Take only what the fix needs (\`mm library fetch <collection>/<entry> transcript vocals heard\`). The fixed transcript goes back in the transcript slot, on the person's yes; the others stay as they are. A song without a vocal stem: separate it from the master, and offer to save it in the song.
 
 ## Checks before you say it is done
 
@@ -94,7 +93,7 @@ Take only what the fix needs (\`mm library fetch <collection>/<entry> transcript
 
 export const SONGS: Template = {
   id: 'songs',
-  version: 7,
+  version: 8,
   name: 'Songs',
   noun: 'song',
   about: 'A channel’s songs: the master, the words, the release details, the links and the numbers, kept once and reused.',
@@ -123,7 +122,6 @@ export const SONGS: Template = {
     { key: 'stems', label: 'Stems', accepts: ['audio'], many: true, hint: 'When they exist' },
     { key: 'vocals', label: 'Vocal stem', accepts: ['audio'], many: false, byName: true, hint: 'The voice alone, separated from this master: what a transcript is timed on and fixed with' },
     { key: 'heard', label: 'Heard words (Scribe)', accepts: ['json'], many: false, byName: true, hint: 'A speech-to-text’s own timed words on this master, as it answered: what a transcript is checked against' },
-    { key: 'captions', label: 'Captions', accepts: ['json'], many: false, byName: true, hint: 'The song’s captions as the owner corrected them, with their times: the Transcript Cleaner shows them beside the transcript' },
     { key: 'preview', label: 'Preview', accepts: ['audio'], many: false, byName: true, hint: 'A small copy of this master to listen to (M4A or MP3, about 128 kbps): the Transcript Cleaner plays it, so a song opens fast' },
     { key: 'artwork', label: 'Release artwork', accepts: ['image'], many: false },
     { key: 'distrokid-pack', label: 'DistroKid pack', accepts: ['json'], many: false, hint: 'The release folder’s info.json. Its DistroKid link, UPC and dates are copied into the song' },
@@ -140,6 +138,8 @@ export const SONGS: Template = {
     { key: 'genres', label: 'Genres', kind: 'tags', group: 'Release defaults', learns: 'genre', hint: 'The usual primary and secondary genre' },
   ],
   guide: SONGS_GUIDE,
+  // version 8: the captions slot is retired. Corrected captions were a stopgap for songs filed before the heard words;
+  // no song is asked for them, and the ones that hold them keep the file
   // version 7: the slots a transcript is fixed with (the vocal stem, the heard words, the captions) and the small copy
   // to listen to (the preview), filled by name only
   // version 6: the guide and the store links' hint name the collection's own Sync links (./link-run)
@@ -147,6 +147,7 @@ export const SONGS: Template = {
   // version 3: the title in its own script replaced the title in Latin letters (the title itself is the released one)
   // version 4: Description (public, was About the song) and Internal description (private: what the song is based on)
   retired: ['titleLatin'],
+  retiredSlots: ['captions'],
 };
 
 /** The parts every guide shares: the question before a save, and how names are kept. */
@@ -374,7 +375,7 @@ export const TEMPLATES: Record<string, Template> = { songs: SONGS, 'anime-art': 
 /**
  * A collection's template as it reads today. A collection keeps the template it was made from; when
  * that template has a newer version here, its fields, slots and guide are this version's (a field
- * or a slot only the collection has is kept, after them; a field the newer version retired is not).
+ * or a slot only the collection has is kept, after them; a field or a slot the newer version retired is not).
  * Read this way, never written back, so an older collection gets a new field's label, keys and hint
  * without a migration. The entries' values are untouched: a template only guides.
  */
@@ -385,10 +386,11 @@ export function upgradeTemplate(stored: Template): Template {
   const fields = known(latest.fields);
   const slots = known(latest.slots);
   const retired = new Set(latest.retired ?? []);
+  const retiredSlots = new Set(latest.retiredSlots ?? []);
   return {
     ...latest,
     fields: [...latest.fields, ...stored.fields.filter(field => !fields.has(field.key) && !retired.has(field.key))],
-    slots: [...latest.slots, ...stored.slots.filter(slot => !slots.has(slot.key))],
+    slots: [...latest.slots, ...stored.slots.filter(slot => !slots.has(slot.key) && !retiredSlots.has(slot.key))],
   };
 }
 

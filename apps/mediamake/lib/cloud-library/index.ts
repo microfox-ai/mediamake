@@ -91,6 +91,8 @@ export interface Template {
   config?: TemplateField[];
   /** Field keys an earlier version had and this one dropped: a collection made from that version no longer shows them (its entries keep their values). */
   retired?: string[];
+  /** Slot keys an earlier version had and this one dropped: the collection no longer shows them (its entries keep their files, listed as other files). */
+  retiredSlots?: string[];
 }
 
 /* ---------- records ---------- */

@@ -86,8 +86,11 @@ test('the templates: Songs has one master, one transcript, and nothing required'
   assert.equal(slot('transcript').many, false);
   assert.equal(slot('stems').many, true);
   // what a transcript is fixed with: one of each, and only a file that names itself fills them
-  for (const key of ['vocals', 'heard', 'captions', 'preview']) assert.deepEqual([slot(key).many, slot(key).byName], [false, true], key);
-  assert.deepEqual([slot('vocals').accepts, slot('heard').accepts, slot('captions').accepts], [['audio'], ['json'], ['json']]);
+  for (const key of ['vocals', 'heard', 'preview']) assert.deepEqual([slot(key).many, slot(key).byName], [false, true], key);
+  assert.deepEqual([slot('vocals').accepts, slot('heard').accepts], [['audio'], ['json']]);
+  // captions were a stopgap for songs filed before the heard words: no slot asks for them
+  assert.equal(SONGS.slots.some(s => s.key === 'captions'), false);
+  assert.doesNotMatch(SONGS.guide, /captions/i);
   assert.ok(SONGS.slots.findIndex(s => s.key === 'stems') < SONGS.slots.findIndex(s => s.key === 'vocals'), 'a file that says "stems" is a stem before it is the vocal stem');
   assert.deepEqual(slot('preview').accepts, ['audio']);
   assert.ok(SONGS.fields.every(f => !('required' in f)));
@@ -160,7 +163,7 @@ test('a new entry needs only a title, gets a card, and an agent is marked', () =
   assert.match(made.entry.card, /Artist: Anime Music Zone/);
   assert.match(made.entry.card, /Lyrics: 5 words/);
   assert.match(made.entry.card, /Has: master \(wav, 64 MB\), stems \(2, 2 MB\)/);
-  assert.match(made.entry.card, /Missing: transcript, vocal stem, heard words \(scribe\), captions, preview, release artwork, distrokid pack/);
+  assert.match(made.entry.card, /Missing: transcript, vocal stem, heard words \(scribe\), preview, release artwork, distrokid pack/);
   assert.match(made.entry.card, /id songs\/nakama · changed 2026-11-19$/);
   // the card never carries the lyrics themselves
   assert.ok(!made.entry.card.includes('We sail'));
@@ -250,6 +253,13 @@ test('a collection made from an older template reads as the latest version, its 
   assert.ok(read.slots.some(slot => slot.key === 'distrokid-pack'));
   assert.equal(read.fields.at(-1)?.key, 'mood');
   assert.equal(upgradeTemplate(SONGS), SONGS);
+  // a slot a later version retired goes from the collection (its entries keep their files, shown as other files)
+  const v7 = { ...SONGS, version: 7, slots: [...SONGS.slots, { key: 'captions', label: 'Captions', accepts: ['json' as const], many: false, byName: true }, { key: 'demos', label: 'Demos', accepts: ['audio' as const], many: true }] };
+  assert.deepEqual(upgradeTemplate(v7).slots.map(slot => slot.key), [...SONGS.slots.map(slot => slot.key), 'demos']);
+  const old = { slug: 'a', title: 'A', fields: {}, extra: {}, updatedAt: '2026-01-01T00:00:00Z', slots: { captions: [{ name: 'A.captions.json', size: 10, sha256: 'x'.repeat(64), contentType: 'application/json' }] } };
+  const card = cardOf({ slug: 'songs', name: 'Songs', template: upgradeTemplate(v7) }, old as never);
+  assert.match(card, /Has: other files \(1\)/);
+  assert.doesNotMatch(card, /captions/);
   const unknown = { ...v1, id: 'made-up' };
   assert.equal(upgradeTemplate(unknown), unknown);
 });
