@@ -1,7 +1,7 @@
 {
   "id": "fire-streak",
   "name": "Fire and Streaks",
-  "about": "A word on fire, a word at a time, big and centred in tall condensed capitals: a plain light face with a dark rim, so it reads on a dark picture and on a bright one, and fire drawn as light round the letters and behind them, never over their faces while the word is whole. Four effects. Flame (the default): flames lick up from the letters' top edges, hot yellow near them and deep red at their tips, rising and flickering the whole time the word holds; they grow up in about 0.3 s as the word cuts in. Burn: the word arrives through a ragged glowing edge that opens on its letters (one a row) and widens across them at a steady pace for 0.2 to 0.3 s, settling into a smooth oval as it reaches the word's corners on its last frame (it may start up to 0.2 s before the word is sung), holds with a soft hot glow smouldering round it, and burns away through two holes eating in from its top and bottom for 0.2 to 0.4 s; where the words come too fast for a burn of 0.2 s a screen fades in instead, so on a fast verse about half the screens burn in. Streak: rays streak out sideways from the word's own shape like a radial blur, each one narrowing to a point and fading along its length, and stop inside the picture, up to about half the word's width beyond it where the side has room; the words take at most 55 % of the region's width so the rays have room; they grow as it arrives and pulse on the beat (or every 0.6 s). Shadow: a long shadow of rays fans down and out from the word like a floor in perspective, fading to nothing before the region's edge, and grows as it arrives; the words take at most 55 % of the region's width. A word is cut by the next at a handover; with a gap after it, it burns away, its fire dying down with it, and nothing is left. The burn's edge passes at most twice a second and covers the words at most 40 % of any 2 s (a screen fades in or out instead). Where the singing is too fast for one word a screen, two or three words share it in one row or two. It is drawn with SVG: the flames are copies of the word shaken by rising noise, the streaks and the shadow are blurred scaled copies, and the burn is a moving ragged outline; there is no fire simulation, no smoke, no footage and no grade of the picture. In a score each screen is gone before another part's next line starts.",
+  "about": "A word on fire, a word at a time, big and centred in tall condensed capitals: the letters are hot themselves (light at their feet, the fire's yellow in the middle, a hotter orange at their tops) with only a thin dark edge and a tight dark halo, so they read on a dark picture and on a bright one, a warm glow spilling round them, and fire drawn round the letters and behind them, never over their faces while the word is whole. Four effects. Flame (the default): a bed of fire runs along the letters' top edges and tongues of flame rise out of it, each one swaying, tapering to a point, then breaking off and rising away as it shrinks, deep red outside and yellow at its core; a few sparks rise off the word and die, and a low ember glow sits under it. The fire flickers the whole time the word holds and grows up in about 0.3 s as the word cuts in. Burn: the word arrives through a ragged glowing edge that opens on its letters (one a row) and widens across them at a steady pace for 0.2 to 0.3 s, settling into a smooth oval as it reaches the word's corners on its last frame (it may start up to 0.2 s before the word is sung), holds with a soft hot glow smouldering round it, and burns away through two holes eating in from its top and bottom for 0.2 to 0.4 s; where the words come too fast for a burn of 0.2 s a screen fades in instead, so on a fast verse about half the screens burn in. Streak: rays streak out sideways from the word's own shape like a radial blur, each one narrowing to a point and fading along its length, and stop inside the picture, up to about half the word's width beyond it where the side has room; the words take at most 55 % of the region's width so the rays have room; they grow as it arrives and pulse on the beat (or every 0.6 s). Shadow: a long shadow of rays fans down and out from the word like a floor in perspective, fading to nothing before the region's edge, and grows as it arrives; the words take at most 55 % of the region's width. A word is cut by the next at a handover; with a gap after it, it burns away, its fire dying down with it, and nothing is left. The burn's edge passes at most twice a second and covers the words at most 40 % of any 2 s (a screen fades in or out instead). Where the singing is too fast for one word a screen, two or three words share it in one row or two. It is drawn with SVG: the flames are copies of the word and drawn tongues shaken by rising noise, the sparks are points, the streaks and the shadow are blurred scaled copies, and the burn is a moving ragged outline; there is no fire simulation, no smoke, no footage and no grade of the picture. In a score each screen is gone before another part's next line starts.",
   "from": "2026-12",
   "traits": {
     "unit": "word",
@@ -40,10 +40,10 @@
     "material": [
       "glow",
       "gradient",
-      "flat"
+      "particles"
     ],
     "graphics": [
-      "none"
+      "particles"
     ],
     "emphasis": [
       "none"
@@ -73,7 +73,7 @@
         "streak",
         "shadow"
       ],
-      "about": "What the fire does: flames lick up from the letters' top edges, a burn eats the word in and out, tapering streaks shoot out sideways from it, or a long shadow fans down from it"
+      "about": "What the fire does: tongues of flame rise from the letters' top edges with sparks, a burn eats the word in and out, tapering streaks shoot out sideways from it, or a long shadow fans down from it"
     },
     {
       "name": "colours",
@@ -92,15 +92,15 @@
       "default": 1,
       "min": 0.4,
       "max": 1.8,
-      "about": "How tall the flames, how long the streaks and the shadow, how wide the burn's edge"
+      "about": "How tall the flames and how high their sparks, how long the streaks and the shadow, how wide the burn's edge"
     },
     {
       "name": "size",
       "type": "number",
-      "default": 230,
+      "default": 480,
       "min": 16,
       "max": 600,
-      "about": "The largest the words are set, px, for a region of 960 × 1080 (it scales with the region): a cap; long words, small regions and the room the streaks and the shadow need make them smaller, never under the floor"
+      "about": "The largest the words are set, px, for a region of 960 × 1080 (it scales with the region): a cap; long words, small regions and the room the fire needs make them smaller, never under the floor. At the default a short word is about a third of the frame wide"
     },
     {
       "name": "hold",

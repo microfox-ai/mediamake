@@ -8,11 +8,11 @@ export const COLOURS = ['fire', 'blue', 'white'] as const;
 export const FACE = { family: 'Anton', weight: 400 };
 
 export type Options = {
-  /** What the fire does round the word: flames lick up from its top edges, a burn eats it in and out, streaks fan out from it, or a long shadow fans down from it. */
+  /** What the fire does round the word: tongues of flame rise from its top edges, a burn eats it in and out, streaks fan out from it, or a long shadow fans down from it. */
   effect: (typeof EFFECTS)[number];
   /** The fire's colours, hot core to deep edge: fire (yellow, orange, red), blue flame, or white heat. */
   colours: (typeof COLOURS)[number];
-  /** How tall the flames, how long the streaks and the shadow, how wide the burn's edge, 0.4 to 1.8 times the default. */
+  /** How tall the flames and how high their sparks, how long the streaks and the shadow, how wide the burn's edge, 0.4 to 1.8 times the default. */
   strength: number;
   /** The words' size, px, for a region of 960 × 1080 (it scales with the region); long words and small regions make them smaller. */
   size: number;
@@ -24,7 +24,7 @@ export const DEFAULTS: Options = {
   effect: 'flame',
   colours: 'fire',
   strength: 1,
-  size: 230,
+  size: 480,
   hold: 0,
 };
 

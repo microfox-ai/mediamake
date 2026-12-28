@@ -18,7 +18,10 @@ export type Options = {
   pen: Pen;
   /** A Google font by its family name; empty for the pen's own script. */
   font: string;
-  /** The words' size, px. A long line or a small region makes them smaller, never bigger. */
+  /**
+   * The words' size: px in a region 1600 wide and 900 high (a 1920 × 1080 frame less its margins). It grows and
+   * shrinks with the region; a long line wraps onto more rows, and gets smaller only when the rows no longer fit.
+   */
   size: number;
   /** What is written on a screen: a line, one word at a time, or lines piling up in a block until the singing stops. */
   unit: Unit;
@@ -43,7 +46,7 @@ export type Options = {
 export const DEFAULTS: Options = {
   pen: 'ink',
   font: '',
-  size: 150,
+  size: 190,
   unit: 'line',
   glint: true,
   exit: { style: 'unwrite', seconds: 0.45 },

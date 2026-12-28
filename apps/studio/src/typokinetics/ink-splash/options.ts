@@ -20,6 +20,8 @@ export type Options = {
   splash: number;
   /** How a unit leaves where the song leaves room: a ragged stroke wipes it off, or a cut. */
   wipe: Wipe;
+  /** How rough the brush leaves the letters' edges: 0 clean, 1 the most. */
+  rough: number;
 };
 
 export const DEFAULTS: Options = {
@@ -27,6 +29,7 @@ export const DEFAULTS: Options = {
   ink: 'plain',
   splash: 0.6,
   wipe: 'stroke',
+  rough: 0.5,
 };
 
 /**

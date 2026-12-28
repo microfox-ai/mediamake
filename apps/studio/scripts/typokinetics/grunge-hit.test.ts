@@ -19,6 +19,8 @@ import {
   graphicsAt,
   HERO_SCALE,
   hitsOf,
+  INK,
+  INK_CONTRAST,
   KEY_CHANGES,
   LEAD,
   MARGIN,
@@ -27,6 +29,8 @@ import {
   piecesAt,
   plan,
   posesAt,
+  RECOIL,
+  sizeScale,
   STEP,
   STROKE_LIMIT,
   trusted,
@@ -43,11 +47,12 @@ import { splitByScore } from '../../src/typokinetics/sections.ts';
 import type { Region, TextBox } from '../../src/typokinetics/types.ts';
 import { conform, STAND_IN_MEASURE } from './conformance.ts';
 
-// member → setting: the default (313550: ink speckle and paint stripes hit in, a crisp stencil word, a new colour a
-// word, decays to speckle); a comic starburst hit, the letters cleaner at rest (8b2e); a stamp slammed down with its
+// member → setting: the default (313550: an ink burst and a dry-brush swipe hit in, a big worn stencil word in one
+// cream with the ink in the key colour, decays to speckle); the same in a new palette colour a word; a comic starburst hit, the letters cleaner at rest (8b2e); a stamp slammed down with its
 // border, worn hard, one ink colour (f70e, its stamps; its footprints and brush strokes are not drawn); a slam out of a
 // blur with chips, a squared stencil in concrete grey, worn hard, shattering into shards (2831)
 const VARIANTS = [
+  { colourPerWord: true },
   { hit: 'starburst', texture: 0.2 },
   { hit: 'stamp', font: 'Rubik Dirt', texture: 0.8, colourPerWord: false, colour: { word: '#ece8de' } },
   { hit: 'shatter', font: 'Black Ops One', texture: 0.85, colourPerWord: false, colour: { word: '#c9c7c1' } },
@@ -387,15 +392,24 @@ test('grunge-hit: the grouping: no word shares a screen unless alone it would no
 });
 
 test('grunge-hit: colour: a new palette colour every screen (never the key colour), only a marked word in the key colour (at most 3 changes a second), the hero bigger; one colour with the palette off', () => {
-  const p = planOf(verse());
-  const c = coloursOf(trusted({}));
+  // the default is one palette: every word in the word colour (a cream), the burst's ink the key colour deepened until
+  // the words read on it (never the plain black ink, which a dark picture swallows)
+  const plain = coloursOf(trusted({}));
+  assert.deepEqual(plain.palette, [OWN.word]);
+  const own = unitColours(plain, trusted({}), { colour: 3, keyColour: false, words: [] });
+  assert.equal(own.word, OWN.word);
+  assert.ok(contrast(own.ink, OWN.word) >= INK_CONTRAST && own.ink !== INK && contrast(own.ink, OWN.key) < 2, `the default ink is ${own.ink}`);
+  assert.equal(own.ink2, own.ink);
+  // with the palette on: a new colour every screen
+  const p = planOf(verse(), { colourPerWord: true });
+  const c = coloursOf(trusted({ colourPerWord: true }));
   for (let k = 1; k < p.units.length; k++) {
     const a = c.palette[p.units[k - 1].colour % c.palette.length];
     const b = c.palette[p.units[k].colour % c.palette.length];
     assert.notEqual(a, b, 'two screens in a row in one colour');
   }
   assert.ok(!c.palette.includes(c.key));
-  assert.ok(!coloursOf(trusted({ colour: { key: OWN.palette[1] } })).palette.includes(OWN.palette[1]));
+  assert.ok(!coloursOf(trusted({ colourPerWord: true, colour: { key: OWN.palette[1] } })).palette.includes(OWN.palette[1]));
   assert.notEqual(coloursOf(trusted({}), { word: '#fff', hero: '#fff' }).key, '#fff');
   const mono = coloursOf(trusted({ colourPerWord: false, colour: { word: '#c9c7c1' } }));
   assert.deepEqual(mono.palette, ['#c9c7c1']);
@@ -718,7 +732,7 @@ test('grunge-hit: a hero word carries no outline (it fills a stencil face\'s bri
 });
 
 test('grunge-hit: a word on a whole frame never sits on a burst mark of near-equal brightness (contrast 3 or more against the stripes, starburst and drops under it, default and starburst); a need test catches the palette-coloured burst', () => {
-  for (const given of [{}, VARIANTS[0]])
+  for (const given of [{}, VARIANTS[1]])
     for (const fps of [24, 30, 60])
       for (const [name, lines] of Object.entries(SONGS)) {
         if (fps !== FPS && name !== 'the demo verse' && !name.startsWith('a fast verse')) continue;
@@ -734,14 +748,15 @@ test('grunge-hit: a word on a whole frame never sits on a burst mark of near-equ
     const c = unitColours(coloursOf(p.o), p.o, u);
     return role === 'ink' ? (p.o.hit === 'starburst' ? c.next : c.word) : role === 'ink2' ? c.other : c[role];
   };
-  for (const given of [{}, VARIANTS[0]]) {
-    const p = planOf(verse(), given);
+  for (const given of [{}, VARIANTS[1]]) {
+    // (the old burst took the palette's colours: the need case is the palette look)
+    const p = planOf(verse(), { ...given, colourPerWord: true });
     assert.ok(contrastLows(p, 48, old).length > 0, `${JSON.stringify(given)}: the need case finds no low contrast`);
   }
 });
 
 test('grunge-hit: a stripe or a starburst lies under the words on at most 40 % of any 2 s of drawn frames, counted at any strength (default and starburst, 24, 30 and 60 fps); a need test breaks it', () => {
-  for (const given of [{}, VARIANTS[0]])
+  for (const given of [{}, VARIANTS[1]])
     for (const fps of [24, 30, 60])
       for (const [name, lines] of Object.entries(SONGS)) {
         if (fps !== FPS && name !== 'the demo verse' && !name.startsWith('one-word lines 0.3')) continue;
@@ -750,9 +765,95 @@ test('grunge-hit: a stripe or a starburst lies under the words on at most 40 % o
         assert.ok(share <= COVER_SHARE + 1e-9, `${JSON.stringify(given)} ${name} at ${fps} fps: covered ${(share * 100).toFixed(0)} % of the worst 2 s`);
       }
   // need test: every screen of a fast chant given its burst covers more than 40 %
-  for (const given of [{}, VARIANTS[0]]) {
+  for (const given of [{}, VARIANTS[1]]) {
     const p = planOf(run(20, 1, 0.35, 0.35), given);
     for (const u of p.units) u.burst = true;
     assert.ok(worstCover(p, 10) > COVER_SHARE, `${JSON.stringify(given)}: the need case stays under the cap`);
+  }
+});
+
+// ---------------------------------------------------------------- fix round 2: a big word, worn not broken, a hit with weight
+
+test('grunge-hit: big: a short word fills well over half its region\'s width, the same share in a column, a whole 16:9 frame and a small preview; a long word still fits', () => {
+  const regions: Region[] = [
+    { x: 960, y: 0, width: 960, height: 1080 },
+    { x: 0, y: 0, width: 1920, height: 1080 },
+    { x: 0, y: 0, width: 480, height: 270 },
+    { x: 0, y: 0, width: 1080, height: 1920 },
+  ];
+  const shares = regions.map(region => {
+    const p = planOf([line('a', 'run', 1, 2, [1])], {}, region);
+    const u = p.units[0];
+    assert.ok(Math.abs(u.size - DEFAULTS.size * sizeScale(region)) < 1e-6, `${JSON.stringify(region)}: its size is ${u.size}`);
+    return u.block.w / region.width;
+  });
+  for (const share of shares) assert.ok(share > 0.5 && share < 0.9, `a 3-letter word is ${(share * 100).toFixed(0)} % of its region's width`);
+  for (const share of shares) assert.ok(Math.abs(share - shares[0]) < 1e-6, 'the same share in every region');
+  const long = planOf([line('a', 'extraordinary', 1, 2, [1])]).units[0];
+  assert.ok(long.size < DEFAULTS.size && long.block.w <= REGION.width);
+});
+
+test('grunge-hit: worn, not broken: the wear is scuffs at the scale of the letters (runs of pits along their tops and feet), a few hairline scratches and a little dust; none at texture 0', () => {
+  const lines = [line('a', 'thunder', 1, 4, [1])];
+  const u = planOf(lines).units[0];
+  // no fine noise: every pit is a share of the letter, and most sit in the bands where the capitals' tops and feet are
+  for (const h of u.holes) assert.ok(h.r >= 0.007 * u.size && h.r <= 0.06 * u.size, `a pit of ${(h.r / u.size).toFixed(3)} sizes`);
+  const piece = u.words[0].pieces[0];
+  const atEdge = u.holes.filter(h => {
+    const y = (h.y - piece.y) / piece.size;
+    return (y > 0.1 && y < 0.3) || (y > 0.7 && y < 0.9);
+  });
+  assert.ok(atEdge.length >= 0.6 * u.holes.length, `${atEdge.length} of ${u.holes.length} pits are at the letters' edges`);
+  assert.ok(u.holes.length >= 6 && u.holes.length <= 120);
+  assert.ok(u.scratches.length <= 4 && u.specks.length <= 10);
+  const clean = planOf(lines, { texture: 0 }).units[0];
+  assert.deepEqual([clean.holes.length, clean.scratches.length, clean.specks.length], [0, 0, 0]);
+});
+
+test('grunge-hit: a hit with weight: the splatter is a few big blots with ragged edges and tails plus a fine spray, thrown from the middle of the word and staying with it; the swipe is a stack of bristles behind the word', () => {
+  const p = planOf([line('a', 'thunder', 1, 4, [1])]);
+  const u = p.units[0];
+  const blots = u.drops.filter(d => d.r >= 0.05 * u.size);
+  const spray = u.drops.filter(d => d.r < 0.035 * u.size);
+  assert.ok(blots.length >= 4 && blots.length <= 6, `${blots.length} blots`);
+  for (const b of blots) assert.ok(b.sat.length >= 6, 'a blot has lobes and a tail');
+  assert.ok(spray.length >= 12);
+  // a tail's drops get smaller the further they fly
+  const tail = blots[0].sat.slice(-3);
+  assert.ok(tail[0].r > tail[2].r && Math.hypot(tail[2].dx, tail[2].dy) > Math.hypot(tail[0].dx, tail[0].dy));
+  // thrown out from the word's middle, then they stay (smaller and fainter, never gone while the word holds)
+  const dots = (t: number) => graphicsAt(p, t).filter(m => m.kind === 'dot' && m.behind);
+  const first = dots(u.start);
+  const landed = dots(u.start + BURST);
+  const late = dots(u.exit - 0.1);
+  assert.equal(first.length, landed.length);
+  assert.equal(late.length, landed.length);
+  const cx = u.block.x + u.block.w / 2;
+  const spread = (list: Mark[]) => Math.max(...list.map(m => (m.kind === 'dot' ? Math.abs(m.x - cx) : 0)));
+  assert.ok(spread(first) < spread(landed));
+  const biggest = (list: Mark[]) => Math.max(...list.map(m => (m.kind === 'dot' ? m.r : 0)));
+  assert.ok(biggest(late) >= 0.045 * u.size && late.every(m => m.opacity >= 0.6));
+  // the swipe: bristles, each a thin band, together about as tall as the letters, behind the word and wider than it
+  assert.ok(u.stripes.length >= 5 && u.stripes.length <= 12);
+  const ys = u.stripes.flatMap(s => s.map(pt => pt.y));
+  const xs = u.stripes.flatMap(s => s.map(pt => pt.x));
+  assert.ok(Math.max(...ys) - Math.min(...ys) >= 0.6 * u.block.h && Math.max(...ys) - Math.min(...ys) <= 1.1 * u.block.h);
+  assert.ok(Math.min(...xs) <= u.block.x && Math.max(...xs) >= u.block.x + u.block.w * 0.6);
+  const swipe = graphicsAt(p, u.start + 0.12).filter(m => m.kind === 'shape');
+  assert.ok(swipe.length === u.stripes.length && swipe.every(m => m.behind && m.opacity > 0.5));
+});
+
+test('grunge-hit: the slam: down from bigger and blurred, a small dip under its size as it lands (the recoil), at rest exactly when the slam is over, with every hit', () => {
+  for (const hit of ['splatter', 'starburst', 'stamp', 'shatter']) {
+    // 60 fps, so the slam has frames enough to show its shape
+    const p = planOf([line('a', 'go', 1, 3, [1])], { hit }, REGION, manifestOf(), 60);
+    const u = p.units[0];
+    const poses = drawnFrames(u.start, u.whole, 0, 60).map(t => unitPose(p, u, t)!);
+    assert.ok(poses.length >= 4);
+    assert.ok(poses[0].scale > (hit === 'splatter' ? 1.1 : 1.03) && poses[0].blur > 1, `${hit}: it starts at ${poses[0].scale.toFixed(3)}, blur ${poses[0].blur.toFixed(1)}`);
+    assert.ok(Math.min(...poses.map(x => x.scale)) < 1 && Math.min(...poses.map(x => x.scale)) >= 1 - RECOIL - 1e-9, `${hit}: no recoil`);
+    for (let k = 1; k < poses.length; k++) assert.ok(poses[k].blur < poses[k - 1].blur);
+    const rest = unitPose(p, u, u.whole)!;
+    assert.deepEqual([rest.scale, rest.blur, rest.dx, rest.dy], [1, 0, 0, 0]);
   }
 });

@@ -2,7 +2,7 @@
 import { mergeOptions } from '../options.ts';
 
 export type Face = 'tube' | 'outline';
-export type Enter = 'blink' | 'trace' | 'dim';
+export type Enter = 'word' | 'blink' | 'trace' | 'dim';
 export type Exit = 'blink' | 'dim';
 export type AccentOn = 'marked' | 'every' | 'none';
 export type AccentPart = 'end' | 'letter' | 'word';
@@ -14,7 +14,10 @@ export type Options = {
   face: Face;
   /** Capitals. */
   caps: boolean;
-  /** How a sign lights: its letters blink on in a seeded order, a tube traces along it, or it brightens from its unlit tubes. */
+  /**
+   * How a sign lights, word by word as it is sung: each word whole with a short buzz ('word'), its letters blinking on
+   * in a seeded order like a faulty sign ('blink'), a tube tracing along it, or brightening from its unlit tubes.
+   */
   enter: Enter;
   /** How a sign goes off: its letters blink off, or it dims to its unlit tubes. */
   exit: Exit;
@@ -26,7 +29,7 @@ export type Options = {
   reflection: boolean;
   /** How strong the glow is: 0 a bare tube, 2 a big bloom. */
   glow: number;
-  /** How much the unlit tubes show before a letter lights and after it goes off, 0 not at all. */
+  /** How much the unlit tubes (a thin outline of pale glass) show before a word lights and after it goes off, 0 not at all. */
   ghost: number;
   /** Seconds a sign stays after its last word is sung, unless the next sign comes first. */
   hold: number;
@@ -38,7 +41,7 @@ export type Options = {
   sweep: boolean;
   /** The tube's colour; empty takes the video's accent colour, else neon pink. With `cycle` each sign takes the next of a neon palette. */
   tube: { colour: string; cycle: boolean };
-  /** The second tube colour: which words take it (marked words, every word, none), which part (the end, one letter, the whole word) and the colour (empty: the video's hero colour, else neon orange). */
+  /** The second tube colour: which words take it (marked words, every word, none), which part (the whole word, its end, one letter) and the colour (empty: the video's hero colour, else neon cyan). */
   accent: { on: AccentOn; part: AccentPart; colour: string };
   /** Any text; it changes the blink order, the flickers and the sparks without changing the look. */
   seed: string;
@@ -48,8 +51,8 @@ export const DEFAULTS: Options = {
   size: 0.26,
   face: 'tube',
   caps: false,
-  enter: 'blink',
-  exit: 'blink',
+  enter: 'word',
+  exit: 'dim',
   flicker: 0.3,
   crackle: false,
   reflection: false,
@@ -60,7 +63,7 @@ export const DEFAULTS: Options = {
   drift: false,
   sweep: false,
   tube: { colour: '', cycle: false },
-  accent: { on: 'marked', part: 'end', colour: '' },
+  accent: { on: 'marked', part: 'word', colour: '' },
   seed: '',
 };
 

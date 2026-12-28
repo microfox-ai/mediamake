@@ -3,7 +3,7 @@
 // where the song leaves room. Worked out once from the lines; pure, with no JSX, so it is tested in node with a
 // stand-in measure. index.tsx only draws `poseAt` and `graphicsAt` for the current frame.
 //
-// Every mark (ink drops, stripes, the starburst, the stamp's border, holes, scratches, dust, shards) is made here from
+// Every mark (ink blots, the swipe's bristles, the starburst, the stamp's border, scuffs, scratches, dust, shards) is made here from
 // a seed taken from the text, so the same frame draws the same way on every render.
 import type { LyricLine } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
@@ -24,9 +24,17 @@ export const MOST_WORDS = 4;
 /** The longest a screen's slam takes (from its hit to rest), s, by hit; fast singing shortens it to 2 frames. */
 export const SLAM: Record<Options['hit'], number> = { splatter: 0.1, starburst: 0.1, stamp: 0.12, shatter: 0.12 };
 /** How big a screen starts as it is hit (it slams down to 1), by hit; kept inside the region. */
-export const PEAK: Record<Options['hit'], number> = { splatter: 1.12, starburst: 1.18, stamp: 1.35, shatter: 1.1 };
+export const PEAK: Record<Options['hit'], number> = { splatter: 1.22, starburst: 1.18, stamp: 1.35, shatter: 1.1 };
+/** How far under its size a screen dips as it lands, before it comes to rest (the recoil of the hit; it is over when the slam is). */
+export const RECOIL = 0.035;
+/** The widest a screen's words are laid out is the region's width less its edges, over this: the room a full-width word keeps to be hit in bigger. */
+export const SLAM_ROOM = 1.1;
+/** The share of the slam a screen takes to come down and land; the rest is its recoil back to rest. */
+export const LAND = 0.7;
+/** A screen is blurred as it is hit, sharp as it lands: the blur at the hit, in sizes. */
+export const HIT_BLUR: Record<Options['hit'], number> = { splatter: 0.022, starburst: 0.022, stamp: 0.022, shatter: 0.04 };
 /** How far the letters' holes are blown open as a screen is hit (1 = the texture at rest): they close as it slams down. */
-export const HOLE_IN: Record<Options['hit'], number> = { splatter: 2.4, starburst: 1.4, stamp: 1.7, shatter: 1 };
+export const HOLE_IN: Record<Options['hit'], number> = { splatter: 1.8, starburst: 1.4, stamp: 1.7, shatter: 1 };
 /** The jolt while a screen slams down, in sizes. */
 export const SHAKE: Record<Options['hit'], number> = { splatter: 0.012, starburst: 0.016, stamp: 0.024, shatter: 0.02 };
 /** Two offset copies of the letters, in other colours, while a screen slams down, in sizes (the starburst's misprint). */
@@ -76,8 +84,10 @@ const GAP = 0.28;
 export const STAMP = { pad: 0.2, line: 0.055 };
 /** The scratches crawl along themselves this fast, in sizes a second. */
 export const CRAWL = 0.5;
-/** How much of a word's box its holes cover at rest: at texture 0, and the more at texture 1. */
-export const COVER = { at0: 0.015, per: 0.11 };
+/** How much of a word's box its scuffs cover at rest: none at texture 0, and the more at texture 1. */
+export const COVER = { at0: 0, per: 0.06 };
+/** The region a size is given for: 960 wide and 540 tall or taller (`sizeScale`). */
+export const SIZE_REGION = { width: 960, height: 540 };
 /** The style's own colours: the words' palette (one a screen), a cream word when the palette is off, a red key word. */
 export const OWN = { palette: ['#f1e4c8', '#f6a531', '#3cc893', '#f47ba3', '#5ab9f2', '#e6e04a'], word: '#f1e4c8', key: '#ff2f2f' };
 
@@ -96,7 +106,7 @@ export const trusted = (given: unknown): Options => {
   return {
     font: pick(FONT_NAMES, o.font, d.font),
     caps: o.caps,
-    size: within(o.size, 16, 500, d.size),
+    size: within(o.size, 16, 600, d.size),
     hit: pick(HITS, o.hit, d.hit),
     texture: within(o.texture, 0, 1, d.texture),
     colourPerWord: o.colourPerWord,
@@ -183,13 +193,21 @@ export const unitColours = (c: { palette: string[]; key: string }, o: Options, u
   return {
     word,
     key: c.key,
-    next: mono ? INK : at(2),
-    other: mono ? INK : at(3),
-    ink: inkOf(mono ? INK : at(2), against),
-    ink2: inkOf(mono ? INK : at(3), against),
+    // with one word colour the burst is one ink too: the key colour, deepened until every word of the screen reads on it
+    next: mono ? inkOf(c.key, [word]) : at(2),
+    other: mono ? inkOf(c.key, [word]) : at(3),
+    ink: inkOf(mono ? c.key : at(2), against),
+    ink2: inkOf(mono ? c.key : at(3), against),
   };
 };
 export type ColourRole = 'word' | 'next' | 'other' | 'ink' | 'ink2';
+
+/**
+ * How a size given for a region 960 wide and 540 tall (or taller) is scaled to a region: by its width, or by its
+ * height where it is lower than 9:16 of its width, so a short word fills about the same share of a narrow column, a
+ * whole 16:9 frame and a small preview.
+ */
+export const sizeScale = (region: Region): number => Math.min(region.width / SIZE_REGION.width, region.height / SIZE_REGION.height);
 
 /** The room kept free inside each edge of the region, where RegionClip fades. */
 export const edgeOf = (region: Region): number => Math.max(2, Math.min(region.width, region.height) * 0.04);
@@ -466,71 +484,131 @@ const marksOf_ = (u: Unit, o: Options, safe: Box, seed: number) => {
   const cy = block.y + block.h / 2;
   const tex = o.texture;
 
-  // holes: mostly fine pits, a few bigger chips, until they cover the share of the words' box the texture asks for
+  // the wear, at the scale of the letters: scuffs where a print rubs off first, along the letters' tops and feet (a
+  // short run of overlapping pits each), and a few nicks inside; until they cover the share of the words' box the
+  // texture asks for (none at 0)
   const holes: Hole[] = [];
-  const area = block.w * block.h;
-  const want = (COVER.at0 + COVER.per * tex) * area;
+  const pieces = u.words.flatMap(w => w.pieces);
+  const want = (COVER.at0 + COVER.per * tex) * block.w * block.h;
   let covered = 0;
-  for (let k = 0; k < 90 && covered < want; k++) {
-    const big = r() < 0.18;
-    const rad = size * (big ? 0.03 + 0.03 * r() : 0.008 + 0.016 * r());
-    holes.push({ x: block.x + r() * block.w, y: block.y + r() * block.h, r: rad });
-    covered += Math.PI * rad * rad;
+  for (let k = 0; k < 60 && covered < want && pieces.length; k++) {
+    const pc = pieces[Math.min(pieces.length - 1, Math.floor(r() * pieces.length))];
+    const where = r();
+    const edge = where < 0.84;
+    // the capitals stand from about 0.15 to 0.85 of the piece's box
+    const y0 = pc.y + pc.size * (where < 0.42 ? 0.16 + 0.07 * r() : edge ? 0.84 - 0.07 * r() : 0.3 + 0.4 * r());
+    const rad = pc.size * (edge ? 0.022 + 0.026 * r() : 0.012 + 0.014 * r());
+    const count = edge ? 3 + Math.floor(4 * r()) : 1 + Math.floor(2 * r());
+    const slope = (r() - 0.5) * 0.3;
+    let dx = 0;
+    const x0 = pc.x + r() * pc.w;
+    for (let i = 0; i < count; i++) {
+      const rr = rad * (0.6 + 0.5 * r());
+      holes.push({ x: x0 + dx, y: y0 + dx * slope, r: rr });
+      covered += Math.PI * rr * rr;
+      dx += rr * (0.9 + 0.6 * r());
+    }
   }
 
-  // scratches: long shallow strokes across the words, dashed, crawling along themselves
+  // scratches: a few long shallow hairlines across the words, dashed, crawling along themselves (none at texture 0)
   const scratches: Scratch[] = [];
-  const nScratch = Math.round(1 + 5 * tex);
+  const nScratch = Math.round(4 * tex);
   for (let k = 0; k < nScratch; k++) {
-    const angle = (r() - 0.5) * 0.9 + (r() < 0.3 ? Math.PI / 2.4 : 0);
+    const angle = (r() - 0.5) * 0.7;
     const half = Math.hypot(block.w, block.h) * 0.6;
     const mx = block.x + r() * block.w;
     const my = block.y + r() * block.h;
-    const dash = [size * (0.2 + 0.5 * r()), size * (0.05 + 0.2 * r()), size * (0.05 + 0.3 * r()), size * (0.1 + 0.2 * r())];
+    const dash = [size * (0.25 + 0.5 * r()), size * (0.1 + 0.3 * r()), size * (0.05 + 0.3 * r()), size * (0.2 + 0.3 * r())];
     scratches.push({
       x1: mx - Math.cos(angle) * half,
       y1: my - Math.sin(angle) * half,
       x2: mx + Math.cos(angle) * half,
       y2: my + Math.sin(angle) * half,
-      width: size * (0.006 + 0.01 * r()),
+      width: size * (0.005 + 0.008 * r()),
       dash,
       speed: CRAWL * size * (r() < 0.5 ? -1 : 1) * (0.6 + 0.8 * r()),
     });
   }
 
-  // dust: fine specks round the words, drifting slowly (they stay inside the region)
+  // dust: a few flecks of the print round the words, of mixed sizes, drifting slowly (none at texture 0; they stay
+  // inside the region)
   const specks: Speck[] = [];
-  const nSpeck = Math.round(4 + 22 * tex);
+  const nSpeck = Math.round(10 * tex);
   for (let k = 0; k < nSpeck; k++) {
-    const p = inside({ x: cx + (r() - 0.5) * block.w * 1.6, y: cy + (r() - 0.5) * (block.h + 1.6 * size) }, safe);
-    specks.push({ x: p.x, y: p.y, r: size * (0.004 + 0.01 * r()), vx: (r() - 0.5) * 0.08 * size, vy: (r() - 0.3) * 0.08 * size });
+    const p = inside({ x: cx + (r() - 0.5) * block.w * 1.5, y: cy + (r() - 0.5) * (block.h + 1.2 * size) }, safe);
+    specks.push({ x: p.x, y: p.y, r: size * (0.004 + 0.018 * r() ** 2), vx: (r() - 0.5) * 0.06 * size, vy: (r() - 0.3) * 0.06 * size });
   }
 
-  // the splatter's drops (or the slam's chips, or the starburst's confetti): thrown out round the words
+  // the burst's ink. The splatter is thrown in a direction from the middle of the words: a few big blots, each with a
+  // ragged edge (lobes) and a tail of smaller drops strung out the way it flew, and a spray of fine drops flung further.
+  // The slam's chips and the starburst's confetti are small drops round the words.
   const drops: Drop[] = [];
-  const nDrop = o.hit === 'splatter' ? 22 : o.hit === 'shatter' ? 16 : o.hit === 'starburst' ? 12 : 10;
-  for (let k = 0; k < nDrop; k++) {
-    const a = r() * Math.PI * 2;
-    // on an ellipse round the words, a little beyond them
-    const reach = 0.85 + 0.55 * r();
-    const p = inside({ x: cx + Math.cos(a) * (block.w / 2 + 0.15 * size) * reach, y: cy + Math.sin(a) * (block.h / 2 + 0.3 * size) * reach }, safe);
-    const rad = size * (o.hit === 'splatter' ? 0.02 + 0.06 * r() ** 2 : 0.01 + 0.025 * r());
-    const sat = Array.from({ length: o.hit === 'splatter' ? 1 + Math.floor(3 * r()) : 0 }, () => {
-      const d = rad * (1.4 + 1.6 * r());
-      return { dx: Math.cos(a + (r() - 0.5)) * d, dy: Math.sin(a + (r() - 0.5)) * d, r: rad * (0.2 + 0.35 * r()) };
-    });
-    drops.push({ x: p.x, y: p.y, r: rad, sat });
+  if (o.hit === 'splatter') {
+    const reachX = block.w / 2 + 0.45 * size;
+    const reachY = block.h / 2 + 0.3 * size;
+    // mostly sideways (the way a swipe goes), a little up or down
+    const throwAt = (r() < 0.5 ? Math.PI : 0) + (r() - 0.5) * 0.9;
+    const nBlot = 4 + Math.floor(3 * r());
+    for (let k = 0; k < nBlot; k++) {
+      // most go with the throw, every third is flung back
+      const a = throwAt + (r() - 0.5) * 1.5 + (k % 3 === 2 ? Math.PI : 0);
+      const reach = 0.75 + 0.5 * r();
+      const at = inside({ x: cx + Math.cos(a) * reachX * reach, y: cy + Math.sin(a) * reachY * reach }, safe);
+      const rad = size * (0.05 + 0.07 * r());
+      const sat: Drop['sat'] = [];
+      const lobes = 3 + Math.floor(3 * r());
+      for (let i = 0; i < lobes; i++) {
+        const la = r() * Math.PI * 2;
+        const d = rad * (0.55 + 0.35 * r());
+        sat.push({ dx: Math.cos(la) * d, dy: Math.sin(la) * d, r: rad * (0.45 + 0.3 * r()) });
+      }
+      let d = rad * 1.1;
+      let tr = rad * (0.45 + 0.15 * r());
+      const tail = 3 + Math.floor(3 * r());
+      for (let i = 0; i < tail; i++) {
+        d += tr * (1.5 + r());
+        sat.push({ dx: Math.cos(a) * d + (r() - 0.5) * tr, dy: Math.sin(a) * d + (r() - 0.5) * tr, r: tr });
+        tr *= 0.6 + 0.18 * r();
+      }
+      drops.push({ x: at.x, y: at.y, r: rad, sat });
+    }
+    for (let k = 0; k < 16; k++) {
+      const a = throwAt + (r() - 0.5) * 2.4 + (k % 4 === 3 ? Math.PI : 0);
+      const reach = 1 + 0.7 * r();
+      const at = inside({ x: cx + Math.cos(a) * reachX * reach, y: cy + Math.sin(a) * reachY * reach }, safe);
+      const rad = size * (0.008 + 0.024 * r() ** 2);
+      const sat = r() < 0.4 ? [{ dx: Math.cos(a) * rad * 2.2, dy: Math.sin(a) * rad * 2.2, r: rad * 0.45 }] : [];
+      drops.push({ x: at.x, y: at.y, r: rad, sat });
+    }
+  } else {
+    const nDrop = o.hit === 'shatter' ? 16 : o.hit === 'starburst' ? 12 : 10;
+    for (let k = 0; k < nDrop; k++) {
+      const a = r() * Math.PI * 2;
+      // on an ellipse round the words, a little beyond them
+      const reach = 0.85 + 0.55 * r();
+      const at = inside({ x: cx + Math.cos(a) * (block.w / 2 + 0.15 * size) * reach, y: cy + Math.sin(a) * (block.h / 2 + 0.3 * size) * reach }, safe);
+      drops.push({ x: at.x, y: at.y, r: size * (0.01 + 0.025 * r()), sat: [] });
+    }
   }
 
-  // the splatter's paint stripes: rough bands across the region behind the words, scraped in from the left
+  // the splatter's paint: one broad dry-brush swipe behind the words, a stack of bristle streaks with gaps between
+  // them, each starting and trailing off at its own place, scraped in from the left
   const stripes: Pt[][] = [];
-  if (o.hit === 'splatter')
-    for (let k = 0; k < 3; k++) {
-      const h = size * (0.2 + 0.22 * r());
-      const y = clamp(cy + (r() - 0.5) * (block.h + 0.4 * size) - h / 2, safe.y, safe.y + safe.h - h);
-      const band = { x: safe.x + 0.02 * safe.w, y, w: safe.w * (0.7 + 0.28 * r()), h };
-      stripes.push(roughRect(band, h * 0.18, r).map(p => inside(p, safe)));
+  if (o.hit === 'splatter') {
+    const tall = Math.min(block.h * 0.78, safe.h);
+    const top = clamp(cy - tall / 2 + (r() - 0.5) * 0.08 * size, safe.y, safe.y + safe.h - tall);
+    const left = Math.max(safe.x, block.x - (0.25 + 0.25 * r()) * size);
+    const right = Math.min(safe.x + safe.w, block.x + block.w + (0.35 + 0.4 * r()) * size);
+    const count = clamp(Math.round(tall / (0.07 * size)), 5, 12);
+    const pitch = tall / count;
+    for (let k = 0; k < count; k++) {
+      const h = pitch * (0.62 + 0.3 * r());
+      const y = top + k * pitch + (pitch - h) * r();
+      const x0 = left + r() ** 2 * 0.25 * size;
+      const x1 = Math.max(x0 + 0.3 * size, right - r() ** 1.5 * 0.9 * size);
+      stripes.push(roughRect({ x: x0, y, w: x1 - x0, h }, h * 0.22, r).map(pt => inside(pt, safe)));
     }
+  }
 
   // the starburst: spikes round the words, wider than tall like the words
   const star: Pt[] = [];
@@ -609,8 +687,9 @@ const marksOf_ = (u: Unit, o: Options, safe: Box, seed: number) => {
  * The style's plan. Words are joined into short screens only where they come too fast to be read one by one (see
  * `unitsOf`). Every screen is drawn centred in the region, one size for each line (fitting its longest screen, never
  * under the floor, at most 1.25 times its neighbour line's); a hero word is 1.2 times bigger and heavier. A screen is hit
- * in just before its first word is sung: it slams down to rest within 0.1 s (2 frames on fast singing), its letters'
- * holes closing to the texture at rest, while its burst plays round and behind it for 0.25 s (at most 2 bursts start in
+ * in just before its first word is sung: it slams down from bigger and blurred to rest within 0.1 s (2 frames on fast
+ * singing) with a small recoil, its letters' scuffs closing to the texture at rest, while its burst plays round and
+ * behind it for 0.25 s (at most 2 bursts start in
  * any second). It holds, its scratches crawling, until the next screen cuts in; with a gap after it, for its reading time
  * (and while its line is still sung), then it decays to speckle (or shatters). Before another part's line (in
  * manifest.lyrics) it is gone 0.2 s and a frame early: its exit gives way first, then its hold. A line with no text is
@@ -626,7 +705,7 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   const safe: Box = { x: region.x + 1, y: region.y + 1, w: Math.max(1, region.width - 2), h: Math.max(1, region.height - 2) };
   const short = Math.min(region.width, region.height);
   const floor = FLOOR * short;
-  const base = Math.max(floor, o.size * Math.min(region.width / 960, region.height / 1080));
+  const base = Math.max(floor, o.size * sizeScale(region));
   const songEnd = (manifest.audio?.duration ?? Infinity) - 1.5 * frame;
   const S = streamOf(lines);
   const ranges = cut ?? unitsOf(S, o, frame);
@@ -712,7 +791,8 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
   // 2. one size a line: the biggest that fits its longest screen, not over the base, never under the floor; neighbour
   // lines' sizes kept within 1.25 of each other (only ever made smaller to do it). The stamp's border takes its room.
   const stampPad = o.hit === 'stamp' ? 1 + 2 * STAMP.pad * 1.3 : 1;
-  const room = { w: box.w / (o.hit === 'stamp' ? 1 + 0.25 : 1), h: box.h / stampPad };
+  // a word that fills the width keeps room to slam down from bigger (SLAM_ROOM)
+  const room = { w: box.w / (o.hit === 'stamp' ? 1 + 0.25 : SLAM_ROOM), h: box.h / stampPad };
   // a hero word is bigger, unless its screen is that word alone and the line's other screens are not (then the line's
   // size already fills the region): bigger against its neighbours
   const toksOf = (unit: Unit): Tok[] => unit.words.map((w, word) => ({ word, text: w.text, scale: w.hero ? HERO_SCALE : 1 }));
@@ -881,10 +961,12 @@ export const unitPose = (p: StylePlan, u: Unit, t: number): UnitPose | null => {
       ...base,
       phase: 'in',
       opacity: o.hit === 'shatter' ? lerp(0.7, 1, e) : lerp(0.85, 1, e),
-      scale: lerp(u.peak, 1, e),
+      // down from bigger, faster and faster, so it hits; a little under its size as it lands (the recoil), and back to
+      // rest by the time the slam is over
+      scale: k < LAND ? lerp(u.peak, 1 - RECOIL, (k / LAND) ** 2) : lerp(1 - RECOIL, 1, easeOut((k - LAND) / (1 - LAND), 2)),
       dx: (r() - 0.5) * 2 * jolt,
       dy: (r() - 0.5) * 2 * jolt,
-      blur: o.hit === 'shatter' ? 0.04 * u.size * (1 - e) : 0,
+      blur: HIT_BLUR[o.hit] * u.size * (1 - k) ** 2,
       holeScale: lerp(HOLE_IN[o.hit], 1, e),
       fringe: FRINGE[o.hit] * u.size * (1 - e),
     };
@@ -1000,7 +1082,7 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
           const right = Math.max(...s.map(pt => pt.x));
           const cutAt = lerp(left, right, k);
           const shown = s.map(pt => ({ x: Math.min(pt.x, cutAt), y: pt.y }));
-          marks.push({ kind: 'shape', unit: u.id, pts: shown, opacity: 0.6 * fade, colour: 'ink', behind: true, burst: true });
+          marks.push({ kind: 'shape', unit: u.id, pts: shown, opacity: 0.9 * fade, colour: 'ink', behind: true, burst: true });
         }
       }
       if (o.hit === 'starburst') {
@@ -1012,13 +1094,14 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
         marks.push({ kind: 'shape', unit: u.id, pts, opacity: 1 - clamp((b - 0.6) / 0.4), colour: 'ink2', behind: true, burst: true });
       }
     }
-    // the drops: thrown out over the first 40 % of the burst; the splatter's dry to specks that stay with the words,
-    // the others are gone with the burst
+    // the drops: thrown out over the first 40 % of the burst; the splatter's blots settle (a little smaller, a little
+    // fainter) and stay with the words, the others are gone with the burst. A splatter screen past the burst cap keeps
+    // only a dried trace of its ink
     if (u.burst || o.hit === 'splatter') {
       const c = { x: u.block.x + u.block.w / 2, y: u.block.y + u.block.h / 2 };
       const fly = easeOut(clamp((since + p.frame) / (0.4 * BURST + p.frame)));
-      const dry = o.hit === 'splatter' ? (u.burst ? lerp(1.5, 0.4, clamp((b - 0.4) / 0.6)) : 0.4) : 1;
-      const alive = o.hit === 'splatter' ? 1 : 1 - clamp((b - 0.5) / 0.5);
+      const dry = o.hit === 'splatter' ? (u.burst ? lerp(1.15, 0.9, clamp((b - 0.4) / 0.6)) : 0.4) : 1;
+      const alive = o.hit === 'splatter' ? (u.burst ? lerp(1, 0.72, clamp((b - 0.6) / 1.4)) : 1) : 1 - clamp((b - 0.5) / 0.5);
       const flying = u.burst && b < 1;
       if (alive > 1e-3 && (o.hit === 'splatter' || b < 1))
         for (const d of u.drops) {
@@ -1047,7 +1130,7 @@ export const graphicsAt = (p: StylePlan, t: number): Mark[] => {
       const r = s.r * (pose.phase === 'out' ? 1 + 1.5 * pose.q : 1);
       const x = clamp(s.x + s.vx * drift, p.region.x + r + 0.5, p.region.x + p.region.width - r - 0.5);
       const y = clamp(s.y + s.vy * drift, p.region.y + r + 0.5, p.region.y + p.region.height - r - 0.5);
-      marks.push({ kind: 'dot', unit: u.id, x, y, r, opacity: 0.55 * fadeOut, colour: 'word', behind: false, burst: false });
+      marks.push({ kind: 'dot', unit: u.id, x, y, r, opacity: 0.45 * fadeOut, colour: 'word', behind: false, burst: false });
     }
   }
   return marks;

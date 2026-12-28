@@ -5,7 +5,7 @@
  * cart: what an AI needs to read to build it.
  */
 import { FONT_MIXES, fontMixPrompt, KIND_LABEL, type FontMix } from './font-mixes';
-import { LAYOUTS } from './layouts';
+import { LAYOUTS, STYLED_RULES } from './layouts';
 import type { ShelfCard } from './shelf';
 import type { StyleRef } from './types';
 
@@ -41,8 +41,11 @@ export type Look = {
   mix?: FontMix;
   /** A word effect made for one word at a time: the Word effects tab can show only these. */
   wordByWord?: boolean;
-  /** Its picture is drawn a word a screen (the style itself sets whole lines): its sample lines are cut into words. */
-  aWordAScreen?: boolean;
+  /**
+   * Its picture is drawn a word a screen (the style itself sets whole lines): its sample lines are cut into words,
+   * each word as it is ('plain') or marked as a hero word ('hero': the style's effect is its hero word's).
+   */
+  aWordAScreen?: 'plain' | 'hero';
 };
 
 export const keyOf = (kind: LookKind, id: string) => `${kind}/${id}`;
@@ -73,20 +76,30 @@ const leadOf = (card: ShelfCard) => listOf(card.traits?.lead)[0];
 
 /**
  * Styles that are two looks: beside the word effect they are (their star is not their layout), their
- * layout is worth picking on its own. As a word effect such a style is shown a word a screen, since its
- * own way of setting a whole line is the other look.
+ * layout is worth picking on its own.
  */
 export const BOTH_TABS = ['boiling-block'];
+
+/**
+ * Styles that set whole lines but are shown, and meant to be picked, as a word-by-word effect: their
+ * sample lines are cut into words. 'hero': the effect is what the style does to a hero word, so every
+ * word is marked as one.
+ */
+export const A_WORD_A_SCREEN: Record<string, 'plain' | 'hero'> = {
+  'boiling-block': 'plain',
+  'comet-streak': 'hero',
+  'letter-scatter': 'plain',
+};
 
 /** The tag every word-by-word effect carries, so a search finds them too. */
 export const WORD_BY_WORD = 'word by word';
 
 /**
  * Made for one word at a time: it shows a single word (or its letters) a screen, in the middle. Other
- * effects can be used word by word too; these were designed that way.
+ * effects can be used word by word too; these were designed that way, or are shown that way here.
  */
 const isWordByWord = (card: ShelfCard): boolean =>
-  BOTH_TABS.includes(card.id) || (listOf(card.traits?.layout).includes('one word centred') && ['word', 'letter'].includes(listOf(card.traits?.unit)[0]));
+  card.id in A_WORD_A_SCREEN || (listOf(card.traits?.layout).includes('one word centred') && ['word', 'letter'].includes(listOf(card.traits?.unit)[0]));
 
 /** A card's trait words as lines of a prompt: only the groups it has, each under a plain name. */
 const traitLines = (card: ShelfCard, groups: [string, string][]): string[] =>
@@ -114,7 +127,11 @@ const effectPrompt = (card: ShelfCard): string =>
       ['emphasis', 'Hero words stand out by'],
     ]),
     'Take the word effect from this style: how a word arrives, what it does while it is on screen, how it leaves and what it is made of. Its own layout and fonts are not part of this pick unless my note says so.',
-    ...(isWordByWord(card) ? ['It is made for one word at a time: a single word a screen, each replaced by the next.'] : []),
+    ...(card.id in A_WORD_A_SCREEN
+      ? ['Use it one word at a time: a single word a screen, each replaced by the next, every word given this effect. The style itself can set whole lines; that is not this pick.']
+      : isWordByWord(card)
+        ? ['It is made for one word at a time: a single word a screen, each replaced by the next.']
+        : []),
   ].join('\n');
 
 const styledLayoutPrompt = (card: ShelfCard): string =>
@@ -129,6 +146,8 @@ const styledLayoutPrompt = (card: ShelfCard): string =>
       ['picture', 'The picture'],
     ]),
     'Take the layout from this style: how the words are cut into shots, where they sit and how big they are. Its motion and material are not part of this pick unless my note says so.',
+    // the rule written by hand, where the card can't say it all
+    ...(STYLED_RULES[card.id] ? ['The rule in full:', STYLED_RULES[card.id]] : []),
   ].join('\n');
 
 const styleLook = (card: ShelfCard, kind: 'effect' | 'layout'): Look => {
@@ -145,7 +164,7 @@ const styleLook = (card: ShelfCard, kind: 'effect' | 'layout'): Look => {
     style: card.id,
     fontPaths: fontPathsOf(card),
     ...(byWord && { wordByWord: true }),
-    ...(byWord && BOTH_TABS.includes(card.id) && { aWordAScreen: true }),
+    ...(byWord && card.id in A_WORD_A_SCREEN && { aWordAScreen: A_WORD_A_SCREEN[card.id] }),
   };
 };
 

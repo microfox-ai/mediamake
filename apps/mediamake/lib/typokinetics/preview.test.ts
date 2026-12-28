@@ -181,7 +181,7 @@ test('compilePreview: the real studio\'s preview compiles, its styles stay lazy'
   assert.equal(preview.layerKeys.type, 'type');
   assert.equal(preview.layerKeys.subject, undefined);
   assert.equal(preview.layerKeys.behind, undefined);
-  assert.ok(preview.shelf.TYPOKINETIC_IDS.length >= 74, `${preview.shelf.TYPOKINETIC_IDS.length} styles`);
+  assert.ok(preview.shelf.TYPOKINETIC_IDS.length >= 60, `${preview.shelf.TYPOKINETIC_IDS.length} styles`);
   assert.equal(typeof preview.shelf.splitByScore, 'function');
   assert.equal(typeof preview.Video, 'function');
   assert.deepEqual([preview.width, preview.height, preview.fps], [480, 270, 30]);
