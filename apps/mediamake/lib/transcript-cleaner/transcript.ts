@@ -379,6 +379,7 @@ export function instructionsOf(rev: TranscriptRevision): string {
       ? [
           `Transcript: ${rev.transcript}, the transcript of ${lib.collection}/${lib.entry} in the ${lib.spaceName} space's Cloud Library (this revision is kept in the user's browser, not in a folder).`,
           `Take it with \`mm library fetch ${lib.collection}/${lib.entry} transcript --to=<folder>\`, apply the changes below to that file, and save it back with \`mm library save ${lib.collection} ${lib.entry} --file transcript=<file>\` (without --yes it only prints the sentence to ask): show the user that sentence and add --yes only after they agree. Keep what the transcript was made from (--made-from, as \`mm library made-from\` gives it).`,
+          `What a fix can take from the same entry, where it has them (\`mm library get ${lib.collection}/${lib.entry}\` lists its files): the vocal stem, to hear or time a stretch again (\`vocals\`), what a speech-to-text heard on the master, word by word (\`heard\`), the owner's corrected captions (\`captions\`) and the written lyrics (\`mm library read ${lib.collection}/${lib.entry} lyrics\`). Fetch only the ones the changes below need.`,
         ]
       : [`Transcript: ${where}`]),
     `Words were shown ${rev.lead.toFixed(2)} s ahead of the sound while reviewing (display only; times below are audio times).`,

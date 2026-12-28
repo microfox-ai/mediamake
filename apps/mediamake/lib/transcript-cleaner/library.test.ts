@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { caughtUp, cleanMarkOf, isCloudClean, matchSongs, sha256Hex, songOfEntry, syncOf, titleKey, transcriptNameOf, type LibrarySong } from './library';
+import { caughtUp, cleanMarkOf, isCloudClean, matchSongs, playedOf, sha256Hex, songOfEntry, songwritersOf, syncOf, titleKey, transcriptNameOf, type LibrarySong } from './library';
 
 const SHA = (c: string) => c.repeat(64);
 const entry = (over: Partial<LibrarySong> = {}): LibrarySong => ({ slug: 'a-machine', title: 'A Machine', rev: 3, updatedAt: '2026-11-26T06:43:30.000Z', ...over });
@@ -53,6 +53,27 @@ test('a Library song is kept under its transcript’s own name, or its title’s
   assert.equal(song.folder, 'a-machine');
   assert.equal(song.audio, 'A Machine.wav');
   assert.equal(song.library?.rev, 3);
+});
+
+test('a Library song plays its preview when it has one, else its master, and keeps its songwriters', () => {
+  const t = file('A Machine.transcript.json', SHA('a'));
+  const master = file('A Machine.wav', SHA('c'));
+  const preview = file('A Machine.preview.m4a', SHA('d'));
+  assert.equal(playedOf({ master }), master);
+  assert.equal(playedOf({ master, preview }), preview);
+  assert.equal(playedOf({}), undefined);
+  const song = songOfEntry({ space: 'sp', collection: 'songs' }, { ...entry({ master, preview, songwriters: ['subhakar t (Music and lyrics)'] }), transcript: t });
+  assert.equal(song.audio, 'A Machine.preview.m4a');
+  assert.deepEqual([song.library?.master?.sha256, song.library?.preview?.sha256], [SHA('c'), SHA('d')]);
+  assert.deepEqual(song.library?.songwriters, ['subhakar t (Music and lyrics)']);
+  // a change elsewhere in the entry (the list has no songwriters) leaves what the song opened with
+  const next = caughtUp(song, entry({ rev: 4, transcript: t, master, preview }))!;
+  assert.deepEqual([next.library?.rev, next.library?.preview?.sha256, next.library?.songwriters], [4, SHA('d'), ['subhakar t (Music and lyrics)']]);
+  // songwriters as DistroKid's details keep them: a list, or one line; anything else is none
+  assert.deepEqual(songwritersOf({ songwriters: [' A B (Music) ', '', 'C D (Lyrics)', 'A B (Music)'] }), ['A B (Music)', 'C D (Lyrics)']);
+  assert.deepEqual(songwritersOf({ songwriters: 'A B (Music and lyrics)' }), ['A B (Music and lyrics)']);
+  assert.deepEqual(songwritersOf({ songwriters: [{ name: 'x' }] }), []);
+  assert.deepEqual(songwritersOf(undefined), []);
 });
 
 test('sha256Hex matches the well-known digest', async () => {

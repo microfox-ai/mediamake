@@ -23,6 +23,8 @@ export interface SlotView {
   label: string;
   accepts: FileType[];
   many: boolean;
+  /** Filled only by a file whose name says so (lib/cloud-library › TemplateSlot). */
+  byName?: boolean;
   hint?: string;
 }
 export interface CollectionView {
@@ -187,7 +189,8 @@ const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(wo
 /**
  * The slot a dropped file goes in, by its type and its name. A name that says the slot wins
  * ("… stems …", "artwork.png"); then the first single slot of its type that is still free; then a
- * slot that holds several; else "other". `taken` is the single slots already filled in this drop.
+ * slot that holds several; else "other". A slot filled by name only (`byName`) takes no file that
+ * doesn't name it. `taken` is the single slots already filled in this drop.
  */
 export function slotFor(name: string, contentType: string, slots: SlotView[], taken: ReadonlySet<string> = new Set()): string {
   const type = fileTypeOf(name, contentType);
@@ -196,7 +199,7 @@ export function slotFor(name: string, contentType: string, slots: SlotView[], ta
   const inName = new Set(words(name.replace(/\.[^.]+$/, '')));
   const said = fits.find(slot => [...words(slot.key), ...words(slot.label)].some(word => inName.has(word) || inName.has(word.replace(/s$/, ''))) && (slot.many || !taken.has(slot.key)));
   if (said) return said.key;
-  const free = fits.find(slot => !slot.many && !taken.has(slot.key));
+  const free = fits.find(slot => !slot.many && !slot.byName && !taken.has(slot.key));
   if (free) return free.key;
   return fits.find(slot => slot.many)?.key ?? 'other';
 }

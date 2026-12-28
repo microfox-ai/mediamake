@@ -39,7 +39,7 @@ export interface CloudCleanMark {
   markedAt: string;
 }
 
-/** A Songs entry as the screen lists it: what it is, and its transcript and master. */
+/** A Songs entry as the screen lists it: what it is, and its transcript, master and preview. */
 export interface LibrarySong {
   slug: string;
   title: string;
@@ -48,7 +48,11 @@ export interface LibrarySong {
   updatedAt: string;
   transcript?: SlotSummary;
   master?: SlotSummary;
+  /** A small copy of the master to listen to: what the screen plays when the song has one. */
+  preview?: SlotSummary;
   clean?: CloudCleanMark;
+  /** Who wrote the song, as its DistroKid details say (one song's read only): who to ask about a wording. */
+  songwriters?: string[];
 }
 
 /** A Songs collection the account can open: in one of its spaces, or shared with one. */
@@ -77,7 +81,19 @@ export interface LibraryRef {
   rev: number;
   transcript: SlotSummary;
   master?: SlotSummary;
+  preview?: SlotSummary;
   clean?: CloudCleanMark;
+  songwriters?: string[];
+}
+
+/** The file of a song the screen plays: its preview (a tenth of the master to download), else its master. */
+export const playedOf = <T extends { master?: SlotSummary; preview?: SlotSummary }>(song: T | undefined): SlotSummary | undefined => song?.preview ?? song?.master;
+
+/** A song's writers from its DistroKid details ("Name (Music and lyrics)"), each once: a list, or one line. */
+export function songwritersOf(distrokid: unknown): string[] {
+  const raw = (distrokid as { songwriters?: unknown } | null | undefined)?.songwriters;
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+  return [...new Set(list.filter((w): w is string => typeof w === 'string').map(w => w.trim()).filter(Boolean))];
 }
 
 export const isCloudClean = (song: Pick<LibrarySong, 'clean' | 'transcript'>) => !!song.clean && !!song.transcript && song.clean.sha256 === song.transcript.sha256;
@@ -105,9 +121,9 @@ export function songOfEntry(place: Pick<LibraryCollection, 'space' | 'collection
     title: transcript.slice(0, -TRANSCRIPT_SUFFIX.length),
     folder: song.slug,
     transcript,
-    audio: song.master?.name.split(/[\\/]/).pop() ?? null,
+    audio: playedOf(song)?.name.split(/[\\/]/).pop() ?? null,
     clean: isCloudClean(song),
-    library: { slug: song.slug, title: song.title, rev: song.rev, transcript: song.transcript, ...(song.master && { master: song.master }), ...(song.clean && { clean: song.clean }) },
+    library: { slug: song.slug, title: song.title, rev: song.rev, transcript: song.transcript, ...(song.master && { master: song.master }), ...(song.preview && { preview: song.preview }), ...(song.clean && { clean: song.clean }), ...(song.songwriters?.length && { songwriters: song.songwriters }) },
   };
 }
 
