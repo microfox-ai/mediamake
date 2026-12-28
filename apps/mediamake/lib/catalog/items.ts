@@ -110,6 +110,19 @@ export const catalogItems: (CatalogItem & { install?: InstallSpec })[] = [
     releasedAt: '2026-11-23',
   },
   {
+    id: 'app/typokinetics',
+    kind: 'app',
+    title: 'Typokinetics',
+    summary:
+      'Pick the look of a lyric video: word effects, sentence effects, layouts and font mixes, each playing live. Add the ones you like to a cart with a note, and copy it all as one prompt for an AI.',
+    visibility: 'public',
+    openToAll: true,
+    status: 'beta',
+    href: '/typokinetics',
+    tags: ['lyrics', 'typography', 'kinetic-type'],
+    releasedAt: '2026-12-28',
+  },
+  {
     // the id stays: it keys the stored item and its grants
     id: 'app/skill-library',
     kind: 'app',

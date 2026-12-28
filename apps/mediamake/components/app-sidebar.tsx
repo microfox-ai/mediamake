@@ -92,6 +92,11 @@ const data = {
       icon: <CaptionsIcon />,
     },
     {
+      title: "Typokinetics",
+      url: "/typokinetics",
+      icon: <TypeIcon />,
+    },
+    {
       title: "Library",
       url: "/library",
       icon: <LayersIcon />,
