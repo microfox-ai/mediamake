@@ -31,6 +31,7 @@ import { CLEAN_FILE, type CleanMark, type LineMove, type Mark, type MarkKind, ty
 import { applyRevision, transcriptText, writableCount } from '@/lib/transcript-cleaner/apply';
 import { trackLyricsFile } from '@/lib/transcript-cleaner/references';
 import {
+  caughtUp,
   CLEAN_KEY,
   cleanMarkOf,
   matchSongs,
@@ -628,6 +629,35 @@ export const useTranscriptStore = create<State>((set, get) => {
   };
 
   /**
+   * The Library refused a change because the entry moved on since the song was opened (409). When its transcript is
+   * still the one here (someone marked it clean, or changed a field), the song takes the entry's revision and clean
+   * mark, and the caller asks again. False when the transcript itself changed: the song has to be opened again.
+   */
+  const catchUp = async (err: unknown): Promise<boolean> => {
+    if (!(err instanceof LibraryError) || err.status !== 409) return false;
+    const { song, root } = get();
+    const lib = song?.entry.library;
+    const place = root?.library;
+    if (!song || !lib || !place) return false;
+    const listed = await listSongs(place.space, place.collection).catch(() => null);
+    const entry = listed?.songs.find(x => x.slug === lib.slug);
+    const next = entry ? caughtUp(song.entry, entry) : null;
+    if (!next) return false;
+    set(s => ({ song: s.song?.entry.id === next.id ? { ...s.song, entry: next } : s.song, songs: s.songs.map(x => (x.id === next.id ? next : x)) }));
+    return get().song?.entry === next;
+  };
+
+  /** The save planned on the entry as it is now: once more when only something other than its transcript changed since the song was opened. */
+  const planSaveOnLatest = async (markClean: boolean): Promise<CloudAsk> => {
+    try {
+      return await planSave(markClean);
+    } catch (err) {
+      if (!(await catchUp(err))) throw err;
+      return planSave(markClean);
+    }
+  };
+
+  /**
    * After the save: the revision is in the transcript now (done, with the transcript it made), the copy here is the new
    * transcript, and what a save can't write (marks, missing stretches) carries on in the next revision, found again on
    * it. Then the song opens again from the Library.
@@ -698,8 +728,12 @@ export const useTranscriptStore = create<State>((set, get) => {
     return { done: done.id, carried };
   };
 
-  /** The clean mark on the entry, asked first: for the transcript as the Library has it (its SHA-256). */
-  const askClean = async () => {
+  /**
+   * The clean mark on the entry, asked first: for the transcript as the Library has it (its SHA-256). `want` is the
+   * mark's state to ask for (the other one than the song has, when not given); `again` is the second ask, on an entry
+   * that moved on since the song was opened.
+   */
+  const askClean = async (want?: boolean, again = false): Promise<void> => {
     const { song, root, revision } = get();
     const lib = song?.entry.library;
     const place = root?.library;
@@ -708,7 +742,13 @@ export const useTranscriptStore = create<State>((set, get) => {
       toast.error(cantWrite(place));
       return;
     }
-    const clean = !song.entry.clean;
+    const clean = want ?? !song.entry.clean;
+    if (again && !!song.entry.clean === clean) {
+      // someone did it meanwhile
+      set({ cloud: null });
+      toast.message(clean ? `${songName(song.entry)} is already marked clean in ${place.name}` : `${songName(song.entry)} has no clean mark in ${place.name} any more`, { duration: 8000 });
+      return;
+    }
     const ask: CloudAsk = { kind: clean ? 'clean' : 'unclean', markClean: clean, busy: 'Checking what changes…' };
     set({ cloud: ask });
     try {
@@ -735,6 +775,7 @@ export const useTranscriptStore = create<State>((set, get) => {
         },
       });
     } catch (err) {
+      if (!again && (await catchUp(err))) return askClean(clean, true);
       set({ cloud: { ...ask, busy: null, error: errorText(err), stale: err instanceof LibraryError && err.status === 409 } });
     }
   };
@@ -929,7 +970,7 @@ export const useTranscriptStore = create<State>((set, get) => {
       }
       set({ cloud: { kind: 'save', markClean: false, busy: 'Checking what the save changes…' } });
       try {
-        set({ cloud: await planSave(false) });
+        set({ cloud: await planSaveOnLatest(false) });
       } catch (err) {
         set({ cloud: { kind: 'save', markClean: false, busy: null, error: errorText(err), stale: err instanceof LibraryError && err.status === 409 } });
       }
@@ -940,7 +981,7 @@ export const useTranscriptStore = create<State>((set, get) => {
       if (!ask || ask.kind !== 'save' || ask.busy) return;
       set({ cloud: { ...ask, markClean, busy: 'Checking what the save changes…', error: undefined } });
       try {
-        set({ cloud: await planSave(markClean) });
+        set({ cloud: await planSaveOnLatest(markClean) });
       } catch (err) {
         set({ cloud: { ...ask, markClean, busy: null, error: errorText(err), stale: err instanceof LibraryError && err.status === 409 } });
       }
@@ -986,7 +1027,20 @@ export const useTranscriptStore = create<State>((set, get) => {
         set(s => ({ cloud: null, song: s.song?.entry.id === entry.id ? { ...s.song, entry } : s.song, songs: s.songs.map(x => (x.id === entry.id ? entry : x)) }));
         toast.success(mark ? `${songName(entry)} is marked clean in ${place.name}` : `${songName(entry)} is no longer marked clean in ${place.name}`);
       } catch (err) {
-        set(s => ({ cloud: s.cloud && { ...s.cloud, busy: null, error: errorText(err), stale: err instanceof LibraryError && err.status === 409 } }));
+        let failed = err;
+        // the entry moved on while the question was open, its transcript did not: asked again, on the entry as it is
+        if (await catchUp(err)) {
+          try {
+            step('The entry changed in the Library: checking again…');
+            if (ask.kind === 'save') set({ cloud: await planSave(ask.markClean) });
+            else await askClean(ask.kind === 'clean', true);
+            if (get().cloud) toast.message(`${songName(song.entry)} changed in the Library while you were asked (not its transcript): check what this writes now`, { duration: 8000 });
+            return;
+          } catch (second) {
+            failed = second;
+          }
+        }
+        set(s => ({ cloud: s.cloud && { ...s.cloud, busy: null, error: errorText(failed), stale: failed instanceof LibraryError && failed.status === 409 } }));
       }
     },
 
