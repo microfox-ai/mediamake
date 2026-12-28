@@ -3,15 +3,16 @@ import { FEATURE_TIERS, tierOpens, type MemberTier } from '@/lib/memberships/tie
 
 /**
  * The signed-in app at /app: its sidebar, as data. Four sections (Home,
- * Explore and My Items at the top; Spaces and Library for the cohort; Admin;
- * Account); a page is one row here plus its folder under app/app. Pure, so the
+ * Explore and My Items at the top; Spaces and Library for the cohort, with
+ * Writepad; Admin; Account); a page is one row here plus its folder under app/app. Pure, so the
  * sidebar (browser) and the layouts (server) share it.
  *
  * `needs` is the lowest membership that opens the page. A section with
  * `hiddenBelow` is left out of the sidebar for everyone under that tier, and
  * its pages redirect them (app/app/(admin)/layout.tsx). A page with
  * `hiddenBelow` is left out the same way, and its own layout redirects
- * (Spaces and Library: the cohort and admins, for now). A page with `needs`
+ * (Spaces and Library: the cohort and admins, for now; Writepad: Plus and
+ * above, who can sync its projects). A page with `needs`
  * alone stays listed with the tier's name beside it, and says on the page
  * what the membership adds.
  */
@@ -20,6 +21,8 @@ export const APP_HOME = '/app';
 
 export const SPACES_HREF = '/app/spaces';
 export const LIBRARY_HREF = '/app/library';
+/** The writing projects connected from the Writepad app (lib/writepad). */
+export const WRITEPAD_HREF = '/app/writepad';
 /** Sub-agents: runs on the API key, from every computer and cloud session (lib/sub-agents). */
 export const AGENTS_HREF = '/app/sub-agents';
 /** My Items: what the member installed, made and was given (it was Mine; the address stays). */
@@ -33,6 +36,7 @@ export type AppNavIcon =
   | 'mine'
   | 'projects'
   | 'library'
+  | 'writepad'
   | 'agents'
   | 'libraryUsage'
   | 'releases'
@@ -71,11 +75,12 @@ export const APP_NAV: AppNavSection[] = [
     ],
   },
   {
-    // the cohort's and the admins' for now: hidden from Public, Plus and Pro
+    // the cohort's and the admins' for now: hidden from Public, Plus and Pro, but for Writepad
     label: 'Spaces',
     items: [
       { title: 'Spaces', href: SPACES_HREF, icon: 'projects', hiddenBelow: 'cohort' },
       { title: 'Library', href: LIBRARY_HREF, icon: 'library', hiddenBelow: FEATURE_TIERS.cloudLibrary },
+      { title: 'Writepad', href: WRITEPAD_HREF, icon: 'writepad', hiddenBelow: FEATURE_TIERS.cloudProjects },
       { title: 'Sub-agents', href: AGENTS_HREF, icon: 'agents', hiddenBelow: AGENTS_TIER },
     ],
   },

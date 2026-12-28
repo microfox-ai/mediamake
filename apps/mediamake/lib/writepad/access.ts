@@ -22,21 +22,21 @@ export async function roleOn(db: Db, repo: RepoDoc, clientId: string): Promise<R
 }
 
 const WHY: Record<Need, string> = {
-  read: 'You cannot open this repository',
-  write: 'You can only read this repository: an editor or admin can push, make branches and merge',
-  admin: "Only the repository's admins can do that",
-  owner: "Only the space's owner can delete the repository",
+  read: 'You cannot open this project',
+  write: 'You can only read this project: its editors write drafts and accept suggestions',
+  admin: "Only the project's admins can do that",
+  owner: "Only the space's owner can delete the project",
 };
 
 /** The repository and the caller's role on it, if they may do `need`; else the error to answer. */
 export async function repoFor(db: Db, repoId: string, clientId: string, need: Need): Promise<{ repo: RepoDoc; role: RepoRole }> {
   await needsCloudPlan(clientId);
-  if (!ObjectId.isValid(repoId)) fail(404, 'no_repo', 'There is no such repository');
+  if (!ObjectId.isValid(repoId)) fail(404, 'no_repo', 'There is no such project');
   const repo = await db.collection<RepoDoc>(COLLECTIONS.repos).findOne({ _id: new ObjectId(repoId), deletedAt: { $exists: false } });
-  if (!repo) return fail(404, 'no_repo', 'There is no such repository');
+  if (!repo) return fail(404, 'no_repo', 'There is no such project');
   const role = await roleOn(db, repo, clientId);
   // someone who can't see a repository isn't told it exists
-  if (!role) return fail(404, 'no_repo', 'There is no such repository');
+  if (!role) return fail(404, 'no_repo', 'There is no such project');
   if (!allows(role, need)) fail(403, 'forbidden', WHY[need]);
   return { repo, role: role as RepoRole };
 }

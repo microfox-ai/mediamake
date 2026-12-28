@@ -15,7 +15,11 @@
  * - Commits (`writepadCommits`) are checked on the way in: the id must be the sha256 of the canonical text
  *   (`canonical` below, the same text Writepad's `Commit::canonical` builds).
  * - Branches (`writepadRefs`) move only by compare-and-swap, like a push GitHub accepts.
- * - Pull requests (`writepadPulls`) are merged in the app (Writepad's three-way merge); the server checks the merge.
+ * - Pull requests (`writepadPulls`) are merged in the app (Writepad's three-way merge) and the server checks the merge,
+ *   or on the web page when no document changed on both sides (./graph).
+ * - Issues (`writepadIssues`) are talked about on the web pages only.
+ *
+ * The web pages (/app/writepad) read through ./browse, and name things for writers (./view).
  *
  * This file is pure: types, limits and rules. ./store talks to MongoDB, ./storage to S3, ./access decides who may.
  */
@@ -27,6 +31,7 @@ export const COLLECTIONS = {
   commits: 'writepadCommits',
   refs: 'writepadRefs',
   pulls: 'writepadPulls',
+  issues: 'writepadIssues',
 } as const;
 
 export const DEFAULT_BRANCH = 'main';
@@ -198,8 +203,9 @@ export function planPush(
 // ---- Pull requests --------------------------------------------------------------------------------------------
 
 export type PullState = 'open' | 'closed' | 'merged';
-export type PullAction = 'comment' | 'approve' | 'request_changes' | 'close' | 'reopen' | 'edit' | 'merged';
-export const PULL_ACTIONS: readonly PullAction[] = ['comment', 'approve', 'request_changes', 'close', 'reopen', 'edit', 'merged'];
+/** `merged`: the app merged it and pushed; `accept`: merge it here, for the web page. */
+export type PullAction = 'comment' | 'approve' | 'request_changes' | 'close' | 'reopen' | 'edit' | 'merged' | 'accept';
+export const PULL_ACTIONS: readonly PullAction[] = ['comment', 'approve', 'request_changes', 'close', 'reopen', 'edit', 'merged', 'accept'];
 
 /**
  * Whether a caller with `role` (and `isAuthor` of the pull request) may take `action` on a pull request in
@@ -209,24 +215,41 @@ export function pullActionProblem(action: PullAction, state: PullState, role: Re
   const editor = allows(role, 'write');
   switch (action) {
     case 'comment':
-      return allows(role, 'read') ? null : 'You cannot see this repository';
+      return allows(role, 'read') ? null : 'You cannot see this project';
     case 'approve':
     case 'request_changes':
-      if (!editor) return 'Only editors review pull requests';
-      return state === 'open' ? null : 'This pull request is not open';
+      if (!editor) return 'Only editors review suggestions';
+      return state === 'open' ? null : 'This suggestion is not open';
     case 'close':
       if (!(editor || isAuthor)) return 'Only an editor or its author can close it';
-      return state === 'open' ? null : 'This pull request is not open';
+      return state === 'open' ? null : 'This suggestion is not open';
     case 'reopen':
       if (!(editor || isAuthor)) return 'Only an editor or its author can reopen it';
-      return state === 'closed' ? null : 'Only a closed pull request can be reopened';
+      return state === 'closed' ? null : 'Only a closed suggestion can be opened again';
     case 'edit':
       if (!(editor || isAuthor)) return 'Only an editor or its author can edit it';
-      return state === 'merged' ? 'A merged pull request cannot be edited' : null;
+      return state === 'merged' ? 'An accepted suggestion cannot be edited' : null;
     case 'merged':
-      if (!editor) return 'Only editors merge pull requests';
-      return state === 'open' ? null : 'This pull request is not open';
+    case 'accept':
+      if (!editor) return 'Only editors accept suggestions';
+      return state === 'open' ? null : 'This suggestion is not open';
   }
+}
+
+// ---- Issues ----------------------------------------------------------------------------------------------------
+
+export type IssueAction = 'comment' | 'close' | 'reopen' | 'edit';
+export const ISSUE_ACTIONS: readonly IssueAction[] = ['comment', 'close', 'reopen', 'edit'];
+
+/** Whether a caller may take `action` on an issue in `state`: anyone who can read opens one and comments; its author
+ * and editors close, reopen and edit it. The reason in words when not, else null. */
+export function issueActionProblem(action: IssueAction, state: 'open' | 'closed', role: RepoRole | null, isAuthor: boolean): string | null {
+  if (!allows(role, 'read')) return 'You cannot see this project';
+  if (action === 'comment') return null;
+  if (!allows(role, 'write') && !isAuthor) return 'Only an editor or the person who wrote it can do that';
+  if (action === 'close' && state === 'closed') return 'It is closed already';
+  if (action === 'reopen' && state === 'open') return 'It is open already';
+  return null;
 }
 
 /** A text field from a request: trimmed, at most `max` characters, or null when it isn't text. */
