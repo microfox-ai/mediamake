@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveViewer } from '@/lib/access';
-import { catalogOf } from '@/lib/typokinetics/catalog';
+import { catalogOf, keysBefore, keysNow } from '@/lib/typokinetics/catalog';
 import { shelf } from '@/lib/typokinetics/shelf';
 import { parseStarRequest, type StarsAnswer } from '@/lib/typokinetics/stars';
 import { lookStarsDB } from '@/lib/typokinetics/stars-store';
@@ -19,11 +19,17 @@ import { lookStarsDB } from '@/lib/typokinetics/stars-store';
  */
 
 /** Every look the page has, by key. */
-const LOOKS = new Set(Object.values(catalogOf(shelf?.styles ?? [])).flatMap(looks => looks.map(look => look.key)));
+const CATALOG = catalogOf(shelf?.styles ?? []);
+const LOOKS = new Set(Object.values(CATALOG).flatMap(looks => looks.map(look => look.key)));
+/** A look that was renamed, or moved to another tab, keeps the stars given under its old key. */
+const now = keysNow(CATALOG);
+const before = keysBefore(CATALOG);
 
 const answer = async (clientId: string | null): Promise<StarsAnswer> => {
-  const [counts, mine] = await Promise.all([lookStarsDB.counts(), clientId ? lookStarsDB.mine(clientId) : null]);
-  return { counts, mine };
+  const [stored, mine] = await Promise.all([lookStarsDB.counts(), clientId ? lookStarsDB.mine(clientId) : null]);
+  const counts: Record<string, number> = {};
+  for (const [key, count] of Object.entries(stored)) counts[now(key)] = (counts[now(key)] ?? 0) + count;
+  return { counts, mine: mine && [...new Set(mine.map(now))] };
 };
 
 const fresh = { headers: { 'Cache-Control': 'private, no-store' } };
@@ -45,7 +51,8 @@ export async function POST(req: NextRequest) {
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   try {
     if (parsed.on) await lookStarsDB.add(clientId, parsed.keys);
-    else await lookStarsDB.remove(clientId, parsed.keys);
+    // a star taken away goes under the look's old keys too
+    else await lookStarsDB.remove(clientId, [...new Set(parsed.keys.flatMap(key => [key, ...before(key)]))]);
     return NextResponse.json(await answer(clientId), fresh);
   } catch (error) {
     console.error('[typokinetics-stars] Could not save a star:', error);

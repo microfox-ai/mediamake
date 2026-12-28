@@ -1,22 +1,27 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckIcon, CopyIcon, ShoppingBagIcon, XIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, FlaskConicalIcon, PlayIcon, Settings2Icon, ShoppingBagIcon, XIcon } from 'lucide-react';
 import { Hint } from '@/components/revisions/keyboard';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { cartPrompt, MOST_NOTE, type CartItem } from '@/lib/typokinetics/cart';
+import { cartPrompt, MOST_NOTE, USE_ON, type CartItem, type UseOn } from '@/lib/typokinetics/cart';
 import { KINDS } from '@/lib/typokinetics/catalog';
-import { changedOf, settingLines } from '@/lib/typokinetics/settings';
+import { changedOf, settingLines, settingsOf } from '@/lib/typokinetics/settings';
 import { cn } from '@/lib/utils';
 import { CopyByHand, useCopy } from './CopyByHand';
 import { lookNow, useLook, useSelector } from './selector-store';
+import { SettingControls } from './SettingControls';
 
 /*
- * The cart: the looks picked so far, by kind, each with a note on how it is meant to be used, a note
- * on all of it, and Copy prompt, which gives the whole thing as one prompt for an AI.
+ * The cart: the looks picked so far, by kind, each with a note on how it is meant to be used, its
+ * settings to fine-tune, and for a word effect the words it is used on; a note on all of it; Copy
+ * prompt, which gives the whole thing as one prompt for an AI; and Preview, which plays the cart's
+ * looks in the view (experimental).
  */
 
 /** The cart's prompt, as the page has the looks and their settings now. The font the looks were tried in is not in it. */
@@ -27,11 +32,14 @@ export const promptNow = (): string => {
 
 function Item({ item, fresh }: { item: CartItem; fresh: boolean }) {
   const note = useSelector(s => s.note);
+  const useOn = useSelector(s => s.useOn);
   const remove = useSelector(s => s.remove);
   const openLook = useSelector(s => s.openLook);
   const look = useLook(item.key);
   const values = useSelector(s => s.settings[item.key]);
   const changed = useMemo(() => (look ? changedOf(look, values).length : 0), [look, values]);
+  // a look with something to adjust: its settings open beside its name
+  const adjustable = useMemo(() => !!look && settingsOf(look).length > 0, [look]);
   const row = useRef<HTMLLIElement>(null);
   // a look just added shows itself: the panel scrolls to it
   useEffect(() => {
@@ -47,6 +55,24 @@ function Item({ item, fresh }: { item: CartItem; fresh: boolean }) {
         >
           {item.name}
         </button>
+        {look && adjustable && (
+          <Popover>
+            <Hint label={`Fine-tune the settings of ${item.name}`}>
+              <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" aria-label={`Settings of ${item.name}`} className={cn('size-7 shrink-0 p-0 text-muted-foreground', changed > 0 && 'text-foreground')}>
+                  <Settings2Icon className="size-3.5" />
+                </Button>
+              </PopoverTrigger>
+            </Hint>
+            <PopoverContent align="end" side="left" className="flex max-h-[70dvh] w-80 flex-col gap-3 overflow-y-auto">
+              <div>
+                <p className="text-sm font-medium">Settings of {item.name}</p>
+                <p className="text-xs text-muted-foreground">Open it to see it play as you change them.</p>
+              </div>
+              <SettingControls look={look} />
+            </PopoverContent>
+          </Popover>
+        )}
         <Hint label={`Take ${item.name} out of the cart`}>
           <Button variant="ghost" size="sm" className="size-7 shrink-0 p-0 text-muted-foreground" onClick={() => remove(item.key)}>
             <XIcon className="size-3.5" />
@@ -62,6 +88,23 @@ function Item({ item, fresh }: { item: CartItem; fresh: boolean }) {
         aria-label={`Your note on ${item.name}`}
         className="min-h-14 resize-none text-sm md:text-[13px]"
       />
+      {item.kind === 'effect' && (
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 text-[11px] text-muted-foreground">Use it on</span>
+          <Select value={item.on ?? 'all'} onValueChange={on => useOn(item.key, on as UseOn)}>
+            <SelectTrigger size="sm" aria-label={`The words ${item.name} is used on`} className="h-7 flex-1 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {USE_ON.map(use => (
+                <SelectItem key={use.on} value={use.on}>
+                  {use.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
       {changed > 0 && (
         <p className="text-[11px] text-muted-foreground">
           {changed} {changed === 1 ? 'setting' : 'settings'} changed: in the prompt
@@ -104,6 +147,8 @@ export function CartPanel({ sheet = false }: { sheet?: boolean }) {
   const cart = useSelector(s => s.cart);
   const cartNote = useSelector(s => s.cartNote);
   const emptyCart = useSelector(s => s.emptyCart);
+  const previewing = useSelector(s => s.previewing);
+  const setPreviewing = useSelector(s => s.setPreviewing);
   const { copied, copy, byHand, closeByHand } = useCopy();
   const [reading, setReading] = useState(false);
   const [emptying, setEmptying] = useState(false);
@@ -174,14 +219,25 @@ export function CartPanel({ sheet = false }: { sheet?: boolean }) {
               />
             </label>
           </div>
-          <footer className="flex shrink-0 gap-2 border-t p-3">
-            <Button className="flex-1" onClick={copyPrompt}>
-              {copied === 'prompt' ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
-              {copied === 'prompt' ? 'Copied' : 'Copy prompt'}
-            </Button>
-            <Button variant="outline" onClick={() => setReading(true)}>
-              Read it
-            </Button>
+          <footer className="flex shrink-0 flex-col gap-2 border-t p-3">
+            <div className="flex gap-2">
+              <Button className="flex-1" onClick={copyPrompt}>
+                {copied === 'prompt' ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
+                {copied === 'prompt' ? 'Copied' : 'Copy prompt'}
+              </Button>
+              <Button variant="outline" onClick={() => setReading(true)}>
+                Read it
+              </Button>
+            </div>
+            <Hint label="Plays the cart's effects and layouts in its font mix, with your settings and words. Experimental: each still plays on its own.">
+              <Button variant="outline" aria-pressed={previewing} onClick={() => setPreviewing(!previewing)} className="w-full gap-2 aria-pressed:border-foreground">
+                <PlayIcon className="size-4" />
+                {previewing ? 'Close the preview' : 'Preview'}
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/50 px-1.5 py-0.5 text-[10px] font-medium leading-none text-amber-700 dark:text-amber-400">
+                  <FlaskConicalIcon className="size-2.5" /> alpha
+                </span>
+              </Button>
+            </Hint>
           </footer>
         </>
       )}

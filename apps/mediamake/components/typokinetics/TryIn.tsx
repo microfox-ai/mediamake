@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-import { TypeIcon, XIcon } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { LibraryIcon, TypeIcon, XIcon } from 'lucide-react';
 import { Chip } from '@/components/app-shell/explore';
 import { findGoogleFont, FontPicker } from '@/components/editor/presets/form/inputs/font-picker';
 import { Hint } from '@/components/revisions/keyboard';
@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { linesFromText, MOST_LINES, SAMPLE_TEXT } from '@/lib/typokinetics/lines';
 import { cn } from '@/lib/utils';
 import { MOST_WORDS_TEXT, useSelector, type FrameShape } from './selector-store';
+import { TranscriptPicker } from './TranscriptPicker';
 
 /*
  * What every look is tried in: a font (any Google font, each shown in its own face), the person's own
@@ -61,22 +62,40 @@ export function TryWordsField({ rows = 3 }: { rows?: number }) {
 export function TryWords() {
   const words = useSelector(s => s.words);
   const lines = useMemo(() => linesFromText(words).length, [words]);
+  const [shown, setShown] = useState(false);
+  // the song picker is mounted beside the popup, not in it: it stays while the popup closes under it
+  const [picking, setPicking] = useState(false);
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className={cn('h-8 shrink-0 gap-1.5 text-xs font-normal', lines > 0 && 'border-foreground')}>
-          <TypeIcon className="size-3.5" />
-          {lines > 0 ? `Your words · ${lines} ${lines === 1 ? 'line' : 'lines'}` : 'Your words'}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-80 flex-col gap-2">
-        <div>
-          <p className="text-sm font-medium">See the looks on your own words</p>
-          <p className="text-xs text-muted-foreground">A line a row, up to {MOST_LINES} lines. Empty: each look shows its sample.</p>
-        </div>
-        <TryWordsField rows={5} />
-      </PopoverContent>
-    </Popover>
+    <>
+      <Popover open={shown} onOpenChange={setShown}>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" className={cn('h-8 shrink-0 gap-1.5 text-xs font-normal', lines > 0 && 'border-foreground')}>
+            <TypeIcon className="size-3.5" />
+            {lines > 0 ? `Your words · ${lines} ${lines === 1 ? 'line' : 'lines'}` : 'Your words'}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="flex w-80 flex-col gap-2">
+          <div>
+            <p className="text-sm font-medium">See the looks on your own words</p>
+            <p className="text-xs text-muted-foreground">A line a row, up to {MOST_LINES} lines. Empty: each look shows its sample.</p>
+          </div>
+          <TryWordsField rows={5} />
+          {/* a song's words from the Cloud Library, in place of typing them */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 self-start text-xs font-normal"
+            onClick={() => {
+              setShown(false);
+              setPicking(true);
+            }}
+          >
+            <LibraryIcon className="size-3.5" /> Pick a transcription
+          </Button>
+        </PopoverContent>
+      </Popover>
+      <TranscriptPicker open={picking} onOpenChange={setPicking} />
+    </>
   );
 }
 

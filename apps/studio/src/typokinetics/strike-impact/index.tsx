@@ -1,7 +1,7 @@
-// strike-impact: a sung clause a screen, in rows (a small lead-in, then the punch, whose words stand big). Every word
-// slams in at its own place as it is sung: from bigger than it is, faster into the landing, a small squash, and a big
-// word flashes on the hit. Screens hand over with a cut. Everything about what is where and when is in plan.ts; this
-// file draws the plan at the frame.
+// strike-impact: the hero word's effect. A sung clause is set as running text, small in a leaning face, with its hero
+// words big in a metal face on the same baseline. A running word fades in as it is sung; a hero word slams in at its
+// own place, from bigger than it is and faster into the landing, squashes, settles, and flashes on the hit. Everything
+// about what is where and when is in plan.ts; this file draws the plan at the frame.
 import React, { useMemo } from 'react';
 import { useVideoConfig } from 'remotion';
 import { loadGoogleFont } from '../../kit/fonts';
@@ -33,7 +33,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
             options: o,
             manifest,
             fps,
-            // a text led by the mark is measured in the big face (plan.ts adds the tracking itself)
+            // a text led by the mark is measured in the hero face (plan.ts adds the tracking itself)
             measure: (text, size) => (text.startsWith(BIG_MARK) ? measure(text.slice(BIG_MARK.length), bigFont.family, size) : measure(text, smallFont.family, size)),
           })
         : null,
@@ -43,6 +43,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
   const poses = posesAt(p, t);
   if (!poses.length) return null;
   const colour = o.colour || colours?.word || '#ffffff';
+  const heroColour = o.hero || colour;
   return (
     <RegionClip region={region} edge={edgeOf(region, o)}>
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
@@ -78,7 +79,7 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
               )}
               <text
                 {...face}
-                fill={colour}
+                fill={word.big ? heroColour : colour}
                 style={{
                   ...face.style,
                   filter:
@@ -100,6 +101,6 @@ const Scene: React.FC<TypokineticProps<Options>> = ({ lines, region, colours, op
 export default {
   Scene,
   defaults: DEFAULTS,
-  // every big word's landing: a video may shake its picture or punch its camera on them
+  // every hero word's landing: a video may shake its picture or punch its camera on them
   hits: (lines, options, manifest) => hitsOf(lines, options, manifest),
 } satisfies Typokinetic<Options>;

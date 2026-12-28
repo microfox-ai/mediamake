@@ -164,12 +164,12 @@ export const settingLines = (look: Look, values: Values | undefined): string[] =
 
 /* ---------- Stored ---------- */
 
-const LOOK_KEY = /^(effect|layout)\/[a-z][a-z0-9-]{0,79}$/;
+const LOOK_KEY = /^(effect|sentence|layout)\/[a-z][a-z0-9-]{0,79}$/;
 const MOST_LOOKS = 200;
 const MOST_VALUES = 80;
 
-/** Stored settings, checked: a look's key to a few plain values. What a setting can hold is checked when it is read. */
-export const parseSettings = (text: string | null): AllValues => {
+/** Stored settings, checked: a look's key to a few plain values. What a setting can hold is checked when it is read. `now` reads a key as the page has the looks now. */
+export const parseSettings = (text: string | null, now: (key: string) => string = key => key): AllValues => {
   if (!text) return {};
   let raw: unknown;
   try {
@@ -179,8 +179,10 @@ export const parseSettings = (text: string | null): AllValues => {
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: AllValues = {};
-  for (const [key, values] of Object.entries(raw as Record<string, unknown>).slice(0, MOST_LOOKS)) {
-    if (!LOOK_KEY.test(key) || !values || typeof values !== 'object' || Array.isArray(values)) continue;
+  for (const [stored, values] of Object.entries(raw as Record<string, unknown>).slice(0, MOST_LOOKS)) {
+    if (!LOOK_KEY.test(stored) || !values || typeof values !== 'object' || Array.isArray(values)) continue;
+    const key = now(stored);
+    if (!LOOK_KEY.test(key) || key in out) continue;
     const kept = Object.entries(values as Record<string, unknown>)
       .filter(([name, value]) => /^[A-Za-z][A-Za-z0-9.]{0,59}$/.test(name) && (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 200)))
       .slice(0, MOST_VALUES);

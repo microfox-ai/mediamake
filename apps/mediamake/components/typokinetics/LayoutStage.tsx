@@ -39,9 +39,10 @@ export function usePreviewLines(): Line[] {
   }, [words]);
 }
 
-/** `lookKey`: the look whose settings are drawn. `shape`: the frame it is drawn in (a card is always wide). */
-export function LayoutStage({ layout, playing, lookKey, shape = 'wide' }: { layout: Layout; playing: boolean; lookKey: string; shape?: FrameShape }) {
-  const picked = useSelector(s => s.font);
+/** `lookKey`: the look whose settings are drawn. `shape`: the frame it is drawn in (a card is always wide). `font`: a face to draw it in, before the one the page is tried in. */
+export function LayoutStage({ layout, playing, lookKey, shape = 'wide', font }: { layout: Layout; playing: boolean; lookKey: string; shape?: FrameShape; font?: string }) {
+  const tried = useSelector(s => s.font);
+  const picked = font ?? tried;
   const values = useSelector(s => s.settings[lookKey]);
   const lines = usePreviewLines();
   const loaded = useFontFace(findGoogleFont(picked ?? OWN_FACE), { weight: String(WEIGHT) });

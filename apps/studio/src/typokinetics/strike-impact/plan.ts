@@ -1,20 +1,21 @@
-// strike-impact's plan: which words stand where, when each slams in and when a screen goes. Worked out once from
-// the lines; pure, with no JSX, so it is tested in node with a stand-in measure. index.tsx only draws `posesAt(plan, t)`.
+// strike-impact's plan: which words stand where, when each comes in and when a screen goes. Worked out once from the
+// lines; pure, with no JSX, so it is tested in node with a stand-in measure. index.tsx only draws `posesAt(plan, t)`.
 //
-// A screen is a sung clause in rows: a small lead-in row, then the punch, whose words stand big. The whole screen is
-// laid out first, so a word never moves: each one slams in at its own place as it is sung (from bigger than it is,
-// faster and faster, so it hits), squashes a little on the landing and settles; a big word flashes on the hit.
-// Screens hand over with a cut, never an overlap and never a wait.
+// The effect is the hero word's. A screen is a sung clause set as running text: small words in a leaning face, and
+// its hero words (the marked ones, or its end phrase) big in a metal face on the same baseline. The whole screen is
+// laid out first, so a word never moves. A running word fades in at its place as it is sung; a hero word slams in at
+// its own (from bigger than it is, faster and faster, so it hits), squashes a little on the landing, settles, and
+// flashes on the hit. Screens hand over with a cut, never an overlap and never a wait.
 import type { LyricLine, Manifest } from '../../kit/manifest.ts';
 import { likeDefaults } from '../options.ts';
 import { PART_LEAD } from '../sections.ts';
 import type { Hit, Measure, PlanInput, Region, TextBox } from '../types.ts';
 import { DEFAULTS, PLACES, type Options } from './options.ts';
 
-/** A zero-width mark in front of a text asks the measure for the big face; index.tsx's measure strips it. */
+/** A zero-width mark in front of a text asks the measure for the hero face; index.tsx's measure strips it. */
 export const BIG_MARK = '⁠';
 
-/** A word standing in its place: its capitals' box in frame pixels, when it starts its slam (`at`) and how far it may swell and stay in the region (`most`). */
+/** A word standing in its place (`big`: a hero word): its capitals' box in frame pixels, when it starts to come in (`at`) and how far it may swell and stay in the region (`most`). */
 export type PWord = { text: string; big: boolean; x: number; y: number; w: number; h: number; size: number; tracking: number; at: number; most: number };
 /** A screen as it is drawn: its words come in from `from`; it starts to go at `outFrom` and has gone by `to`. */
 export type Screen = { id: string; lineId: string; words: PWord[]; from: number; outFrom: number; to: number };
@@ -59,9 +60,9 @@ export const checked = (options: unknown): Options => {
     width: num(o.width, 0.3, 1),
     rowGap: num(o.rowGap, 0, 2),
     lead: num(o.lead, 0, 1.5),
+    fade: num(o.fade, 0, 1),
     strike: {
       from: num(o.strike.from, 1, 3),
-      small: num(o.strike.small, 1, 2),
       time: num(o.strike.time, 0.03, 0.6),
       squash: num(o.strike.squash, 0, 0.3),
       settle: num(o.strike.settle, 0, 0.6),
@@ -75,7 +76,7 @@ export const checked = (options: unknown): Options => {
   };
 };
 
-/** The big words' size in px: a part of the region's shorter side, so a screen looks the same in a frame of any size. */
+/** The hero words' size in px: a part of the region's shorter side, so a screen looks the same in a frame of any size. */
 export const bigOf = (region: Region, o: Options): number => o.size * Math.min(region.width, region.height);
 
 /** The room kept free inside each edge of the region, where RegionClip fades. */
@@ -105,36 +106,22 @@ const parts = <T>(list: T[], most: number): T[][] => {
 };
 
 /**
- * A clause with no marks, as a lead-in and its punch. The punch is its end phrase: the last word with the short words
- * that lead into it ("at the door"), three words at most. A long word in the middle of the clause is the strong one
- * instead and takes the middle row to itself, small rows above and below. One or two words are all punch, and a lone
- * one-letter word never stands as a row.
+ * The hero of a clause that marks none: a long word in its middle that outweighs its last word, else its last word
+ * (the one the voice lands on). One word, so the strike stays an event.
  */
-export const punchRows = <W extends { text: string }>(words: W[]): { words: W[]; big: boolean }[] => {
+export const heroOf = (words: { text: string }[]): number => {
   const n = words.length;
-  if (n <= 2) return [{ words, big: true }];
   const size = words.map(word => letters(word.text));
   const strong = size.reduce((best, count, i) => (count > size[best] ? i : best), 0);
-  if (strong > 0 && strong < n - 1 && size[strong] >= 7 && size[strong] >= size[n - 1] + 3)
-    return [
-      { words: words.slice(0, strong), big: false },
-      { words: [words[strong]], big: true },
-      { words: words.slice(strong + 1), big: false },
-    ];
-  let from = n - 1;
-  while (from > 1 && n - from < 3 && size[from - 1] <= 3) from--;
-  if (from === 1 && size[0] <= 1 && n - from > 1) from++;
-  return [
-    { words: words.slice(0, from), big: false },
-    { words: words.slice(from), big: true },
-  ];
+  return strong > 0 && strong < n - 1 && size[strong] >= 7 && size[strong] >= size[n - 1] + 3 ? strong : n - 1;
 };
 
 /**
- * A line's screens. A line that says its own rows (<br/>) or its own big words (<b>) in `metadata.htmlText` is one
- * screen, as written: rows at the breaks (or, with only <b> marks, a row at each change between small and big), the
- * marked words big (with breaks and no mark, the last row). Any other line is cut into screens of at most eight words,
- * each a lead-in and its punch (`punchRows`). Words with no times are spread evenly over the line.
+ * A line's screens. A line that says its own rows (<br/>) or its own hero words (<b>) in `metadata.htmlText` is one
+ * screen, as written: rows at the breaks, the marked words the heroes, in line with the others. With no hero marked,
+ * the hero is the line's last word, or a strong long word in its middle (`heroOf`). A line that marks nothing is cut
+ * into screens of at most eight words, each one running row with one hero. Words with no
+ * times are spread evenly over the line.
  */
 const clausesOf = (line: LyricLine, o: Options): Clause[] => {
   const html = ((line.metadata ?? {}) as { htmlText?: unknown }).htmlText;
@@ -150,7 +137,6 @@ const clausesOf = (line: LyricLine, o: Options): Clause[] => {
   let screens: Sung[][][];
   if (marked) {
     let i = 0;
-    const hasBreaks = /<br\s*\/?>/i.test(marked);
     const hasBig = /<b>/i.test(marked);
     const written = marked.split(/<br\s*\/?>/i).map(row => {
       const words: Sung[] = [];
@@ -163,21 +149,19 @@ const clausesOf = (line: LyricLine, o: Options): Clause[] => {
       return words;
     });
     let rows = written.filter(row => row.length);
-    if (!hasBig) rows = rows.map((row, r) => row.map(word => ({ ...word, big: r === rows.length - 1 })));
-    else if (!hasBreaks)
-      rows = rows.flatMap(row => {
-        const split: Sung[][] = [];
-        for (const word of row) {
-          const last = split[split.length - 1];
-          if (last && last[0].big === word.big) last.push(word);
-          else split.push([word]);
-        }
-        return split;
-      });
+    if (!hasBig) {
+      // no hero marked: the line's last word (or a strong word in its middle) is
+      const flat = rows.flat();
+      const hero = flat[heroOf(flat)];
+      rows = rows.map(row => row.map(word => ({ ...word, big: word === hero })));
+    }
     screens = [rows];
   } else {
     const words = texts.map((text, i) => ({ text, start: startOf(i) }));
-    screens = parts(words, MOST_WORDS).map(part => punchRows(part).map(row => row.words.map(word => ({ text: shown(word.text, o.caps), big: row.big, start: word.start }))));
+    screens = parts(words, MOST_WORDS).map(part => {
+      const hero = heroOf(part);
+      return [part.map((word, i) => ({ text: shown(word.text, o.caps), big: i === hero, start: word.start }))];
+    });
   }
   return screens
     .filter(rows => rows.length)
@@ -194,11 +178,11 @@ const clausesOf = (line: LyricLine, o: Options): Clause[] => {
 
 /* ---------- When ---------- */
 
-/** A screen with its times: when it comes, when each word starts its slam, when it starts to go and when it has gone. */
+/** A screen with its times: when it comes, when each word starts to come in, when it starts to go and when it has gone. */
 type Timed = Clause & { from: number; at: number[][]; outFrom: number; to: number };
 
 /**
- * Every screen timed. A word starts its slam `lead` before it is sung wherever there is room. Screens hand over with
+ * Every screen timed. A word starts to come in `lead` before it is sung wherever there is room. Screens hand over with
  * a cut: the handover is `lead` before the next screen's first word, but never before this screen's last word has
  * started to be sung (its big word is on screen as it is sung), and never later than the next screen's own first
  * word, so lateness cannot add up over a run. Words held back to the handover come one after another in reading
@@ -248,7 +232,7 @@ const timeline = (lines: LyricLine[], o: Options, manifest: Manifest, fps: numbe
   });
 };
 
-/** The moments the style lands: every big word's hit. */
+/** The moments the style lands: every hero word's hit. */
 export const hitsOf = (lines: LyricLine[], options: unknown, manifest: Manifest, fps = 30): Hit[] => {
   const o = checked(options);
   return timeline(lines, o, manifest, fps)
@@ -263,9 +247,10 @@ const widthOf = (word: Sung, size: number, tracking: number, measure: Measure): 
   Math.max(0, word.big ? measure(BIG_MARK + word.text, size) - measure(BIG_MARK, size) : measure(word.text, size)) + tracking * size * [...word.text].length;
 
 /**
- * Every screen laid out: rows centred, the last row's capitals standing on the bottom of the region (or the block in
- * its middle, or at its top) and the rows above stacked upward. A row wider than `width` of the region, or a block
- * taller than it, shrinks the whole screen together, so the two sizes keep their ratio.
+ * Every screen laid out: rows centred, words of both sizes on one baseline, the block in the middle of the region (or
+ * standing on its bottom, or at its top). A row longer than `width` of the region wraps onto the next row; a word
+ * wider than that, or a block taller than the region, shrinks the whole screen together, so the two sizes keep
+ * their ratio.
  */
 export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInput<Options>): StylePlan => {
   const o = checked(options);
@@ -281,28 +266,50 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
     // the gap between two words: a third of the big size between two big ones, a little more than a small space
     // where a small word meets a big one
     const spaceOf = (a: Sung, b: Sung) => (a.big && b.big ? 0.3 * big : a.big || b.big ? 0.4 * small : 0.28 * small);
-    const widths = screen.rows.map(row => row.map(word => widthOf(word, sizeOf(word), trackOf(word), measure)));
-    const rowWidth = (r: number) => widths[r].reduce((sum, w, k) => sum + w + (k ? spaceOf(screen.rows[r][k - 1], screen.rows[r][k]) : 0), 0);
-    const caps = screen.rows.map(row => CAP * Math.max(...row.map(sizeOf)));
-    const widest = Math.max(...screen.rows.map((_, r) => rowWidth(r)));
-    const tall = caps.reduce((sum, cap) => sum + cap, 0) + (screen.rows.length - 1) * o.rowGap * small;
+    // a row as written, wrapped where it would pass the widest a row may be (a word a row at the least)
+    const rows: Sung[][] = [];
+    const ats: number[][] = [];
+    const widths: number[][] = [];
+    screen.rows.forEach((written, r) => {
+      let wide = 0;
+      written.forEach((word, n) => {
+        const w = widthOf(word, sizeOf(word), trackOf(word), measure);
+        const last = rows.length - 1;
+        const gap = n && rows[last].length ? spaceOf(rows[last][rows[last].length - 1], word) : 0;
+        if (!n || wide + gap + w > most) {
+          rows.push([word]);
+          ats.push([screen.at[r][n]]);
+          widths.push([w]);
+          wide = w;
+        } else {
+          rows[last].push(word);
+          ats[last].push(screen.at[r][n]);
+          widths[last].push(w);
+          wide += gap + w;
+        }
+      });
+    });
+    const rowWidth = (r: number) => widths[r].reduce((sum, w, k) => sum + w + (k ? spaceOf(rows[r][k - 1], rows[r][k]) : 0), 0);
+    const caps = rows.map(row => CAP * Math.max(...row.map(sizeOf)));
+    const widest = Math.max(...rows.map((_, r) => rowWidth(r)));
+    const tall = caps.reduce((sum, cap) => sum + cap, 0) + (rows.length - 1) * o.rowGap * small;
     const pad = PAD * Math.max(...caps);
     if (!(widest > 0) || !(tall > 0)) return [];
     const k = Math.min(1, most / widest, box.height / (tall + 2 * pad));
     const bottom = o.place === 'top' ? box.y + (pad + tall) * k : o.place === 'middle' ? box.y + (box.height + tall * k) / 2 : box.y + box.height - pad * k;
     const words: PWord[] = [];
     let baseline = bottom;
-    for (let r = screen.rows.length - 1; r >= 0; r--) {
+    for (let r = rows.length - 1; r >= 0; r--) {
       let x = box.x + (box.width - rowWidth(r) * k) / 2;
-      screen.rows[r].forEach((word, n) => {
-        if (n) x += spaceOf(screen.rows[r][n - 1], word) * k;
+      rows[r].forEach((word, n) => {
+        if (n) x += spaceOf(rows[r][n - 1], word) * k;
         const size = sizeOf(word) * k;
         const [w, h] = [widths[r][n] * k, CAP * size];
         const y = baseline - h;
         // how far it may swell about its middle and stay inside the region
         const [cx, cy] = [x + w / 2, y + h / 2];
         const room = Math.min((cx - region.x) / (w / 2 || 1), (region.x + region.width - cx) / (w / 2 || 1), (cy - region.y) / (h / 2 || 1), (region.y + region.height - cy) / (h / 2 || 1));
-        words.push({ text: word.text, big: word.big, x, y, w, h, size, tracking: trackOf(word), at: screen.at[r][n], most: Math.max(1, room) });
+        words.push({ text: word.text, big: word.big, x, y, w, h, size, tracking: trackOf(word), at: ats[r][n], most: Math.max(1, room) });
         x += w;
       });
       baseline -= (caps[r] + o.rowGap * small) * k;
@@ -314,26 +321,30 @@ export const plan = ({ lines, region, options, manifest, fps, measure }: PlanInp
 
 /* ---------- At a moment ---------- */
 
-/** How a word stands at song time t, or null when it does not show. */
+/** How a word stands at song time t, or null when it does not show: a running word fades in, a hero word strikes. */
 export const poseOf = (word: PWord, screen: Screen, t: number, o: Options): Pose | null => {
   const since = t - word.at;
   if (since <= 0 || t >= screen.to || t < screen.from) return null;
   const { strike } = o;
+  const out = screen.to > screen.outFrom ? smooth(clamp((t - screen.outFrom) / (screen.to - screen.outFrom))) : 0;
+  const swell = 1 + SWELL_OUT * out;
+  if (!word.big) {
+    const opacity = (o.fade > 0 ? clamp(since / o.fade) : 1) * (1 - out);
+    return opacity > 0 ? { word, screen, opacity, scale: Math.min(swell, word.most), blur: out * 0.06 * word.size, flash: 0 } : null;
+  }
   const p = clamp(since / strike.time);
   const q = strike.settle > 0 ? clamp((since - strike.time) / strike.settle) : 1;
-  const out = screen.to > screen.outFrom ? smooth(clamp((t - screen.outFrom) / (screen.to - screen.outFrom))) : 0;
-  const from = word.big ? strike.from : strike.small;
   // the slam speeds up into the landing, so it hits; then a small squash and back
-  const landed = p < 1 ? from + (1 - strike.squash - from) * p * p : 1 - strike.squash + strike.squash * (1 - (1 - q) * (1 - q));
+  const landed = p < 1 ? strike.from + (1 - strike.squash - strike.from) * p * p : 1 - strike.squash + strike.squash * (1 - (1 - q) * (1 - q));
   const opacity = clamp(p * 2.5) * (1 - out);
   if (opacity <= 0) return null;
   return {
     word,
     screen,
     opacity,
-    scale: Math.min(landed * (1 + SWELL_OUT * out), word.most),
+    scale: Math.min(landed * swell, word.most),
     blur: strike.blur * word.size * (1 - p) + out * 0.06 * word.size,
-    flash: word.big ? strike.flash * Math.max(0, 1 - Math.max(0, since - strike.time) / FLASH) : 0,
+    flash: strike.flash * Math.max(0, 1 - Math.max(0, since - strike.time) / FLASH),
   };
 };
 

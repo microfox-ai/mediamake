@@ -20,6 +20,7 @@ import { FRAMES, LayoutStage } from './LayoutStage';
 import { useCardFailure } from './live-cards';
 import { MOST_MIXES, useLook, useSelector, useShownLooks, useStarCount } from './selector-store';
 import { SettingControls } from './SettingControls';
+import { SharedMixInfo, ShareMixButton } from './ShareMix';
 import { StylePicture } from './StylePicture';
 import { TryFont, TryFrame, TryWordsField } from './TryIn';
 
@@ -280,6 +281,9 @@ function View({ opened }: { opened: Look }) {
           <div className="order-3 flex shrink-0 flex-col gap-4 border-t p-4 md:border-t-0 md:p-0">
             <p className="max-w-3xl text-sm text-muted-foreground">{look.about}</p>
             <Prompt look={look} />
+            {/* a font mix can live in the cloud: a mix of the person's own can be saved for everyone, a saved one says who made it */}
+            {look.mix?.custom && <ShareMixButton mix={look.mix} />}
+            {look.mix && <SharedMixInfo lookKey={look.key} />}
             {saved && (
               <button
                 type="button"
