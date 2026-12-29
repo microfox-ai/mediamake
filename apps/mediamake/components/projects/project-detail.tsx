@@ -209,14 +209,21 @@ export function ProjectDetail({
     getJson<Listing<Bundle>>(`/api/project/releases?projectId=${id}&limit=100`)
       .then(setReleases)
       .catch(() => setReleases({ total: 0, items: [] }));
-    getJson<Listing<MediaItem>>(`/api/project/media?projectId=${id}&limit=100`)
+  }, [projectId]);
+
+  // the media count and what the space stores, by kind: read again after an upload on the Assets tab
+  const loadMediaCount = React.useCallback(() => {
+    const id = encodeURIComponent(projectId);
+    // only its total is shown here: the Assets tab's wall reads its own pages
+    getJson<Listing<MediaItem>>(`/api/project/media?projectId=${id}&limit=1`)
       .then(setMedia)
       .catch(() => setMedia({ total: 0, items: [] }));
-    // what the space stores, by kind: left out when it can't be counted
+    // left out when it can't be counted
     getJson<SpaceStorage>(`/api/project/storage?projectId=${id}`)
       .then(setStorage)
       .catch(() => setStorage(null));
   }, [projectId]);
+  React.useEffect(loadMediaCount, [loadMediaCount]);
 
   const back = (
     <Link
@@ -352,7 +359,7 @@ export function ProjectDetail({
         </TabsContent>
 
         <TabsContent value="assets">
-          <AssetsTab projectId={projectId} projectName={personal ? 'my personal space' : project?.displayName} productions={productions} releases={releases} media={media} storage={storage} first={isAssetKind(tab) ? tab : undefined} />
+          <AssetsTab projectId={projectId} projectName={personal ? 'my personal space' : project?.displayName} productions={productions} releases={releases} media={media} storage={storage} first={isAssetKind(tab) ? tab : undefined} canUpload={role === 'owner' || role === 'admin' || role === 'editor'} onMediaChanged={loadMediaCount} />
         </TabsContent>
 
         {!personal && (
@@ -376,7 +383,7 @@ export function ProjectDetail({
           <CloudSetupCard space={space} linked={linked} personal={personal} storage={storageHost} name={project?.displayName} />
           <p className="text-xs text-muted-foreground">
             Productions, releases and media are added from Claude: ask it to share or sync them (the MediaMake Spaces MCP, or{' '}
-            <span className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">mm media sync</span>).
+            <span className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">mm media sync</span>). Media can also be uploaded on the Assets tab, or saved from the web with Browse Hack.
           </p>
         </TabsContent>
 

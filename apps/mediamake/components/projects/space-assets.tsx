@@ -1,11 +1,14 @@
 'use client';
 
 import * as React from 'react';
-import { CheckIcon, ClapperboardIcon, CodeIcon, CopyIcon, EyeIcon, FileIcon, FileTextIcon, FilmIcon, ImageIcon, Loader2Icon, MusicIcon, PackageIcon } from 'lucide-react';
+import { CheckIcon, ClapperboardIcon, CodeIcon, CopyIcon, FileIcon, FileTextIcon, FilmIcon, ImageIcon, Loader2Icon, MusicIcon, PackageIcon } from 'lucide-react';
 import type { FileKind } from '@/lib/projectsync';
 import { formatBytes } from '@/lib/projects/storage';
 import type { SpaceStorage } from '@/lib/projects/storage-store';
 import { BundleBrowser } from './bundle-browser';
+import { SpaceMedia, type MediaItem } from './space-media';
+
+export type { MediaItem };
 
 /**
  * The Assets tab of a space's page (project-detail.tsx): what the space keeps on MediaMake, in one
@@ -13,7 +16,8 @@ import { BundleBrowser } from './bundle-browser';
  * which of the three is listed below. A production or a release is a card, three to a row: its
  * picture, how many versions and files it has (by kind) and what all its versions keep in storage,
  * with a button that copies a prompt naming it for Claude. It opens as a file browser
- * (./bundle-browser). Reading only: they are added from Claude.
+ * (./bundle-browser); they are added from Claude. Media is a wall of tiles with a search and an
+ * Upload button (./space-media).
  */
 
 export interface Bundle {
@@ -34,15 +38,6 @@ export interface Bundle {
   thumb?: { kind: 'image' | 'video'; path: string; url: string };
   updatedAt: string;
   release?: { platform: string };
-}
-
-export interface MediaItem {
-  id: string;
-  name: string;
-  url: string;
-  contentType?: string;
-  size?: number;
-  createdAt?: string;
 }
 
 export interface Listing<T> {
@@ -78,14 +73,18 @@ export function AssetsTab({
   media,
   storage,
   first = 'productions',
+  canUpload = false,
+  onMediaChanged,
 }: {
   projectId: string;
   /** The space's name, for the prompt a card copies. */ projectName?: string;
   productions: Listing<Bundle> | null;
   releases: Listing<Bundle> | null;
-  media: Listing<MediaItem> | null;
+  /** Only its total is used, for the card: the wall reads its own pages. */ media: Listing<MediaItem> | null;
   /** What the space stores, by kind. Not loaded yet, or it could not be counted: the sizes are left out. */ storage: SpaceStorage | null;
   /** The list to open on. */ first?: AssetKind;
+  /** The viewer may add media: the space's owner and its editors. */ canUpload?: boolean;
+  /** After an upload: read the media count and the sizes again. */ onMediaChanged?: () => void;
 }) {
   const [kind, setKind] = React.useState<AssetKind>(first);
   const totals: Record<AssetKind, number | undefined> = { productions: productions?.total, releases: releases?.total, media: media?.total };
@@ -114,7 +113,7 @@ export function AssetsTab({
 
       {kind === 'productions' && <Bundles projectId={projectId} projectName={projectName} kind="productions" listing={productions} empty="No productions yet. A production is a video's code and renders, kept so any computer on the space can pick it up." />}
       {kind === 'releases' && <Bundles projectId={projectId} projectName={projectName} kind="releases" listing={releases} empty="No releases yet. A release is a whole kit: a YouTube upload pack, a DistroKid release." />}
-      {kind === 'media' && <Media listing={media} />}
+      {kind === 'media' && <SpaceMedia projectId={projectId} projectName={projectName} canUpload={canUpload} onChanged={onMediaChanged} />}
     </div>
   );
 }
@@ -241,36 +240,6 @@ function Bundles({ projectId, projectName, kind, listing, empty }: { projectId: 
         </p>
       )}
       <BundleBrowser projectId={projectId} kind={kind} bundle={open} onClose={() => setOpen(null)} />
-    </>
-  );
-}
-
-function Media({ listing }: { listing: Listing<MediaItem> | null }) {
-  if (!listing) return <Loading />;
-  if (!listing.items.length) return <Empty>No media yet. Shared pictures, songs and clips of the space show here.</Empty>;
-  return (
-    <>
-      <ul className="divide-y rounded-xl border bg-card px-4">
-        {listing.items.map(item => (
-          <li key={item.id} className="flex items-baseline gap-3 py-2.5 text-sm">
-            <a href={item.url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate underline-offset-4 hover:underline">
-              {item.name}
-            </a>
-            <span className="text-xs text-muted-foreground">{item.contentType}</span>
-            <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-              {formatBytes(item.size ?? 0)} · {day(item.createdAt)}
-            </span>
-            <a href={item.url} target="_blank" rel="noopener noreferrer" title="Preview in a new tab" aria-label={`Preview ${item.name} in a new tab`} className="shrink-0 self-center rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
-              <EyeIcon className="size-3.5" aria-hidden />
-            </a>
-          </li>
-        ))}
-      </ul>
-      {listing.total > listing.items.length && (
-        <p className="text-xs text-muted-foreground">
-          Showing the newest {listing.items.length} of {listing.total}.
-        </p>
-      )}
     </>
   );
 }
