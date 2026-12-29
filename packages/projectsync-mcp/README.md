@@ -85,7 +85,9 @@ the project's **trash**: it disappears from every list, and its files are kept.
   (`<inbox>/mediamake-sync/<project>`) has `media ingest` file them with their kind and subject. Any
   project can hold shared assets, a channel's or one made just to share files with a team.
 - **Brand kits** use the same tools as the MediaMake MCP: `upload_brand_kit` reads a `pack-brand-kit`
-  folder; `finish_brand_kit_upload` adds files already PUT to their upload links (an upload that stopped
+  folder: its pictures, video, audio and fonts, the text files that fill the kit's fields, and every
+  file in its `config/` folder as it is, whatever its type (voices.json, colors.css, script-writing
+  guides; one that holds what looks like a key is left out). `finish_brand_kit_upload` adds files already PUT to their upload links (an upload that stopped
   part way). The main logo (the picture shown for the project) is `logo` in `update_brand_kit` or in the
   kit's `brand.json`: the path of an image in the kit. Without one, the server picks a still logo itself.
 

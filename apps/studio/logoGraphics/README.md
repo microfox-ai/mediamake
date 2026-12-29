@@ -37,8 +37,8 @@ brands/<brand>/                   one brand (gitignored)
     tools/                        brand-only tools (glyphs from fonts, tracing a logo image, …)
     sound/                        raw/ (generated files), sfx.config.json (prompts, loops, latency), sfx.json (measurements), sync.config.json (layers to check)
     public/                       sfx/, fonts/: served as staticFile('<brand>/…')
-    brand/                        brand.json (what the kit contains), brandguide.md, colors.*, svg.ts, youtube/channel-description.md, thumbnail.json (for thumbnails/)
-  brandguide.md, logo/, intros/, outros/, youtube/, guide/, fonts/, colors.*   the exported kit (mm brand)
+    brand/                        brand.json (what the kit contains), brandguide.md, colors.json, svg.ts, youtube/channel-description.md, thumbnail.json (for thumbnails/), config/ (colors.css, voices.json, script-writing guides)
+  brandguide.md, colors.json, config/, logo/, intros/, outros/, youtube/, guide/, fonts/   the exported kit (mm brand); config/ holds the files a brand's work reads, and is uploaded whole
 ```
 
 Composition ids are `<logo id>-<scene id>` (e.g. `subhodayam-intro-6-tamara`). The logo id can

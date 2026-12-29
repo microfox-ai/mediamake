@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { getClientId } from '@/lib/auth-utils';
 import { createPresignedUpload } from '@/lib/spaces-upload';
-import { assetKindOf, cleanPath, inGraphicsFolder, isKitAsset, mimeOf } from '@/lib/brand-kit';
+import { assetKindOf, cleanPath, configMimeOf, inConfigFolder, inGraphicsFolder, isKitAsset, mimeOf } from '@/lib/brand-kit';
 import { brandKitAccess } from '@/lib/brand-kit/access';
 
 const MAX_FILES = 200;
@@ -12,9 +12,10 @@ const MAX_FILES = 200;
  * Presigned PUT URLs for a batch of kit files, stored under
  * mediamake/<client>/brand-kits/<projectId>/<folder>/. PUT each file with its
  * Content-Type and `x-amz-acl: public-read`, then save the returned assets with
- * PUT /api/project/brand-kit. Only images, video, audio and fonts get a URL
- * (isKitAsset); code, other files and anything under a graphics/ folder are
- * left out.
+ * PUT /api/project/brand-kit. Images, video, audio, fonts and every file in
+ * the kit's config/ folder get a URL (isKitAsset); code and other files
+ * anywhere else, and anything under a graphics/ folder, are left out. A
+ * config/ file's content type is set here (configMimeOf), never by the caller.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
       files.map(async f => {
         const path = cleanPath(f.path ?? '');
         if (!path || !isKitAsset(path) || inGraphicsFolder(path)) return null;
-        const contentType = f.contentType || mimeOf(path);
+        const contentType = inConfigFolder(path) ? configMimeOf(path) : f.contentType || mimeOf(path);
         const dir = path.split('/').slice(0, -1).join('/').replace(/[^a-zA-Z0-9/_-]/g, '_');
         const presigned = await createPresignedUpload({
           clientId: clientId!,

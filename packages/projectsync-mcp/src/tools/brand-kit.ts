@@ -32,11 +32,48 @@ const EXTRA_MIME: Record<string, string> = {
   html: 'text/html',
   webmanifest: 'application/manifest+json',
   avif: 'image/avif',
+  json: 'application/json',
+  css: 'text/css',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  yaml: 'application/yaml',
+  yml: 'application/yaml',
+  pdf: 'application/pdf',
 };
 
-/** What a kit uploads: images (svg included), video, audio and fonts. Code and other files never are. */
+/**
+ * What a kit uploads: images (svg included), video, audio and fonts, and every file in its config/
+ * folder (inConfig). Anywhere else, code and other files never are.
+ */
 const KIT_ASSET = /\.(png|jpe?g|webp|gif|avif|svg|ico|mp4|m4v|webm|mov|wav|mp3|m4a|aac|ogg|flac|ttf|otf|woff2?)$/i;
 const KIT_IMAGE = /\.(png|jpe?g|webp|gif|avif|svg|ico)$/i;
+
+/**
+ * A file in the kit's top-level config/ folder, at any depth under it: the files a brand's work reads
+ * (voices.json, colors.css, script-writing guides). Kept as files whatever their type, and never read
+ * for a kit field.
+ */
+const inConfig = (path: string) => /^config\/.+/i.test(path);
+
+/** A config file small enough, and of a type, to be read as text before it goes up. */
+const CONFIG_TEXT = /\.(json|md|txt|css|ya?ml|toml|csv|env|ini|html?|xml|m?js|ts)$/i;
+
+/**
+ * What in a config file looks like a key, a token or a password: what was found, never the value.
+ * Kit files are stored where anyone with the link can read them, so such a file stays on the computer.
+ * The same check as the server's (apps/mediamake/lib/brand-kit: secretsIn).
+ */
+export function secretsIn(content: string): string | null {
+  const count = (pattern: RegExp) => (content.match(pattern) ?? []).length;
+  const keys =
+    count(/\b(sk-[A-Za-z0-9_-]{16,}|sk_[A-Za-z0-9]{24,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g) +
+    count(/-----BEGIN [A-Z ]*PRIVATE KEY-----/g);
+  const fields = count(/["']?(password|passwd|secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["'][^"']{4,}["']/gi);
+  if (!keys && !fields) return null;
+  return [keys && `${keys} thing${keys === 1 ? '' : 's'} that look${keys === 1 ? 's' : ''} like a key or a token`, fields && `${fields} password or key field${fields === 1 ? '' : 's'}`]
+    .filter(Boolean)
+    .join(', ');
+}
 
 const mimeOf = (path: string) =>
   mimeFromName(path) ?? EXTRA_MIME[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
@@ -81,7 +118,8 @@ interface KitPlan<F extends KitFile> {
 /**
  * Sorts an exported kit's files: brandguide.md, colors.json, brand.json and
  * friends fill kit fields; images, video, audio and fonts are uploaded as
- * assets; everything else (code, html, css, other json) is skipped.
+ * assets, and so is every file in config/ (unless it holds what looks like a
+ * key); everything else (code, html, css, other json) is skipped.
  */
 async function planKit<F extends KitFile>(
   files: F[],
@@ -100,7 +138,8 @@ async function planKit<F extends KitFile>(
       continue;
     }
     const name = f.path.split('/').pop()!.toLowerCase();
-    const role = TEXT_FIELDS[name];
+    const config = inConfig(f.path);
+    const role = config ? undefined : TEXT_FIELDS[name];
     if (role) {
       try {
         const body = await f.readText();
@@ -119,8 +158,8 @@ async function planKit<F extends KitFile>(
       }
       continue;
     }
-    if (!KIT_ASSET.test(name)) {
-      skipped.push({ path: f.path, reason: 'not an image, video, audio or font file' });
+    if (!config && !KIT_ASSET.test(name)) {
+      skipped.push({ path: f.path, reason: 'not an image, video, audio or font file, and not in config/' });
       continue;
     }
     if (name.endsWith('.mov') && !includeMasters) {
@@ -131,7 +170,20 @@ async function planKit<F extends KitFile>(
       skipped.push({ path: f.path, reason: `larger than ${maxFileMb} MB` });
       continue;
     }
-    if (/\.(woff2?|ttf|otf)$/.test(name)) fontFiles.push(name);
+    if (config && CONFIG_TEXT.test(name) && f.size <= 1024 * 1024) {
+      let found: string | null = null;
+      try {
+        found = secretsIn(await f.readText());
+      } catch (error) {
+        skipped.push({ path: f.path, reason: String((error as Error).message ?? error) });
+        continue;
+      }
+      if (found) {
+        skipped.push({ path: f.path, reason: `holds ${found}: a kit's files can be read by anyone with their link, so take it out first` });
+        continue;
+      }
+    }
+    if (!config && /\.(woff2?|ttf|otf)$/.test(name)) fontFiles.push(name);
     upload.push(f);
   }
   if (!patch.fonts && fontFiles.length) {
@@ -190,7 +242,7 @@ export function registerBrandKitTools(server: McpServer, client: MediamakeClient
     {
       title: 'Get brand kit',
       description:
-        "Read a project's brand kit: name, main logo (`logo`, the path of the image that stands for the brand), colours, fonts, brand guide, channel description, thumbnail profile and every uploaded asset (logo, animated logo, intros, outros, end screens, channel art, icons, fonts, sounds) with its URL. Projects are channels or brands; use this before making anything for one so it matches the brand. Needs a Plus membership or above.",
+        "Read a project's brand kit: name, main logo (`logo`, the path of the image that stands for the brand), colours, fonts, brand guide, channel description, thumbnail profile and every uploaded asset (logo, animated logo, intros, outros, end screens, channel art, icons, fonts, sounds, config files) with its URL. Projects are channels or brands; use this before making anything for one so it matches the brand. Needs a Plus membership or above.",
       inputSchema: {
         projectId: z.string(),
         assets: z
@@ -252,7 +304,7 @@ function registerUploadBrandKit(server: McpServer, client: MediamakeClient) {
     {
       title: 'Upload brand kit',
       description:
-        'Upload a brand kit folder from this computer to a project, the folder `pack-brand-kit` exports (brands/<brand>/ in the MediaMake workspace, ~/MediaMake/brands/<brand>/). brandguide.md, colors.json, brand.json (name, fonts, logo: the main logo\'s path), youtube/channel-description.md and brand/thumbnail.json fill the kit fields; every other file is uploaded as an asset, its kind taken from its folder (logo/, intros/, outros/, youtube/, fonts/, …). Skips hidden files, every graphics/ folder at any depth (the source) and, unless includeMasters, .mov ProRes masters. Files with the same path replace the stored ones.',
+        'Upload a brand kit folder from this computer to a project, the folder `pack-brand-kit` exports (brands/<brand>/ in the MediaMake workspace, ~/MediaMake/brands/<brand>/). brandguide.md, colors.json, brand.json (name, fonts, logo: the main logo\'s path), youtube/channel-description.md and brand/thumbnail.json fill the kit fields; images, video, audio and fonts are uploaded as assets, their kind taken from their folder (logo/, intros/, outros/, youtube/, fonts/, …). Every file in config/ goes up as it is, whatever its type (voices.json, colors.css, script-writing guides): the files a brand\'s work reads. A config file that holds what looks like a key or a password is left out and named. Skips hidden files, every graphics/ folder at any depth (the source), other files outside config/ and, unless includeMasters, .mov ProRes masters. Files with the same path replace the stored ones.',
       inputSchema: {
         projectId: z.string(),
         folder: z.string().describe('Absolute path of the exported kit folder'),

@@ -76,6 +76,35 @@ describe('brand kit upload', () => {
     expect(without.fields).not.toContain('logo');
     expect(without.skipped).toContainEqual({ path: 'logo/fist.png', reason: "brand.json's logo, but not an image in this upload" });
   });
+
+  it('takes every file in config/ as it is, and no other text file', async () => {
+    await project({
+      'colors.json': JSON.stringify({ night: '#050918' }),
+      'colors.css': ':root {}',
+      'voice/voices.json': '{}',
+      'config/voices.json': JSON.stringify({ show_voice: { name: 'mike', elevenlabs_voice_id: 'WyscUDDs9ZWbMjTYd7By' } }),
+      'config/colors.css': ':root { --night: #050918; }',
+      'config/colors.json': JSON.stringify({ other: '#ffffff' }),
+      'config/scripts/writing-guide.md': '# How a script is written',
+      'config/.env': 'NOPE=1',
+      'graphics/brand/config/voices.json': '{}',
+    });
+    const plan = await dryRun();
+    expect(plan.upload.map((f: { path: string }) => f.path).sort()).toEqual(['config/colors.css', 'config/colors.json', 'config/scripts/writing-guide.md', 'config/voices.json']);
+    // the colours field still comes from the root file, never from config/
+    expect(plan.fields).toEqual(['colors']);
+    expect(plan.skipped.map((s: { path: string }) => s.path).sort()).toEqual(['colors.css', 'voice/voices.json']);
+  });
+
+  it('leaves out a config file that holds what looks like a key, naming what was found and never the value', async () => {
+    const key = `sk_${'a1b2c3d4'.repeat(6)}`;
+    await project({ 'config/keys.json': JSON.stringify({ elevenlabs: key }), 'config/voices.json': '{}' });
+    const plan = await dryRun();
+    expect(plan.upload.map((f: { path: string }) => f.path)).toEqual(['config/voices.json']);
+    expect(plan.skipped).toHaveLength(1);
+    expect(plan.skipped[0].reason).toMatch(/^holds 1 thing that looks like a key or a token: /);
+    expect(JSON.stringify(plan)).not.toContain(key);
+  });
 });
 
 describe('production files', () => {
