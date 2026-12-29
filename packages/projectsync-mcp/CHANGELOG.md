@@ -1,5 +1,15 @@
 # @microfox/projectsync-mcp
 
+## 0.6.0
+
+### Minor Changes
+
+- 76a2823: A brand kit keeps a `config/` folder: the files a brand's work reads (voices.json, colors.css, script-writing guides). `upload_brand_kit` sends every file in it as it is, whatever its type, and `get_brand_kit` lists them as config files. A field's file in `config/` fills no field, and a config file that holds what looks like a key or a password is left out and named.
+
+### Patch Changes
+
+- 2664963: Changes from PR #757: brand-kit-config-folder
+
 ## 0.5.0
 
 ### Minor Changes
