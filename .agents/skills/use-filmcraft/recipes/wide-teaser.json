@@ -1,0 +1,66 @@
+{
+  "project": "teaser-1.fcproj",
+  "projectName": "Teaser",
+  "sequence": {
+    "name": "Teaser 16x9",
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  "length": 15,
+  "shots": [
+    {
+      "file": "input/footage/vertical-1.mp4",
+      "in": 1,
+      "frames": 112
+    },
+    {
+      "file": "input/footage/vertical-2.mp4",
+      "in": 2,
+      "frames": 113
+    },
+    {
+      "file": "input/footage/vertical-3.mp4",
+      "in": 3.5,
+      "frames": 112,
+      "focusY": 0.3
+    },
+    {
+      "file": "input/footage/vertical-4.mp4",
+      "in": 1,
+      "frames": 113,
+      "focusY": 0.24
+    }
+  ],
+  "frame": "fill",
+  "transition": {
+    "effect": "Cross Dissolve",
+    "frames": 24
+  },
+  "fadeInFrames": 30,
+  "fadeOutFrames": 40,
+  "look": "Golden Dusk",
+  "title": {
+    "text": "THE TITLE",
+    "at": 0.5,
+    "seconds": 2.8,
+    "fadeIn": 0.7,
+    "fadeOut": 0.7,
+    "size": 88,
+    "font": "Inter",
+    "fontStyle": "Bold",
+    "y": 395
+  },
+  "music": {
+    "file": "input/music/bed.flac",
+    "in": 20,
+    "gainDb": -6,
+    "fadeInFrames": 60,
+    "fadeOutFrames": 75
+  },
+  "export": {
+    "path": "teaser review v1.mp4",
+    "crf": 26,
+    "lufs": -16
+  }
+}

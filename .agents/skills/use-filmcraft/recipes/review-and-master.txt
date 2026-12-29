@@ -1,0 +1,27 @@
+# Exports of a saved project, from the shell. <cli> is filmcraft-cli (full path when it is not on the PATH).
+# Each round gets a new file name; earlier ones stay. Check each with scripts/check_render.mjs.
+
+# Reviews are 720p or less at CRF 26 (a 720p sequence as it is; a larger one with frameSize or --scale).
+# A range around what changed:
+<cli> --project "<cut>.fcproj" export "<title> review v2.mp4" --start 8 --end 18 --settings '{"bitrateMode":"crf","crf":26}'
+
+# The whole cut, when it is short or the user asks to see all of it, at the loudness target
+<cli> --project "<cut>.fcproj" export "<title> review v2.mp4" --settings '{"bitrateMode":"crf","crf":26,"effects":{"loudness":{"enabled":true,"target_lufs":-14,"true_peak_dbtp":-1.5}}}'
+
+# The master, once, after sign-off: the user's spec, or a platform preset at its size or another one
+<cli> --project "<cut>.fcproj" export "<title> master.mp4" --preset "YouTube Shorts 1080×1920"
+<cli> --project "<cut>.fcproj" export "<title> 720.mp4" --preset "Social Vertical 1080×1920" --settings '{"frameSize":[720,1280],"bitrateKbps":6000,"maxBitrateKbps":8000}'
+
+# Stills: one frame to a file, and a frame every 1/30 s for a second
+<cli> --project "<cut>.fcproj" render --seconds 6 --out "<title> still 6s.png"
+<cli> --project "<cut>.fcproj" export "stills/<title>.png" --start 8 --end 9 --scale 0.5
+
+# The sound alone, a GIF, an editing proxy
+<cli> --project "<cut>.fcproj" export "<title> mix.wav"
+<cli> --project "<cut>.fcproj" export "<title>.gif" --preset "Animated GIF 640×360" --start 4 --end 7
+<cli> --project "<cut>.fcproj" export "<title> proxy.mov" --preset "Apple ProRes 422 Proxy" --scale 0.5
+
+# Captions and markers to files, and the cut for another editor (read the report it prints)
+<cli> --project "<cut>.fcproj" exec captions.export '{"path":"<abs folder>/<title>.srt","track":"C1"}'
+<cli> --project "<cut>.fcproj" exec markers.exportCsv '{"path":"<abs folder>/<title> markers.csv"}'
+<cli> --project "<cut>.fcproj" exec file.exportInterchange '{"format":"xml","path":"<abs folder>/<title>.xml"}'

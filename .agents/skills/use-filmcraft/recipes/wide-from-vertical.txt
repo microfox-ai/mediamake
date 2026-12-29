@@ -1,0 +1,22 @@
+# A 16:9 version of a 9:16 sequence, blurred fill behind the sharp picture, in the same project.
+# MCP, on a server started as: filmcraft-cli mcp --project "<cut>.fcproj"
+# <vertical> is the 9:16 sequence's id (project_inspect: the active sequence, or the item named like it).
+# Ids in <> come back from the call before. Save under a new name at the end.
+
+command_run file.newSequence    {"name":"<title> 16x9","width":1280,"height":720,"fps":30,"video":3,"audio":2}
+command_run timeline.place      {"item":<vertical>,"track":"V1","audioTrack":"A1","seconds":0,"insert":false}   # → clips [<bg>, <bg audio>]
+command_run timeline.place      {"item":<vertical>,"track":"V2","seconds":0,"insert":false,"audio":false}        # → clips [<fg>]
+command_run clip.fillFrame      {"clips":[<bg>]}
+command_run clip.fitToFrame     {"clips":[<fg>]}
+command_run effects.apply       {"clips":[<bg>],"effect":"Gaussian Blur"}                                       # → index <blur>
+command_run effects.setParam    {"clip":<bg>,"effect":<blur>,"param":"blurriness","value":60}
+command_run effects.setParam    {"clip":<bg>,"effect":<blur>,"param":"repeat_edge","value":true}
+command_run effects.apply       {"clips":[<bg>],"effect":"Brightness & Contrast"}                               # → index <bc>
+command_run effects.setParam    {"clip":<bg>,"effect":<bc>,"param":"brightness","value":-30}
+render_frame                    {"seconds":<a few moments>,"max_side":640}                                       # look: sharp middle, dark blurred sides
+command_run file.saveAs         {"path":"<folder>/<title>-wide-1.fcproj"}
+command_run file.exportMedia    {"path":"<folder>/<title> 16x9 review v1.mp4","format":"h264","bitrateMode":"crf","crf":26,"range":"entire","loudnessLufs":-14,"wait":true}
+
+# The other way (a 9:16 version of a wide sequence): a 720x1280 (or 1080x1920) sequence, the wide one placed
+# once with clip.fillFrame (it crops the sides), then effects.setParam {"effect":"motion","param":"position",
+# "value":[x,y]} to keep the subject in the frame, keyframed where it moves. Check frames across the whole cut.

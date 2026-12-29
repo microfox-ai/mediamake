@@ -1,0 +1,32 @@
+# A preview of an overlay (a lower third, a title, any comp with alpha) over a clip, to show how it sits on
+# real footage before the overlay goes out. It builds on the overlay's own project:
+#   node scripts/recipe.mjs recipes/preview-over-footage.jsonl --project=<job>/lower-third.ecproj \
+#     --out=<job> --set FOOTAGE=<clip> --set COMP="Lower Third"
+# It adds a Preview comp to a copy of that project (saved as <out>/preview-over-footage.ecproj; the overlay's
+# project is not changed), puts the clip in, fitted and darkened a little, and nests the overlay comp above
+# it by name, starting AT seconds in. A nested comp's background colour is not drawn: only its layers show.
+# Renders an H.264 preview. The overlay's own renders, with alpha, stay the deliverable.
+# FOOTAGE: a clip with no people in it, the user's own footage, or a plain background. Never put a name
+# or a title over an identifiable real person who isn't that person. A wide library clip: mm media find
+# <words> --kind=footage --json, keep the ones whose width is more than their height, look at them.
+# FIT: fit shows the whole clip, fitWidth fills a wide frame with a tall clip (top and bottom cropped),
+# fitHeight fills a tall frame with a wide one. W, H and RATE should match the overlay comp, and SECONDS
+# be at least AT plus the overlay's length, or its way off is cut from the preview.
+# default COMP=Lower Third
+# default W=1280
+# default H=720
+# default RATE=30
+# default SECONDS=6
+# default AT=0.5
+# default IN=0
+# default FIT=fitWidth
+{"command":"comp.new","params":{"name":"Preview","width":{{W}},"height":{{H}},"frameRate":{{RATE}},"duration":{{SECONDS}},"background":"#000000"}}
+{"command":"file.import","params":{"paths":["{{FOOTAGE}}"]}}
+{"command":"layer.addItem","params":{"item":"{{FOOTAGE|basename}}","time":-{{IN}}}}
+{"command":"layer.rename","params":{"layer":"#1","name":"Clip"}}
+{"command":"layer.transform","params":{"layer":"Clip","op":"{{FIT}}"}}
+{"command":"effect.apply","params":{"effect":"Exposure","layers":["Clip"]}}
+{"command":"prop.set","params":{"layer":"Clip","path":"effects/#1/master/exposure","value":-0.3}}
+{"command":"layer.addItem","params":{"item":"{{COMP}}","time":{{AT}},"index":1}}
+{"command":"renderQueue.add","params":{"comp":"Preview","format":"h264","output":"{{out}}/preview-over-footage.mp4"}}
+{"command":"renderQueue.render","params":{"wait":true}}
