@@ -48,6 +48,7 @@ const KIND_LABEL: Record<BrandAssetKind, string> = {
   font: "Font files",
   guide: "Guide",
   sound: "Sounds",
+  config: "Config files",
   other: "Other",
 };
 
@@ -590,7 +591,7 @@ export function BrandKitSheet({
                   <h3 className="text-sm font-semibold">
                     {KIND_LABEL[kind]} <span className="font-normal text-muted-foreground">{list.length}</span>
                   </h3>
-                  <div className={cn("grid gap-2", kind === "font" || kind === "sound" || kind === "guide" ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3")}>
+                  <div className={cn("grid gap-2", kind === "font" || kind === "sound" || kind === "guide" || kind === "config" ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3")}>
                     {list.map((a) => (
                       <AssetTile
                         key={a.path}

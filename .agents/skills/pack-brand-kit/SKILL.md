@@ -43,8 +43,10 @@ brands/<brand>/graphics/
   tools/      brand-only tools (glyphs.py, tracing a logo image)
   sound/      raw/ (ElevenLabs files), sfx.config.json, sfx.json, sync.config.json
   public/     sfx/, fonts/: staticFile('<brand>/sfx/…'); assembled into out/brands/.public/
-  brand/      brand.json, brandguide.md, colors.*, svg.ts, youtube/channel-description.md,
+  brand/      brand.json, brandguide.md, colors.json, svg.ts, youtube/channel-description.md,
               thumbnail.json (what thumbnail jobs copy: logos, fonts, palette, rules)
+              config/   the files the brand's later work reads: colors.css, voices.json,
+                        script-writing guides (exported to the kit's config/, see below)
 out/brands/<brand>/
   renders/<scene>.mp4 (.mov/.webm/.preview.mp4)   stills/<scene>/<t>s.jpg   stills-alpha/<scene>/<t>s.png
   checks/     every contact sheet, comparison, sfx.png, sync.png: anything made to look at
@@ -52,6 +54,18 @@ out/brands/<brand>/
 
 - **Never leave files loose** in `out/`, in `out/brands/<brand>/` or at a brand's root. Review
   images go in `checks/` (or the session scratchpad), named for what they show.
+- **The kit's `config/` folder** holds the important files that the brand's later work reads and
+  that no field of the kit carries: `colors.css` (the palette as CSS tokens), `voices.json` (a
+  voice and its settings, when the brand has one; `mm voice --voice=` reads it) and
+  script-writing guides when the brand has them. Write each in `graphics/brand/config/` and list
+  it in `brand.json`'s `docs` (`"config/voices.json"`), so the export copies it to
+  `brands/<brand>/config/`. MediaMake uploads **every file in `config/`** as it is, whatever its
+  type, and a pull brings it back; a text file anywhere else in the kit stays on the computer.
+  So a file the project's team or a cloud session will need goes in `config/`, never loose at
+  the kit's root or in a folder of its own. The files that fill the kit's fields stay where they
+  are: `brandguide.md`, `colors.json` and `brand.json` at the root, `thumbnail.json`,
+  `youtube/channel-description.md`. Never a key, a token or a password in `config/`: a kit's
+  files can be read by anyone with their link, and the upload leaves such a file out.
 - Scene ids are short and numbered by round (`intro-6-tamara`); composition ids add the logo id
   (`subhodayam-intro-6-tamara`). When options are dropped, delete their source *and* their
   renders and stills, so the folders only hold what's alive. Options the user keeps stay, source
@@ -98,7 +112,7 @@ move up a tier later: anything added goes in `graphics/` and `brand.json` as usu
 
 | tier | for | holds | steps |
 |------|-----|-------|-------|
-| **Starter** | a brand just getting started | the logo as a static lockup (dark and light grounds, SVG + PNG), favicons, the fonts, the tagline (theirs, or 3–5 lines to pick from), colours (`colors.json`/`.css`), a short `brandguide.md` (logo, colour, type, tagline), `brand.json` + export | 0–2, the static and favicon parts of 3 and 8, a short 7 (no slides) |
+| **Starter** | a brand just getting started | the logo as a static lockup (dark and light grounds, SVG + PNG), favicons, the fonts, the tagline (theirs, or 3–5 lines to pick from), colours (`colors.json`, `config/colors.css`), a short `brandguide.md` (logo, colour, type, tagline), `brand.json` + export | 0–2, the static and favicon parts of 3 and 8, a short 7 (no slides) |
 | **Standard** | a channel going live | Starter + the logo animation (one round of 3 concepts, the pick as the component), 1–2 intros, 1–2 end screens, the YouTube kit (profile picture, banner, watermark), `thumbnail.json`, a 5–6 page visual guide; sound offered | 0–9, smaller rounds |
 | **Full** | a complete setup | everything in this skill: 5-concept rounds, up to five intros and five end screens, sound, artwork and a second key logo where the brand has one, research rounds for the banner, the 10+ page visual guide | 0–9 |
 
@@ -421,8 +435,9 @@ Midjourney, fal), since it is not drawn from the logo.
   end screens (with card placement), YouTube kit (where each file goes in YouTube Studio),
   thumbnail and title style, design principles (when the kit is built on them), how to rebuild.
   Plain, simple words.
-- `brand/colors.json`, `colors.css`, `youtube/channel-description.md`; `brand/svg.ts` exports
-  the static logo as a vector SVG (bundled with esbuild by the export, `remotion` external).
+- `brand/colors.json`, `brand/config/colors.css` (and the brand's other config files: see Where
+  things go), `youtube/channel-description.md`; `brand/svg.ts` exports the static logo as a
+  vector SVG (bundled with esbuild by the export, `remotion` external).
 
 ### 8. Export · all tiers
 
@@ -442,9 +457,10 @@ A full kit is ~10 minutes, so run it in the background. **Load text fonts from l
 every brand's fonts, and Google Fonts fetches stalled the guide render past its timeout. If a
 render fails anyway, rerun with `--resume`.
 
-Kit layout: `brandguide.md`, `colors.*`, `logo/` (svg, png, on-black png, `animated/`
-mov/webm/preview, `favicon/`), `intros/`, `outros/` (+ card guides), `youtube/`, `guide/` (one
-PNG per page, no film), `fonts/`.
+Kit layout: `brandguide.md`, `colors.json`, `brand.json`, `config/` (`colors.css`, `voices.json`,
+script-writing guides: any file the brand's work reads), `logo/` (svg, png, on-black png,
+`animated/` mov/webm/preview, `favicon/`), `intros/`, `outros/` (+ card guides), `youtube/`,
+`guide/` (one PNG per page, no film), `fonts/`.
 
 **Favicons** (every kit has them): square scenes `favicon` (mark nearly edge to edge,
 transparent), optionally `favicon-small` (a version that still reads at 16 px: deepen pale parts,
@@ -644,3 +660,4 @@ When the user wants them shared, `mm notes promote pack-brand-kit` offers them t
 - 2026-11-10 · Doomcat · Intro "Breaking" (a news bar, a headline crossed out, the line under the logo): "i like breaking but its not smooth" → every change is one continuous ease: no typewriter steps, no hard on/off blinks, never swap a line's size, weight or alignment mid-move (roll the old line out and the new one in, wipe text in behind a cursor, draw strokes by dash offset). "the cat should appear as if coming from the bar (use mask wipe effect) but now it appears in half opacity behind the bar" → a logo that comes out of an object is masked at that object's moving edge at full strength, never faded in under it (`fade: false` on the logo). "extend it to 8 seconds, let it stay for a while from 5 to 8" → an intro can hold its landed logo for seconds. "also export a musicless, if we ever place the intro after the hook" → a show's intro also ships without its music (keep its effects).
 - 2026-11-10 · Doomcat · Sound: "not too much soundfx, the jazz music is main, with slight sound fx, like typing ticks, scribble" and "jazz track is already given, its used in ep 1 and will be used in all episodes" → for a show, ask for its own music before generating any: it is the main layer, its beat placed on the logo's landing (the intro), its last stretch on the end screens so they end on the track's own final chord; effects come from the show's existing files. Nothing generated, no credits.
 - 2026-11-10 · Doomcat · YouTube: banners that merged two picked concepts (B1's badge leaning on B2's desk) → "i specifically asked for 1 to be saved as yt banner the cat sleeping one in the first rounds"; profiles on coloured grounds → "black square filled with paper white circle in bg" → when the user assigns a concept to a YouTube asset, ship that exact picture first (re-rendered at the asset's size, same shot and proportions), and offer merges only as alternates. Guide pages that freeze frames from other scenes need a duration covering those frames (a 1 s still clamps later frames), even though they render as stills at 0.
+- 2026-12-29 · all brands · A kit's voices.json and colors.css did not reach its project (the upload takes pictures, video, audio and fonts): "save important files like voices.json and colors.css in config/ folder, in the future we will also put script writing guides in these folders" → the kit has a `config/` folder for the files a brand's work reads, and MediaMake uploads every file in it, whatever its type. Put such a file there (source in `graphics/brand/config/`, listed in `brand.json`'s `docs`), never loose at the root or in a folder of its own; the files that fill kit fields stay where they are, and no key or password ever goes in it.

@@ -54,7 +54,7 @@ README.md                   what the space is, and "What's here": a list `mm spa
 ```
 
 **On the space's page** the tabs are Code, Skills (the skills, MCPs and apps, a card each), Brand
-(the brand kit: colours, fonts and a card per file, with the space its files use; owners and editors change it in a dialog),
+(the brand kit: colours, fonts and a card per file, with the space its files use; owners and editors change it in a dialog. A kit's pictures, video, audio and fonts are kept, and every file in its `config/` folder whatever its type: the files a brand's work reads, such as voices.json, colors.css and script-writing guides, shown as Config files),
 Assets (productions, releases and media in one tab: a card each with the space it uses, which also picks the list below; `GET /api/project/storage?projectId=` counts it. A production or a release is a card, three to a row: its picture (marked when a version is filed: a picture of the kit, else a frame of its video, else an icon), how many versions and files it has by kind, what all its versions keep in storage, and a button that copies a prompt naming it for Claude; in its file browser a file has a link that previews it in a new tab and one that downloads it), People, Runs, Where it runs (a project's space only) and Set up. **Code** is the repo as GitHub shows it: the branch and
 the latest commit over the file list (folders open in place, a file opens on GitHub), the README under
 it, and on the right About, Commits (who changed it last and when), Contributors (the project's people)

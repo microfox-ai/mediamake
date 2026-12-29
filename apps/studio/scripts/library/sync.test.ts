@@ -14,7 +14,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { applyBrandKitPatch, assetKindOf, cleanPath, isKitAsset, mimeOf, type BrandKit } from '../../../mediamake/lib/brand-kit/index.ts';
+import { applyBrandKitPatch, assetKindOf, cleanPath, configMimeOf, inConfigFolder, isKitAsset, mimeOf, type BrandKit } from '../../../mediamake/lib/brand-kit/index.ts';
 import {
   MB,
   SYNC_WHATS,
@@ -198,7 +198,7 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const uploads = (body.files as { path: string; contentType?: string }[])
       .map(f => ({ ...f, path: cleanPath(f.path) }))
       .filter(f => isKitAsset(f.path))
-      .map(f => ({ path: f.path, kind: assetKindOf(f.path), contentType: f.contentType || mimeOf(f.path), uploadUrl: `${base}/storage/kit-${f.path.replace(/\//g, '_')}`, url: `${base}/storage/kit-${f.path.replace(/\//g, '_')}` }));
+      .map(f => ({ path: f.path, kind: assetKindOf(f.path), contentType: inConfigFolder(f.path) ? configMimeOf(f.path) : f.contentType || mimeOf(f.path), uploadUrl: `${base}/storage/kit-${f.path.replace(/\//g, '_')}`, url: `${base}/storage/kit-${f.path.replace(/\//g, '_')}` }));
     return send(200, { projectId, uploads });
   }
   return send(404, { error: `no route ${req.method} ${u.pathname}` });
@@ -319,17 +319,23 @@ describe('brand kit', () => {
     write(path.join(kit, 'colors.json'), JSON.stringify({ gold: '#d4af37', black: '#000000' }));
     write(path.join(kit, 'brand.json'), JSON.stringify({ name: 'Anime Music Zone', fonts: [{ family: 'Cinzel', role: 'display' }], logo: 'logo/logo.png' }));
     write(path.join(kit, 'graphics', 'frame-0001.png'), 'source');
+    // config/ goes up whole, whatever the type; a text file anywhere else stays here
+    write(path.join(kit, 'config', 'voices.json'), JSON.stringify({ show_voice: { name: 'mike' } }));
+    write(path.join(kit, 'config', 'scripts', 'writing-guide.md'), '# How a script is written\n');
+    write(path.join(kit, 'colors.css'), ':root {}');
     const dry = await sync(macs.mine, 'push', ['brand'], false);
-    assert.deepEqual(keys(dry.steps, 'push'), ['fields', 'intros/intro.mp4', 'logo/logo.png']);
+    assert.deepEqual(keys(dry.steps, 'push'), ['config/scripts/writing-guide.md', 'config/voices.json', 'fields', 'intros/intro.mp4', 'logo/logo.png']);
     assert.equal(server.kit, null, 'a dry run changes nothing');
     const r = await sync(macs.mine, 'push', ['brand']);
-    assert.deepEqual(keys(r.steps, 'done'), ['fields', 'intros/intro.mp4', 'logo/logo.png']);
+    assert.deepEqual(keys(r.steps, 'done'), ['config/scripts/writing-guide.md', 'config/voices.json', 'fields', 'intros/intro.mp4', 'logo/logo.png']);
     const saved = cloudKit();
     assert.equal(saved?.name, 'Anime Music Zone');
     assert.equal(saved?.logo, 'logo/logo.png', "brand.json's logo is the main logo");
     assert.deepEqual(saved?.colors.map(c => c.hex), ['#d4af37', '#000000']);
     assert.equal(saved?.assets.find(a => a.path === 'logo/logo.png')?.sha256, await sha256File(path.join(kit, 'logo', 'logo.png')));
     assert.ok(!saved?.assets.some(a => a.path.includes('graphics')));
+    assert.deepEqual(saved?.assets.filter(a => a.kind === 'config').map(a => a.path), ['config/scripts/writing-guide.md', 'config/voices.json']);
+    assert.ok(!saved?.assets.some(a => a.path === 'colors.css'));
     const uploads = server.uploads;
     const again = await sync(macs.mine, 'push', ['brand']);
     assert.equal(of(again.steps, 'push').length + of(again.steps, 'done').length, 0);
@@ -344,6 +350,8 @@ describe('brand kit', () => {
     assert.equal(fs.readFileSync(path.join(kit, 'brandguide.md'), 'utf8'), '# Anime Music Zone\n\nGold on black.\n');
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(kit, 'brand.json'), 'utf8')).name, 'Anime Music Zone');
     assert.equal(JSON.parse(fs.readFileSync(path.join(kit, 'brand.json'), 'utf8')).logo, 'logo/logo.png');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(kit, 'config', 'voices.json'), 'utf8')), { show_voice: { name: 'mike' } });
+    assert.equal(fs.readFileSync(path.join(kit, 'config', 'scripts', 'writing-guide.md'), 'utf8'), '# How a script is written\n');
     assert.equal(of((await sync(macs.theirs, 'pull', ['brand'])).steps, 'done').length, 0, 'pulled once');
 
     // the teammate draws their own logo; the owner pushes a new one: their logo stays, the owner's waits beside it

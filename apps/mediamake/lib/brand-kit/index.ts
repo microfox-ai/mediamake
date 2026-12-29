@@ -5,8 +5,10 @@
  *
  * The shape follows what the `pack-brand-kit` skill exports into
  * `brands/<brand>/` (logo/, intros/, outros/, youtube/, guide/, fonts/,
- * colors.*, brandguide.md, brand/thumbnail.json), so uploading that folder is
- * one step. Everything here is pure, for the API routes and the upload UI.
+ * config/, colors.json, brandguide.md, brand/thumbnail.json), so uploading
+ * that folder is one step. `config/` is the one folder kept whole: the files a
+ * brand's work reads (voices.json, colors.css, script-writing guides), any
+ * type. Everything here is pure, for the API routes and the upload UI.
  */
 
 export const BRAND_KIT_SCHEMA = 'mediamake.brand-kit/v1';
@@ -22,6 +24,7 @@ export const ASSET_KINDS = [
   'font',
   'guide',
   'sound',
+  'config',
   'other',
 ] as const;
 export type BrandAssetKind = (typeof ASSET_KINDS)[number];
@@ -104,8 +107,21 @@ export function cleanPath(path: string): string {
     .join('/');
 }
 
+/** The kit's folder for the files a brand's work reads (voices.json, colors.css, script-writing guides). */
+export const CONFIG_FOLDER = 'config';
+
+/**
+ * True for a file in the kit's top-level `config/` folder, at any depth under
+ * it. Those are kept as files whatever their type; a hidden one never is.
+ */
+export function inConfigFolder(path: string): boolean {
+  const parts = cleanPath(path).split('/');
+  return parts.length > 1 && parts[0].toLowerCase() === CONFIG_FOLDER && !parts.some(part => part.startsWith('.'));
+}
+
 /** The kind of a kit file, from where `pack-brand-kit` puts it. */
 export function assetKindOf(path: string): BrandAssetKind {
+  if (inConfigFolder(path)) return 'config';
   const p = cleanPath(path).toLowerCase();
   const e = ext(p);
   const top = p.split('/')[0];
@@ -152,18 +168,58 @@ export function mimeOf(path: string): string {
     webmanifest: 'application/manifest+json',
     pdf: 'application/pdf',
     css: 'text/css',
+    txt: 'text/plain',
+    csv: 'text/csv',
+    yaml: 'application/yaml',
+    yml: 'application/yaml',
+    toml: 'application/toml',
   };
   return map[e] ?? 'application/octet-stream';
+}
+
+/** Types a browser would run or draw as a page when opened from storage. */
+const ACTIVE = new Set(['html', 'htm', 'xhtml', 'xml', 'svg', 'js', 'mjs']);
+
+/**
+ * The content type a `config/` file is stored with. It is the server's call,
+ * never the uploader's: a page or a script is kept as plain text, so opening
+ * its link shows the file and runs nothing.
+ */
+export function configMimeOf(path: string): string {
+  return ACTIVE.has(ext(path)) ? 'text/plain' : mimeOf(path);
+}
+
+/** A config file small enough, and of a type, to be read as text before it goes up. */
+const CONFIG_TEXT = new Set(['json', 'md', 'txt', 'css', 'yaml', 'yml', 'toml', 'csv', 'env', 'ini', 'html', 'htm', 'xml', 'js', 'mjs', 'ts']);
+export const isConfigText = (path: string, size: number) => CONFIG_TEXT.has(ext(path)) && size <= 1024 * 1024;
+
+/**
+ * What in a config file looks like a key, a token or a password: what was
+ * found, never the value. Kit files are stored where anyone with the link can
+ * read them, so such a file is left on the computer.
+ */
+export function secretsIn(content: string): string | null {
+  const count = (pattern: RegExp) => (content.match(pattern) ?? []).length;
+  const keys =
+    count(/\b(sk-[A-Za-z0-9_-]{16,}|sk_[A-Za-z0-9]{24,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g) +
+    count(/-----BEGIN [A-Z ]*PRIVATE KEY-----/g);
+  const fields = count(/["']?(password|passwd|secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["'][^"']{4,}["']/gi);
+  if (!keys && !fields) return null;
+  return [keys && `${keys} thing${keys === 1 ? '' : 's'} that look${keys === 1 ? 's' : ''} like a key or a token`, fields && `${fields} password or key field${fields === 1 ? '' : 's'}`]
+    .filter(Boolean)
+    .join(', ');
 }
 
 export const isImage = (path: string) => IMAGE.has(ext(path));
 export const isVideo = (path: string) => VIDEO.has(ext(path));
 /**
- * What a kit uploads as assets: images (svg included), video, audio and the
- * brand's font files. Code and other files (js, tsx, html, css, json, …) are
- * never uploaded; the few text files in textRoleOf only fill kit fields.
+ * What a kit uploads as assets: images (svg included), video, audio, the
+ * brand's font files, and every file in `config/`. Anywhere else, code and
+ * other files (js, tsx, html, css, json, …) are never uploaded; the few text
+ * files in textRoleOf only fill kit fields.
  */
 export const isKitAsset = (path: string) => {
+  if (inConfigFolder(path)) return true;
   const e = ext(path);
   return IMAGE.has(e) || VIDEO.has(e) || AUDIO.has(e) || FONT.has(e);
 };
@@ -211,8 +267,12 @@ export function skippedByDefault(path: string): string | null {
   return null;
 }
 
-/** The text files a kit's fields are read from, by role. */
+/**
+ * The text files a kit's fields are read from, by role. Never one in
+ * `config/`: those are kept as files, whatever they are called.
+ */
 export function textRoleOf(path: string): 'guide' | 'channelDescription' | 'thumbnailProfile' | 'colors' | 'manifest' | null {
+  if (inConfigFolder(path)) return null;
   const p = cleanPath(path).toLowerCase();
   const name = p.split('/').pop() ?? '';
   if (name === 'brandguide.md') return 'guide';
@@ -289,12 +349,14 @@ export function normalizeAssets(input: unknown): BrandAsset[] {
     const path = typeof o?.path === 'string' ? cleanPath(o.path) : '';
     const url = typeof o?.url === 'string' ? o.url : '';
     if (!path || !/^https?:\/\//.test(url)) continue;
-    const kind = ASSET_KINDS.includes(o.kind as BrandAssetKind) ? (o.kind as BrandAssetKind) : assetKindOf(path);
+    const config = inConfigFolder(path);
+    // a file in config/ is a config file, whatever the uploader called it (and nothing outside it is)
+    const kind = config ? 'config' : ASSET_KINDS.includes(o.kind as BrandAssetKind) && o.kind !== 'config' ? (o.kind as BrandAssetKind) : assetKindOf(path);
     out.set(path, {
       path,
       kind,
       url,
-      mimeType: typeof o.mimeType === 'string' ? o.mimeType : mimeOf(path),
+      mimeType: config ? configMimeOf(path) : typeof o.mimeType === 'string' ? o.mimeType : mimeOf(path),
       ...(typeof o.size === 'number' ? { size: o.size } : {}),
       ...(typeof o.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(o.sha256) ? { sha256: o.sha256.toLowerCase() } : {}),
       ...(typeof o.label === 'string' && o.label ? { label: o.label } : {}),
@@ -320,7 +382,7 @@ export function findKitImage(assets: BrandAsset[], pathOrUrl: string): BrandAsse
 export function primaryLogo(kit: Pick<BrandKit, 'assets' | 'logo'>): string | undefined {
   const chosen = kit.logo ? findKitImage(kit.assets, kit.logo) : undefined;
   if (chosen) return chosen.url;
-  const images = kit.assets.filter(a => isImage(a.path));
+  const images = kit.assets.filter(a => isImage(a.path) && a.kind !== 'config');
   const rank = (a: BrandAsset) =>
     (a.kind === 'logo' ? 0 : a.kind === 'favicon' ? 2 : a.kind === 'channel' ? 3 : 4) +
     (SPARE_FOLDER.test(a.path) ? 1 : 0) +
@@ -346,7 +408,7 @@ export interface BrandMarks {
  */
 export function brandMarks(kit: Pick<BrandKit, 'assets' | 'logo'> | undefined | null): BrandMarks | undefined {
   if (!kit?.assets?.length) return undefined;
-  const images = kit.assets.filter(a => isImage(a.path) && !SPARE_FOLDER.test(a.path));
+  const images = kit.assets.filter(a => isImage(a.path) && a.kind !== 'config' && !SPARE_FOLDER.test(a.path));
   const best = (list: BrandAsset[], rank: (a: BrandAsset) => number) => [...list].sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path))[0]?.url;
   // a favicon a browser can show at any size first: svg, then the larger pngs, the .ico last
   const favicon = best(
@@ -477,8 +539,9 @@ export interface KitPlan {
 
 /**
  * Reads an exported kit folder (the output of `pack-brand-kit`) into what to
- * upload and the fields to save. Text files fill fields; only images, video,
- * audio and fonts are uploaded (isKitAsset). `maxBytes` skips anything larger.
+ * upload and the fields to save. Text files fill fields; images, video, audio,
+ * fonts and every file in `config/` are uploaded (isKitAsset), except a config
+ * file that holds what looks like a key. `maxBytes` skips anything larger.
  */
 export async function planKitUpload(files: KitFile[], options: { includeMasters?: boolean; maxBytes?: number } = {}): Promise<KitPlan> {
   const maxBytes = options.maxBytes ?? 250 * 1024 * 1024;
@@ -519,12 +582,25 @@ export async function planKitUpload(files: KitFile[], options: { includeMasters?
       continue;
     }
     if (!isKitAsset(path)) {
-      plan.skipped.push({ path, reason: 'not an image, video, audio or font file' });
+      plan.skipped.push({ path, reason: 'not an image, video, audio or font file, and not in config/' });
       continue;
     }
     if (f.size > maxBytes) {
       plan.skipped.push({ path, reason: `larger than ${Math.round(maxBytes / 1024 / 1024)} MB` });
       continue;
+    }
+    if (inConfigFolder(path) && isConfigText(path, f.size)) {
+      let found: string | null = null;
+      try {
+        found = secretsIn(await f.readText());
+      } catch {
+        plan.skipped.push({ path, reason: 'could not be read' });
+        continue;
+      }
+      if (found) {
+        plan.skipped.push({ path, reason: `holds ${found}: a kit's files can be read by anyone with their link, so take it out first` });
+        continue;
+      }
     }
     if (assetKindOf(path) === 'font') fontFiles.push(path);
     plan.upload.push({ ...f, path });
