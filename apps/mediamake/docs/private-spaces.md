@@ -344,6 +344,23 @@ they sign up: the owner runs `mm space invite` then.
 | `GET /api/space/github` | Whether you connected it, and as whom |
 | `DELETE /api/space/github` | Disconnect: revoked at GitHub, deleted here |
 
+## A space's picture
+
+A space's owner picks its picture on its page: **Settings › Picture › Choose a
+picture**. The dialog has three tabs: **Brand** (the images of the space's
+brand kit), **Media** (the images among its media, with a search) and
+**Upload** (a PNG, JPG, WebP or GIF from the computer, 5 MB at most). A
+personal space has one too. The picture shows on the space's page, on its card
+on Spaces, and on its mark on Home and My Items. Without one, the brand kit's
+logo shows as before; **Remove** goes back to that.
+
+| Route | What it does |
+| --- | --- |
+| `PUT /api/project/picture { projectId, picture }` | Sets it (owner and admins). Only the link of an image of this space's brand kit or media, or one uploaded for it; `null` removes it |
+| `POST /api/project/picture/upload { projectId, contentType, size }` | A presigned link for an uploaded picture, under `…/projects/<id>/picture/` |
+
+An uploaded picture is deleted with its space.
+
 ## Deleting a space
 
 A project space's owner deletes it on its page: **Settings › Danger zone ›

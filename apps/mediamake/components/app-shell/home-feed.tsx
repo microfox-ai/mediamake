@@ -8,6 +8,7 @@ import { VideoThumb } from '@/components/catalog/video';
 import { detailsKey } from '@/lib/app-shell/details-key';
 import { KIND_LABEL, launchedAt, storeList, type AppItem } from '@/lib/app-shell/member';
 import type { BrandMarks } from '@/lib/brand-kit';
+import { markOf } from '@/lib/projects/picture';
 import { headshotOf } from '@/lib/catalog/listing';
 import { placeholderBackground } from '@/lib/catalog/video';
 import type { SpaceItemView } from '@/lib/space/space';
@@ -338,12 +339,12 @@ function ProjectResults({ projects, words }: { projects: HomeProject[]; words: s
   );
 }
 
-/** A project's mark: its favicon, else its logo, else its first letter on its own colour. */
+/** A project's mark: its picture, else its favicon, else its logo, else its first letter on its own colour. */
 export function ProjectMark({ project }: { project: Pick<HomeProject, 'name' | 'brand'> }) {
-  const src = project.brand?.favicon ?? project.brand?.logo;
+  const src = markOf(project.brand);
   return src ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt="" className="size-full object-contain p-2" />
+    <img src={src} alt="" className={project.brand?.picture ? 'size-full object-cover' : 'size-full object-contain p-2'} />
   ) : (
     <span aria-hidden className="flex size-full items-center justify-center text-xl font-semibold text-white" style={{ background: placeholderBackground(project.name) }}>
       {project.name.trim().charAt(0).toUpperCase()}

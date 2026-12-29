@@ -3,6 +3,7 @@ import { AlertTriangleIcon, ArrowRightIcon } from 'lucide-react';
 import { detailsKey, usedLine } from '@/lib/app-shell/details';
 import { KIND_LABEL, type LocalOnly, type MemberKind, type Mine, type MineItem } from '@/lib/app-shell/member';
 import type { BrandMarks } from '@/lib/brand-kit';
+import { markOf } from '@/lib/projects/picture';
 import { deviceName } from '@/lib/space/space';
 import type { MySpaces } from '@/lib/space/store';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -96,13 +97,13 @@ function LocalRows({ rows, variant = false }: { rows: LocalOnly[]; variant?: boo
   );
 }
 
-/** A project's small mark on its tab: its favicon, else its logo, else its first letter. */
+/** A project's small mark on its tab: its picture, else its favicon, else its logo, else its first letter. */
 function ProjectMark({ name, brand }: { name: string; brand?: BrandMarks }) {
-  const src = brand?.favicon ?? brand?.logo;
+  const src = markOf(brand);
   return (
     <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-background text-[11px] font-semibold uppercase text-muted-foreground" aria-hidden>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {src ? <img src={src} alt="" className="size-full object-contain" /> : name.trim().charAt(0)}
+      {src ? <img src={src} alt="" className={brand?.picture ? 'size-full object-cover' : 'size-full object-contain'} /> : name.trim().charAt(0)}
     </span>
   );
 }

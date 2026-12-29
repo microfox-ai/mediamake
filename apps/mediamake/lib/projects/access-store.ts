@@ -19,6 +19,7 @@ export interface ProjectDoc {
   sharedWith?: ProjectMember[];
   invites?: ProjectInvite[];
   brandKit?: BrandKit;
+  picture?: string;
   createdAt: Date | string;
   updatedAt: Date | string;
 }
@@ -140,6 +141,7 @@ export async function projectCards(db: Db, clientId: string): Promise<ProjectCar
       bytes: bytes[id] ?? 0,
       counts: { productions: stats?.productions ?? 0, releases: stats?.releases ?? 0, media: stats?.media ?? 0 },
       ...(kit && { brandKit: { assetCount: kit.assetCount, logo: kit.logo, colors: kit.colors ?? [] } }),
+      ...(doc.picture && { picture: doc.picture }),
     } satisfies ProjectCard;
   });
 }

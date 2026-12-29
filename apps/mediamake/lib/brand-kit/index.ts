@@ -393,6 +393,8 @@ export function primaryLogo(kit: Pick<BrandKit, 'assets' | 'logo'>): string | un
 
 /** The pictures a space or project is shown with, read from its brand kit. */
 export interface BrandMarks {
+  /** The picture its owner chose for the space (lib/projects/picture). Not from the kit: shown before the favicon and the logo. */
+  picture?: string;
   /** The main logo (primaryLogo). */
   logo?: string;
   /** The small square mark, for tabs and lists. */

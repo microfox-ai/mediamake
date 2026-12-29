@@ -16,6 +16,7 @@ interface ProjectDoc {
   personal?: boolean;
   displayName?: string;
   brandKit?: { assets?: { url?: string }[]; logo?: string };
+  picture?: string;
 }
 
 /**
@@ -32,7 +33,7 @@ export async function deleteSpace(projectId: string, clientId: string, typedName
   const db = await getDatabase();
   const _id = new ObjectId(projectId);
   const projects = db.collection<ProjectDoc>('projects');
-  const project = await projects.findOne({ _id }, { projection: { clientId: 1, personal: 1, displayName: 1, 'brandKit.assets.url': 1, 'brandKit.logo': 1 } });
+  const project = await projects.findOne({ _id }, { projection: { clientId: 1, personal: 1, displayName: 1, 'brandKit.assets.url': 1, 'brandKit.logo': 1, picture: 1 } });
   const refusal = deleteRefusal(project, clientId, typedName, PERSONAL_ONLY_YOURS);
   if (refusal) return refusal;
   const name = project!.displayName ?? 'Project';
@@ -50,7 +51,7 @@ export async function deleteSpace(projectId: string, clientId: string, typedName
   }
 
   const media = await db.collection('mediaFiles').find({ projectId }, { projection: { filePath: 1 } }).toArray();
-  const keys = projectFileKeys(projectId, [...media.map(file => file.filePath as string | undefined), ...(project!.brandKit?.assets ?? []).map(asset => asset.url), project!.brandKit?.logo], process.env.SPACES_BUCKET);
+  const keys = projectFileKeys(projectId, [...media.map(file => file.filePath as string | undefined), ...(project!.brandKit?.assets ?? []).map(asset => asset.url), project!.brandKit?.logo, project!.picture], process.env.SPACES_BUCKET);
   const linked = (await db.collection<LinkRecord>('space_links').find({ 'projects.id': projectId }, { projection: { _id: 0 } }).toArray()) as LinkRecord[];
 
   // the project itself first: once it is gone nobody can open the rest
