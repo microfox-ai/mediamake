@@ -112,7 +112,7 @@ move up a tier later: anything added goes in `graphics/` and `brand.json` as usu
 
 | tier | for | holds | steps |
 |------|-----|-------|-------|
-| **Starter** | a brand just getting started | the logo as a static lockup (dark and light grounds, SVG + PNG), favicons, the fonts, the tagline (theirs, or 3–5 lines to pick from), colours (`colors.json`, `config/colors.css`), a short `brandguide.md` (logo, colour, type, tagline), `brand.json` + export | 0–2, the static and favicon parts of 3 and 8, a short 7 (no slides) |
+| **Starter** | a brand just getting started | the logo as a static lockup (dark and light grounds, SVG + PNG), favicons, the fonts, the tagline (theirs, or 3–5 lines to pick from), the channel description when it has a channel (4–5 ideas to pick from), colours (`colors.json`, `config/colors.css`), a short `brandguide.md` (logo, colour, type, tagline), `brand.json` + export | 0–2, the static and favicon parts of 3 and 8, a short 7 (no slides) |
 | **Standard** | a channel going live | Starter + the logo animation (one round of 3 concepts, the pick as the component), 1–2 intros, 1–2 end screens, the YouTube kit (profile picture, banner, watermark), `thumbnail.json`, a 5–6 page visual guide; sound offered | 0–9, smaller rounds |
 | **Full** | a complete setup | everything in this skill: 5-concept rounds, up to five intros and five end screens, sound, artwork and a second key logo where the brand has one, research rounds for the banner, the 10+ page visual guide | 0–9 |
 
@@ -418,6 +418,42 @@ artist name: Queen, The Beatles, Get into Zone) has a word-based logo, and its p
 tagline rather than pure graphics. Ask early where that artwork comes from (the user's covers,
 Midjourney, fal), since it is not drawn from the logo.
 
+### Channel description (4–5 ideas to pick from) · every kit with a channel
+
+The description is offered like the tagline: ideas for the user to pick from, never one text filed
+as done. A channel's title on YouTube is theirs too, and it can differ from the name in the logo:
+write the title they give in `brandguide.md` beside the name, and leave the logo as it is.
+
+- **Their words first.** Take what the channel is for and who watches it from the user's own words
+  (ask in one question when they have not said) and keep those words in the file. Every idea has
+  to say that; one that only sounds good is not shown.
+- **Four or five ideas, each a different way in**, not one text reworded: what goes wrong for the
+  viewer without the channel, who it is for, why it was started (one person speaking), the
+  shortest plain version, the channel as someone the viewer already knows (a friend, a guide).
+- **It sounds like a person.** Short plain sentences and concrete details; the first sentence
+  alone says what the viewer gets. No greeting ("Welcome to…"), no brochure words ("ultimate",
+  "hidden gems", "journey", "unlock"), no three adjectives in a row, no stacked opening questions,
+  no emoji rows, no hashtags, no long dashes. Read each aloud: a line nobody would say to a
+  friend goes.
+- **It is true.** Every example comes from a video the channel has made or planned, or from the
+  user's words; never an invented one. Never a claim the channel can't back: places visited,
+  years of experience, a team, an upload day, a subscriber count. "I" only in an idea offered as
+  one person's voice; say so beside it, since whether the channel speaks as "I" or "we" is the
+  user's choice.
+- **It is ready to paste.** Each under YouTube's 1,000 characters, counted, with the count shown.
+  The credit lines a licence requires (maps, photographs, music) go at the foot of whichever is
+  picked and are in the count. What is not decided (an upload day, a contact address, links) is
+  left out and listed under the text.
+- **Show them in the chat**, each in full under a short name, with the one you would pick and
+  why in a line, then ask which. A kit handed over before the user picks says in the file that
+  the description is a draft.
+- **File the pick** in `brand/youtube/`: `channel-description.md` (the text in a code block, the
+  day it was picked, the channel in the user's words), a plain `channel-description.txt` to paste,
+  the other ideas in `channel-description-ideas.md`, and a description it replaces in `versions/`.
+  List the files in `brand.json`'s `docs` so the export carries them.
+- Nothing here changes YouTube: the user pastes the title and the description in YouTube Studio ›
+  Customisation › Basic info.
+
 ### 7. Visual guide (Remotion) + brandguide.md · slides: Standard (5–6 pages), Full; brandguide.md: all tiers
 
 - `scenes/guide/Guide.tsx`: ~10 pages × 5 s (cover, the brand, logo + clear space, usage
@@ -436,7 +472,8 @@ Midjourney, fal), since it is not drawn from the logo.
   thumbnail and title style, design principles (when the kit is built on them), how to rebuild.
   Plain, simple words.
 - `brand/colors.json`, `brand/config/colors.css` (and the brand's other config files: see Where
-  things go), `youtube/channel-description.md`; `brand/svg.ts` exports the static logo as a
+  things go), `youtube/channel-description.md` (ideas first, then the pick: see Channel
+  description); `brand/svg.ts` exports the static logo as a
   vector SVG (bundled with esbuild by the export, `remotion` external).
 
 ### 8. Export · all tiers
@@ -661,3 +698,4 @@ When the user wants them shared, `mm notes promote pack-brand-kit` offers them t
 - 2026-11-10 · Doomcat · Sound: "not too much soundfx, the jazz music is main, with slight sound fx, like typing ticks, scribble" and "jazz track is already given, its used in ep 1 and will be used in all episodes" → for a show, ask for its own music before generating any: it is the main layer, its beat placed on the logo's landing (the intro), its last stretch on the end screens so they end on the track's own final chord; effects come from the show's existing files. Nothing generated, no credits.
 - 2026-11-10 · Doomcat · YouTube: banners that merged two picked concepts (B1's badge leaning on B2's desk) → "i specifically asked for 1 to be saved as yt banner the cat sleeping one in the first rounds"; profiles on coloured grounds → "black square filled with paper white circle in bg" → when the user assigns a concept to a YouTube asset, ship that exact picture first (re-rendered at the asset's size, same shot and proportions), and offer merges only as alternates. Guide pages that freeze frames from other scenes need a duration covering those frames (a 1 s still clamps later frames), even though they render as stills at 0.
 - 2026-12-29 · all brands · A kit's voices.json and colors.css did not reach its project (the upload takes pictures, video, audio and fonts): "save important files like voices.json and colors.css in config/ folder, in the future we will also put script writing guides in these folders" → the kit has a `config/` folder for the files a brand's work reads, and MediaMake uploads every file in it, whatever its type. Put such a file there (source in `graphics/brand/config/`, listed in `brand.json`'s `docs`), never loose at the root or in a folder of its own; the files that fill kit fields stay where they are, and no key or password ever goes in it.
+- 2026-12-30 · all brands · A kit shipped one channel description as a draft (a tagline, what the videos show, credit lines); the user then asked for "new channel description ideas, should sound genuine, original and human" and picked one of five (the one written for who the channel is for) → a channel description is offered as 4–5 ideas, each a different way in, built on the user's own words for what the channel is, true in every example, counted and ready to paste; the pick is filed with a plain copy and the other ideas kept (see Channel description)
