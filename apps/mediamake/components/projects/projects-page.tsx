@@ -311,11 +311,14 @@ interface CardActions {
   rename: (card: ProjectCard) => void;
 }
 
-/** The brand kit's logo on its colours, or the project's initial. */
+/** The space's picture, else its brand kit's logo on its colours, or the project's initial. */
 function Mark({ card, className }: { card: ProjectCard; className?: string }) {
   return (
     <span className={cn('relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted/50 text-base font-semibold text-muted-foreground', className)} aria-hidden>
-      {card.brandKit?.logo ? (
+      {card.picture ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={card.picture} alt="" className="size-full object-cover" />
+      ) : card.brandKit?.logo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={card.brandKit.logo} alt="" className="size-full object-contain p-1.5" />
       ) : (
@@ -325,7 +328,7 @@ function Mark({ card, className }: { card: ProjectCard; className?: string }) {
           card.displayName.trim().charAt(0).toUpperCase()
         )
       )}
-      {!!card.brandKit?.colors.length && (
+      {!card.picture && !!card.brandKit?.colors.length && (
         <span className="absolute inset-x-0 bottom-0 flex h-1">
           {card.brandKit.colors.map(color => (
             <span key={color} className="flex-1" style={{ background: color }} />

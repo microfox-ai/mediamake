@@ -10,11 +10,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { nameMatches, type DeletedSpace } from '@/lib/projects/delete';
+import { PictureCard } from './space-picture';
 
 /**
- * The Settings tab of a space's page (project-detail.tsx), for its owner: its name, and the danger
+ * The Settings tab of a space's page (project-detail.tsx), for its owner: its picture (space-picture.tsx), its name, and the danger
  * zone where it is deleted (lib/projects/delete) after its name is typed. A personal space has
- * nothing to change: it is only its owner's and is never renamed or deleted.
+ * only its picture to change: it is only its owner's and is never renamed or deleted.
  */
 
 async function send<T>(method: string, body: unknown): Promise<T> {
@@ -32,30 +33,41 @@ export function SettingsTab({
   personal = false,
   repo,
   people = 1,
+  picture,
+  logo,
   onRenamed,
+  onPicture,
 }: {
   projectId: string;
   name: string;
   personal?: boolean;
   /** The space's repo on GitHub (`owner/name`), when it has one. */ repo?: string;
   /** How many people are on it, the owner included. */ people?: number;
+  /** The picture chosen for the space, when there is one. */ picture?: string;
+  /** Its brand kit's logo, shown while it has no picture. */ logo?: string;
   onRenamed: (name: string) => void;
+  onPicture: (picture: string | undefined) => void;
 }) {
   const [deleting, setDeleting] = React.useState(false);
+  const pictureCard = <PictureCard className={card} projectId={projectId} name={name} personal={personal} picture={picture} logo={logo} onChanged={onPicture} />;
 
   if (personal) {
     return (
-      <section className={card}>
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <LockIcon className="size-3.5" aria-hidden /> Your personal space
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">It is only yours, so it can&apos;t be renamed, shared or deleted. Make a project space for work with other people.</p>
-      </section>
+      <div className="flex flex-col gap-4">
+        {pictureCard}
+        <section className={card}>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <LockIcon className="size-3.5" aria-hidden /> Your personal space
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">It is only yours, so it can&apos;t be renamed, shared or deleted. Make a project space for work with other people.</p>
+        </section>
+      </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
+      {pictureCard}
       <Rename projectId={projectId} name={name} onRenamed={onRenamed} />
 
       <section className={`${card} border-destructive/40`}>

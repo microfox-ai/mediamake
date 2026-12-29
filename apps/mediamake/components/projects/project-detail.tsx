@@ -21,6 +21,7 @@ import { CloudSetupCard } from './space-cloud';
 import { PlacesTab } from './space-places';
 import { RunsTab } from './space-runs';
 import { SettingsTab } from './space-settings';
+import { SpaceMark } from './space-picture';
 import type { RunsView } from '@/lib/space/runs';
 import type { TodosView } from '@/lib/space/todos';
 import { boardCards, boardCounts } from '@/lib/space/board';
@@ -42,6 +43,8 @@ interface Project {
   sharedRole?: ProjectRole;
   sharedWith?: unknown[];
   brandKit?: { assetCount: number; logo?: string };
+  /** The picture its owner chose for it (lib/projects/picture). */
+  picture?: string;
 }
 
 /** How often the Runs tab is read again while the page is looked at. */
@@ -249,13 +252,8 @@ export function ProjectDetail({
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 lg:px-6">
       {back}
       <div className="flex flex-wrap items-center gap-3">
-        {project?.brandKit?.logo && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={project.brandKit.logo}
-            alt=""
-            className="size-11 rounded-xl border object-contain p-1.5"
-          />
+        {project && (project.picture || project.brandKit?.logo) && (
+          <SpaceMark picture={project.picture} logo={project.brandKit?.logo} name={project.displayName} personal={personal} />
         )}
         <div className="min-w-0">
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
@@ -388,7 +386,10 @@ export function ProjectDetail({
               personal={personal}
               repo={space?.repo}
               people={(project.sharedWith?.length ?? 0) + 1}
+              picture={project.picture}
+              logo={project.brandKit?.logo}
               onRenamed={displayName => setProject(current => (current ? { ...current, displayName } : current))}
+              onPicture={picture => setProject(current => (current ? { ...current, picture } : current))}
             />
           </TabsContent>
         )}

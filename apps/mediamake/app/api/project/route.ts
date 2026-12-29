@@ -18,6 +18,8 @@ interface ProjectDocument {
   sharedWith?: Array<{ clientId: string; role: 'admin' | 'editor' | 'viewer'; grantId?: string; addedAt: string }>;
   /** The channel or brand's kit; read and written through /api/project/brand-kit. */
   brandKit?: BrandKit;
+  /** The picture chosen for the space; set through /api/project/picture. */
+  picture?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -38,6 +40,7 @@ function projectToResponse(doc: ProjectDocument, requestingClientId?: string) {
     sharedRole: sharedEntry?.role,
     sharedWith: isOwned ? (doc.sharedWith ?? []) : undefined,
     brandKit: summarizeBrandKit(doc.brandKit),
+    ...(doc.picture && { picture: doc.picture }),
   };
 }
 

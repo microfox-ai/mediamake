@@ -71,6 +71,8 @@ export interface ProjectCard {
   bytes: number;
   counts: { productions: number; releases: number; media: number };
   brandKit?: { assetCount: number; logo?: string; colors: string[] };
+  /** The picture its owner chose for it (lib/projects/picture). */
+  picture?: string;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

@@ -55,8 +55,8 @@ export function deleteRefusal(project: { clientId?: string; personal?: boolean; 
 }
 
 /**
- * The storage keys of a project's public files (its media and its brand
- * kit), from their links. Only a key under the project's own folders
+ * The storage keys of a project's public files (its media, its brand kit
+ * and its uploaded picture, `…/projects/<id>/picture/…`), from their links. Only a key under the project's own folders
  * counts (`mediamake/<uploader>/projects/<id>/media/…` and
  * `mediamake/<uploader>/brand-kits/<id>/…`, as the upload routes name
  * them), so a link to anything else is never deleted.
@@ -75,7 +75,7 @@ export function projectFileKeys(projectId: string, urls: (string | undefined | n
     if (bucket && path.startsWith(`${bucket}/`)) path = path.slice(bucket.length + 1);
     const parts = path.split('/');
     if (parts[0] !== 'mediamake' || parts.length < 5 || parts.includes('..')) continue;
-    const media = parts[2] === 'projects' && parts[3] === projectId && parts[4] === 'media';
+    const media = parts[2] === 'projects' && parts[3] === projectId && (parts[4] === 'media' || parts[4] === 'picture');
     const brand = parts[2] === 'brand-kits' && parts[3] === projectId;
     if (media || brand) keys.add(path);
   }

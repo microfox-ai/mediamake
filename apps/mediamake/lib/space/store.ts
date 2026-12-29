@@ -1,4 +1,5 @@
 import { brandMarks, type BrandKit, type BrandMarks } from '@/lib/brand-kit';
+import { spaceMarks } from '@/lib/projects/picture';
 import type { Db } from 'mongodb';
 import type { ProjectRole } from '@/lib/editor/project-access';
 import type { User } from '@/lib/auth/users';
@@ -65,7 +66,7 @@ export interface MemberProject {
 }
 
 /** What a project's logo, favicon and banner are read from: never the whole kit. */
-const BRAND = { 'brandKit.assets': 1, 'brandKit.logo': 1 } as const;
+const BRAND = { 'brandKit.assets': 1, 'brandKit.logo': 1, picture: 1 } as const;
 
 interface ProjectDocLite {
   _id: string | { toString(): string };
@@ -73,6 +74,8 @@ interface ProjectDocLite {
   displayName?: string;
   sharedWith?: { clientId: string; role: 'admin' | 'editor' | 'viewer' }[];
   brandKit?: Pick<BrandKit, 'assets' | 'logo'>;
+  /** The picture chosen in its Settings tab. */
+  picture?: string;
 }
 
 /** The projects an account owns or was given. Its personal space's own project (lib/projects/personal) is not one of them. */
@@ -85,7 +88,7 @@ export async function projectsOf(db: Db, clientId: string): Promise<MemberProjec
     .map(doc => ({
       id: String(doc._id),
       name: doc.displayName ?? 'Project',
-      ...(brandMarks(doc.brandKit) && { brand: brandMarks(doc.brandKit) }),
+      ...(spaceMarks(brandMarks(doc.brandKit), doc.picture) && { brand: spaceMarks(brandMarks(doc.brandKit), doc.picture) }),
       role: (doc.clientId === clientId ? 'owner' : ((doc.sharedWith ?? []).find(member => member.clientId === clientId)?.role ?? 'viewer')) as ProjectRole,
       people: [
         ...(doc.clientId ? [{ clientId: doc.clientId, role: 'owner' as ProjectRole }] : []),
@@ -220,7 +223,7 @@ export const spaceDB = {
         .findOne({ clientId, personal: true } as never, { projection: { _id: 1, ...BRAND } })
         .catch(() => null),
     ]);
-    const personalBrand = brandMarks(personal?.brandKit);
+    const personalBrand = spaceMarks(brandMarks(personal?.brandKit), personal?.picture);
     const ids = [userSpaceId(clientId), ...projects.map(project => projectSpaceId(project.id))];
     const [spaces, items, people] = await Promise.all([
       db.collection<SpaceRecord>(COL.spaces).find({ id: { $in: ids } }, { projection: { _id: 0, code: 0, 'devices.history': 0 } }).toArray(),
