@@ -161,3 +161,17 @@ export function linkTries(linkPath: string, rootName: string): string[][] {
     return true;
   });
 }
+
+/**
+ * The folder the user chose for a link before, from what the page kept (`choices`: a link's path, or the
+ * name a folder was opened by hand under, to that folder's id): the one chosen for this very link, else for
+ * the longest start of its path (the page's own links to a folder inside one opened by hand).
+ */
+export function choiceFor(choices: Record<string, string>, linkPath: string): string | null {
+  const parts = pathParts(linkPath) ?? [];
+  for (let i = parts.length; i > 0; i--) {
+    const id = choices[parts.slice(0, i).join('/')];
+    if (id) return id;
+  }
+  return null;
+}

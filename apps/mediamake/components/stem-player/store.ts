@@ -15,7 +15,7 @@ import { dbToGain, measureLoudness, waveformPeaks } from '@/lib/stem-player/loud
 import { selectionText } from '@/lib/stem-player/copy';
 import { StemEngine } from '@/lib/stem-player/player';
 import { EMPTY, click, move, prune, selectAll, type Selection } from '@/lib/stem-player/selection';
-import type { TrackFile } from '@/lib/stem-player/tracks';
+import { choiceFor, type TrackFile } from '@/lib/stem-player/tracks';
 import { MEMORY_BUDGET, QUIET_LUFS, type LoopRange, type MeasuredLevels, type RemasterIndex } from '@/lib/stem-player/types';
 
 /*
@@ -31,6 +31,31 @@ export type VersionAction = 'final' | 'drop';
 
 /** The database's name predates this screen (it was Remaster Revisions'): kept, so the folders given to it are still here. */
 const remembered = createHistory('mediamake-remaster-revisions');
+
+/**
+ * The folder the user chose for a link (its path), or opened by hand (its name), by that folder's id among the
+ * remembered ones: kept in this browser so a link is asked about once, not at every visit.
+ */
+const CHOICES_KEY = 'mediamake-stem-player-choices';
+const MAX_CHOICES = 300;
+function loadChoices(): Record<string, string> {
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(CHOICES_KEY) ?? '{}');
+    return raw && typeof raw === 'object' ? (raw as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function rememberChoice(job: string, knownId: string | undefined) {
+  if (!knownId) return;
+  try {
+    // the newest last, the oldest dropped
+    const rest = Object.entries(loadChoices()).filter(([key]) => key !== job);
+    window.localStorage.setItem(CHOICES_KEY, JSON.stringify(Object.fromEntries([...rest, [job, knownId]].slice(-MAX_CHOICES))));
+  } catch {
+    // a browser that keeps nothing asks again next time
+  }
+}
 
 /** A folder open in the sidebar: the one the user picked, or the one a link names. Never a folder above it. */
 export interface Root {
@@ -627,17 +652,28 @@ export const useStemStore = create<StemState>((set, get) => {
    * The folder a link names, opened as its own root and selected. It is looked for under `among` (a folder
    * just picked), else under what is open and what was opened before; the nearest one wins, so a folder
    * that is the link's own is used before one above it, and the one above is never unfolded for it.
+   * Another song's folder that only shares the link's last names (`remaster/v1`) is never taken for it
+   * (findNearest): the link then waits for a click.
    */
   const resolveJob = async (job: string, trackId?: string | null, among?: { handle: FileSystemDirectoryHandle; known?: string }[]): Promise<boolean> => {
+    type Place = { handle: FileSystemDirectoryHandle; known?: string };
     const open = get().roots.find(r => r.job === job);
-    const places = among ?? [...get().roots.filter(r => !r.absPath).map(r => ({ handle: r.handle, known: r.known })), ...get().known.filter(k => k.granted).map(k => ({ handle: k.handle, known: k.id }))];
-    const found = open ? null : await findNearest(places.map(p => p.handle), job);
     let id: string | null = open?.id ?? null;
     if (open) await expand(folderKeyOf(open.id, ''));
-    else if (found) {
-      let dir = found.handle;
-      for (const part of found.parts) dir = await dir.getDirectoryHandle(part);
-      id = await openRoot(dir, { job, known: found.parts.length ? undefined : places[found.index].known });
+    else {
+      const granted: Place[] = get().known.filter(k => k.granted).map(k => ({ handle: k.handle, known: k.id }));
+      // a folder the user picked for this link, now or at an earlier visit, is their word; by itself only a
+      // folder that is the link's for sure opens
+      const chosen = among ?? granted.filter(p => p.known === choiceFor(loadChoices(), job));
+      const everywhere: Place[] = [...get().roots.filter(r => !r.absPath).map(r => ({ handle: r.handle, known: r.known })), ...granted];
+      for (const [places, picked] of [[chosen, true], [among ? [] : everywhere, false]] as const) {
+        const found = places.length ? await findNearest(places.map(p => p.handle), job, { picked }) : null;
+        if (!found) continue;
+        const place = places[found.index];
+        id = await openRoot(found.dir, { job, known: found.parts.length ? undefined : place.known });
+        if (id && among) rememberChoice(job, place.known);
+        break;
+      }
     }
     if (!id) return false;
     set({ pendingJob: null });
@@ -784,6 +820,8 @@ export const useStemStore = create<StemState>((set, get) => {
       if (pending && (await resolveJob(pending, null, [{ handle, known: entry?.id }]))) return;
       if (pending) toast.message(`${handle.name} does not hold ${pending}: it is opened as it is`, { duration: 7000 });
       const id = await openRoot(handle, { known: entry?.id });
+      // the page's own link names it by its name: which folder of that name it was
+      if (id) rememberChoice(handle.name, entry?.id);
       if (id) selectIn(folderKeyOf(id, ''));
     },
 
@@ -809,6 +847,7 @@ export const useStemStore = create<StemState>((set, get) => {
       const pending = get().pendingJob;
       if (pending && (await resolveJob(pending, null, [{ handle: entry.handle, known: entry.id }]))) return;
       const root = await openRoot(entry.handle, { known: entry.id });
+      if (root) rememberChoice(entry.handle.name, entry.id);
       if (root) selectIn(folderKeyOf(root, ''));
     },
 

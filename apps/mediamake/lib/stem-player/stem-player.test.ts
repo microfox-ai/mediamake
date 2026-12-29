@@ -5,7 +5,7 @@ import { selectionText, stamp } from './copy';
 import { revisionToMarkdown } from '../file-revisions/revision-file';
 import { findFolder, findNearest, readFolder, reviewIndex } from './folders';
 import { EMPTY, click, move, prune, selectAll, type Selection } from './selection';
-import { isVersionsFolder, labelsOf, linkTries, skipFolder, tracksOf } from './tracks';
+import { choiceFor, isVersionsFolder, labelsOf, linkTries, skipFolder, tracksOf } from './tracks';
 
 // ── tracks ────────────────────────────────────────────────────────────────────
 
@@ -181,6 +181,10 @@ function fakeDir(name: string, tree: Tree): FileSystemDirectoryHandle {
   const handle = {
     kind: 'directory',
     name,
+    tree,
+    async isSameEntry(other: { tree?: Tree }) {
+      return other.tree === tree;
+    },
     async *values() {
       for (const [n, v] of Object.entries(tree)) yield typeof v === 'string' ? { kind: 'file', name: n } : fakeDir(n, v);
     },
@@ -235,11 +239,11 @@ test('a remaster ladder is a versions folder and carries what remaster.json know
 
 test('a link is found under a root: from Downloads, from inside its path, and when the root is the folder itself', async () => {
   const downloads = fakeDir('Downloads', DOWNLOADS);
-  assert.deepEqual(await findFolder(downloads, 'AMZ/song/remaster/v1'), ['AMZ', 'song', 'remaster', 'v1']);
+  assert.deepEqual((await findFolder(downloads, 'AMZ/song/remaster/v1'))?.parts, ['AMZ', 'song', 'remaster', 'v1']);
   const song = await (await downloads.getDirectoryHandle('AMZ')).getDirectoryHandle('song');
-  assert.deepEqual(await findFolder(song, 'AMZ/song/remaster/v1'), ['remaster', 'v1']);
+  assert.deepEqual((await findFolder(song, 'AMZ/song/remaster/v1'))?.parts, ['remaster', 'v1']);
   const v1 = await (await song.getDirectoryHandle('remaster')).getDirectoryHandle('v1');
-  assert.deepEqual(await findFolder(v1, 'AMZ/song/remaster/v1'), []);
+  assert.deepEqual((await findFolder(v1, 'AMZ/song/remaster/v1'))?.parts, []);
   // a folder without audio, or one that isn't there, is not a hit
   assert.equal(await findFolder(downloads, 'AMZ/song/remaster/v2'), null);
   assert.equal(await findFolder(downloads, 'AMZ/other/remaster/v9'), null);
@@ -328,6 +332,86 @@ test('a link opens from the nearest folder the user gave: the song\'s own before
   assert.deepEqual((await findNearest([downloads], 'AMZ/song/remaster/v1'))?.parts, ['AMZ', 'song', 'remaster', 'v1']);
   assert.equal(await findNearest([downloads], 'AMZ/other/remaster/v1'), null);
   assert.equal(await findNearest([], 'AMZ/song/remaster/v1'), null);
+});
+
+// ── a link never opens another song's folder ──────────────────────────────────
+
+const pathFile = (path: string) => JSON.stringify({ path, versions: [] });
+
+/** Three songs with a ladder each: one made before remaster.json, two that say where they are. */
+const SONGS: Tree = {
+  GIZ: {
+    'Wild Stray': {
+      'Wild Stray.wav': '',
+      remaster: { v1: { 'Wild Stray - original -9 LUFS.wav': '', 'remaster.json': pathFile('/Users/me/Downloads/GIZ/Wild Stray/remaster/v1') } },
+      stems: { 'Wild Stray (Vocals).wav': '' },
+    },
+    'WAKE UP': { remaster: { v1: { 'WAKE UP - original -9 LUFS.wav': '' } } },
+    'Do Or Die': { remaster: { v1: { 'Do Or Die - original -9 LUFS.wav': '', 'remaster.json': pathFile('/Users/me/Downloads/GIZ/Do Or Die/remaster/v1') } } },
+  },
+};
+const LINK = 'GIZ/Wild Stray/remaster/v1';
+
+async function songs() {
+  const giz = await fakeDir('Downloads', SONGS).getDirectoryHandle('GIZ');
+  const at = async (song: string, ...parts: string[]) => {
+    let dir = await giz.getDirectoryHandle(song);
+    for (const part of parts) dir = await dir.getDirectoryHandle(part);
+    return dir;
+  };
+  return { giz, at };
+}
+
+test('a link is not opened from another song\'s remaster or v1 folder', async () => {
+  const { at } = await songs();
+  const wild = await at('Wild Stray');
+  const others = [await at('WAKE UP', 'remaster'), await at('WAKE UP', 'remaster', 'v1'), await at('Do Or Die', 'remaster')];
+  // the song's own folder is used, though the other songs' folders are fewer steps from a "v1"
+  const hit = await findNearest([...others, wild], LINK);
+  assert.deepEqual([hit?.parts, hit && hit.index], [['remaster', 'v1'], 3]);
+  // with only other songs' folders given, nothing opens: the page asks instead
+  assert.equal(await findNearest(others, LINK), null);
+});
+
+test('a folder that holds the link but for its first folder opens; less of it needs the folder\'s own file to agree', async () => {
+  const { at } = await songs();
+  // a stems folder has no file that says where it is: the song's folder above it is enough
+  assert.deepEqual((await findNearest([await at('Wild Stray')], 'GIZ/Wild Stray/stems'))?.parts, ['stems']);
+  // the ladder's own folder, given alone: its remaster.json names the link's path
+  assert.deepEqual((await findNearest([await at('Wild Stray', 'remaster', 'v1')], LINK))?.parts, []);
+  assert.deepEqual((await findNearest([await at('Wild Stray', 'remaster')], LINK))?.parts, ['v1']);
+  // the same folder kept under another name
+  const kept = fakeDir('backup', { v1: { 'a.wav': '', 'remaster.json': pathFile('/Users/me/Downloads/GIZ/Wild Stray/remaster/v1') } });
+  assert.deepEqual((await findNearest([kept], LINK))?.parts, ['v1']);
+});
+
+test('a folder picked for a waiting link: taken on its name, never against its own file', async () => {
+  const { at } = await songs();
+  // "remaster" is in the link: the user says it is this one
+  assert.deepEqual((await findNearest([await at('WAKE UP', 'remaster')], LINK, { picked: true }))?.parts, ['v1']);
+  // another song's folder that merely has a remaster/v1 too
+  assert.equal(await findNearest([await at('WAKE UP')], LINK, { picked: true }), null);
+  // its remaster.json says it is another song's ladder
+  assert.equal(await findNearest([await at('Do Or Die', 'remaster')], LINK, { picked: true }), null);
+});
+
+test('two folders that fit a link equally well: none opens by itself', async () => {
+  const { giz, at } = await songs();
+  assert.equal(await findNearest([await at('WAKE UP', 'remaster'), await at('Do Or Die', 'remaster')], 'remaster/v1'), null);
+  assert.deepEqual((await findNearest([await at('WAKE UP', 'remaster')], 'remaster/v1'))?.parts, ['v1']);
+  // the same folder reached from two places is one folder: the nearer place wins
+  const hit = await findNearest([giz, await at('Wild Stray')], LINK);
+  assert.deepEqual([hit?.parts, hit && hit.index], [['remaster', 'v1'], 1]);
+});
+
+test('a folder chosen for a link is asked for once: the link, or the start of its path, finds it again', () => {
+  const choices = { 'GIZ/WAKE UP/remaster/v1': 'k1', remaster: 'k2' };
+  assert.equal(choiceFor(choices, 'GIZ/WAKE UP/remaster/v1'), 'k1');
+  // a folder opened by hand is linked to under its own name
+  assert.equal(choiceFor(choices, 'remaster/v1'), 'k2');
+  // another song's link that only ends the same way has no choice made for it
+  assert.equal(choiceFor(choices, 'GIZ/Wild Stray/remaster/v1'), null);
+  assert.equal(choiceFor(choices, '../remaster'), null);
 });
 
 // ── notes on tracks that are not versions ─────────────────────────────────────
