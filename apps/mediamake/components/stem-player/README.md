@@ -146,12 +146,21 @@ they are notes on tracks).
 
 - `/stem-player?job=<path>` (what the skills print, e.g. `?job=AMZ/fma-edwardeleric/remaster/v1`):
   looked for under what is open and under the folders opened before (the whole path, the rest
-  after a folder's own name, or its tail). The nearest one wins, so the song's own folder is used
-  before a folder above it, and the folder the link names opens as its own root. Browsers never
-  expose absolute paths, so the first open is the user's pick; the folders they picked are kept
-  (IndexedDB, the database Remaster Revisions used, so its folders are still there). When none
-  holds the link's folder, the page asks for one click: open that folder, or one above it to
-  cover later links. Always on `https://mediamake.microfox.app`.
+  after a folder's own name, or its tail), and the folder the link names opens as its own root.
+  Browsers never expose absolute paths, only a folder's name, and every song has a `remaster/v1`.
+  So a folder opens by itself only when it is the link's **for sure** (`findFolder` in
+  `lib/stem-player/folders.ts`): every folder of the link agrees by name, or all but its first
+  (the song's folder given alone), or the folder's own `remaster.json` / `index.json` gives a
+  `path` that ends with the link. A folder that fits only the link's last names and whose own
+  file names another path is never taken for it, and when two different folders fit equally well
+  none opens. The folder more of the link's names agree on wins; the same folder reached from two
+  places opens from the nearer one, so the song's own folder is used before a folder above it.
+  The first open is the user's pick; the folders they picked are kept (IndexedDB, the database
+  Remaster Revisions used, so its folders are still there). When none holds the link's folder for
+  sure, the page asks for one click: open that folder, or one above it to cover later links. A
+  folder picked for a waiting link is taken on its name (the user's word that it is the one) and
+  remembered for that link in this browser (`localStorage`), so it is asked once. Always on
+  `https://mediamake.microfox.app`.
 - `/stem-player?path=<absolute folder>` on the local app (`/api/dev-ladder`, development only).
 - `&track=<id>` selects that track instead of the folder's first.
 - `/remaster-revision` redirects here with its query.

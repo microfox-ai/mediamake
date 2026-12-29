@@ -2,7 +2,7 @@ import { REMASTER_WORKFLOW } from '@/lib/file-revisions/revision-file';
 import { normalizeIndex } from '@/lib/file-revisions/sets';
 import type { ImageSetIndex } from '@/lib/file-revisions/types';
 import { readJsonIn } from '@/lib/revisions/fs';
-import { commonPrefix, isAudio, isVersionsFolder, linkTries, normalizeRemaster, skipFolder, tracksOf, type TrackFile } from './tracks';
+import { commonPrefix, isAudio, isVersionsFolder, linkTries, normalizeRemaster, pathParts, skipFolder, tracksOf, type TrackFile } from './tracks';
 import type { RemasterIndex } from './types';
 
 /*
@@ -57,37 +57,107 @@ async function hasAudio(dir: FileSystemDirectoryHandle): Promise<boolean> {
   return false;
 }
 
-/**
- * The folder a review link names (`?job=AMZ/fma-edwardeleric/remaster/v1`), walked under a root:
- * the folders from the root down to it ([] when it is the root itself), or null when the root
- * doesn't hold it. Only a folder with audio counts.
- */
-export async function findFolder(root: FileSystemDirectoryHandle, linkPath: string): Promise<string[] | null> {
-  for (const attempt of linkTries(linkPath, root.name)) {
-    try {
-      let dir = root;
-      for (const part of attempt) dir = await dir.getDirectoryHandle(part);
-      if (await hasAudio(dir)) return attempt;
-    } catch {
-      // not under this root this way
-    }
+/** A folder under a place the user gave that a link may name. */
+export interface LinkHit {
+  /** The folders from the place down to it ([] when it is the place itself). */
+  parts: string[];
+  dir: FileSystemDirectoryHandle;
+  /** How many of the link's folders, counted from its end, the names agree on (the place's own name counts). */
+  named: number;
+  /** The place's own name is in the link, just above `parts` (or the whole link is under the place). */
+  anchored: boolean;
+  /** Nothing about it is left to doubt, so it opens with no one asked (see findFolder). */
+  sure: boolean;
+}
+
+/** The path a folder's own remaster.json or index.json gives it (the skill that prints the link writes it), when it has one. */
+async function ownPath(dir: FileSystemDirectoryHandle): Promise<string | null> {
+  for (const name of ['remaster.json', 'index.json']) {
+    const res = await readJsonIn<{ path?: unknown }>(dir, name).catch(() => null);
+    const path = res?.data?.path;
+    if (typeof path === 'string' && path.trim()) return path;
   }
   return null;
 }
 
+/** Whether an absolute path ends with the link's folders. */
+function endsWith(absPath: string, parts: string[]): boolean {
+  const own = absPath.split(/[\\/]/).filter(Boolean).slice(-parts.length);
+  return own.length === parts.length && own.every((p, i) => p.normalize('NFC') === parts[i].normalize('NFC'));
+}
+
+/** The better of two hits: a sure one, then the one more of the link's names agree on, then the nearer. */
+const better = (a: LinkHit, b: LinkHit) => Number(b.sure) - Number(a.sure) || b.named - a.named || a.parts.length - b.parts.length;
+
 /**
- * Where a link's folder is nearest: among several folders the user gave, the one that reaches it in the
- * fewest steps (none when it is the folder itself). So a song's own folder is used before a folder of
- * every song that also holds it. `index` is the place in `places`; null when none of them holds it.
+ * The folder a review link names (`?job=AMZ/fma-edwardeleric/remaster/v1`), looked for under a place the
+ * user gave: null when the place doesn't hold it. Only a folder with audio counts.
+ *
+ * A browser never says where a folder is, only its name, and every song has a `remaster/v1`. So a hit is
+ * only `sure` when what is known agrees with the link: every folder of the link by name, or all but its
+ * first (the song's folder given alone, or kept somewhere else), or the path the folder's own
+ * remaster.json / index.json gives. A hit on fewer names whose own file names another path is no hit.
  */
-export async function findNearest(places: FileSystemDirectoryHandle[], linkPath: string): Promise<{ handle: FileSystemDirectoryHandle; parts: string[]; index: number } | null> {
-  let best: { handle: FileSystemDirectoryHandle; parts: string[]; index: number } | null = null;
-  for (const [index, handle] of places.entries()) {
-    const parts = await findFolder(handle, linkPath).catch(() => null);
-    if (parts && (!best || parts.length < best.parts.length)) best = { handle, parts, index };
-    if (best && !best.parts.length) break;
+export async function findFolder(root: FileSystemDirectoryHandle, linkPath: string): Promise<LinkHit | null> {
+  const link = pathParts(linkPath) ?? [];
+  let best: LinkHit | null = null;
+  for (const attempt of linkTries(linkPath, root.name)) {
+    try {
+      let dir = root;
+      for (const part of attempt) dir = await dir.getDirectoryHandle(part);
+      if (!(await hasAudio(dir))) continue;
+      // every try is the end of the link: the folder above it in the link is the place itself, or is not
+      const whole = attempt.length === link.length;
+      const anchored = whole || link[link.length - attempt.length - 1] === root.name;
+      const named = whole ? link.length : attempt.length + (anchored ? 1 : 0);
+      let sure = named === link.length;
+      if (!sure) {
+        const own = await ownPath(dir);
+        if (own && !endsWith(own, link)) continue;
+        sure = !!own || named === link.length - 1;
+      }
+      const hit: LinkHit = { parts: attempt, dir, named, anchored, sure };
+      if (!best || better(hit, best) < 0) best = hit;
+    } catch {
+      // not under this root this way
+    }
   }
   return best;
+}
+
+const sameEntry = async (a: FileSystemDirectoryHandle, b: FileSystemDirectoryHandle) => a === b || (await a.isSameEntry(b).catch(() => false));
+
+/**
+ * Where a link's folder is, among several folders the user gave. `index` is the place in `places`; null when
+ * none of them holds it for sure.
+ *
+ * By itself (a link opened, a page reloaded) only a sure hit opens, and only when no other folder fits the
+ * link as well: two songs' `remaster` folders both fit `remaster/v1`, and the page asks instead of guessing.
+ * The same folder reached from two places is one folder: the nearer place is used, so a song's own folder
+ * comes before a folder of every song that also holds it. `picked` is for a folder the user just chose for a
+ * waiting link: its own name being in the link is their word that it is the one.
+ */
+export async function findNearest(
+  places: FileSystemDirectoryHandle[],
+  linkPath: string,
+  opts: { picked?: boolean } = {},
+): Promise<(LinkHit & { handle: FileSystemDirectoryHandle; index: number }) | null> {
+  const hits: (LinkHit & { handle: FileSystemDirectoryHandle; index: number })[] = [];
+  for (const [index, handle] of places.entries()) {
+    const hit = await findFolder(handle, linkPath).catch(() => null);
+    if (hit) hits.push({ ...hit, handle, index });
+  }
+  hits.sort(better);
+  const [best, ...rest] = hits;
+  if (!best) return null;
+  if (!best.sure && !(opts.picked && best.anchored)) return null;
+  let nearest = best;
+  for (const other of rest) {
+    const same = await sameEntry(other.dir, best.dir);
+    if (!same && !opts.picked && other.sure && other.named === best.named) return null;
+    if (same && other.parts.length < nearest.parts.length) nearest = other;
+  }
+  return nearest;
 }
 
 /**
