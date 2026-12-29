@@ -31,7 +31,8 @@ function FolderRow({ row }: { row: Extract<Row, { kind: 'folder' }> }) {
       role="treeitem"
       aria-expanded={open}
       aria-selected={false}
-      title={root?.absPath ?? folder.name}
+      data-folder={row.key}
+      title={root?.absPath ?? (root && root.trail.length > 1 ? root.trail.join(' › ') : folder.name)}
       onClick={() => void toggleFolder(row.key)}
       style={{ paddingLeft: 6 + row.depth * INDENT }}
       className={cn('group flex h-7 cursor-pointer select-none items-center gap-1 rounded pr-1 text-xs hover:bg-muted/60', !folder.parent && 'font-semibold', current && 'text-foreground', !current && folder.parent && 'text-muted-foreground')}
@@ -196,7 +197,16 @@ export function Sidebar() {
   const refreshTree = useStemStore(s => s.refreshTree);
   const refreshing = useStemStore(s => s.refreshing);
   const any = useStemStore(s => s.roots.length > 0);
+  const shown = useStemStore(s => s.shown);
   const listRef = useRef<HTMLDivElement>(null);
+
+  // a breadcrumb went to a folder: bring its row into view and mark it for a moment
+  useEffect(() => {
+    if (!shown) return;
+    const row = listRef.current?.querySelector(`[data-folder="${CSS.escape(shown.key)}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.animate([{ backgroundColor: 'rgb(251 191 36 / 0.3)' }, { backgroundColor: 'transparent' }], { duration: 1200, easing: 'ease-out' });
+  }, [shown]);
 
   // the arrow keys can walk off the visible part of the list: keep the focused track in view
   useEffect(() => {

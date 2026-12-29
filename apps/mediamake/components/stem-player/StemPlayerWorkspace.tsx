@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftIcon, CheckIcon, CopyIcon, FolderOpenIcon, FolderSearchIcon, KeyboardIcon, LoaderIcon, MessageSquareTextIcon, TriangleAlertIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { Lanes } from './Lanes';
 import { NotesPanel } from './NotesPanel';
 import { Sidebar } from './Sidebar';
+import { Trail } from './Trail';
 import { LevelHint, Transport } from './Transport';
 import { absPathOf, isReviewable, jobNameOf, notesVisible, selectCurrent, useStemStore } from './store';
 
@@ -180,20 +181,36 @@ function SaveIndicator() {
   return null;
 }
 
-/** What is heard: the folder's name and the selected tracks' labels. */
+/** Where you are and what is heard: the trail to the folder, then the selected tracks' labels. */
 function NowPlaying() {
   const folder = useStemStore(selectCurrent);
+  const trail = useStemStore(s => (folder ? s.roots.find(r => r.id === folder.root)?.trail : undefined));
   const selected = useStemStore(s => s.sel.selected);
   const tracks = useStemStore(s => s.tracks);
   const labels = useMemo(() => selected.map(uid => tracks[uid]?.label).filter(Boolean) as string[], [selected, tracks]);
-  if (!folder) return null;
-  const title = folder.remaster?.title ?? folder.name;
+  // how much of the header is left for it: the trail folds to fit
+  const ref = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(600);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // the song's title, when no folder of the trail already says it
+  const title = folder?.remaster?.title;
+  const named = title && ![...(trail ?? []), ...(folder?.path.split('/') ?? [])].some(n => n.toLowerCase() === title.toLowerCase());
+  const rest = [named ? title : null, labels.length > 4 ? `${labels.length} tracks together` : labels.join(' + '), folder?.remaster?.note].filter(Boolean).join(' · ');
   return (
-    <span className="min-w-0 truncate text-xs text-muted-foreground" title={labels.join(' + ')}>
-      <span className="text-foreground">{title}</span>
-      {labels.length > 0 && ` · ${labels.length > 4 ? `${labels.length} tracks together` : labels.join(' + ')}`}
-      {folder.remaster?.note ? ` · ${folder.remaster.note}` : ''}
-    </span>
+    <div ref={ref} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden max-sm:order-last max-sm:basis-full max-sm:pb-1.5 max-sm:empty:hidden">
+      {folder && <Trail room={room} />}
+      {folder && rest && room >= 330 && (
+        <span className="min-w-[4rem] shrink-[100] truncate text-xs text-muted-foreground" title={labels.join(' + ')}>
+          · {rest}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -206,7 +223,7 @@ function Header() {
   const shortcutsOpen = useStemStore(s => s.shortcutsOpen);
   const setShortcutsOpen = useStemStore(s => s.setShortcutsOpen);
   return (
-    <header className="flex h-9 shrink-0 items-center gap-3 border-b px-2">
+    <header className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 border-b px-2 sm:flex-nowrap">
       <Hint label="Back to the app" side="bottom">
         <Button asChild variant="ghost" size="sm" className="h-7 px-2">
           <Link href="/app">
@@ -216,9 +233,9 @@ function Header() {
       </Hint>
       <span className="shrink-0 text-sm font-semibold">Stem Player</span>
       <NowPlaying />
-      <div className="ml-auto flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3 max-sm:ml-auto">
         <Hint label="Clean a song's timed words by ear" side="bottom">
-          <Link href="/transcript-cleaner" className="text-xs text-muted-foreground hover:text-foreground">
+          <Link href="/transcript-cleaner" className="hidden text-xs text-muted-foreground hover:text-foreground md:inline">
             Transcript Cleaner
           </Link>
         </Hint>

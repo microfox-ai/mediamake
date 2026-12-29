@@ -5,6 +5,7 @@ import { selectionText, stamp } from './copy';
 import { revisionToMarkdown } from '../file-revisions/revision-file';
 import { findFolder, findNearest, readFolder, reviewIndex } from './folders';
 import { EMPTY, click, move, prune, selectAll, type Selection } from './selection';
+import { crumbsOf, foldCrumbs, jobAbove, trailAbove, trailOfPath } from './trail';
 import { choiceFor, isVersionsFolder, labelsOf, linkTries, skipFolder, tracksOf } from './tracks';
 
 // ── tracks ────────────────────────────────────────────────────────────────────
@@ -184,6 +185,17 @@ function fakeDir(name: string, tree: Tree): FileSystemDirectoryHandle {
     tree,
     async isSameEntry(other: { tree?: Tree }) {
       return other.tree === tree;
+    },
+    async resolve(other: { tree?: Tree }) {
+      const find = (t: Tree): string[] | null => {
+        if (t === other.tree) return [];
+        for (const [n, v] of Object.entries(t)) {
+          const below = typeof v === 'string' ? null : find(v);
+          if (below) return [n, ...below];
+        }
+        return null;
+      };
+      return find(tree);
     },
     async *values() {
       for (const [n, v] of Object.entries(tree)) yield typeof v === 'string' ? { kind: 'file', name: n } : fakeDir(n, v);
@@ -412,6 +424,58 @@ test('a folder chosen for a link is asked for once: the link, or the start of it
   // another song's link that only ends the same way has no choice made for it
   assert.equal(choiceFor(choices, 'GIZ/Wild Stray/remaster/v1'), null);
   assert.equal(choiceFor(choices, '../remaster'), null);
+});
+
+// ── breadcrumbs: from the source folder down to the folder you are in ─────────
+
+test('the trail runs from the source to the current folder: above the root, the root, and inside it', () => {
+  const crumbs = crumbsOf(['GIZ', 'Wild Stray', 'remaster', 'v1'], '');
+  assert.deepEqual(crumbs.map(c => [c.name, c.up, c.path, c.current]), [['GIZ', 3, '', false], ['Wild Stray', 2, '', false], ['remaster', 1, '', false], ['v1', 0, '', true]]);
+  // after going up to the song's folder, the same folder is inside the root
+  assert.deepEqual(crumbsOf(['GIZ', 'Wild Stray'], 'remaster/v1').map(c => [c.name, c.up, c.path, c.current]), [['GIZ', 1, '', false], ['Wild Stray', 0, '', false], ['remaster', 0, 'remaster', false], ['v1', 0, 'remaster/v1', true]]);
+  // a folder nothing above is known of is its own trail
+  assert.deepEqual(crumbsOf(['v1'], '').map(c => [c.name, c.current]), [['v1', true]]);
+});
+
+test('a long trail keeps the source and the last folders, the rest behind a gap', () => {
+  const crumbs = crumbsOf(['Downloads', 'AMZ', 'sukuna', 'sukuna-dark-ambient', 'remaster', 'v1'], 'takes');
+  const { shown, hidden } = foldCrumbs(crumbs, 5);
+  assert.deepEqual(shown.map(c => (c === 'gap' ? '…' : c.name)), ['Downloads', '…', 'remaster', 'v1', 'takes']);
+  assert.deepEqual(hidden.map(c => c.name), ['AMZ', 'sukuna', 'sukuna-dark-ambient']);
+  assert.equal(foldCrumbs(crumbs.slice(0, 5), 5).hidden.length, 0);
+  // hardly any room: the folder you are in, the rest in the menu
+  const tight = foldCrumbs(crumbs, 2);
+  assert.deepEqual(tight.shown.map(c => (c === 'gap' ? '…' : c.name)), ['…', 'takes']);
+  assert.equal(tight.hidden.length, 6);
+  assert.deepEqual(foldCrumbs(crumbs.slice(-1), 2).shown.map(c => (c === 'gap' ? '…' : c.name)), ['takes']);
+});
+
+test('the trail starts at the highest folder the user gave that holds the folder', async () => {
+  const downloads = fakeDir('Downloads', SONGS);
+  const { giz, at } = await songs();
+  const gizOfDownloads = await downloads.getDirectoryHandle('GIZ');
+  const wild = await (await gizOfDownloads.getDirectoryHandle('Wild Stray')).getDirectoryHandle('remaster');
+  const v1 = await wild.getDirectoryHandle('v1');
+  // the song's folder and Downloads both hold it: Downloads is higher
+  const song = await gizOfDownloads.getDirectoryHandle('Wild Stray');
+  assert.deepEqual(await trailAbove([song, downloads, await at('WAKE UP')], v1), { index: 1, parts: ['GIZ', 'Wild Stray', 'remaster', 'v1'] });
+  assert.deepEqual(await trailAbove([song], v1), { index: 0, parts: ['remaster', 'v1'] });
+  // the folder itself, or one that does not hold it, is not above it
+  assert.equal(await trailAbove([v1, await at('WAKE UP')], v1), null);
+  assert.ok(giz);
+});
+
+test('a folder opened by its path: the trail starts under the home folder', () => {
+  assert.deepEqual(trailOfPath('/Users/me/Downloads/GIZ/Wild Stray/remaster/v1'), { base: '/Users/me', names: ['Downloads', 'GIZ', 'Wild Stray', 'remaster', 'v1'] });
+  assert.deepEqual(trailOfPath('/Volumes/Disk/songs/v1'), { base: '', names: ['Volumes', 'Disk', 'songs', 'v1'] });
+});
+
+test('going up keeps the link name: the folder above is the link without its last folders', () => {
+  const trail = ['GIZ', 'Wild Stray', 'remaster', 'v1'];
+  assert.equal(jobAbove('GIZ/Wild Stray/remaster/v1', trail, 2), 'GIZ/Wild Stray');
+  // a folder opened by hand is named by its own name: above it, the trail from the source names the folder
+  assert.equal(jobAbove('v1', trail, 1), 'GIZ/Wild Stray/remaster');
+  assert.equal(jobAbove('v1', trail, 3), 'GIZ');
 });
 
 // ── notes on tracks that are not versions ─────────────────────────────────────

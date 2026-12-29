@@ -16,6 +16,7 @@ import { selectionText } from '@/lib/stem-player/copy';
 import { StemEngine } from '@/lib/stem-player/player';
 import { EMPTY, click, move, prune, selectAll, type Selection } from '@/lib/stem-player/selection';
 import { choiceFor, type TrackFile } from '@/lib/stem-player/tracks';
+import { jobAbove, trailAbove, trailOfPath } from '@/lib/stem-player/trail';
 import { MEMORY_BUDGET, QUIET_LUFS, type LoopRange, type MeasuredLevels, type RemasterIndex } from '@/lib/stem-player/types';
 
 /*
@@ -68,6 +69,13 @@ export interface Root {
   job: string;
   /** The folder opened before that it is (see Known), when it is one. */
   known?: string;
+  /**
+   * The names from the source down to it, its own last: the breadcrumbs above the tree. The source is the
+   * highest folder the user gave that holds it; a folder nothing above is known of is its own trail.
+   */
+  trail: string[];
+  /** The source: the folder the trail starts at (not kept for a folder opened by path, whose path says it). */
+  source?: { handle: FileSystemDirectoryHandle; known?: string };
 }
 
 /**
@@ -130,6 +138,8 @@ interface StemState {
   known: Known[];
   /** A ?job= link no open or known folder holds yet: one click to open its folder. */
   pendingJob: string | null;
+  /** The folder a breadcrumb just went to: the sidebar scrolls to it (`n` goes up at each go). */
+  shown: { key: string; n: number } | null;
   /** The folders are being read again. */
   refreshing: boolean;
   // playback, mirrored from the engine for rendering
@@ -167,6 +177,13 @@ interface StemState {
   openKnown: (id: string) => Promise<void>;
   forgetKnown: (id: string) => Promise<void>;
   closeRoot: (id: string) => Promise<void>;
+  /**
+   * Goes up from a root to a folder above it in its trail (`up` folders up): that folder becomes the root,
+   * unfolded down to where the user was, with the same tracks selected and still playing.
+   */
+  goUp: (rootId: string, up: number) => Promise<void>;
+  /** Unfolds a folder of the tree and brings it into view in the sidebar. */
+  showFolder: (key: string) => Promise<void>;
   /** Reads every unfolded folder again: new, removed and replaced files. */
   refreshTree: () => Promise<void>;
   toggleFolder: (key: string) => Promise<void>;
@@ -636,16 +653,45 @@ export const useStemStore = create<StemState>((set, get) => {
     return out;
   };
 
+  type Place = { handle: FileSystemDirectoryHandle; known?: string };
+
+  /** Every folder the user gave that the page can read: the folders open by pick or link, their sources, and the ones opened before. */
+  const givenPlaces = (): Place[] => [
+    ...get().roots.filter(r => !r.absPath).flatMap(r => [...(r.source ? [r.source] : []), { handle: r.handle, known: r.known }]),
+    ...get().known.filter(k => k.granted).map(k => ({ handle: k.handle, known: k.id })),
+  ];
+
+  /** Where a folder is, for its breadcrumbs: from the highest folder the user gave that holds it (`hint`: one known to hold it). */
+  const trailOf = async (handle: FileSystemDirectoryHandle, hint?: { place: Place; parts: string[] }): Promise<Pick<Root, 'trail' | 'source'>> => {
+    const places = givenPlaces();
+    const above = await trailAbove(places.map(p => p.handle), handle);
+    if (above && above.parts.length >= (hint?.parts.length ?? 0)) return { trail: [places[above.index].handle.name, ...above.parts], source: places[above.index] };
+    if (hint?.parts.length) return { trail: [hint.place.handle.name, ...hint.parts], source: hint.place };
+    return { trail: [handle.name] };
+  };
+
   /** Puts a folder in the sidebar as a root (or unfolds it when it is one already) and gives its id. */
-  const openRoot = async (handle: FileSystemDirectoryHandle, opts: { absPath?: string; job?: string; known?: string } = {}): Promise<string | null> => {
+  const openRoot = async (
+    handle: FileSystemDirectoryHandle,
+    opts: { absPath?: string; job?: string; known?: string; under?: { place: Place; parts: string[] }; trail?: Pick<Root, 'trail' | 'source'> } = {},
+  ): Promise<string | null> => {
     for (const r of get().roots) {
       const same = opts.absPath ? r.absPath === opts.absPath : !r.absPath && (await r.handle.isSameEntry(handle).catch(() => false));
       if (same) return (await expand(folderKeyOf(r.id, ''))) ? r.id : null;
     }
     const id = `root-${crypto.randomUUID()}`;
-    const root: Root = { id, name: handle.name, handle, absPath: opts.absPath, job: opts.job ?? handle.name, known: opts.known };
+    const trail = opts.trail ?? (opts.absPath ? { trail: trailOfPath(opts.absPath).names } : await trailOf(handle, opts.under));
+    const root: Root = { id, name: handle.name, handle, absPath: opts.absPath, job: opts.job ?? handle.name, known: opts.known, ...trail };
     set(s => ({ roots: [...s.roots, root], folders: { ...s.folders, [folderKeyOf(id, '')]: closedFolder(id, '', handle.name, null, handle) } }));
     return (await expand(folderKeyOf(id, ''))) ? id : null;
+  };
+
+  /** The trails again, after the user gave another folder: it may be above what is open. */
+  const retrail = async () => {
+    for (const r of get().roots.filter(r => !r.absPath)) {
+      const next = await trailOf(r.handle, r.source && r.trail.length > 1 ? { place: r.source, parts: r.trail.slice(1) } : undefined);
+      if (next.trail.join('/') !== r.trail.join('/')) set(s => ({ roots: s.roots.map(x => (x.id === r.id ? { ...x, ...next } : x)) }));
+    }
   };
 
   /**
@@ -656,7 +702,6 @@ export const useStemStore = create<StemState>((set, get) => {
    * (findNearest): the link then waits for a click.
    */
   const resolveJob = async (job: string, trackId?: string | null, among?: { handle: FileSystemDirectoryHandle; known?: string }[]): Promise<boolean> => {
-    type Place = { handle: FileSystemDirectoryHandle; known?: string };
     const open = get().roots.find(r => r.job === job);
     let id: string | null = open?.id ?? null;
     if (open) await expand(folderKeyOf(open.id, ''));
@@ -670,7 +715,7 @@ export const useStemStore = create<StemState>((set, get) => {
         const found = places.length ? await findNearest(places.map(p => p.handle), job, { picked }) : null;
         if (!found) continue;
         const place = places[found.index];
-        id = await openRoot(found.dir, { job, known: found.parts.length ? undefined : place.known });
+        id = await openRoot(found.dir, { job, known: found.parts.length ? undefined : place.known, under: { place, parts: found.parts } });
         if (id && among) rememberChoice(job, place.known);
         break;
       }
@@ -765,6 +810,7 @@ export const useStemStore = create<StemState>((set, get) => {
     sel: EMPTY,
     known: [],
     pendingJob: null,
+    shown: null,
     refreshing: false,
     playing: false,
     waiting: false,
@@ -823,6 +869,7 @@ export const useStemStore = create<StemState>((set, get) => {
       // the page's own link names it by its name: which folder of that name it was
       if (id) rememberChoice(handle.name, entry?.id);
       if (id) selectIn(folderKeyOf(id, ''));
+      await retrail();
     },
 
     openPath: async (absPath, track) => {
@@ -843,7 +890,10 @@ export const useStemStore = create<StemState>((set, get) => {
         toast.error(`Access to ${entry.name} was not granted`);
         return;
       }
-      if (!entry.granted) set({ known: await loadKnown() });
+      if (!entry.granted) {
+        set({ known: await loadKnown() });
+        await retrail();
+      }
       const pending = get().pendingJob;
       if (pending && (await resolveJob(pending, null, [{ handle: entry.handle, known: entry.id }]))) return;
       const root = await openRoot(entry.handle, { known: entry.id });
@@ -881,6 +931,94 @@ export const useStemStore = create<StemState>((set, get) => {
         updateUrl();
         void switchReview();
       }
+    },
+
+    goUp: async (rootId, up) => {
+      const old = get().roots.find(r => r.id === rootId);
+      if (!old || up < 1 || up >= old.trail.length) return;
+      const trail = old.trail.slice(0, -up);
+      const down = old.trail.slice(-up);
+      const name = trail[trail.length - 1];
+      let handle: FileSystemDirectoryHandle;
+      let absPath: string | undefined;
+      try {
+        if (old.absPath) {
+          const res = await openDevFolder(old.absPath.split('/').slice(0, -up).join('/'));
+          if ('error' in res) throw new Error(res.error);
+          ({ handle, path: absPath } = res);
+        } else {
+          if (!old.source) return;
+          handle = old.source.handle;
+          for (const part of trail.slice(1)) handle = await handle.getDirectoryHandle(part);
+        }
+      } catch (err) {
+        toast.error(`Could not open ${name}: ${errorMessage(err)}`);
+        return;
+      }
+      const at = get().roots.indexOf(old);
+      const before = new Set(get().roots.map(r => r.id));
+      // when it is one of the folders opened before, it leaves that list while it is open
+      let known = trail.length === 1 ? old.source?.known : undefined;
+      if (!known && !absPath) for (const k of get().known) if (k.granted && (await k.handle.isSameEntry(handle).catch(() => false))) known ??= k.id;
+      const id = await openRoot(handle, { absPath, job: jobAbove(old.job, old.trail, up), known, trail: { trail, source: old.source } });
+      if (!id || id === rootId) return;
+      // it takes the old root's place in the sidebar
+      if (!before.has(id)) {
+        set(s => {
+          const fresh = s.roots.find(r => r.id === id)!;
+          const roots = s.roots.filter(r => r.id !== id);
+          roots.splice(at, 0, fresh);
+          return { roots, ...layout({ roots, folders: s.folders, tracks: s.tracks }) };
+        });
+      }
+      // unfolded down to the old root, then as the old root was
+      const moved = (path: string) => folderKeyOf(id, [...down, path].filter(Boolean).join('/'));
+      for (let i = 1; i <= down.length; i++) if (!(await expand(folderKeyOf(id, down.slice(0, i).join('/'))))) return;
+      const depth = (f: Folder) => f.path.split('/').length;
+      const were = Object.values(get().folders).filter(f => f.root === rootId && f.path && f.state === 'open').sort((a, b) => depth(a) - depth(b));
+      for (const f of were) {
+        if (!get().folders[moved(f.path)] || !(await expand(moved(f.path)))) continue;
+        if (!f.expanded) patchFolder(moved(f.path), { expanded: false });
+      }
+      // what was decoded, measured and set goes along, so nothing loads again and what plays carries on
+      const uids = new Map<string, string>();
+      const s = get();
+      const tracks = { ...s.tracks };
+      const peaks = { ...s.peaks };
+      const folders = { ...s.folders };
+      const matched = { ...s.matched };
+      for (const f of Object.values(s.folders).filter(f => f.root === rootId)) {
+        const to = moved(f.path);
+        if (!folders[to]) continue;
+        if (f.compare) folders[to] = { ...folders[to], compare: true };
+        if (s.matched[f.key]) matched[to] = true;
+        for (const uid of f.tracks) {
+          const t = s.tracks[uid];
+          const next = t && uidOf(to, t.id);
+          if (!t || !next || !tracks[next]) continue;
+          uids.set(uid, next);
+          if (lastUsed.has(uid)) lastUsed.set(next, lastUsed.get(uid)!);
+          const buffer = engine?.buffer(uid);
+          if (t.status !== 'ready' || !buffer) continue;
+          engine!.setBuffer(next, buffer);
+          sizes.set(next, sizes.get(uid) ?? 0);
+          tracks[next] = { ...tracks[next], status: 'ready', length: t.length, lastModified: t.lastModified, levels: t.levels };
+          if (s.peaks[uid]) peaks[next] = s.peaks[uid];
+        }
+      }
+      set({ tracks, peaks, folders, matched, ...layout({ roots: s.roots, folders, tracks }) });
+      const to = (uid: string | null) => (uid ? (uids.get(uid) ?? uid) : uid);
+      applySelection({ selected: s.sel.selected.map(uid => uids.get(uid) ?? uid), focus: to(s.sel.focus), anchor: to(s.sel.anchor) });
+      await get().closeRoot(rootId);
+      set(x => ({ shown: { key: moved(''), n: (x.shown?.n ?? 0) + 1 } }));
+    },
+
+    showFolder: async key => {
+      // a folded folder above it would hide it
+      const chain: string[] = [];
+      for (let k: string | null = key; k; k = get().folders[k]?.parent ?? null) chain.unshift(k);
+      for (const k of chain) if (!(await expand(k))) return;
+      set(s => ({ shown: { key, n: (s.shown?.n ?? 0) + 1 } }));
     },
 
     toggleFolder: async key => {
