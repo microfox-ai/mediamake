@@ -45,6 +45,15 @@ by path on the local app. The page is public (`app/(public)/`): no sign-in, no A
   opens the folder it names as its own root, never a folder above it. Folders given before are
   kept by the browser and listed under "Opened before": a click opens one, and links are looked
   up under them without opening them.
+- **The breadcrumbs are the way back up.** The header shows where the folder you are in is, from
+  its source down: `Downloads › GIZ › Wild Stray › remaster › v1`. The source is the highest
+  folder given to the page that holds it (a browser tells a folder's place only inside another
+  folder it was given), so a folder picked alone, with nothing above it known, is its own trail
+  until a folder above it is given. A folder above the tree's root, clicked, becomes the root:
+  unfolded down to where you were, the same tracks selected and still playing, nothing loaded
+  again, the folders beside it (other versions, the stems, other songs) now in the tree. A
+  folder of the tree, clicked, is unfolded and brought into view. A trail too long for the header
+  keeps its source and its last folders, the rest behind `…`; on a phone it has its own line.
 - **The playhead survives every change.** One playhead for everything open; a new selection never
   moves it, playing or paused. A track shorter than where the playhead is loads, playback pauses,
   and the playhead sits at that track's end. At the end of the song playback pauses and stays
@@ -170,10 +179,11 @@ they are notes on tracks).
 - `lib/stem-player/`: `types.ts` (the sidecar, the formats, the budget), `tracks.ts` (file names
   to tracks: one a stem, labels, keys), `folders.ts` (reading one folder, walking a link, the set a
   review's files describe), `selection.ts` (the selection rules), `copy.ts` (the selection as text for Claude), `clock.ts` and `player.ts` (the
-  playhead and the engine), `loudness.ts`, `dev-folder.ts` (a folder by its path, on the local app).
+  playhead and the engine), `loudness.ts`, `trail.ts` (the breadcrumbs: a folder's place from its source),
+  `dev-folder.ts` (a folder by its path, on the local app).
 - `components/stem-player/store.ts`: zustand store (the tree, the decoding queue and its memory,
   the selection, the playback mirror, levels, revisions with autosave).
-- `Sidebar.tsx` (the tree), `Lanes.tsx` (waveforms, loop drag, the playhead moved in the DOM so
+- `Sidebar.tsx` (the tree), `Trail.tsx` (the breadcrumbs), `Lanes.tsx` (waveforms, loop drag, the playhead moved in the DOM so
   nothing renders while playing), `Transport.tsx` (play, loop, Match levels and its hint),
   `NotesPanel.tsx`, `StemPlayerWorkspace.tsx` (keys, header, layout).
 - Shared with `/file-revision`: folder IO (`lib/revisions/fs.ts`), the revision files and Markdown
