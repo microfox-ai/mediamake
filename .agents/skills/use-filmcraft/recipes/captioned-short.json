@@ -1,0 +1,85 @@
+{
+  "project": "short-1.fcproj",
+  "sequence": {
+    "name": "Short 9x16",
+    "width": 720,
+    "height": 1280,
+    "fps": 30
+  },
+  "shots": [
+    {
+      "file": "input/footage/shot-1.mp4",
+      "in": 0.5,
+      "seconds": 3.5
+    },
+    {
+      "file": "input/footage/shot-2.mp4",
+      "in": 1,
+      "seconds": 3.5
+    },
+    {
+      "file": "input/footage/shot-3.mp4",
+      "in": 2,
+      "seconds": 3.5
+    },
+    {
+      "file": "input/footage/shot-4.mp4",
+      "in": 0,
+      "seconds": 4
+    }
+  ],
+  "frame": "fill",
+  "transition": {
+    "effect": "Cross Dissolve",
+    "frames": 10
+  },
+  "fadeInFrames": 24,
+  "fadeOutFrames": 36,
+  "look": "Warm Negative",
+  "lowerThird": {
+    "template": "Lower Third – Rule",
+    "values": {
+      "Name": "Who or where",
+      "Role": "A second line",
+      "Name Size": 90
+    },
+    "at": 0.5
+  },
+  "music": {
+    "file": "input/music/bed.flac",
+    "in": 45,
+    "gainDb": -4,
+    "fadeInFrames": 20,
+    "fadeOutFrames": 40
+  },
+  "voice": [
+    {
+      "file": "input/voice/line-1.mp3",
+      "at": 4,
+      "in": 0,
+      "seconds": 5
+    }
+  ],
+  "duckDb": -12,
+  "captions": "input/captions.srt",
+  "captionStyle": {
+    "font": "Inter",
+    "fontStyle": "Bold",
+    "size": 44,
+    "anchor": "bottom",
+    "margin": 0.12
+  },
+  "markers": [
+    {
+      "at": 3.5,
+      "name": "Cut 1"
+    }
+  ],
+  "export": {
+    "path": "short v1.mp4",
+    "crf": 26,
+    "lufs": -14,
+    "burnCaptions": true,
+    "captionSidecar": "srt"
+  }
+}

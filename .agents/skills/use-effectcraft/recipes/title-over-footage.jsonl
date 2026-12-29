@@ -1,0 +1,32 @@
+# A headline over a clip, vertical (720x1280) by default for a Short: the clip fitted to the frame and
+# darkened a little, the headline set in a box in the top third bouncing in word by word with a drop
+# shadow, and the clip's own sound kept. Pass the clip's full path as FOOTAGE: a clip from the media
+# library is read where it is (the CLI reads anywhere; an MCP session only under a read root). The
+# imported clip is added by its file name ({{FOOTAGE|basename}}): item ids share one counter with
+# layers and properties, so never write an item's number into a recipe.
+# Never set a name or a title over an identifiable real person who isn't that person: pick a clip
+# without people (or the user's own footage) for a test or a preview.
+# W and H for 16:9 (1280x720). SECONDS is the comp's length; the clip starts at IN seconds into itself.
+# FIT: fit shows the whole clip (bars where its shape differs), fitHeight fills a tall frame with a wide
+# clip (its sides cropped), fitWidth fills a wide frame with a tall one. There is no fill op of its own.
+# default FIT=fit
+# default HEADLINE=The light comes back every morning
+# default W=720
+# BOXW is the headline box's width: W less 120 (1160 at 1280 wide). Steps are plain JSON: no sums in them.
+# default BOXW=600
+# default H=1280
+# default SECONDS=5
+# default IN=0
+# default FONT=Inter
+{"command":"comp.new","params":{"name":"Title","width":{{W}},"height":{{H}},"frameRate":30,"duration":{{SECONDS}}}}
+{"command":"file.import","params":{"paths":["{{FOOTAGE}}"]}}
+{"command":"layer.addItem","params":{"item":"{{FOOTAGE|basename}}","time":-{{IN}}}}
+{"command":"layer.rename","params":{"layer":"#1","name":"Clip"}}
+{"command":"layer.transform","params":{"layer":"Clip","op":"{{FIT}}"}}
+{"command":"effect.apply","params":{"effect":"Exposure","layers":["Clip"]}}
+{"command":"prop.set","params":{"layer":"Clip","path":"effects/#1/master/exposure","value":-0.4}}
+{"command":"layer.newText","params":{"text":"{{HEADLINE}}","name":"Headline","box":[60,140,{{BOXW}},420],"font":"{{FONT}}","style":"Bold","size":72,"fill":"#ffffff","justify":"center"}}
+{"command":"layer.applyTextPreset","params":{"layer":"Headline","preset":"bounceInWords"}}
+{"command":"layer.style.add","params":{"style":"dropShadow","layers":["Headline"]}}
+{"command":"renderQueue.add","params":{"comp":"Title","format":"h264","output":"{{out}}/title-over-footage.mp4"}}
+{"command":"renderQueue.render","params":{"wait":true}}

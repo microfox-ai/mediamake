@@ -219,6 +219,71 @@
       }
     },
     {
+      "id": "mcp/filmcraft",
+      "title": "Filmcraft",
+      "summary": "An open-source non-linear video editor (a timeline with Lumetri colour, Essential Sound, Essential Graphics, captions and multicam) that Claude drives from its MCP server and command line with no window: it cuts clips into a rough cut or a short, adds transitions, a colour look, titles and captions, lays music that ducks under a voice, makes a 16:9 version of a vertical cut, exports H.264, HEVC, ProRes, a GIF or the audio at the size, bitrate and loudness you need, hands the edit to other editors as EDL, XML or OTIO, and saves .fcproj projects that open in the FilmCraft app for you to finish by hand. Free, local, no account.",
+      "status": "live",
+      "tags": ["mcp", "video"],
+      "releasedAt": "2026-12-30",
+      "madeBy": { "name": "Storyteller (ArtCraft)", "repo": "storytold/filmcraft", "license": "MIT OR Apache-2.0", "homepage": "https://getartcraft.com/apps/filmcraft" },
+      "install": {
+        "source": {
+          "type": "mcp-server",
+          "name": "filmcraft",
+          "local": {
+            "command": "filmcraft-cli",
+            "args": ["mcp"],
+            "install": [
+              "Get filmcraft-cli from the latest release at https://github.com/storytold/filmcraft/releases/latest, for this computer, and check it against the release's SHA256SUMS.txt:",
+              "On a Mac: filmcraft-cli-<version>-macos-universal.zip; unzip it and put filmcraft-cli in ~/.local/bin (the FilmCraft app, filmcraft-<version>-macos-universal.dmg, also carries one in FilmCraft.app/Contents/MacOS).",
+              "On Windows: the FilmCraft app, filmcraft-<version>-windows-x64.msi (windows-arm64 on an ARM computer); filmcraft-cli.exe comes with it, in its folder (ArtCraft\\FilmCraft under Program Files, or under %LOCALAPPDATA%\\Programs when installed for one account).",
+              "On Linux: the .deb or .rpm (x86_64 or aarch64), which installs /usr/bin/filmcraft-cli.",
+              "Check: `filmcraft-cli --version` (by its full path when its folder isn't on the PATH)."
+            ],
+            "find": ["~/.local/bin", "/usr/bin", "%LOCALAPPDATA%/Programs/ArtCraft/FilmCraft", "%ProgramFiles%/ArtCraft/FilmCraft"]
+          },
+          "setup": [
+            "For editing by hand, the FilmCraft app from the same release. `filmcraft-cli mcp --project <file>.fcproj` starts the server with a project open; started as `filmcraft --control <port>`, the app is reached by a second server, `filmcraft-cli mcp --bridge 127.0.0.1:<port>`, with the same FILMCRAFT_CONTROL_TOKEN in both environments, so Claude sees and changes the open window."
+          ],
+          "guide": "https://github.com/storytold/filmcraft/blob/main/docs/agents.md"
+        },
+        "notes": "Early, by its makers' own account. Runs on your computer and needs no account or key. Headless it has no screen: Claude checks an export by measuring it and looking at its frames, and you watch it or open the project in the app. Transcripts and voices download their models the first time they are used. The use-filmcraft skill says how Claude cuts, checks and exports with it."
+      }
+    },
+    {
+      "id": "mcp/effectcraft",
+      "title": "Effectcraft",
+      "summary": "An open-source motion graphics and compositing app modelled on After Effects (compositions, layers, keyframes, expressions, over 300 effects, text animators, 3D cameras, Essential Graphics templates, a render queue) that Claude drives from its MCP server and command line, with no window or in the open app: it builds lower thirds, title cards, logo stings and titles over footage, renders them with real transparency (ProRes 4444, WebM, PNG sequences), as H.264 or as Lottie, turns them into templates so the next name is one command, and saves projects that open in the EffectCraft app for you to change by hand. Free, local, no account.",
+      "status": "live",
+      "tags": ["mcp", "video", "design"],
+      "releasedAt": "2026-12-30",
+      "madeBy": { "name": "Storyteller (ArtCraft)", "repo": "storytold/effectcraft", "license": "MIT OR Apache-2.0", "homepage": "https://getartcraft.com/apps/effectcraft" },
+      "install": {
+        "source": {
+          "type": "mcp-server",
+          "name": "effectcraft",
+          "local": {
+            "command": "effectcraft-cli",
+            "args": ["mcp"],
+            "install": [
+              "Get effectcraft-cli from the latest release at https://github.com/storytold/effectcraft/releases/latest, for this computer, and check it against the release's SHA256SUMS.txt:",
+              "On a Mac: effectcraft-cli-<version>-macos-universal.zip (or the aarch64 / x86_64 one); unzip it and put effectcraft-cli in ~/.local/bin (the EffectCraft app's .dmg also carries one in EffectCraft.app/Contents/MacOS).",
+              "On Windows: the EffectCraft app, effectcraft-<version>-windows-x64.msi (windows-arm64 on an ARM computer); effectcraft-cli.exe comes with it, in its folder (ArtCraft\\EffectCraft under Program Files, or under %LOCALAPPDATA%\\Programs when installed for one account).",
+              "On Linux: the .deb or .rpm (x86_64 or aarch64), which installs /usr/bin/effectcraft-cli.",
+              "Check: `effectcraft-cli --version` (by its full path when its folder isn't on the PATH)."
+            ],
+            "find": ["~/.local/bin", "/usr/bin", "%LOCALAPPDATA%/Programs/ArtCraft/EffectCraft", "%ProgramFiles%/ArtCraft/EffectCraft"]
+          },
+          "setup": [
+            "Give the server folders, or it can save, import and render nothing when no EffectCraft window lets it in: `claude mcp remove effectcraft --scope user`, then `claude mcp add --scope user effectcraft -- \"<full path to effectcraft-cli>\" mcp --automation-read-root \"<a folder it may read, such as your media library>\" --automation-write-root \"<the folder it writes in, such as your workspace>\"` (--automation-read-root repeats for more folders). Its agent_folders tool says which folders it has.",
+            "For changing things by hand, the EffectCraft app from the same release. With the ArtCraft Launcher's Settings › AI agents switch on, plain `effectcraft-cli mcp` works on the open window, inside the agent folders you set there."
+          ],
+          "guide": "https://github.com/storytold/effectcraft/blob/main/docs/mcp.md"
+        },
+        "notes": "Early, by its makers' own account. Runs on your computer and needs no account or key. A session without a window and without folders reads and writes no file, and scripts are refused whenever file access is confined: give it folders as the setup says. The use-effectcraft skill says how Claude builds, checks and renders motion graphics with it."
+      }
+    },
+    {
       "id": "mcp/comfy-mcp",
       "title": "Comfy MCP",
       "summary": "Comfy-Org's MCP server for the ComfyUI on your own computer: Claude runs gallery templates and your own workflows with open image, video, audio and 3D models on your GPU, waits on the jobs and fetches the results, searches templates, nodes and models, downloads the models a workflow needs, and starts or stops ComfyUI. Free to run; only partner-model nodes spend Comfy credits. The use-comfy skill says how Claude uses it.",

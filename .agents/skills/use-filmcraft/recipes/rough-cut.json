@@ -1,0 +1,81 @@
+{
+  "project": "rough-cut-1.fcproj",
+  "projectName": "Rough cut",
+  "sequence": {
+    "name": "Rough cut 9x16",
+    "width": 720,
+    "height": 1280,
+    "fps": 30
+  },
+  "length": 19.5,
+  "shots": [
+    {
+      "file": "input/footage/shot-1.mp4",
+      "in": 1,
+      "seconds": 4
+    },
+    {
+      "file": "input/footage/shot-2.mp4",
+      "in": 2,
+      "seconds": 4
+    },
+    {
+      "file": "input/footage/shot-3.mp4",
+      "in": 0.5,
+      "seconds": 4
+    },
+    {
+      "file": "input/footage/shot-4.mp4",
+      "in": 1.5,
+      "seconds": 4
+    },
+    {
+      "file": "input/footage/shot-5.mp4",
+      "in": 1,
+      "seconds": 3.5
+    }
+  ],
+  "frame": "fill",
+  "transition": {
+    "effect": "Cross Dissolve",
+    "frames": 12
+  },
+  "fadeInFrames": 30,
+  "fadeOutFrames": 40,
+  "look": "Golden Dusk",
+  "title": {
+    "text": "THE TITLE",
+    "at": 0,
+    "seconds": 3.5,
+    "fadeIn": 0.5,
+    "fadeOut": 0.5,
+    "size": 72,
+    "font": "Inter",
+    "fontStyle": "Bold",
+    "y": 300
+  },
+  "music": {
+    "file": "input/music/bed.flac",
+    "in": 20,
+    "gainDb": -6,
+    "fadeInFrames": 30,
+    "fadeOutFrames": 45
+  },
+  "markers": [
+    {
+      "at": 4,
+      "name": "Shot 2",
+      "color": "Mango"
+    },
+    {
+      "at": 12,
+      "name": "Beat",
+      "color": "Rose"
+    }
+  ],
+  "export": {
+    "path": "rough-cut v1.mp4",
+    "crf": 26,
+    "lufs": -14
+  }
+}

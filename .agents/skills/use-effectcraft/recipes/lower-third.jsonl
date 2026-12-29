@@ -1,0 +1,56 @@
+# A lower third with alpha, 1280x720: a bar (BAR, dark by default) with an accent strip on its left edge
+# (ACCENT), the name in TEXT and the title in the accent colour.
+# On: the strip grows from its middle (0-0.35 s), the bar wipes on from under it (0.15-0.75 s), the name
+# fades up letter by letter from 0.35 s, the title fades in (0.7-1.2 s). Every key is eased.
+# Off, tied to the comp's length with ease() expressions (another length needs no rebuild): the text
+# fades out from 0.85 s before the end, the bar wipes back to its left edge, the strip closes last.
+# The bar grows with the longer of the name and the title (sourceRectAtTime). The title's colour is a
+# Color Overlay style tied to the strip's fill, so the one Accent Color control drives both.
+# Template controls: Name, Title, Accent Color, Bar Color, exported as <out>/lower-third.ectemplate
+# (recipe.mjs then prints the line that renders the next name and writes lower-third.values.json).
+# Renders a ProRes 4444 with alpha (FilmCraft, Premiere, Resolve) and a WebM VP9 with alpha (Remotion,
+# the web). Check both: node scripts/check_render.mjs <file> --expect-alpha --expect-clear-ends
+# For a coloured bar with no strip, set BAR and ACCENT to the same colour.
+# Scale on a 2D layer is 2D inside an expression: [value[0]*k, value[1]], never a third value.
+# default NAME=Alex Rivera
+# default TITLE=Head of Motion
+# default BAR=#121518
+# default ACCENT=#1FB5A8
+# default TEXT=#ffffff
+# default FONT=Inter
+# default SECONDS=5
+{"command":"comp.new","params":{"name":"Lower Third","width":1280,"height":720,"frameRate":30,"duration":{{SECONDS}},"background":"#1b1b1f"}}
+{"command":"layer.newShape","params":{"kind":"rect","name":"Bar","size":[520,104],"fill":"{{BAR}}","position":[350,604]}}
+{"command":"layer.quickSetAnchor","params":{"point":"left","layers":["Bar"]}}
+{"command":"prop.addKey","params":{"layer":"Bar","path":"transform/scale","time":0.15,"value":[0,100,100],"timeBase":"comp"}}
+{"command":"prop.addKey","params":{"layer":"Bar","path":"transform/scale","time":0.75,"value":[100,100,100],"timeBase":"comp"}}
+{"command":"keys.velocity","params":{"keys":[{"layer":"Bar","path":"transform/scale","time":0.15},{"layer":"Bar","path":"transform/scale","time":0.75}],"inSpeed":0,"inInfluence":50,"outSpeed":0,"outInfluence":50}}
+{"command":"layer.newShape","params":{"kind":"rect","name":"Accent","size":[6,104],"fill":"{{ACCENT}}","position":[93,604]}}
+{"command":"prop.addKey","params":{"layer":"Accent","path":"transform/scale","time":0,"value":[100,0,100],"timeBase":"comp"}}
+{"command":"prop.addKey","params":{"layer":"Accent","path":"transform/scale","time":0.35,"value":[100,100,100],"timeBase":"comp"}}
+{"command":"keys.velocity","params":{"keys":[{"layer":"Accent","path":"transform/scale","time":0},{"layer":"Accent","path":"transform/scale","time":0.35}],"inSpeed":0,"inInfluence":50,"outSpeed":0,"outInfluence":50}}
+{"command":"layer.newText","params":{"text":"{{NAME}}","name":"Name","font":"{{FONT}}","style":"SemiBold","size":48,"fill":"{{TEXT}}","justify":"left","position":[122,603]}}
+{"command":"time.set","params":{"time":0.35}}
+{"command":"layer.timing","params":{"layers":["Name"],"op":"moveInToTime"}}
+{"command":"time.set","params":{"time":0}}
+{"command":"layer.applyTextPreset","params":{"layer":"Name","preset":"fadeUpCharacters"}}
+{"command":"layer.newText","params":{"text":"{{TITLE}}","name":"Title","font":"{{FONT}}","style":"Medium","size":24,"fill":"{{TEXT}}","justify":"left","position":[123,639]}}
+{"command":"prop.addKey","params":{"layer":"Title","path":"transform/opacity","time":0.7,"value":0,"timeBase":"comp"}}
+{"command":"prop.addKey","params":{"layer":"Title","path":"transform/opacity","time":1.2,"value":100,"timeBase":"comp"}}
+{"command":"keys.velocity","params":{"keys":[{"layer":"Title","path":"transform/opacity","time":0.7},{"layer":"Title","path":"transform/opacity","time":1.2}],"inSpeed":0,"inInfluence":50,"outSpeed":0,"outInfluence":50}}
+{"command":"layer.style.add","params":{"style":"colorOverlay","layers":["Title"]}}
+{"command":"prop.setExpression","params":{"layer":"Title","path":"layerStyles/colorOverlay/color","expression":"thisComp.layer(\"Accent\").content(\"group\").content(\"fill\").color"}}
+{"command":"prop.setExpression","params":{"layer":"Bar","path":"contents/group/contents/rect/size","expression":"var w = Math.max(thisComp.layer(\"Name\").sourceRectAtTime(time).width, thisComp.layer(\"Title\").sourceRectAtTime(time).width); [Math.max(520, w + 72), 104]"}}
+{"command":"prop.setExpression","params":{"layer":"Bar","path":"contents/group/contents/rect/position","expression":"var w = Math.max(thisComp.layer(\"Name\").sourceRectAtTime(time).width, thisComp.layer(\"Title\").sourceRectAtTime(time).width); [Math.max(520, w + 72)/2 - 260, 0]"}}
+{"command":"prop.setExpression","params":{"layer":"Bar","path":"transform/scale","expression":"var k = ease(time, thisComp.duration-0.6, thisComp.duration-0.15, 1, 0); [value[0]*k, value[1]]"}}
+{"command":"prop.setExpression","params":{"layer":"Accent","path":"transform/scale","expression":"var k = ease(time, thisComp.duration-0.3, thisComp.duration-0.05, 1, 0); [value[0], value[1]*k]"}}
+{"command":"prop.setExpression","params":{"layer":"Name","path":"transform/opacity","expression":"value * ease(time, thisComp.duration-0.85, thisComp.duration-0.5, 1, 0)"}}
+{"command":"prop.setExpression","params":{"layer":"Title","path":"transform/opacity","expression":"value * ease(time, thisComp.duration-0.85, thisComp.duration-0.5, 1, 0)"}}
+{"command":"essential.addProperty","params":{"comp":"Lower Third","layer":"Name","path":"text/sourceText","name":"Name"}}
+{"command":"essential.addProperty","params":{"comp":"Lower Third","layer":"Title","path":"text/sourceText","name":"Title"}}
+{"command":"essential.addProperty","params":{"comp":"Lower Third","layer":"Accent","path":"contents/group/contents/fill/color","name":"Accent Color"}}
+{"command":"essential.addProperty","params":{"comp":"Lower Third","layer":"Bar","path":"contents/group/contents/fill/color","name":"Bar Color"}}
+{"command":"essential.exportTemplate","params":{"comp":"Lower Third","path":"{{out}}/lower-third.ectemplate","name":"Lower Third"}}
+{"command":"renderQueue.add","params":{"comp":"Lower Third","format":"prores","proresProfile":"4444","channels":"rgba","output":"{{out}}/lower-third-4444.mov"}}
+{"command":"renderQueue.add","params":{"comp":"Lower Third","format":"webm","channels":"rgba","output":"{{out}}/lower-third.webm"}}
+{"command":"renderQueue.render","params":{"wait":true}}

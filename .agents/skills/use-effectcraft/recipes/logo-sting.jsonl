@@ -1,0 +1,32 @@
+# A three-second logo sting: a ring that draws itself on, a spinning mark inside it that pulses on a
+# loop, and the word tracking in under it. Pure shapes and text, so it also exports as Lottie (for
+# the web and apps) besides the H.264. Put a real logo in place of the mark by importing it
+# (file.import, layer.addItem) and deleting the Mark layer.
+# Rendered as H.264 (opaque, on BG) and as a Lottie JSON; the ring's draw-on is Trim Paths on its stroke.
+# The pulse loops only its last key segment (loopOut('pingpong', 1)): with no count the loop replays the
+# grow-in backwards too.
+# Lottie leaves out effects, layer styles and 3D: keep a sting meant for Lottie to shapes, text and keys.
+# default WORD=NOVA
+# default RING=#ffffff
+# default MARK=#ffcc00
+# default BG=#101018
+# default FONT=Inter
+{"command":"comp.new","params":{"name":"Sting","width":1280,"height":720,"frameRate":30,"duration":3,"background":"{{BG}}"}}
+{"command":"layer.newShape","params":{"kind":"ellipse","name":"Ring","size":[320,320],"stroke":"{{RING}}","strokeWidth":18,"fillOpacity":0,"position":[640,330]}}
+{"command":"layer.addShapeItem","params":{"layer":"Ring","kind":"trim"}}
+{"command":"prop.addKey","params":{"layer":"Ring","path":"contents/trim/end","time":0,"value":0}}
+{"command":"prop.addKey","params":{"layer":"Ring","path":"contents/trim/end","time":1.0,"value":100}}
+{"command":"keys.velocity","params":{"keys":[{"layer":"Ring","path":"contents/trim/end","time":0},{"layer":"Ring","path":"contents/trim/end","time":1.0}],"inSpeed":0,"inInfluence":60,"outSpeed":0,"outInfluence":60}}
+{"command":"prop.set","params":{"layer":"Ring","path":"transform/rotation","value":-90}}
+{"command":"layer.newShape","params":{"kind":"star","name":"Mark","size":[150,150],"fill":"{{MARK}}","position":[640,330]}}
+{"command":"prop.addKey","params":{"layer":"Mark","path":"transform/scale","time":0,"value":[0,0,100]}}
+{"command":"prop.addKey","params":{"layer":"Mark","path":"transform/scale","time":0.6,"value":[100,100,100]}}
+{"command":"prop.addKey","params":{"layer":"Mark","path":"transform/scale","time":1.1,"value":[85,85,100]}}
+{"command":"prop.addKey","params":{"layer":"Mark","path":"transform/scale","time":1.6,"value":[100,100,100]}}
+{"command":"prop.setExpression","params":{"layer":"Mark","path":"transform/scale","expression":"loopOut('pingpong', 1)"}}
+{"command":"prop.setExpression","params":{"layer":"Mark","path":"transform/rotation","expression":"time*60"}}
+{"command":"layer.newText","params":{"text":"{{WORD}}","name":"Word","font":"{{FONT}}","style":"Bold","size":110,"fill":"{{RING}}","position":[640,600],"tracking":200}}
+{"command":"layer.applyTextPreset","params":{"layer":"Word","preset":"trackingIn"}}
+{"command":"renderQueue.add","params":{"comp":"Sting","format":"h264","output":"{{out}}/logo-sting.mp4"}}
+{"command":"renderQueue.render","params":{"wait":true}}
+{"command":"file.exportLottie","params":{"comp":"Sting","path":"{{out}}/logo-sting.json","includeExpressions":true}}
