@@ -2,7 +2,15 @@
 // Run: node --test tools/
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cappedPython, findPython, managedPythons, scriptArgs } from './uvpython.mjs';
+import fs from 'node:fs';
+import {
+  cappedPython,
+  findPython,
+  managedPythons,
+  REMBG_WITH,
+  rembgArgs,
+  scriptArgs,
+} from './uvpython.mjs';
 
 const WIN_DIR = 'C:\\Users\\me\\AppData\\Roaming\\uv\\python';
 const winFolder = [
@@ -119,4 +127,21 @@ test('uvpython: scriptArgs pins a capped script by path, and leaves the rest to 
   };
   assert.deepEqual(scriptArgs(file, { read: gone, run, ...win }), ['--script', file]);
   assert.equal(calls.filter(c => c.startsWith('python find')).length, 1, 'uv asked only for the capped one');
+});
+
+test('uvpython: every rembg cutout runs with the same packages, numba floor included', () => {
+  // without the floor uv pairs the newest NumPy with numba 0.63.0b1, which fails on import
+  assert.ok(REMBG_WITH.some(p => /^numba>=0\.\d+$/.test(p)));
+  assert.equal(REMBG_WITH[0], 'rembg[cpu]'); // thumbs swap pins Python on a list that starts with rembg
+  assert.deepEqual(rembgArgs().filter((_, i) => i % 2 === 0), REMBG_WITH.map(() => '--with'));
+  // the launchers and usage lines written in Python repeat the list: `--with "a" --with b` or "--with", "a",
+  const line = REMBG_WITH.map(p => `--with ${p}`).join(' ');
+  for (const f of [
+    'apps/studio/thumbnails/tools/cutout.py',
+    'apps/studio/scripts/kinetictype/cutout.py',
+    'apps/studio/scripts/kinetictype/cli.py',
+  ]) {
+    const text = fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    assert.ok(text.replace(/[",]/g, '').replace(/\s+/g, ' ').includes(line), `${f} runs rembg with other packages than REMBG_WITH`);
+  }
 });

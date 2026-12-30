@@ -76,7 +76,7 @@ import { type Baked, INSTALL_HINT, type Probe, buildScript, figcraftCli, planLay
 import { DIRS, repoPath, shown } from './paths.ts';
 import { hasConfig, loadConfig } from './library/config.ts';
 import { envWith, findYtdlp, installHint } from '../../../tools/ytdlp.mjs';
-import { pythonArgs } from '../../../tools/uvpython.mjs';
+import { pythonArgs, REMBG_WITH, rembgArgs } from '../../../tools/uvpython.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const JOBS = DIRS.thumbnailJobs;
@@ -310,9 +310,10 @@ const init = () => {
 
 const cutout = () => {
   if (!third) throw new Error('Usage: thumbs cutout <job> input/<file> [--model=…] [--point=x,y] [--all]');
-  // on a Python onnxruntime has a build for, not the newest one uv has (tools/uvpython.mjs); in UTF-8,
-  // because Windows writes a pipe in its ANSI code page, which has no ✔
-  const r = spawnSync('uv', ['run', '--no-project', ...pythonArgs(), '--with', 'rembg[cpu]', '--with', 'scipy', '--with', 'pillow', 'python', 'thumbnails/tools/cutout.py', job, third, ...flags], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } });
+  // on a Python onnxruntime has a build for, not the newest one uv has, with a numba that goes with
+  // the NumPy uv picks (tools/uvpython.mjs); in UTF-8, because Windows writes a pipe in its ANSI code
+  // page, which has no ✔
+  const r = spawnSync('uv', ['run', '--no-project', ...pythonArgs(), ...rembgArgs(), 'python', 'thumbnails/tools/cutout.py', job, third, ...flags], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } });
   // the model download draws a progress bar; keep only the result lines
   const out = `${r.stdout}\n${r.stderr}`.split(/[\r\n]/).filter(l => /✔|Error|error|Traceback|No such/.test(l));
   console.log(out.join('\n'));
@@ -744,7 +745,7 @@ const swapTool = () => {
   };
   const abs = (f: string) => (path.isAbsolute(f) ? f : path.resolve(process.cwd(), f));
   py(['numpy', 'scipy', 'pillow'], 'thumbnails/tools/kit.py', 'swap', `--dir=${jobDir(job)}`, `--gen=${abs(third)}`, `--pic=${abs(pic)}`, `--name=${name}`);
-  py(['rembg[cpu]', 'scipy', 'pillow'], 'thumbnails/tools/cutout.py', job, `input/held/${name}.png`, `--model=${flag('model') ?? 'birefnet-general'}`);
+  py(REMBG_WITH, 'thumbnails/tools/cutout.py', job, `input/held/${name}.png`, `--model=${flag('model') ?? 'birefnet-general'}`);
   py(['numpy', 'scipy', 'pillow'], 'thumbnails/tools/kit.py', 'solid', `--dir=${jobDir(job)}`, `--name=${name}`);
 };
 
