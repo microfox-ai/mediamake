@@ -116,6 +116,20 @@ export const findPython = (
   return { python: version, how: 'missing' };
 };
 
+/**
+ * The packages a rembg cutout runs with, as `uv run --with` names them. No cutout imports numba,
+ * but rembg does (through pymatting), and left alone uv pairs the newest NumPy with numba 0.63.0b1:
+ * an old beta that names no NumPy it stops at, where every release caps it. That pair fails on
+ * import once NumPy drops something numba calls ("module 'numpy' has no attribute 'row_stack'",
+ * NumPy 2.6.0, 2026-12-28). Every numba from 0.68 says which NumPy it runs on, so with this floor
+ * uv picks a NumPy and a numba that go together, and a newer pair when numba has one.
+ * The Python launchers and docstrings repeat the list (uvpython.test.mjs keeps them the same).
+ */
+export const REMBG_WITH = ['rembg[cpu]', 'numba>=0.68', 'scipy', 'pillow'];
+
+/** `--with <package>` for each of REMBG_WITH, for `uv run`. */
+export const rembgArgs = () => REMBG_WITH.flatMap(p => ['--with', p]);
+
 /** `--python <it>` for `uv run`, fetching the version once when uv has none. */
 export const pythonArgs = (version = STUDIO_PYTHON) => [
   '--python',

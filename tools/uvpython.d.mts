@@ -23,6 +23,9 @@ export function findPython(
   },
 ): Found;
 export function pythonArgs(version?: string): string[];
+/** The packages a rembg cutout runs with (`uv run --with`): rembg first, with the numba floor. */
+export const REMBG_WITH: string[];
+export function rembgArgs(): string[];
 export function cappedPython(text: string): string | null;
 export function scriptArgs(
   file: string,
